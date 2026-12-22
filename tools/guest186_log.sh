@@ -1,0 +1,2 @@
+cd /home/jinyu/eink-emulator
+timeout 10 ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -i build/ssh/id_ed25519 -p 2222 root@127.0.0.1 'echo FRAMEWORK_ERR:; tail -25 /tmp/framework.err 2>/dev/null; echo MSG:; tail -25 /var/log/messages; echo PS:; ps w | tail -20' 2>&1 | tail -70

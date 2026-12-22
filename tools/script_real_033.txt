@@ -1,0 +1,10 @@
+wait 600
+tap 192 600
+wait 2000
+dump /mnt/us/legado-kindle/k2-reader.pgm
+tap 1100 800
+wait 1000
+dump /mnt/us/legado-kindle/k3-page2.pgm
+tap 636 800
+wait 600
+dump /mnt/us/legado-kindle/k4-menu.pgm

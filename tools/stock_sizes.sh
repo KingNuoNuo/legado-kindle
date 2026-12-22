@@ -1,0 +1,1 @@
+ls -lh /opt/amazon/ebook/lib/displaycontroller*.jar /usr/lib/libeinkViewer.so.1.0 /usr/lib/libpowerutil.so.1.0 /opt/amazon/ebook/lib/Reader-assets.jar 2>/dev/null

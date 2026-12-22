@@ -1,0 +1,109 @@
+wait 1500
+tap 795 1600
+wait 1000
+dump /mnt/us/legado-kindle/ime037-01-closed.pgm
+# 点输入框弹出键盘
+tap 600 160
+wait 800
+dump /mnt/us/legado-kindle/ime037-02-open.pgm
+# xiu
+tap 224 1421
+wait 250
+tap 946 1101
+wait 250
+tap 822 1101
+wait 600
+dump /mnt/us/legado-kindle/ime037-03-xiu.pgm
+tap 222 969
+wait 500
+# xian
+tap 224 1421
+wait 250
+tap 946 1101
+wait 250
+tap 140 1261
+wait 250
+tap 720 1421
+wait 600
+dump /mnt/us/legado-kindle/ime037-04-xian.pgm
+tap 98 969
+wait 600
+dump /mnt/us/legado-kindle/ime037-05-xiuxian.pgm
+# ren 后点搜索：拦截提示
+tap 450 1101
+wait 200
+tap 326 1101
+wait 200
+tap 720 1421
+wait 500
+tap 1130 1581
+wait 700
+dump /mnt/us/legado-kindle/ime037-06-guard.pgm
+# 选 人，提示应清除
+tap 98 969
+wait 600
+dump /mnt/us/legado-kindle/ime037-07-ren.pgm
+# 收起键盘
+tap 1178 888
+wait 700
+dump /mnt/us/legado-kindle/ime037-08-collapsed.pgm
+# 再点输入框弹出，清空并切数字页
+tap 600 160
+wait 700
+tap 936 1581
+wait 400
+tap 322 1581
+wait 600
+dump /mnt/us/legado-kindle/ime037-09-numbers.pgm
+# 2026/?
+tap 202 1101
+wait 200
+tap 1194 1101
+wait 200
+tap 202 1101
+wait 200
+tap 698 1101
+wait 250
+tap 202 1261
+wait 250
+tap 326 1421
+wait 500
+dump /mnt/us/legado-kindle/ime037-10-numbers-text.pgm
+# 数字页退格删 ?
+tap 1194 1421
+wait 400
+# 切符号页
+tap 322 1581
+wait 600
+dump /mnt/us/legado-kindle/ime037-11-symbols.pgm
+# @ _ + 退格
+tap 78 1101
+wait 200
+tap 1194 1101
+wait 200
+tap 78 1261
+wait 500
+dump /mnt/us/legado-kindle/ime037-12-symbols-text.pgm
+tap 1194 1421
+wait 400
+# 回字母页，切英文，清空，输入 abc 再退格
+tap 322 1581
+wait 500
+tap 118 1581
+wait 500
+tap 936 1581
+wait 400
+tap 140 1261
+wait 200
+tap 596 1421
+wait 200
+tap 348 1421
+wait 600
+dump /mnt/us/legado-kindle/ime037-13-english.pgm
+tap 1070 1421
+wait 500
+dump /mnt/us/legado-kindle/ime037-14-english-bs.pgm
+# 点键盘外区域应收起
+tap 600 60
+wait 700
+dump /mnt/us/legado-kindle/ime037-15-outside-closed.pgm

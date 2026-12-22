@@ -1,0 +1,1 @@
+timeout 10 ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -i /home/jinyu/eink-emulator/build/ssh/id_ed25519 -p 2222 root@127.0.0.1 'grep -i -E "oobe|welcome|register|booklet" /var/log/messages | tail -15' 2>&1 | tail -18

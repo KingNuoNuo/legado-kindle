@@ -1,0 +1,810 @@
+use super::*;
+use legado_ipc::WorkerRequest;
+
+impl App {
+    pub fn ssh_running() -> bool {
+        if let Ok(s) = fs::read_to_string("/tmp/legado-dropbear.pid") {
+            if let Ok(pid) = s.trim().parse::<i32>() {
+                return unsafe { libc::kill(pid, 0) == 0 };
+            }
+        }
+        false
+    }
+
+    pub(super) fn toggle_ssh(&mut self, on: bool) {
+        let cmd = if on { "/bin/sh /mnt/us/legado-kindle/ssh/ssh.sh on" } else { "/bin/sh /mnt/us/legado-kindle/ssh/ssh.sh off" };
+        let c = std::ffi::CString::new(cmd).unwrap();
+        let ok = unsafe { libc::system(c.as_ptr()) } == 0;
+        self.message = if ok {
+            if on { "SSH 已开启（端口 2222）".to_string() } else { "SSH 已关闭".to_string() }
+        } else { "SSH 切换失败".to_string() };
+        self.flash = false;
+    }
+
+    pub(super) fn current_font_name(&self) -> String {
+        let p = self.config.font_path.as_str();
+        for fam in 0..4u8 {
+            if font_path_for(fam) == p { return font_family_name(fam).to_string(); }
+        }
+        if p.starts_with("/usr/java/lib/fonts/") && self.config.font_family < 4 {
+            return font_family_name(self.config.font_family).to_string();
+        }
+        std::path::Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or("自定义").to_string()
+    }
+
+    pub(super) fn scan_font_items(&self) -> Vec<FontItem> {
+        let mut items: Vec<FontItem> = Vec::new();
+        for fam in 0..4u8 {
+            items.push(FontItem { path: font_path_for(fam), name: font_family_name(fam).to_string(), builtin: true });
+        }
+        let mut custom: Vec<FontItem> = Vec::new();
+        if let Ok(rd) = fs::read_dir("/mnt/us/fonts") {
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if !p.is_file() { continue; }
+                let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                if fname.starts_with('.') { continue; }
+                let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                if ext != "ttf" && ext != "otf" && ext != "ttc" { continue; }
+                let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("font").to_string();
+                custom.push(FontItem { path: p.display().to_string(), name, builtin: false });
+            }
+        }
+        custom.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        items.extend(custom);
+        items
+    }
+
+    pub(super) fn open_font_picker(&mut self) {
+        self.font_items = self.scan_font_items();
+        self.font_page = 0;
+        if let Some(pos) = self.font_items.iter().position(|it| it.path == self.config.font_path) {
+            self.font_page = pos / FONT_ROWS;
+        }
+        self.font_picker = true;
+        self.message.clear();
+        self.flash = false;
+    }
+
+    pub(super) fn select_font_path(&mut self, path: &str) {
+        match FontCtx::load(path) {
+            Ok(f) => {
+                self.font = f;
+                self.config.font_path = path.to_string();
+                for fam in 0..4u8 {
+                    if font_path_for(fam).as_str() == path { self.config.font_family = fam; break; }
+                }
+                self.store.save_config(&self.config);
+                if self.reader.is_some() { self.layout_keep_offset(None); }
+                let name = self.current_font_name();
+                self.message = format!("字体：{}", truncate(&name, 18));
+                self.font_picker = false;
+                self.flash = false;
+            }
+            Err(e) => {
+                self.message = format!("字体加载失败: {}", truncate(&e, 34));
+                self.font_picker = true;
+                self.flash = false;
+            }
+        }
+    }
+
+    pub(super) fn tap_font_picker(&mut self, x: i32, y: i32) {
+        if x < FONT_PICKER_X || x > FONT_PICKER_X + FONT_PICKER_W || y < FONT_PICKER_Y || y > FONT_PICKER_Y + FONT_PICKER_H {
+            self.font_picker = false;
+            self.flash = false;
+            return;
+        }
+        // 顶部：刷新 / 关闭
+        if y >= FONT_PICKER_Y + 40 && y < FONT_PICKER_Y + 104 {
+            if x >= 760 && x < 940 {
+                self.font_items = self.scan_font_items();
+                self.font_page = 0;
+                self.message.clear();
+                self.flash = false;
+                return;
+            }
+            if x >= 956 && x < 1136 {
+                self.font_picker = false;
+                self.flash = false;
+                return;
+            }
+        }
+        // 字体列表
+        if y >= FONT_ROW_TOP && y < FONT_ROW_TOP + FONT_ROWS as i32 * FONT_ROW_STEP && x >= 128 && x < 1144 {
+            let row = ((y - FONT_ROW_TOP) / FONT_ROW_STEP) as usize;
+            let ry = FONT_ROW_TOP + row as i32 * FONT_ROW_STEP;
+            if row < FONT_ROWS && y < ry + FONT_ROW_H {
+                let idx = self.font_page * FONT_ROWS + row;
+                if let Some(item) = self.font_items.get(idx).cloned() {
+                    self.select_font_path(&item.path);
+                }
+            }
+            return;
+        }
+        // 翻页
+        if y >= FONT_PAGER_Y && y < FONT_PAGER_Y + 88 {
+            let pages = ((self.font_items.len() + FONT_ROWS - 1) / FONT_ROWS).max(1);
+            if x >= 524 && x < 824 {
+                if self.font_page > 0 { self.font_page -= 1; self.flash = false; }
+                return;
+            }
+            if x >= 844 && x < 1144 {
+                if self.font_page + 1 < pages { self.font_page += 1; self.flash = false; }
+                return;
+            }
+        }
+    }
+
+    pub(super) fn render_font_picker(&mut self, canvas: &mut Canvas) {
+        draw_ui_card(canvas, FONT_PICKER_X, FONT_PICKER_Y, FONT_PICKER_W, FONT_PICKER_H, G_BORDER, 2.0);
+        let x0 = FONT_PICKER_X + 40;
+        self.ui_font.draw_text(canvas, x0, FONT_PICKER_Y + 42, "正文字体", FS_H1, 0);
+        let custom_n = self.font_items.iter().filter(|it| !it.builtin).count();
+        let sub = format!("选择正文字体 · /mnt/us/fonts 下 {} 个字体", custom_n);
+        self.ui_font.draw_text(canvas, x0, FONT_PICKER_Y + 104, &sub, FS_META, G_MUTED);
+        self.draw_button(canvas, 760, FONT_PICKER_Y + 40, 180, 64, "刷新", FS_BODY, false);
+        self.draw_button(canvas, 956, FONT_PICKER_Y + 40, 180, 64, "关闭", FS_BODY, false);
+        canvas.fill_rect(x0, FONT_PICKER_Y + 150, FONT_PICKER_W - 80, 2, G_BORDER_SOFT);
+        let pages = ((self.font_items.len() + FONT_ROWS - 1) / FONT_ROWS).max(1);
+        if self.font_page >= pages { self.font_page = pages - 1; }
+        for i in 0..FONT_ROWS {
+            let idx = self.font_page * FONT_ROWS + i;
+            if idx >= self.font_items.len() { break; }
+            let item = self.font_items[idx].clone();
+            let y = FONT_ROW_TOP + i as i32 * FONT_ROW_STEP;
+            let current = item.path == self.config.font_path;
+            let r = Canvas::ui_radius(1016, FONT_ROW_H);
+            if current {
+                canvas.fill_round_rect(128, y, 1016, FONT_ROW_H, r, 0);
+            } else {
+                canvas.fill_round_rect(128, y, 1016, FONT_ROW_H, r, G_SURFACE_ALT);
+                canvas.stroke_round_rect(128, y, 1016, FONT_ROW_H, r, 2.0, G_BORDER_SOFT);
+            }
+            let shown = fit_text(&mut self.font, &item.name, 32, 700);
+            self.font.draw_text(canvas, 160, y + 34, &shown, 32, if current { 255 } else { 0 });
+            let tag = if current { "当前使用" } else if item.builtin { "内置字体" } else { "字体目录" };
+            let tw = self.ui_font.text_width(tag, FS_META) as i32;
+            self.ui_font.draw_text(canvas, 1144 - 28 - tw, y + 38, tag, FS_META, if current { 255 } else { G_MUTED });
+        }
+        self.draw_button(canvas, 524, FONT_PAGER_Y, 300, 88, "上一页", FS_BUTTON, false);
+        self.draw_button(canvas, 844, FONT_PAGER_Y, 300, 88, "下一页", FS_BUTTON, false);
+        let info = format!("{} / {} 页 · 共 {} 项", self.font_page + 1, pages, self.font_items.len());
+        self.ui_font.draw_text(canvas, 136, FONT_PAGER_Y + 28, &info, FS_META, G_MUTED);
+        if !self.message.is_empty() {
+            let m = truncate(&self.message, 46);
+            self.font.draw_text(canvas, 136, FONT_PICKER_Y + 1236, &m, FS_BODY, 0);
+        } else {
+            self.ui_font.draw_text(canvas, 136, FONT_PICKER_Y + 1240, "把 .ttf / .otf / .ttc 字体放到 /mnt/us/fonts，点「刷新」", FS_META, G_MUTED);
+        }
+        let cur_path = format!("当前字体：{}", self.config.font_path);
+        let cur = truncate(&cur_path, 60);
+        self.font.draw_text(canvas, 136, FONT_PICKER_Y + 1292, &cur, FS_META, G_MUTED_SOFT);
+    }
+
+    pub(super) fn tap_settings(&mut self, x: i32, y: i32) {
+        let lx = 40i32; let lw = 344i32;
+        // 左栏快捷开关：夜间模式 / 蓝牙翻页器 / SSH 服务 / Web 服务
+        for (i, ry) in [516i32, 636, 756, 876].iter().enumerate() {
+            if x >= lx && x <= lx + lw && y >= *ry && y < *ry + 112 {
+                match i {
+                    0 => {
+                        self.config.dark_mode = !self.config.dark_mode;
+                        self.store.save_config(&self.config);
+                        self.flash = false;
+                    }
+                    1 => {
+                        self.config.bt_page_turner = !self.config.bt_page_turner;
+                        self.store.save_config(&self.config);
+                        if self.config.bt_page_turner {
+                            // 打开蓝牙翻页器时确保系统蓝牙已开启，配对过的翻页器会自动重连
+                            let _ = crate::frontlight::lipc_set("com.lab126.btfd", "BTenable", "1");
+                            self.bt_checked = None;
+                        }
+                        self.message = format!("蓝牙翻页器：{}", if self.config.bt_page_turner { "开" } else { "关" });
+                        self.flash = false;
+                    }
+                    2 => { let on = !Self::ssh_running(); self.toggle_ssh(on); }
+                    _ => { self.toggle_web_service(); }
+                }
+                return;
+            }
+        }
+        // 左栏全局动作
+        if x >= lx && x <= lx + lw {
+            if y >= 1040 && y <= 1170 {
+                self.settings_panel = Some(1);
+                self.flash = true;
+                return;
+            }
+            if y >= 1184 && y <= 1314 {
+                self.settings_clear_cache();
+                return;
+            }
+            if y >= 1330 && y <= 1460 {
+                self.dialog = Some(Dialog { text: "退出 legado-kindle？".to_string(), detail: "退出后会回到系统界面，阅读进度已自动保存".to_string(), action: DialogAction::Exit });
+                self.flash = false;
+                return;
+            }
+        }
+        // 右栏设置行
+        let rx = 408i32;
+        let rw = SCREEN_W as i32 - 40 - rx;
+        if x < rx || x > rx + rw { return; }
+        // 阅读与显示：亮度 / 刷新模式
+        for (i, ry) in [146i32, 274].iter().enumerate() {
+            if y >= *ry && y < *ry + 124 {
+                let minus = x >= rx + rw - 236 && x <= rx + rw - 136;
+                let plus = x >= rx + rw - 124 && x <= rx + rw - 24;
+                if i == 0 {
+                    if minus { self.adjust_brightness(-1); } else if plus { self.adjust_brightness(1); }
+                } else if minus || plus {
+                    self.config.refresh_mode = (self.config.refresh_mode + if plus { 1 } else { 3 }) % 4;
+                    self.store.save_config(&self.config);
+                    self.message = format!("刷新模式：{}", refresh_mode_name(self.config.refresh_mode));
+                    self.flash = false;
+                }
+                return;
+            }
+        }
+        // 内容与资源：书源管理 / 替换净化 / 本地书库 / 离线缓存
+        for (i, ry) in [446i32, 574, 702, 830].iter().enumerate() {
+            if y >= *ry && y < *ry + 124 {
+                match i {
+                    0 => {
+                        self.open_sources_screen();
+                    }
+                    1 => {
+                        self.open_replace_screen(0, Screen::Settings);
+                    }
+                    2 => { self.open_library(); }
+                    _ => {
+                        if self.reader.is_some() {
+                            self.open_cache_screen();
+                        } else {
+                            self.message = "请先打开一本书".to_string();
+                            self.flash = false;
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        // 系统：无线网络 / 蓝牙 / 网络设置 / 关于
+        for (i, ry) in [1002i32, 1130, 1258, 1386].iter().enumerate() {
+            if y >= *ry && y < *ry + 124 {
+                match i {
+                    0 => self.toggle_wifi(),
+                    1 => self.toggle_bt(),
+                    2 => self.open_network_settings(),
+                    _ => { self.settings_panel = Some(2); self.flash = true; }
+                }
+                return;
+            }
+        }
+    }
+
+    pub(super) fn wifi_status_cached(&mut self) -> (bool, bool) {
+        let now = std::time::Instant::now();
+        if let (Some(on), Some(conn), Some(t)) = (self.wifi_on_cached, self.wifi_conn_cached, self.wifi_checked) {
+            if now.duration_since(t).as_millis() < 10000 { return (on, conn); }
+        }
+        // 系统无线总开关是 com.lab126.cmd wirelessEnable（0=关闭/飞行模式，1=开启），
+        // 对应系统设置里的无线开关；com.lab126.wifid enable 只读恒为 1 且会被框架重新打开。
+        let on = match crate::frontlight::lipc_get_int("com.lab126.cmd", "wirelessEnable") {
+            Some(v) => v != 0,
+            None => {
+                let st = crate::frontlight::lipc_get("com.lab126.wifid", "cmState").unwrap_or_default();
+                let su = st.trim().to_ascii_uppercase();
+                !(su.is_empty() || su == "NA" || su == "OFF" || su == "DISABLED")
+            }
+        };
+        let conn = if on {
+            crate::frontlight::lipc_get("com.lab126.wifid", "cmState").map(|s| s.trim().eq_ignore_ascii_case("CONNECTED")).unwrap_or(false)
+        } else { false };
+        self.wifi_on_cached = Some(on);
+        self.wifi_conn_cached = Some(conn);
+        self.wifi_checked = Some(now);
+        (on, conn)
+    }
+
+    pub(super) fn wifi_on(&mut self) -> bool { self.wifi_status_cached().0 }
+
+    pub(super) fn wifi_link_up_cached(&mut self) -> bool {
+        let now = std::time::Instant::now();
+        if let (Some(v), Some(t)) = (self.wifi_link_cached, self.wifi_link_checked) {
+            if now.duration_since(t).as_millis() < 10000 { return v; }
+        }
+        let v = wifi_enabled();
+        self.wifi_link_cached = Some(v);
+        self.wifi_link_checked = Some(now);
+        v
+    }
+
+    /// 状态栏电量/充电状态：sysfs 读取带 5 秒缓存
+    pub(super) fn battery_status_cached(&mut self) -> (Option<u32>, bool) {
+        let now = std::time::Instant::now();
+        if let (Some(p), Some(c), Some(t)) = (self.batt_percent_cached, self.batt_charging_cached, self.batt_checked) {
+            if now.duration_since(t).as_millis() < 30000 { return (p, c); }
+        }
+        let p = battery_percent();
+        let c = battery_charging();
+        self.batt_percent_cached = Some(p);
+        self.batt_charging_cached = Some(c);
+        self.batt_checked = Some(now);
+        (p, c)
+    }
+
+    pub fn invalidate_battery_cache(&mut self) {
+        self.batt_checked = None;
+    }
+
+    pub(super) fn toggle_wifi(&mut self) {
+        let next = if self.wifi_on() { 0 } else { 1 };
+        // 优先用框架无线总开关 com.lab126.cmd wirelessEnable；老固件没有该属性时回退 wifid enable
+        let mut res = crate::frontlight::lipc_set_int("com.lab126.cmd", "wirelessEnable", next);
+        if res.is_err() {
+            res = crate::frontlight::lipc_set_int("com.lab126.wifid", "enable", next);
+        }
+        match res {
+            Ok(_) => {
+                // 乐观更新开关显示，随后由 cmState 重新校准（避免等连接完成才刷新界面）
+                self.wifi_on_cached = Some(next == 1);
+                self.wifi_conn_cached = Some(false);
+                self.wifi_checked = Some(std::time::Instant::now());
+                self.wifi_link_checked = None;
+                self.message = if next == 1 { "无线网络已开启".to_string() } else { "无线网络已关闭".to_string() };
+            }
+            Err(e) => { self.message = format!("无线网络切换失败: {}", truncate(&e, 16)); }
+        }
+        self.flash = false;
+    }
+
+    pub(super) fn toggle_bt(&mut self) {
+        let next = if self.bluetooth_enabled() { "0" } else { "1" };
+        match crate::frontlight::lipc_set("com.lab126.btfd", "BTenable", next) {
+            Ok(_) => {
+                self.bt_on = Some(next == "1");
+                self.bt_checked = Some(std::time::Instant::now());
+                self.message = if next == "1" { "蓝牙已开启".to_string() } else { "蓝牙已关闭".to_string() };
+            }
+            Err(e) => { self.message = format!("蓝牙切换失败: {}", truncate(&e, 16)); }
+        }
+        self.flash = false;
+    }
+
+    pub(super) fn webdav_root(&self) -> String {
+        let mut url = self.config.webdav_url.trim().to_string();
+        if url.is_empty() { url = "https://dav.jianguoyun.com/dav/".to_string(); }
+        if !url.ends_with('/') { url.push('/'); }
+        let dir = self.config.webdav_dir.trim().trim_matches('/');
+        if !dir.is_empty() { url.push_str(dir); url.push('/'); }
+        url
+    }
+
+    pub(super) fn webdav_device(&self) -> String {
+        let d = self.config.webdav_device_name.trim();
+        if d.is_empty() { "Kindle".to_string() } else { d.to_string() }
+    }
+
+    pub(super) fn webdav_configured(&self) -> bool {
+        !self.config.webdav_account.trim().is_empty() && !self.config.webdav_password.is_empty()
+    }
+
+    pub(super) fn webdav_call(&mut self, action: &str, url: &str, file: Option<&str>, timeout: u64) -> Result<serde_json::Value, String> {
+        let account = self.config.webdav_account.clone();
+        let password = self.config.webdav_password.clone();
+        let req = WorkerRequest::Webdav {
+            action: action.to_string(), url: url.to_string(), account, password,
+            file: file.unwrap_or("").to_string(), timeout,
+        };
+        match self.client.as_mut() {
+            Some(c) => c.request_sync(req, Duration::from_secs(timeout + 8)).map_err(|e| e.to_string()),
+            None => Err("网络模块未初始化".to_string()),
+        }
+    }
+
+    pub(super) fn webdav_list_backups(&mut self) -> Result<Vec<(String, u64)>, String> {
+        let root = self.webdav_root();
+        let v = self.webdav_call("list", &root, None, 20)?;
+        let arr = v.get("entries").and_then(|e| e.as_array()).cloned().unwrap_or_default();
+        let mut out: Vec<(String, u64)> = Vec::new();
+        for e in arr {
+            let name = e.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let is_dir = e.get("is_dir").and_then(|x| x.as_bool()).unwrap_or(false);
+            let size = e.get("size").and_then(|x| x.as_u64()).unwrap_or(0);
+            if !is_dir && name.starts_with("backup") && name.to_ascii_lowercase().ends_with(".zip") { out.push((name, size)); }
+        }
+        out.sort_by(|a, b| b.0.cmp(&a.0));
+        Ok(out)
+    }
+
+    /// 上传本地备份 zip 到 WebDAV（对齐 legado-eink backUpWebDav），成功后按保留份数清理旧备份。
+    pub(super) fn webdav_upload_backup(&mut self, local_path: &std::path::Path, remote_name: &str) -> Result<(), String> {
+        let root = self.webdav_root();
+        let _ = self.webdav_call("mkdir", &root, None, 15);
+        let url = format!("{}{}", root, remote_name);
+        self.webdav_call("upload", &url, Some(&local_path.display().to_string()), 30).map(|_| ())?;
+        let keep = self.config.webdav_keep_count;
+        if keep > 0 {
+            if let Ok(all) = self.webdav_list_backups() {
+                let others: Vec<(String, u64)> = all.into_iter().filter(|(n, _)| n != remote_name).collect();
+                let drop_n = (keep - 1).max(0) as usize;
+                for (n, _) in others.into_iter().skip(drop_n) {
+                    let u = format!("{}{}", root, n);
+                    let _ = self.webdav_call("delete", &u, None, 15);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn webdav_test(&mut self) {
+        if !self.webdav_configured() { self.message = "请先填写 WebDAV 账号和密码".to_string(); self.flash = true; return; }
+        let root = self.webdav_root();
+        let res = match self.webdav_call("list", &root, None, 15) {
+            Ok(_) => Ok(()),
+            Err(_) => match self.webdav_call("mkdir", &root, None, 15) {
+                Ok(_) => self.webdav_call("list", &root, None, 15).map(|_| ()),
+                Err(e) => Err(e),
+            },
+        };
+        self.message = match res {
+            Ok(_) => format!("WebDAV 连接成功：{}", truncate(&root, 26)),
+            Err(e) => format!("WebDAV 连接失败：{}", truncate(&e, 24)),
+        };
+        self.flash = true;
+    }
+
+    pub(super) fn submit_webdav_field(&mut self) {
+        let text = self.webdav_ime.text.trim().to_string();
+        match self.webdav_field {
+            0 => self.config.webdav_url = if text.is_empty() { "https://dav.jianguoyun.com/dav/".to_string() } else { text },
+            1 => self.config.webdav_account = text,
+            2 => self.config.webdav_password = text,
+            3 => self.config.webdav_dir = text,
+            4 => self.config.webdav_device_name = text,
+            _ => {}
+        }
+        self.store.save_config(&self.config);
+        self.keyboard.close();
+        self.flash = true;
+    }
+
+    /// 立即备份：把书架/书源/规则/配置打成 zip（对齐 legado-eink 备份逻辑）；开启 WebDAV 开关时同时上传。
+    pub(super) fn settings_do_backup(&mut self) {
+        self.store.save_config_now(&self.config);
+        let (name, count) = match crate::backup::create_backup(&self.store, self.config.backup_only_latest) {
+            Ok(v) => v,
+            Err(e) => { self.message = format!("备份失败：{}", truncate(&e, 30)); self.flash = true; return; }
+        };
+        let mut msg = format!("已备份：{}（{} 项）", name, count);
+        if self.config.webdav_backup_enabled {
+            if !self.webdav_configured() {
+                msg.push_str("；WebDAV 未配置账号/密码");
+            } else {
+                let local = crate::backup::backup_dir(&self.store).join(&name);
+                let remote = crate::backup::webdav_backup_name(&self.webdav_device());
+                match self.webdav_upload_backup(&local, &remote) {
+                    Ok(_) => msg.push_str(&format!("；已上传 WebDAV：{}", truncate(&remote, 20))),
+                    Err(e) => msg.push_str(&format!("；WebDAV 上传失败：{}", truncate(&e, 18))),
+                }
+            }
+        }
+        self.message = msg;
+        self.flash = true;
+    }
+
+    /// 从备份 zip 恢复；按忽略项保留本机部分配置。
+    pub(super) fn settings_do_restore(&mut self, zip_path: &std::path::Path) {
+        let ignore = crate::backup::RestoreIgnore {
+            read: self.config.restore_ignore_read,
+            shelf: self.config.restore_ignore_shelf,
+            display: self.config.restore_ignore_display,
+        };
+        match crate::backup::restore_backup(&self.store, zip_path, &ignore) {
+            Ok(items) => {
+                self.config = self.store.load_config();
+                self.books = self.store.load_library();
+                self.sources = self.store.load_sources();
+                self.replace_rules = self.store.load_replace_rules();
+                self.highlight_rules = self.store.load_highlight_rules();
+                self.cache_records = self.store.load_cache_records();
+                self.cover_cache_clear();
+                self.chapter_images.clear();
+                self.scaled_images.clear();
+                self.message = format!("已从备份恢复（{} 项）", items.len());
+            }
+            Err(e) => { self.message = format!("恢复失败：{}", truncate(&e, 30)); }
+        }
+        self.flash = true;
+    }
+
+    pub(super) fn settings_clear_cache(&mut self) {
+        let _ = fs::remove_dir_all(self.store.explore_covers_dir());
+        let _ = fs::remove_file(self.store.cache_stats_path());
+        self.cache_records.clear();
+        for b in &self.books {
+            let _ = fs::remove_dir_all(self.store.cache_books_dir().join(&b.id).join("prefetch"));
+        }
+        self.cover_cache_clear();
+        self.chapter_images.clear();
+        self.scaled_images.clear();
+        self.message = "缓存已清理".to_string();
+        self.flash = true;
+    }
+
+    pub(super) fn render_settings_panel(&mut self, canvas: &mut Canvas) {
+        let Some(panel) = self.settings_panel else { return; };
+        const TOP: i32 = 430;
+        canvas.fill_rect(0, TOP, SCREEN_W as i32, NAV_Y - TOP, 255);
+        canvas.fill_rect(0, TOP, SCREEN_W as i32, 3, 170);
+        let title = match panel { 1 => "备份与恢复", 3 => "从备份恢复", 4 => "WebDAV 设置", _ => "关于" };
+        self.font.draw_text(canvas, 56, TOP + 26, title, 34, G_INK);
+        self.draw_button(canvas, SCREEN_W as i32 - 56 - 160, TOP + 18, 160, 60, "关闭", FS_META, false);
+        let rows_y = TOP + 96;
+        let rx = 56i32; let rw = SCREEN_W as i32 - 112;
+        if panel == 1 {
+            // 对齐 legado-eink 备份与恢复：备份/恢复 + 只保留最新备份 + 恢复忽略项
+            let backups = crate::backup::list_backups(&self.store);
+            let latest = backups.first().and_then(|p| p.file_name()).and_then(|s| s.to_str()).unwrap_or("暂无").to_string();
+            let y0 = rows_y;
+            self.draw_sheet_row(canvas, rx, y0, rw, 88, "立即备份", false);
+            let t = truncate(&latest, 20);
+            let tw = self.font.text_width(&t, FS_META) as i32;
+            self.font.draw_text(canvas, rx + rw - 24 - tw, y0 + 30, &t, FS_META, G_MUTED_SOFT);
+            let y1 = rows_y + 96;
+            self.draw_sheet_row(canvas, rx, y1, rw, 88, "从备份恢复…", false);
+            let t2 = format!("{} 份", backups.len());
+            let tw2 = self.font.text_width(&t2, FS_META) as i32;
+            self.font.draw_text(canvas, rx + rw - 24 - tw2, y1 + 30, &t2, FS_META, G_MUTED_SOFT);
+            // 行 2：只保留最新备份
+            let y2 = rows_y + 2 * 96;
+            self.draw_sheet_row(canvas, rx, y2, rw, 88, "只保留最新备份", false);
+            self.draw_toggle_switch(canvas, rx + rw - 24 - 92, y2 + (88 - 48) / 2, self.config.backup_only_latest);
+            // 行 3：备份到 WebDAV（对齐 legado-eink AppWebDav）
+            let y3 = rows_y + 3 * 96;
+            self.draw_sheet_row(canvas, rx, y3, rw, 88, "备份到 WebDAV", false);
+            self.draw_toggle_switch(canvas, rx + rw - 24 - 92, y3 + (88 - 48) / 2, self.config.webdav_backup_enabled);
+            // 行 4：WebDAV 设置
+            let y4 = rows_y + 4 * 96;
+            self.draw_sheet_row(canvas, rx, y4, rw, 88, "WebDAV 设置…", false);
+            let wd_t = if self.webdav_configured() { "已配置" } else { "未配置" };
+            let wd_w = self.font.text_width(wd_t, FS_META) as i32;
+            self.font.draw_text(canvas, rx + rw - 24 - wd_w, y4 + 30, wd_t, FS_META, G_MUTED_SOFT);
+            let toggles: [(&str, bool); 3] = [
+                ("恢复忽略阅读配置", self.config.restore_ignore_read),
+                ("恢复忽略书架布局", self.config.restore_ignore_shelf),
+                ("恢复忽略显示设置", self.config.restore_ignore_display),
+            ];
+            for (i, (lab, on)) in toggles.iter().enumerate() {
+                let y = rows_y + (5 + i) as i32 * 96;
+                self.draw_sheet_row(canvas, rx, y, rw, 88, lab, false);
+                self.draw_toggle_switch(canvas, rx + rw - 24 - 92, y + (88 - 48) / 2, *on);
+            }
+            let info_y = rows_y + 8 * 96 + 6;
+            let lines = [
+                format!("备份目录：{}", crate::backup::backup_dir(&self.store).display()),
+                "备份内容：书架与进度、书源、规则设置（净化/高亮/字典/TXT目录）、朗读引擎、配置".to_string(),
+                "WebDAV：开启后立即备份会同时上传 backup日期-设备名.zip，恢复列表会列出云端备份".to_string(),
+            ];
+            for (i, line) in lines.iter().enumerate() {
+                let t = truncate(line, 54);
+                self.font.draw_text(canvas, rx + 16, info_y + i as i32 * 44, &t, FS_META, G_MUTED_SOFT);
+            }
+        } else if panel == 3 {
+            let remotes = self.webdav_backups.clone();
+            let locals = crate::backup::list_backups(&self.store);
+            const PER: usize = 9;
+            let total = remotes.len() + locals.len();
+            let pages = ((total + PER - 1) / PER).max(1);
+            if self.backup_page >= pages { self.backup_page = pages - 1; }
+            if total == 0 {
+                self.font.draw_text_box_centered(canvas, rx, rows_y, rw, (NAV_Y - rows_y - 20).max(100), "还没有备份文件，先点「立即备份」", FS_BODY, G_MUTED);
+            }
+            for i in 0..PER {
+                let idx = self.backup_page * PER + i;
+                if idx >= total { break; }
+                let y = rows_y + i as i32 * 96;
+                if idx < remotes.len() {
+                    let (name, size) = &remotes[idx];
+                    self.draw_sheet_row(canvas, rx, y, rw, 88, &truncate(name, 28), false);
+                    let meta = format!("WebDAV · {} KB", (size / 1024).max(1));
+                    let tw = self.font.text_width(&meta, FS_META) as i32;
+                    self.font.draw_text(canvas, rx + rw - 24 - tw, y + 30, &meta, FS_META, G_MUTED_SOFT);
+                } else {
+                    let p = &locals[idx - remotes.len()];
+                    let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("backup.zip");
+                    self.draw_sheet_row(canvas, rx, y, rw, 88, &truncate(name, 28), false);
+                    let size = p.metadata().map(|m| m.len()).unwrap_or(0);
+                    let meta = format!("本地 · {} KB", (size / 1024).max(1));
+                    let tw = self.font.text_width(&meta, FS_META) as i32;
+                    self.font.draw_text(canvas, rx + rw - 24 - tw, y + 30, &meta, FS_META, G_MUTED_SOFT);
+                }
+            }
+            if pages > 1 {
+                let py = 1404;
+                self.draw_button(canvas, rx + rw - 620, py, 300, 76, "上一页", FS_BODY, false);
+                self.draw_button(canvas, rx + rw - 300, py, 300, 76, "下一页", FS_BODY, false);
+                let info = format!("第 {} / {} 页 · 共 {} 份", self.backup_page + 1, pages, total);
+                self.font.draw_text(canvas, rx, py + 24, &info, FS_META, G_MUTED);
+            }
+        } else if panel == 4 {
+            let fields: [(&str, String); 5] = [
+                ("服务器地址", self.config.webdav_url.clone()),
+                ("账号", self.config.webdav_account.clone()),
+                ("密码", if self.config.webdav_password.is_empty() { "未设置".to_string() } else { "******".to_string() }),
+                ("目录", self.config.webdav_dir.clone()),
+                ("设备名", self.webdav_device()),
+            ];
+            for (i, (lab, val)) in fields.iter().enumerate() {
+                let y = rows_y + i as i32 * 96;
+                self.draw_sheet_row(canvas, rx, y, rw, 88, lab, false);
+                let shown = truncate(val, 26);
+                let tw = self.font.text_width(&shown, FS_META) as i32;
+                self.font.draw_text(canvas, rx + rw - 24 - tw, y + 30, &shown, FS_META, G_MUTED_SOFT);
+            }
+            let y5 = rows_y + 5 * 96;
+            self.draw_sheet_row(canvas, rx, y5, rw, 88, "测试连接", false);
+            let info_y = rows_y + 6 * 96 + 10;
+            let lines = [
+                "点上面各行可编辑（英文/符号键盘）；默认地址为坚果云 WebDAV",
+                "「备份到 WebDAV」打开后，立即备份会同时上传到该目录",
+            ];
+            for (i, line) in lines.iter().enumerate() {
+                self.font.draw_text(canvas, rx + 16, info_y + i as i32 * 46, line, FS_META, G_MUTED_SOFT);
+            }
+        } else {
+            let enabled_rules = self.replace_rules.iter().filter(|r| r.is_enabled).count()
+                + self.highlight_rules.iter().filter(|r| r.is_enabled).count()
+                + self.dict_rules.iter().filter(|r| r.enabled).count()
+                + self.txt_toc_rules.iter().filter(|r| r.enable).count();
+            let lines = [
+                format!("legado-kindle v{}", APP_VERSION),
+                "Rust 原生版 · 墨水屏直绘".to_string(),
+                format!("应用目录：{}", truncate(&self.store.root.display().to_string(), 46)),
+                format!("字体：{}", truncate(&self.config.font_path, 46)),
+                format!("书架 {} 本 · 书源 {} 个 · 规则 {} 条", self.books.len(), self.sources.len(), enabled_rules),
+            ];
+            for (i, line) in lines.iter().enumerate() {
+                self.font.draw_text(canvas, 72, rows_y + 12 + i as i32 * 68, line, 28, if i == 0 { G_INK } else { G_MUTED });
+            }
+        }
+    }
+
+    pub(super) fn tap_settings_panel(&mut self, x: i32, y: i32) {
+        let Some(panel) = self.settings_panel else { return; };
+        const TOP: i32 = 430;
+        if y < TOP {
+            self.settings_panel = None;
+            self.flash = true;
+            return;
+        }
+        if y >= TOP + 18 && y <= TOP + 78 && x >= SCREEN_W as i32 - 56 - 160 && x <= SCREEN_W as i32 - 56 {
+            self.settings_panel = None;
+            self.flash = true;
+            return;
+        }
+        let rows_y = TOP + 96;
+        if y < rows_y { return; }
+        if panel == 3 {
+            let remotes = self.webdav_backups.clone();
+            let locals = crate::backup::list_backups(&self.store);
+            const PER: usize = 9;
+            let total = remotes.len() + locals.len();
+            let pages = ((total + PER - 1) / PER).max(1);
+            if pages > 1 && y >= 1404 && y <= 1480 {
+                let rx = 56i32;
+                let rw = SCREEN_W as i32 - 112;
+                if x >= rx + rw - 620 && x <= rx + rw - 320 {
+                    if self.backup_page > 0 { self.backup_page -= 1; self.flash = true; }
+                    return;
+                }
+                if x >= rx + rw - 300 && x <= rx + rw {
+                    if self.backup_page + 1 < pages { self.backup_page += 1; self.flash = true; }
+                    return;
+                }
+            }
+            let row = ((y - rows_y) / 96) as usize;
+            if row < PER {
+                let idx = self.backup_page * PER + row;
+                if idx < remotes.len() {
+                    let name = remotes[idx].0.clone();
+                    self.settings_panel = None;
+                    self.dialog = Some(Dialog {
+                        text: format!("从 WebDAV 恢复 {}？", truncate(&name, 14)),
+                        detail: "将下载备份并覆盖当前书架、书源、规则与配置".to_string(),
+                        action: DialogAction::RestoreWebDav(name),
+                    });
+                    self.flash = true;
+                } else if let Some(p) = locals.get(idx - remotes.len()) {
+                    let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("backup.zip");
+                    self.settings_panel = None;
+                    self.dialog = Some(Dialog {
+                        text: format!("从备份恢复 {}？", truncate(name, 16)),
+                        detail: "将覆盖当前书架、书源、规则与配置（忽略项生效）".to_string(),
+                        action: DialogAction::RestoreBackup(p.display().to_string()),
+                    });
+                    self.flash = true;
+                }
+            }
+            return;
+        }
+        if panel == 4 {
+            let row = ((y - rows_y) / 96) as usize;
+            if row < 5 {
+                let cur = match row {
+                    0 => self.config.webdav_url.clone(),
+                    1 => self.config.webdav_account.clone(),
+                    2 => self.config.webdav_password.clone(),
+                    3 => self.config.webdav_dir.clone(),
+                    _ => self.config.webdav_device_name.clone(),
+                };
+                self.webdav_field = row as u8;
+                self.webdav_ime.clear();
+                self.webdav_ime.ascii = true;
+                self.webdav_ime.text = cur;
+                self.open_keyboard(KeyboardTarget::WebDav);
+            } else if row == 5 {
+                self.webdav_test();
+            }
+            return;
+        }
+        let row = ((y - rows_y) / 96) as usize;
+        if panel == 1 {
+            match row {
+                0 => {
+                    self.settings_panel = None;
+                    self.settings_do_backup();
+                }
+                1 => {
+                    self.backup_page = 0;
+                    self.webdav_backups.clear();
+                    if self.config.webdav_backup_enabled && self.webdav_configured() {
+                        match self.webdav_list_backups() {
+                            Ok(list) => { self.webdav_backups = list; }
+                            Err(e) => { self.message = format!("WebDAV 列表失败：{}", truncate(&e, 22)); }
+                        }
+                    }
+                    self.settings_panel = Some(3);
+                    self.flash = true;
+                }
+                2 => {
+                    self.config.backup_only_latest = !self.config.backup_only_latest;
+                    self.store.save_config(&self.config);
+                    self.message = if self.config.backup_only_latest { "只保留最新备份：开".to_string() } else { "只保留最新备份：关".to_string() };
+                    self.flash = true;
+                }
+                3 => {
+                    self.config.webdav_backup_enabled = !self.config.webdav_backup_enabled;
+                    self.store.save_config(&self.config);
+                    self.message = if self.config.webdav_backup_enabled { "备份到 WebDAV：开".to_string() } else { "备份到 WebDAV：关".to_string() };
+                    self.flash = true;
+                }
+                4 => {
+                    self.settings_panel = Some(4);
+                    self.flash = true;
+                }
+                5 => {
+                    self.config.restore_ignore_read = !self.config.restore_ignore_read;
+                    self.store.save_config(&self.config);
+                    self.message = if self.config.restore_ignore_read { "恢复时忽略阅读配置：开".to_string() } else { "恢复时忽略阅读配置：关".to_string() };
+                    self.flash = true;
+                }
+                6 => {
+                    self.config.restore_ignore_shelf = !self.config.restore_ignore_shelf;
+                    self.store.save_config(&self.config);
+                    self.message = if self.config.restore_ignore_shelf { "恢复时忽略书架布局：开".to_string() } else { "恢复时忽略书架布局：关".to_string() };
+                    self.flash = true;
+                }
+                7 => {
+                    self.config.restore_ignore_display = !self.config.restore_ignore_display;
+                    self.store.save_config(&self.config);
+                    self.message = if self.config.restore_ignore_display { "恢复时忽略显示设置：开".to_string() } else { "恢复时忽略显示设置：关".to_string() };
+                    self.flash = true;
+                }
+                _ => {}
+            }
+        }
+    }
+}

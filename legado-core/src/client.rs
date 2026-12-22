@@ -1,0 +1,409 @@
+use crate::crawler::fetcher::{fetch_with_client, FetchResponse};
+use crate::crawler::http_client::{HttpClient, ProxyMode};
+use crate::crawler::source_session::SourceHttpContext;
+use crate::crawler::url_analyzer::{absolute_url, analyze_url};
+use crate::model::book::Book;
+use crate::model::book_chapter::BookChapter;
+use crate::model::book_source::{BookSource, ExploreKind};
+use crate::model::search::SearchBook;
+use crate::parser::js::{self, JsBookContext};
+use crate::parser::rule_engine::RuleEngine;
+use serde_json::json;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::time::Duration;
+
+/// 阻塞式 Legado 书源客户端：在原生单线程 UI 里直接调用。
+/// Runtime 用 Arc 共享并支持 Clone，供 search_all 多线程并发复用同一套 HTTP 客户端与运行时。
+#[derive(Clone)]
+pub struct LegadoClient {
+    http: HttpClient,
+    parser: RuleEngine,
+    rt: std::sync::Arc<tokio::runtime::Runtime>,
+    user_ns: String,
+}
+
+impl LegadoClient {
+    pub fn new(root_dir: &Path) -> anyhow::Result<Self> {
+        let data_dir = root_dir.join("data");
+        let state_dir = root_dir.join("cache").join("source-state");
+        let _ = std::fs::create_dir_all(&state_dir);
+        js::set_js_storage_dir(&state_dir);
+        let http = HttpClient::new(20, None)?;
+        // 读取主程序写入的网络设置（代理 / User-Agent），让首次启动的 worker 与后台预取/封面线程也使用同一配置。
+        if let Ok(text) = std::fs::read_to_string(data_dir.join("network.json")) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                let mode_s = v.get("proxy_mode").and_then(|x| x.as_str()).unwrap_or("system");
+                let mode = match mode_s {
+                    "manual" => ProxyMode::Manual,
+                    "direct" => ProxyMode::Direct,
+                    _ => ProxyMode::System,
+                };
+                let proxy = v.get("proxy").and_then(|x| x.as_str()).unwrap_or("");
+                let ua = v.get("user_agent").and_then(|x| x.as_str()).map(|s| s.to_string());
+                if http.configure_network(mode, if proxy.trim().is_empty() { None } else { Some(proxy) }, ua.clone()).is_err() {
+                    let _ = http.configure_network(ProxyMode::System, None, ua);
+                }
+            }
+        }
+        http.set_source_storage_dir(state_dir);
+        js::set_js_http_client(http.clone());
+        let rt = std::sync::Arc::new(
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()?,
+        );
+        Ok(Self { http, parser: RuleEngine::new()?, rt, user_ns: "local".to_string() })
+    }
+
+    /// 应用网络设置（代理模式/地址、默认 User-Agent）。
+    pub fn configure_network(&self, proxy_mode: &str, proxy: &str, user_agent: Option<String>) -> anyhow::Result<serde_json::Value> {
+        let mode = match proxy_mode {
+            "manual" => ProxyMode::Manual,
+            "direct" => ProxyMode::Direct,
+            _ => ProxyMode::System,
+        };
+        let proxy_opt = if proxy.trim().is_empty() { None } else { Some(proxy) };
+        let status = self.http.configure_network(mode, proxy_opt, user_agent)?;
+        Ok(json!({
+            "proxy_active": status.active,
+            "proxy_address": status.address,
+            "user_agent": crate::crawler::http_client::current_user_agent(),
+        }))
+    }
+
+    fn source_ctx(&self, source: &BookSource) -> anyhow::Result<SourceHttpContext> {
+        self.http.source_context(&self.user_ns, &source.book_source_url, None)
+    }
+
+    fn fetch_rule(&self, source: &BookSource, rule: &str, key: &str, page: i32, base: &str) -> anyhow::Result<FetchResponse> {
+        let ctx = self.source_ctx(source)?;
+        let request_ctx = ctx.clone();
+        let spec = js::with_http_context(ctx, || {
+            js::with_source(source, || {
+                js::with_search_context(key, page, || analyze_url(rule, key, page, base, source))
+            })
+        })?;
+        // 正常书源请求也必须走源级客户端：与 JS fetch/XHR 共用同一个 cookie jar，
+        // 否则脚本里 `document.cookie`/fetch 建立的会话在下一次规则请求时丢失。
+        let custom_proxy = spec
+            .proxy
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .filter(|value| Some(*value) != request_ctx.proxy.as_deref());
+        let client = if let Some(proxy) = custom_proxy {
+            if spec.follow_redirects {
+                crate::crawler::http_client::build_source_client(
+                    request_ctx.timeout_secs,
+                    Some(proxy),
+                    request_ctx.session.cookies.clone(),
+                )?
+            } else {
+                crate::crawler::http_client::build_source_client_no_redirect(
+                    request_ctx.timeout_secs,
+                    Some(proxy),
+                    request_ctx.session.cookies.clone(),
+                )?
+            }
+        } else if spec.follow_redirects {
+            request_ctx.client.clone()
+        } else {
+            request_ctx.client_no_redirect.clone()
+        };
+        self.rt.block_on(fetch_with_client(&client, spec))
+    }
+
+    fn drain_logs(&self) -> Vec<String> {
+        let logs = js::take_js_logs();
+        for line in &logs { eprintln!("[js] {}", line); }
+        logs
+    }
+
+    pub fn search(&self, source: &BookSource, key: &str, page: i32) -> anyhow::Result<Vec<SearchBook>> {
+        let rule = source.search_url.clone().ok_or_else(|| anyhow::anyhow!("书源缺少 searchUrl"))?;
+        let res = self.fetch_rule(source, &rule, key, page, &source.book_source_url)?;
+        if res.body.trim().is_empty() {
+            anyhow::bail!("搜索响应为空（HTTP {}）", res.status);
+        }
+        let ctx = self.source_ctx(source)?;
+        let books = js::with_http_context(ctx, || {
+            js::with_source(source, || {
+                js::with_search_context(key, page, || self.parser.search_books(source, &res.body, &res.url))
+            })
+        });
+        self.drain_logs();
+        Ok(books)
+    }
+
+    pub fn explore(&self, source: &BookSource, url_rule: &str, page: i32) -> anyhow::Result<Vec<SearchBook>> {
+        let res = self.fetch_rule(source, url_rule, "", page, &source.book_source_url)?;
+        if res.body.trim().is_empty() {
+            anyhow::bail!("发现页响应为空（HTTP {}）", res.status);
+        }
+        let ctx = self.source_ctx(source)?;
+        let books = js::with_http_context(ctx, || {
+            js::with_source(source, || {
+                js::with_search_context("", page, || self.parser.explore_books(source, &res.body, &res.url))
+            })
+        });
+        self.drain_logs();
+        Ok(books)
+    }
+
+    pub fn book_info(&self, source: &BookSource, book_url: &str) -> anyhow::Result<Book> {
+        let res = self.fetch_rule(source, book_url, "", 1, &source.book_source_url)?;
+        if res.body.trim().is_empty() {
+            anyhow::bail!("详情页响应为空（HTTP {}）", res.status);
+        }
+        let http_ctx = self.source_ctx(source)?;
+        let book_ctx = JsBookContext {
+            book: json!({ "bookUrl": book_url, "tocUrl": book_url }),
+            chapter: json!({}),
+        };
+        let mut book = js::with_http_context(http_ctx, || {
+            js::with_book_context(Some(book_ctx), || {
+                js::with_source(source, || {
+                    js::with_book_url(Some(book_url), || self.parser.book_info(source, &res.body, &res.url, book_url))
+                })
+            })
+        });
+        self.drain_logs();
+        if book.book_url.trim().is_empty() { book.book_url = book_url.to_string(); }
+        if book.origin.trim().is_empty() { book.origin = source.book_source_url.clone(); }
+        if book.origin_name.is_none() { book.origin_name = Some(source.book_source_name.clone()); }
+        if book.toc_url.as_deref().unwrap_or("").trim().is_empty() { book.toc_url = Some(book_url.to_string()); }
+        Ok(book)
+    }
+
+    pub fn chapter_list(&self, source: &BookSource, toc_url: &str, book_url: &str) -> anyhow::Result<Vec<BookChapter>> {
+        let mut all: Vec<BookChapter> = Vec::new();
+        let mut seen_urls: HashSet<String> = HashSet::new();
+        let mut queue: Vec<String> = vec![toc_url.to_string()];
+        let mut visited_pages: HashSet<String> = HashSet::new();
+        for _ in 0..20 {
+            let current = match queue.pop() { Some(u) if !u.trim().is_empty() => u, _ => break };
+            if !visited_pages.insert(current.clone()) { continue; }
+            let res = self.fetch_rule(source, &current, "", 1, &source.book_source_url)?;
+            if res.body.trim().is_empty() { break; }
+            let http_ctx = self.source_ctx(source)?;
+            let book_ctx = JsBookContext {
+                book: json!({ "bookUrl": book_url, "tocUrl": toc_url }),
+                chapter: json!({}),
+            };
+            let (chapters, next_urls) = js::with_http_context(http_ctx, || {
+                js::with_book_context(Some(book_ctx), || {
+                    js::with_source(source, || {
+                        js::with_book_url(Some(book_url), || self.parser.chapter_list(source, &res.body, &res.url, Some(book_url)))
+                    })
+                })
+            });
+            self.drain_logs();
+            for ch in chapters {
+                let key = if ch.url.trim().is_empty() { format!("{}#{}", current, ch.index) } else { ch.url.clone() };
+                if seen_urls.insert(key) {
+                    let mut c = ch;
+                    c.index = all.len() as i32;
+                    all.push(c);
+                }
+            }
+            for n in next_urls {
+                let abs = absolute_url(&res.url, &n);
+                if !abs.trim().is_empty() && !visited_pages.contains(&abs) {
+                    queue.push(abs);
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    pub fn content(&self, source: &BookSource, chapter_url: &str, book_url: &str, book_name: &str, chapter_title: &str, chapter_index: i32) -> anyhow::Result<String> {
+        let mut all = String::new();
+        let mut current = chapter_url.to_string();
+        let mut visited: HashSet<String> = HashSet::new();
+        for _ in 0..10 {
+            if !visited.insert(current.clone()) { break; }
+            let res = self.fetch_rule(source, &current, "", 1, &source.book_source_url)?;
+            if res.body.trim().is_empty() {
+                anyhow::bail!("正文响应为空（HTTP {}）", res.status);
+            }
+            let http_ctx = self.source_ctx(source)?;
+            let book_ctx = JsBookContext {
+                book: json!({ "bookUrl": book_url, "name": book_name }),
+                chapter: json!({ "url": current, "title": chapter_title, "index": chapter_index }),
+            };
+            let base = current.clone();
+            let part = js::with_http_context(http_ctx, || {
+                js::with_book_context(Some(book_ctx), || {
+                    js::with_source(source, || {
+                        js::with_book_url(Some(book_url), || self.parser.content(source, &res.body, &base, Some(book_url)))
+                    })
+                })
+            });
+            self.drain_logs();
+            if !part.is_empty() {
+                if !all.is_empty() { all.push_str("\n"); }
+                all.push_str(&part);
+            }
+            match self.parser.next_content_url(source, &res.body, &res.url) {
+                Some(next) if !next.trim().is_empty() => {
+                    let abs = absolute_url(&res.url, next.trim());
+                    if abs.trim().is_empty() || visited.contains(&abs) { break; }
+                    current = abs;
+                }
+                _ => break,
+            }
+        }
+        if all.trim().is_empty() {
+            anyhow::bail!("正文解析为空");
+        }
+        Ok(all)
+    }
+    /// 通用 HTTP GET 原始字节（Web 端封面/正文图片与书源 JSON 导入用）。
+    pub fn fetch_bytes(&self, url: &str, referer: Option<&str>, timeout_secs: u64) -> anyhow::Result<Vec<u8>> {
+        let client = self.http.client();
+        let mut req = client.get(url).timeout(Duration::from_secs(timeout_secs.clamp(1, 60)));
+        if let Some(r) = referer.filter(|s| !s.trim().is_empty()) {
+            req = req.header("Referer", r);
+        }
+        let bytes = self.rt.block_on(async move {
+            let resp = req.send().await?;
+            if !resp.status().is_success() {
+                anyhow::bail!("HTTP {}", resp.status());
+            }
+            let b = resp.bytes().await?;
+            if b.len() > 16 * 1024 * 1024 {
+                anyhow::bail!("响应过大（{} 字节）", b.len());
+            }
+            Ok::<Vec<u8>, anyhow::Error>(b.to_vec())
+        })?;
+        Ok(bytes)
+    }
+
+    pub fn fetch_text(&self, url: &str, referer: Option<&str>, timeout_secs: u64) -> anyhow::Result<String> {
+        let bytes = self.fetch_bytes(url, referer, timeout_secs)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// WebDAV 请求（备份/恢复，对齐 legado-eink AppWebDav）：method 为 PROPFIND/MKCOL/PUT/GET/DELETE，
+    /// 返回 (状态码, 响应体)。
+    pub fn webdav_request(&self, method: &str, url: &str, account: &str, password: &str, body: Option<Vec<u8>>, depth: &str, timeout_secs: u64) -> anyhow::Result<(u16, Vec<u8>)> {
+        use base64::Engine as _;
+        let client = self.http.client();
+        let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| anyhow::anyhow!("bad method: {}", e))?;
+        let mut req = client.request(m, url).timeout(Duration::from_secs(timeout_secs.clamp(1, 120)));
+        if !account.is_empty() || !password.is_empty() {
+            let token = base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", account, password));
+            req = req.header("Authorization", format!("Basic {}", token));
+        }
+        if !depth.is_empty() { req = req.header("Depth", depth); }
+        if let Some(b) = body { req = req.body(b); }
+        let (status, bytes) = self.rt.block_on(async move {
+            let resp = req.send().await?;
+            let st = resp.status().as_u16();
+            let b = resp.bytes().await?;
+            Ok::<(u16, Vec<u8>), anyhow::Error>((st, b.to_vec()))
+        })?;
+        Ok((status, bytes))
+    }
+
+    pub fn explore_kinds(&self, source: &BookSource) -> anyhow::Result<Vec<ExploreKind>> {
+        let ctx = self.source_ctx(source)?;
+        let info_map = HashMap::new();
+        let kinds = js::with_http_context(ctx, || {
+            js::with_source(source, || parse_explore_kinds(source, &info_map))
+        })?;
+        self.drain_logs();
+        Ok(kinds)
+    }
+
+}
+
+fn resolve_explore_view_names(source: &BookSource, kinds: &mut [ExploreKind], info_map: &HashMap<String, String>) {
+    for kind in kinds.iter_mut() {
+        if kind.kind_type() == crate::model::book_source::ExploreKindType::Url { continue; }
+        let Some(raw) = kind.view_name.as_deref().filter(|v| !v.trim().is_empty()) else { continue; };
+        kind.view_name = crate::parser::js::eval_explore_view_name(raw, &source.book_source_url, info_map);
+    }
+}
+
+fn looks_like_js_array_literal(text: &str) -> bool {
+    let trimmed = text.trim();
+    if !(trimmed.starts_with('[') && trimmed.ends_with(']')) { return false; }
+    let head = &trimmed[1..trimmed.len().min(64)];
+    let Some(open) = head.find('{') else { return false; };
+    let after = head[open + 1..].trim_start();
+    let Some(quote) = after.chars().next() else { return false; };
+    if quote != '\'' && quote != '"' { return false; }
+    after[quote.len_utf8()..].contains(quote)
+}
+
+fn normalize_relaxed_explore_json(text: &str) -> String {
+    let mut normalized = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut quote = '\0';
+    let mut escaped = false;
+    for ch in text.chars() {
+        if in_string {
+            if escaped { escaped = false; normalized.push(ch); continue; }
+            match ch {
+                '\\' => { escaped = true; normalized.push(ch); }
+                '\n' => normalized.push_str("\\n"),
+                '\r' => normalized.push_str("\\r"),
+                '\t' => normalized.push_str("\\t"),
+                c if (c as u32) < 0x20 => normalized.push_str(&format!("\\u{:04x}", c as u32)),
+                _ => { if ch == quote { in_string = false; } normalized.push(ch); }
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => { in_string = true; quote = ch; normalized.push(ch); }
+            '<' => normalized.push('{'),
+            '>' => normalized.push('}'),
+            _ => normalized.push(ch),
+        }
+    }
+    normalized
+}
+
+fn parse_explore_kinds(source: &BookSource, info_map: &HashMap<String, String>) -> anyhow::Result<Vec<ExploreKind>> {
+    let Some(raw) = source.explore_url.as_deref().map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let text = if let Some(script) = raw.strip_prefix("@js:") {
+        crate::parser::js::eval_explore_kinds(script, &source.book_source_url, info_map)?
+    } else if let Some(script) = raw.strip_prefix("<js>").and_then(|v| v.strip_suffix("</js>")) {
+        crate::parser::js::eval_explore_kinds(script, &source.book_source_url, info_map)?
+    } else {
+        raw.to_string()
+    };
+    for json_text in [&text, &normalize_relaxed_explore_json(&text)] {
+        if let Ok(kinds) = serde_json::from_str::<Vec<ExploreKind>>(json_text) {
+            let mut kinds: Vec<ExploreKind> = kinds.into_iter().filter(|k| !k.title.trim().is_empty()).collect();
+            resolve_explore_view_names(source, &mut kinds, info_map);
+            return Ok(kinds);
+        }
+    }
+    if looks_like_js_array_literal(&text) {
+        if let Ok(escaped) = crate::parser::js::eval_explore_kinds(&text, &source.book_source_url, info_map) {
+            if let Ok(kinds) = serde_json::from_str::<Vec<ExploreKind>>(escaped.trim()) {
+                let mut kinds: Vec<ExploreKind> = kinds.into_iter().filter(|k| !k.title.trim().is_empty()).collect();
+                if !kinds.is_empty() {
+                    resolve_explore_view_names(source, &mut kinds, info_map);
+                    return Ok(kinds);
+                }
+            }
+        }
+    }
+    let splitter = regex::Regex::new(r"&{2,}|\r?\n|<br\s*/?>").unwrap();
+    Ok(splitter.split(&text).filter_map(|item| {
+        let item = item.trim();
+        if item.is_empty() { return None; }
+        let mut parts = item.splitn(2, "::");
+        let title = parts.next().unwrap_or_default().trim();
+        if title.is_empty() { return None; }
+        let url = parts.next().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+        Some(ExploreKind { title: title.to_string(), url, ..ExploreKind::default() })
+    }).collect())
+}

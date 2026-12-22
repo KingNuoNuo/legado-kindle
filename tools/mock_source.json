@@ -1,0 +1,16 @@
+[
+  {
+    "bookSourceName": "Mock测试源",
+    "bookSourceUrl": "http://10.0.0.124:18080",
+    "bookSourceType": 0,
+    "enabled": true,
+    "enabledExplore": true,
+    "exploreUrl": "[{\"title\":\"测试分类\",\"url\":\"/list?page={{page}}\"},{\"title\":\"第二分类\",\"url\":\"/list?page={{page}}&cat=2\"}]",
+    "searchUrl": "/search?q={{key}}&page={{page}}",
+    "ruleExplore": {"bookList":"$.items","name":"$.name","author":"$.author","bookUrl":"$.url","intro":"$.intro","lastChapter":"$.last"},
+    "ruleSearch": {"bookList":"$.items","name":"$.name","author":"$.author","bookUrl":"$.url","intro":"$.intro","lastChapter":"$.last"},
+    "ruleBookInfo": {"name":"$.name","author":"$.author","intro":"$.intro","tocUrl":"$.tocUrl"},
+    "ruleToc": {"chapterList":"$.chapters","chapterName":"$.title","chapterUrl":"$.url","nextTocUrl":"$.next"},
+    "ruleContent": {"content":"$.content"}
+  }
+]

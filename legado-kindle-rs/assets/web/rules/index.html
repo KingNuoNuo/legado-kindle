@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no"/>
+    <title>规则管理</title>
+    <link rel="stylesheet" href="../shared.css"/>
+    <link rel="stylesheet" href="../eink.css?v=20261208i"/>
+    <style>
+        .item { display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border-bottom:1px solid var(--line); background:#fff; }
+        .item:last-child { border-bottom:0; }
+        .item .body { flex:1; min-width:0; }
+        .item .nm { font-weight:700; font-size:13px; word-break:break-all; }
+        .item .pt { font-size:12px; color:var(--ink2); word-break:break-all; margin-top:2px; }
+        .item .meta { font-size:11px; color:var(--ink3); margin-top:2px; }
+        .item .ops { display:flex; gap:6px; flex-shrink:0; }
+        .item.off .nm, .item.off .pt { opacity:.5; }
+        .fld { margin-bottom:10px; }
+        .fld label { display:block; font-size:12px; color:var(--ink2); margin-bottom:4px; }
+        .chkrow { display:flex; gap:16px; flex-wrap:wrap; margin:8px 0; }
+        .mask { position:fixed; inset:0; background:rgba(20,26,40,.45); display:none; align-items:flex-start; justify-content:center; padding:24px 12px; overflow:auto; z-index:50; }
+        .mask.on { display:flex; }
+        .dlg { background:#fff; border-radius:14px; padding:18px; width:100%; max-width:640px; box-shadow:var(--shadow); }
+        .dlg h2 { margin:0 0 12px; font-size:16px; }
+        .dlg textarea { min-height:70px; }
+        .dlg .acts { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; flex-wrap:wrap; }
+        .out { font-size:12px; color:var(--ink2); white-space:pre-wrap; word-break:break-all; margin-top:8px; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="topbar">
+        <a class="back ico" href="../index.html" data-ico="back"></a>
+        <h1>规则管理</h1>
+        <span id="einkToggle" role="button" tabindex="0" class="einkBtn" onclick="Eink.toggle()"></span>
+    </div>
+
+    <div class="tabs" id="tabs">
+        <div class="tab on" data-type="replace">替换净化</div>
+        <div class="tab" data-type="highlight">高亮规则</div>
+    </div>
+
+    <div class="card">
+        <h2><span class="dot"></span>规则列表 <span class="tiny" id="count"></span></h2>
+        <div class="btn-row" style="margin-bottom:12px;">
+            <button class="btn primary" id="btnNew"><span class="ico" data-ico="plus"></span>新增规则</button>
+            <a class="btn" id="btnExport" href="../rules/download?type=replace"><span class="ico" data-ico="download"></span>下载当前规则</a>
+            <button class="btn" id="btnRefresh"><span class="ico" data-ico="refresh"></span>刷新</button>
+        </div>
+        <div class="list" id="ruleList"><div class="empty">读取中…</div></div>
+        <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="card">
+        <h2><span class="dot"></span>导入规则</h2>
+        <div class="fld">
+            <label>选择 JSON 文件（Legado 导出的规则文件）</label>
+            <div class="btn-row">
+                <label class="btn" style="cursor:pointer;">选择文件<input type="file" id="file" accept=".json,application/json" style="display:none;"/></label>
+                <span class="tiny" id="fileName" style="align-self:center;"></span>
+            </div>
+        </div>
+        <div class="fld">
+            <label>或直接粘贴规则 JSON</label>
+            <textarea id="importText" placeholder='[{"name":"规则名","pattern":"...","replacement":""}]'></textarea>
+        </div>
+        <div class="btn-row">
+            <button class="btn primary" id="btnImport">导入</button>
+        </div>
+        <div class="msg" id="importMsg"></div>
+    </div>
+</div>
+
+<div class="mask" id="mask">
+    <div class="dlg">
+        <h2 id="dlgTitle">编辑规则</h2>
+        <div class="fld"><label>名称</label><input type="text" id="fName"/></div>
+        <div class="fld"><label>分组</label><input type="text" id="fGroup"/></div>
+        <div class="fld"><label>匹配内容（正则或文本）</label><textarea id="fPattern"></textarea></div>
+        <div class="fld" id="rowReplacement"><label>替换为</label><textarea id="fReplacement"></textarea></div>
+        <div class="fld" id="rowStyle"><label>高亮样式（JSON，如 {"bold":true,"underline":{"kind":"SOLID","width":1,"distance":4}}）</label><textarea id="fStyle"></textarea></div>
+        <div class="chkrow">
+            <label class="chk"><input type="checkbox" id="fRegex"/>正则</label>
+            <label class="chk"><input type="checkbox" id="fEnabled"/>启用</label>
+            <label class="chk" id="chkTitle"><input type="checkbox" id="fApplyTitle"/>应用到标题</label>
+            <label class="chk" id="chkBody"><input type="checkbox" id="fApplyBody"/>应用到正文</label>
+            <label class="chk">顺序 <input type="text" id="fOrder" style="width:64px;padding:4px 6px;"/></label>
+        </div>
+        <div class="fld"><label>测试文本（可选）</label><textarea id="fSample"></textarea></div>
+        <div class="btn-row">
+            <button class="btn" id="btnTest">测试</button>
+        </div>
+        <div class="out" id="testOut"></div>
+        <div class="acts">
+            <button class="btn" id="btnCancel">取消</button>
+            <button class="btn primary" id="btnSave">保存</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    var $ = function (id) { return document.getElementById(id); };
+    var tab = 'replace';
+    var replaceRules = [];
+    var highlightRules = [];
+    var editing = null;   // 编辑中的原始规则对象
+    var editIndex = -1;
+
+    function get(url, cb) {
+        var x = new XMLHttpRequest();
+        x.open('GET', url);
+        x.onreadystatechange = function () {
+            if (x.readyState !== 4) return;
+            var res = null;
+            try { res = JSON.parse(x.responseText); } catch (e) {}
+            cb(res, x);
+        };
+        x.send();
+    }
+    function postJson(url, obj, cb) {
+        var x = new XMLHttpRequest();
+        x.open('POST', url);
+        x.setRequestHeader('Content-Type', 'application/json');
+        x.onreadystatechange = function () {
+            if (x.readyState !== 4) return;
+            var res = null;
+            try { res = JSON.parse(x.responseText); } catch (e) {}
+            cb(res, x);
+        };
+        x.send(JSON.stringify(obj));
+    }
+    function setMsg(id, t, cls) { var el = $(id); el.textContent = t || ''; el.className = 'msg' + (cls ? ' ' + cls : ''); }
+    function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+    function load() {
+        if (tab === 'replace') {
+            get('../getReplaceRules', function (res) {
+                var arr = [];
+                if (res && res.isSuccess) {
+                    try { arr = typeof res.data === 'string' ? JSON.parse(res.data) : (res.data || []); } catch (e) { arr = []; }
+                }
+                replaceRules = arr || [];
+                render();
+            });
+        } else {
+            get('../getHighlightRules', function (res) {
+                var arr = [];
+                if (res && res.isSuccess) {
+                    try { arr = typeof res.data === 'string' ? JSON.parse(res.data) : (res.data || []); } catch (e) { arr = []; }
+                }
+                highlightRules = arr || [];
+                render();
+            });
+        }
+    }
+
+    function render() {
+        var list = $('ruleList');
+        var arr = tab === 'replace' ? replaceRules : highlightRules;
+        $('count').textContent = '共 ' + arr.length + ' 条';
+        $('btnExport').href = '../rules/download?type=' + tab;
+        if (!arr.length) {
+            list.innerHTML = '<div class="empty">暂无规则，点「新增规则」或下方导入</div>';
+            return;
+        }
+        list.innerHTML = '';
+        arr.forEach(function (r, i) {
+            var row = document.createElement('div');
+            row.className = 'item' + (r.isEnabled ? '' : ' off');
+            var cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = r.isEnabled !== false;
+            cb.title = '启用/停用';
+            cb.onchange = function () { toggleEnabled(i, cb.checked); };
+            row.appendChild(cb);
+            var body = document.createElement('div');
+            body.className = 'body';
+            var nm = (r.name || '(未命名)');
+            var pt = r.pattern || '';
+            var meta = tab === 'replace'
+                ? ('替换为：' + (r.replacement || '') + ' · ' + (r.isRegex ? '正则' : '文本'))
+                : ('样式：' + (r.style || '{}') + ' · ' + (r.applyToTitle ? '标题' : '') + (r.applyToBody ? '正文' : ''));
+            body.innerHTML = '<div class="nm">' + esc(nm) + '</div><div class="pt">' + esc(pt) + '</div><div class="meta">' + esc(meta) + '</div>';
+            row.appendChild(body);
+            var ops = document.createElement('div');
+            ops.className = 'ops';
+            var be = document.createElement('button');
+            be.className = 'btn sm';
+            be.innerHTML = '<span class="ico" data-ico="edit"></span>编辑';
+            be.onclick = function () { openEditor(i); };
+            var bd = document.createElement('button');
+            bd.className = 'btn sm danger';
+            bd.innerHTML = '<span class="ico" data-ico="del"></span>删除';
+            bd.onclick = function () { del(i); };
+            ops.appendChild(be); ops.appendChild(bd);
+            row.appendChild(ops);
+            list.appendChild(row);
+        });
+        if (window.Eink && window.Eink.paintIcons) window.Eink.paintIcons();
+    }
+
+    function toggleEnabled(i, on) {
+        var arr = tab === 'replace' ? replaceRules : highlightRules;
+        var r = JSON.parse(JSON.stringify(arr[i]));
+        r.isEnabled = !!on;
+        if (tab === 'replace') {
+            postJson('../saveReplaceRule', r, function (res) {
+                setMsg('msg', res && res.isSuccess ? '已更新' : ('保存失败：' + ((res && res.errorMsg) || '')), res && res.isSuccess ? 'ok' : 'err');
+                load();
+            });
+        } else {
+            postJson('../saveHighlightRule', r, function (res) {
+                setMsg('msg', res && res.isSuccess ? '已更新' : ('保存失败：' + ((res && res.errorMsg) || '')), res && res.isSuccess ? 'ok' : 'err');
+                load();
+            });
+        }
+    }
+
+    function del(i) {
+        var arr = tab === 'replace' ? replaceRules : highlightRules;
+        var r = arr[i];
+        if (!confirm('删除规则「' + (r.name || r.pattern) + '」？')) return;
+        var url = tab === 'replace' ? '../deleteReplaceRule' : '../deleteHighlightRule';
+        var body = tab === 'replace' ? { name: r.name, pattern: r.pattern } : { uuid: r.uuid, name: r.name, pattern: r.pattern };
+        postJson(url, body, function (res) {
+            setMsg('msg', res && res.isSuccess ? '已删除' : ('删除失败：' + ((res && res.errorMsg) || '')), res && res.isSuccess ? 'ok' : 'err');
+            load();
+        });
+    }
+
+    function openEditor(i) {
+        editIndex = i;
+        editing = i >= 0 ? JSON.parse(JSON.stringify((tab === 'replace' ? replaceRules : highlightRules)[i])) : null;
+        var r = editing || (tab === 'replace'
+            ? { name: '', group: '', pattern: '', replacement: '', isRegex: false, isEnabled: true, order: 0 }
+            : { uuid: '', name: '', group: '', pattern: '', isRegex: true, isEnabled: true, style: '{"bold":true}', order: 0, applyToTitle: false, applyToBody: true });
+        $('dlgTitle').textContent = (i >= 0 ? '编辑' : '新增') + (tab === 'replace' ? '替换规则' : '高亮规则');
+        $('fName').value = r.name || '';
+        $('fGroup').value = r.group || '';
+        $('fPattern').value = r.pattern || '';
+        $('fRegex').checked = !!r.isRegex;
+        $('fEnabled').checked = r.isEnabled !== false;
+        $('fOrder').value = r.order || 0;
+        var isRep = tab === 'replace';
+        $('rowReplacement').style.display = isRep ? '' : 'none';
+        $('rowStyle').style.display = isRep ? 'none' : '';
+        $('chkTitle').style.display = isRep ? 'none' : '';
+        $('chkBody').style.display = isRep ? 'none' : '';
+        if (isRep) {
+            $('fReplacement').value = r.replacement || '';
+        } else {
+            $('fStyle').value = r.style || '{}';
+            $('fApplyTitle').checked = !!r.applyToTitle;
+            $('fApplyBody').checked = r.applyToBody !== false;
+        }
+        $('fSample').value = '';
+        $('testOut').textContent = '';
+        $('mask').classList.add('on');
+    }
+
+    function collect() {
+        var base = editing ? JSON.parse(JSON.stringify(editing)) : {};
+        base.name = $('fName').value.trim();
+        base.group = $('fGroup').value.trim();
+        base.pattern = $('fPattern').value;
+        base.isRegex = $('fRegex').checked;
+        base.isEnabled = $('fEnabled').checked;
+        base.order = parseInt($('fOrder').value, 10) || 0;
+        if (tab === 'replace') {
+            base.replacement = $('fReplacement').value;
+        } else {
+            base.style = $('fStyle').value.trim() || '{}';
+            base.applyToTitle = $('fApplyTitle').checked;
+            base.applyToBody = $('fApplyBody').checked;
+            if (base.timeoutMillisecond == null) base.timeoutMillisecond = 1000;
+        }
+        return base;
+    }
+
+    function save() {
+        var rule = collect();
+        if (!rule.pattern.trim()) { setMsg('msg', '匹配内容不能为空', 'err'); return; }
+        var url = tab === 'replace' ? '../saveReplaceRule' : '../saveHighlightRule';
+        postJson(url, rule, function (res) {
+            if (res && res.isSuccess) {
+                $('mask').classList.remove('on');
+                setMsg('msg', '已保存', 'ok');
+                load();
+            } else {
+                setMsg('msg', '保存失败：' + ((res && res.errorMsg) || ''), 'err');
+            }
+        });
+    }
+
+    function test() {
+        var rule = collect();
+        var text = $('fSample').value;
+        if (!text) { $('testOut').textContent = '请填写测试文本'; return; }
+        if (tab === 'replace') {
+            postJson('../testReplaceRule', { rule: rule, text: text }, function (res) {
+                $('testOut').textContent = res && res.isSuccess ? ('结果：\n' + res.data) : ('测试失败：' + ((res && res.errorMsg) || ''));
+            });
+        } else {
+            postJson('../testHighlightRule', { rule: rule, text: text }, function (res) {
+                if (res && res.isSuccess) {
+                    var d = res.data || {};
+                    $('testOut').textContent = '命中 ' + (d.count || 0) + ' 处' + ((d.samples && d.samples.length) ? ('：' + d.samples.join(' / ')) : '');
+                } else {
+                    $('testOut').textContent = '测试失败：' + ((res && res.errorMsg) || '');
+                }
+            });
+        }
+    }
+
+    function doImport(text) {
+        if (!text || !text.trim()) { setMsg('importMsg', '请选择文件或粘贴规则 JSON', 'err'); return; }
+        var fd = new FormData();
+        fd.append('postData', text);
+        var x = new XMLHttpRequest();
+        x.open('POST', tab === 'replace' ? '../importReplaceRules' : '../importHighlightRules');
+        x.onreadystatechange = function () {
+            if (x.readyState !== 4) return;
+            var res = null;
+            try { res = JSON.parse(x.responseText); } catch (e) {}
+            if (res && res.isSuccess) {
+                setMsg('importMsg', res.data || '导入成功', 'ok');
+                $('importText').value = '';
+                $('file').value = '';
+                $('fileName').textContent = '';
+                load();
+            } else {
+                setMsg('importMsg', '导入失败：' + ((res && res.errorMsg) || x.responseText || x.status), 'err');
+            }
+        };
+        x.send(fd);
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll('#tabs .tab'), function (t) {
+        t.onclick = function () {
+            Array.prototype.forEach.call(document.querySelectorAll('#tabs .tab'), function (x) { x.classList.remove('on'); });
+            t.classList.add('on');
+            tab = t.getAttribute('data-type');
+            setMsg('msg', ''); setMsg('importMsg', '');
+            load();
+        };
+    });
+    $('btnNew').onclick = function () { openEditor(-1); };
+    $('btnRefresh').onclick = function () { load(); };
+    $('btnCancel').onclick = function () { $('mask').classList.remove('on'); };
+    $('btnSave').onclick = save;
+    $('btnTest').onclick = test;
+    $('file').onchange = function () {
+        var f = $('file').files[0];
+        $('fileName').textContent = f ? f.name : '';
+    };
+    $('btnImport').onclick = function () {
+        var f = $('file').files[0];
+        if (f) {
+            var rd = new FileReader();
+            rd.onload = function (e) { doImport(e.target.result); };
+            rd.onerror = function () { setMsg('importMsg', '读取文件失败', 'err'); };
+            rd.readAsText(f);
+        } else {
+            doImport($('importText').value);
+        }
+    };
+    $('mask').onclick = function (e) { if (e.target === $('mask')) $('mask').classList.remove('on'); };
+
+    load();
+})();
+</script>
+<script src="../eink.js?v=20261208i"></script>
+</body>
+</html>

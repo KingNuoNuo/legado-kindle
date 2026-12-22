@@ -1,0 +1,10 @@
+wait 1500
+dump /mnt/us/y028/shelf23.pgm
+tap 1150 62
+wait 900
+dump /mnt/us/y028/menu23.pgm
+tap 300 900
+wait 900
+tap 220 62
+wait 900
+dump /mnt/us/y028/lib23.pgm

@@ -1,0 +1,1961 @@
+use super::*;
+
+const SR_SIDE_W: i32 = 320;
+const SR_MAIN_X: i32 = 344;
+const SR_MAIN_W: i32 = 872;
+const SR_ROW_Y0: i32 = 308;
+const SR_ROW_H: i32 = 164;
+const SR_ROW_STEP: i32 = 178;
+const SR_ROWS: usize = 7;
+const SR_BOTTOM_Y: i32 = 1592;
+const SR_BTN_H: i32 = 80;
+const SR_SORT_NAMES: [&str; 7] = ["手动", "智能", "名称", "网址", "更新时间", "响应时间", "启用状态"];
+const SR_BATCH_ACTIONS: [&str; 16] = ["全选", "反选", "区间选择", "启用选中", "停用选中", "加入分组", "移出分组", "开启发现", "关闭发现", "置顶选中", "置底选中", "导出选中", "分享选中", "校验选中", "删除选中", "关闭"];
+const SR_TABS: [&str; 7] = ["源", "搜索", "发现", "详情", "目录", "正文", "评论"];
+const SR_EDIT_PER_PAGE: usize = 8;
+const SR_IMPORT_PER_PAGE: usize = 7;
+const SR_GROUP_PER_PAGE: usize = 10;
+
+fn sv(v: &serde_json::Value, k: &str) -> String {
+    v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
+}
+fn sb(v: &serde_json::Value, k: &str, def: bool) -> bool {
+    v.get(k).and_then(|x| x.as_bool()).unwrap_or(def)
+}
+fn si(v: &serde_json::Value, k: &str, def: i64) -> i64 {
+    v.get(k).and_then(|x| x.as_i64())
+        .or_else(|| v.get(k).and_then(|x| x.as_str()).and_then(|s| s.trim().parse::<i64>().ok()))
+        .unwrap_or(def)
+}
+fn set_str(v: &mut serde_json::Value, k: &str, s: &str) {
+    if let Some(o) = v.as_object_mut() { o.insert(k.to_string(), serde_json::Value::String(s.to_string())); }
+}
+fn set_bool(v: &mut serde_json::Value, k: &str, b: bool) {
+    if let Some(o) = v.as_object_mut() { o.insert(k.to_string(), serde_json::Value::Bool(b)); }
+}
+fn url_of(v: &serde_json::Value) -> String { sv(v, "bookSourceUrl") }
+fn name_of(v: &serde_json::Value) -> String {
+    let n = sv(v, "bookSourceName");
+    if n.trim().is_empty() { "未命名书源".to_string() } else { n }
+}
+fn groups_of(v: &serde_json::Value) -> Vec<String> {
+    sv(v, "bookSourceGroup").split(|c| matches!(c, ',' | '，' | ';' | '；'))
+        .map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
+}
+fn has_group(v: &serde_json::Value, g: &str) -> bool { groups_of(v).iter().any(|x| x == g) }
+fn set_groups(v: &mut serde_json::Value, groups: &[String]) {
+    let mut uniq: Vec<String> = Vec::new();
+    for g in groups { let g = g.trim(); if !g.is_empty() && !uniq.iter().any(|x| x == g) { uniq.push(g.to_string()); } }
+    set_str(v, "bookSourceGroup", &uniq.join(", "));
+}
+fn add_groups(v: &mut serde_json::Value, add: &[String]) {
+    let mut g = groups_of(v);
+    for x in add { if !g.iter().any(|y| y == x) { g.push(x.clone()); } }
+    set_groups(v, &g);
+}
+fn remove_groups(v: &mut serde_json::Value, rem: &[String]) {
+    let mut g = groups_of(v);
+    g.retain(|x| !rem.iter().any(|r| r == x));
+    set_groups(v, &g);
+}
+fn has_login(v: &serde_json::Value) -> bool { !sv(v, "loginUrl").trim().is_empty() }
+fn has_explore(v: &serde_json::Value) -> bool { !sv(v, "exploreUrl").trim().is_empty() }
+fn normalize_source(v: &mut serde_json::Value) {
+    if !v.is_object() { *v = serde_json::Value::Object(serde_json::Map::new()); }
+    if v.get("enabled").and_then(|x| x.as_bool()).is_none() { set_bool(v, "enabled", true); }
+    if v.get("enabledExplore").and_then(|x| x.as_bool()).is_none() { set_bool(v, "enabledExplore", false); }
+    if v.get("bookSourceType").is_none() { if let Some(o) = v.as_object_mut() { o.insert("bookSourceType".to_string(), serde_json::Value::from(0)); } }
+}
+fn split_groups(s: &str) -> Vec<String> {
+    s.split(|c| matches!(c, ',' | '，' | ';' | '；')).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
+}
+fn extra_groups_path(dir: &std::path::Path) -> std::path::PathBuf { dir.join("source_groups.json") }
+pub(super) fn load_extra_groups(dir: &std::path::Path) -> Vec<String> {
+    fs::read_to_string(extra_groups_path(dir)).ok()
+        .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+        .map(|v| { let mut out = Vec::new(); for g in v { let g = g.trim().to_string(); if !g.is_empty() && !out.contains(&g) { out.push(g); } } out })
+        .unwrap_or_default()
+}
+fn header_map(v: &serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+    let raw = sv(v, "header");
+    serde_json::from_str::<serde_json::Value>(raw.trim()).ok()
+        .and_then(|x| x.as_object().cloned()).unwrap_or_default()
+}
+fn header_cookie(v: &serde_json::Value) -> String {
+    header_map(v).iter().find(|(k, _)| k.eq_ignore_ascii_case("cookie"))
+        .and_then(|(_, val)| val.as_str().map(str::to_string)).unwrap_or_default()
+}
+fn set_header_cookie(v: &mut serde_json::Value, cookie: &str) {
+    let mut map = header_map(v);
+    map.retain(|k, _| !k.eq_ignore_ascii_case("cookie"));
+    if !cookie.trim().is_empty() { map.insert("Cookie".to_string(), serde_json::Value::String(cookie.trim().to_string())); }
+    let s = if map.is_empty() { String::new() } else { serde_json::to_string(&serde_json::Value::Object(map)).unwrap_or_default() };
+    set_str(v, "header", &s);
+}
+
+fn fields_for_tab(tab: usize) -> &'static [(&'static str, &'static str)] {
+    const F0: [(&str, &str); 13] = [
+        ("书源 URL (bookSourceUrl)", "bookSourceUrl"), ("书源名称 (bookSourceName)", "bookSourceName"),
+        ("书源分组 (bookSourceGroup)", "bookSourceGroup"), ("书源注释 (bookSourceComment)", "bookSourceComment"),
+        ("登录 URL (loginUrl)", "loginUrl"), ("登录 UI (loginUi)", "loginUi"),
+        ("登录校验 JS (loginCheckJs)", "loginCheckJs"), ("封面解码 JS (coverDecodeJs)", "coverDecodeJs"),
+        ("详情 URL 正则 (bookUrlPattern)", "bookUrlPattern"), ("请求头 (header)", "header"),
+        ("变量说明 (variableComment)", "variableComment"), ("并发率 (concurrentRate)", "concurrentRate"),
+        ("JS 库 (jsLib)", "jsLib"),
+    ];
+    const F1: [(&str, &str); 11] = [
+        ("搜索 URL (searchUrl)", "searchUrl"), ("校验关键词 (checkKeyWord)", "ruleSearch.checkKeyWord"),
+        ("列表规则 (bookList)", "ruleSearch.bookList"), ("书名规则 (name)", "ruleSearch.name"),
+        ("作者规则 (author)", "ruleSearch.author"), ("分类规则 (kind)", "ruleSearch.kind"),
+        ("字数规则 (wordCount)", "ruleSearch.wordCount"), ("最新章节规则 (lastChapter)", "ruleSearch.lastChapter"),
+        ("简介规则 (intro)", "ruleSearch.intro"), ("封面规则 (coverUrl)", "ruleSearch.coverUrl"),
+        ("详情 URL 规则 (bookUrl)", "ruleSearch.bookUrl"),
+    ];
+    const F2: [(&str, &str); 10] = [
+        ("发现 URL (exploreUrl)", "exploreUrl"), ("列表规则 (bookList)", "ruleExplore.bookList"),
+        ("书名规则 (name)", "ruleExplore.name"), ("作者规则 (author)", "ruleExplore.author"),
+        ("分类规则 (kind)", "ruleExplore.kind"), ("字数规则 (wordCount)", "ruleExplore.wordCount"),
+        ("最新章节规则 (lastChapter)", "ruleExplore.lastChapter"), ("简介规则 (intro)", "ruleExplore.intro"),
+        ("封面规则 (coverUrl)", "ruleExplore.coverUrl"), ("详情 URL 规则 (bookUrl)", "ruleExplore.bookUrl"),
+    ];
+    const F3: [(&str, &str); 11] = [
+        ("初始化规则 (init)", "ruleBookInfo.init"), ("书名规则 (name)", "ruleBookInfo.name"),
+        ("作者规则 (author)", "ruleBookInfo.author"), ("分类规则 (kind)", "ruleBookInfo.kind"),
+        ("字数规则 (wordCount)", "ruleBookInfo.wordCount"), ("最新章节规则 (lastChapter)", "ruleBookInfo.lastChapter"),
+        ("简介规则 (intro)", "ruleBookInfo.intro"), ("封面规则 (coverUrl)", "ruleBookInfo.coverUrl"),
+        ("目录 URL 规则 (tocUrl)", "ruleBookInfo.tocUrl"), ("可改名 (canReName)", "ruleBookInfo.canReName"),
+        ("下载地址 (downloadUrls)", "ruleBookInfo.downloadUrls"),
+    ];
+    const F4: [(&str, &str); 10] = [
+        ("更新前 JS (preUpdateJs)", "ruleToc.preUpdateJs"), ("章节列表 (chapterList)", "ruleToc.chapterList"),
+        ("章节名 (chapterName)", "ruleToc.chapterName"), ("章节 URL (chapterUrl)", "ruleToc.chapterUrl"),
+        ("格式化 JS (formatJs)", "ruleToc.formatJs"), ("卷名规则 (isVolume)", "ruleToc.isVolume"),
+        ("更新时间 (updateTime)", "ruleToc.updateTime"), ("VIP (isVip)", "ruleToc.isVip"),
+        ("付费 (isPay)", "ruleToc.isPay"), ("下一页目录 (nextTocUrl)", "ruleToc.nextTocUrl"),
+    ];
+    const F5: [(&str, &str); 9] = [
+        ("正文规则 (content)", "ruleContent.content"), ("标题规则 (title)", "ruleContent.title"),
+        ("下一页正文 (nextContentUrl)", "ruleContent.nextContentUrl"), ("网页 JS (webJs)", "ruleContent.webJs"),
+        ("来源正则 (sourceRegex)", "ruleContent.sourceRegex"), ("替换正则 (replaceRegex)", "ruleContent.replaceRegex"),
+        ("图片样式 (imageStyle)", "ruleContent.imageStyle"), ("图片解码 (imageDecode)", "ruleContent.imageDecode"),
+        ("付费操作 (payAction)", "ruleContent.payAction"),
+    ];
+    const F6: [(&str, &str); 10] = [
+        ("评论 URL (reviewUrl)", "ruleReview.reviewUrl"), ("头像规则 (avatarRule)", "ruleReview.avatarRule"),
+        ("评论内容 (contentRule)", "ruleReview.contentRule"), ("发表时间 (postTimeRule)", "ruleReview.postTimeRule"),
+        ("引用 URL (reviewQuoteUrl)", "ruleReview.reviewQuoteUrl"), ("点赞 (voteUpUrl)", "ruleReview.voteUpUrl"),
+        ("点踩 (voteDownUrl)", "ruleReview.voteDownUrl"), ("发表评论 (postReviewUrl)", "ruleReview.postReviewUrl"),
+        ("回复 (postQuoteUrl)", "ruleReview.postQuoteUrl"), ("删除评论 (deleteUrl)", "ruleReview.deleteUrl"),
+    ];
+    match tab { 1 => &F1, 2 => &F2, 3 => &F3, 4 => &F4, 5 => &F5, 6 => &F6, _ => &F0 }
+}
+
+fn json_get_path(v: &serde_json::Value, path: &str) -> String {
+    let mut cur = v;
+    for part in path.split('.') {
+        cur = match cur.get(part) { Some(x) => x, None => return String::new() };
+    }
+    match cur {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Null => String::new(),
+        serde_json::Value::Bool(b) => b.to_string(),
+        serde_json::Value::Number(n) => n.to_string(),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+fn json_set_path(v: &mut serde_json::Value, path: &str, val: &str) {
+    if !v.is_object() { *v = serde_json::Value::Object(serde_json::Map::new()); }
+    let parts: Vec<&str> = path.split('.').collect();
+    let mut cur = v;
+    for (i, part) in parts.iter().enumerate() {
+        if i + 1 == parts.len() {
+            if let Some(o) = cur.as_object_mut() { o.insert((*part).to_string(), serde_json::Value::String(val.to_string())); }
+            return;
+        }
+        if !cur.get(*part).map(|x| x.is_object()).unwrap_or(false) {
+            if let Some(o) = cur.as_object_mut() { o.insert((*part).to_string(), serde_json::Value::Object(serde_json::Map::new())); }
+        }
+        cur = cur.get_mut(*part).unwrap();
+    }
+}
+
+impl App {
+    pub(super) fn open_sources_screen(&mut self) {
+        self.sources = self.store.load_sources();
+        self.src_extra_groups = load_extra_groups(&self.store.dir);
+        self.src_filter = SourceFilter::All;
+        self.src_search.clear();
+        self.src_sort = 0;
+        self.src_sort_asc = true;
+        self.src_page = 0;
+        self.src_select.clear();
+        self.src_sheet = None;
+        self.src_more = None;
+        self.message.clear();
+        self.screen = Screen::Sources;
+        self.flash = true;
+    }
+
+    fn src_save(&mut self) { self.store.save_sources(&self.sources); }
+    fn src_save_groups(&mut self) {
+        let _ = fs::create_dir_all(&self.store.dir);
+        let _ = fs::write(extra_groups_path(&self.store.dir), serde_json::to_string_pretty(&self.src_extra_groups).unwrap_or_default());
+    }
+    fn src_all_groups(&self) -> Vec<String> {
+        let mut out = self.src_extra_groups.clone();
+        for v in &self.sources {
+            for g in groups_of(v) { if !out.contains(&g) { out.push(g); } }
+        }
+        out
+    }
+    fn src_count_for(&self, filter: &SourceFilter) -> usize {
+        self.sources.iter().filter(|v| match filter {
+            SourceFilter::All => true,
+            SourceFilter::Enabled => sb(v, "enabled", true),
+            SourceFilter::Disabled => !sb(v, "enabled", true),
+            SourceFilter::Login => has_login(v),
+            SourceFilter::NoGroup => groups_of(v).is_empty(),
+            SourceFilter::Explore => has_explore(v),
+            SourceFilter::Group(g) => has_group(v, g),
+        }).count()
+    }
+    fn src_filtered_indices(&self) -> Vec<usize> {
+        let q = self.src_search.trim().to_lowercase();
+        let mut idxs: Vec<usize> = self.sources.iter().enumerate().filter(|(_, v)| {
+            let okf = match &self.src_filter {
+                SourceFilter::All => true,
+                SourceFilter::Enabled => sb(v, "enabled", true),
+                SourceFilter::Disabled => !sb(v, "enabled", true),
+                SourceFilter::Login => has_login(v),
+                SourceFilter::NoGroup => groups_of(v).is_empty(),
+                SourceFilter::Explore => has_explore(v),
+                SourceFilter::Group(g) => has_group(v, g),
+            };
+            if !okf { return false; }
+            if q.is_empty() { return true; }
+            let hay = format!("{} {} {}", name_of(v), url_of(v), sv(v, "bookSourceGroup")).to_lowercase();
+            hay.contains(&q)
+        }).map(|(i, _)| i).collect();
+        let asc = self.src_sort_asc;
+        match self.src_sort {
+            0 => { if !asc { idxs.reverse(); } }
+            sort => {
+                idxs.sort_by(|&a, &b| {
+                    let va = &self.sources[a];
+                    let vb = &self.sources[b];
+                    let ord = match sort {
+                        1 => si(va, "weight", 0).cmp(&si(vb, "weight", 0)),
+                        2 => name_of(va).to_lowercase().cmp(&name_of(vb).to_lowercase()),
+                        3 => url_of(va).cmp(&url_of(vb)),
+                        4 => si(va, "lastUpdateTime", 0).cmp(&si(vb, "lastUpdateTime", 0)),
+                        5 => si(va, "respondTime", i64::MAX).cmp(&si(vb, "respondTime", i64::MAX)),
+                        6 => {
+                            let ea = sb(va, "enabled", true);
+                            let eb = sb(vb, "enabled", true);
+                            if ea == eb { name_of(va).to_lowercase().cmp(&name_of(vb).to_lowercase()) }
+                            else if ea { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater }
+                        }
+                        _ => std::cmp::Ordering::Equal,
+                    };
+                    if asc { ord } else { ord.reverse() }
+                });
+            }
+        }
+        idxs
+    }
+    fn src_selected_urls(&self) -> Vec<String> {
+        self.sources.iter().map(url_of).filter(|u| self.src_select.contains(u)).collect()
+    }
+    fn src_set_filter(&mut self, f: SourceFilter) {
+        if self.src_filter != f { self.src_filter = f; self.src_page = 0; }
+        self.src_sheet = None;
+        self.message.clear();
+        self.flash = true;
+    }
+    fn src_toggle_select(&mut self, url: &str) {
+        if self.src_select.contains(url) { self.src_select.remove(url); } else { self.src_select.insert(url.to_string()); }
+        self.message.clear();
+        self.flash = true;
+    }
+    fn src_select_all(&mut self, filtered: &[usize]) {
+        for &i in filtered { if let Some(v) = self.sources.get(i) { self.src_select.insert(url_of(v)); } }
+        self.src_sheet = None;
+        self.flash = true;
+    }
+    fn src_select_invert(&mut self, filtered: &[usize]) {
+        for &i in filtered {
+            if let Some(v) = self.sources.get(i) {
+                let u = url_of(v);
+                if self.src_select.contains(&u) { self.src_select.remove(&u); } else { self.src_select.insert(u); }
+            }
+        }
+        self.src_sheet = None;
+        self.flash = true;
+    }
+    fn src_select_range(&mut self, filtered: &[usize]) {
+        let pos: Vec<usize> = filtered.iter().enumerate().filter(|(_, &i)| self.sources.get(i).map(|v| self.src_select.contains(&url_of(v))).unwrap_or(false)).map(|(p, _)| p).collect();
+        if pos.len() < 2 {
+            self.message = "请先勾选起点和终点书源，再点区间".to_string();
+            self.src_sheet = None;
+            self.flash = true;
+            return;
+        }
+        let (a, b) = (pos[0], *pos.last().unwrap());
+        for &i in filtered.iter().take(b + 1).skip(a) {
+            if let Some(v) = self.sources.get(i) { self.src_select.insert(url_of(v)); }
+        }
+        self.src_sheet = None;
+        self.message.clear();
+        self.flash = true;
+    }
+    fn src_set_selected_enabled(&mut self, on: bool) {
+        let urls = self.src_selected_urls();
+        if urls.is_empty() { self.message = "请先勾选书源".to_string(); self.src_sheet = None; self.flash = true; return; }
+        for v in self.sources.iter_mut() {
+            if urls.iter().any(|u| u == &url_of(v)) { set_bool(v, "enabled", on); }
+        }
+        self.src_save();
+        self.message = format!("已{} {} 个书源", if on { "启用" } else { "停用" }, urls.len());
+        self.src_sheet = None;
+        self.flash = true;
+    }
+    fn src_set_selected_explore(&mut self, on: bool) {
+        let urls = self.src_selected_urls();
+        if urls.is_empty() { self.message = "请先勾选书源".to_string(); self.src_sheet = None; self.flash = true; return; }
+        for v in self.sources.iter_mut() {
+            if urls.iter().any(|u| u == &url_of(v)) { set_bool(v, "enabledExplore", on); }
+        }
+        self.src_save();
+        self.message = format!("已{} {} 个书源的发现", if on { "开启" } else { "关闭" }, urls.len());
+        self.src_sheet = None;
+        self.flash = true;
+    }
+    fn src_move_selected(&mut self, top: bool) {
+        let urls = self.src_selected_urls();
+        if urls.is_empty() { self.message = "请先勾选书源".to_string(); self.src_sheet = None; self.flash = true; return; }
+        let mut picked: Vec<serde_json::Value> = Vec::new();
+        let mut rest: Vec<serde_json::Value> = Vec::new();
+        for v in self.sources.drain(..) {
+            if urls.iter().any(|u| u == &url_of(&v)) { picked.push(v); } else { rest.push(v); }
+        }
+        if top { picked.extend(rest); self.sources = picked; } else { rest.extend(picked); self.sources = rest; }
+        self.src_save();
+        self.src_sort = 0;
+        self.src_page = 0;
+        self.message = format!("已将 {} 个书源{}", urls.len(), if top { "置顶" } else { "置底" });
+        self.src_sheet = None;
+        self.flash = true;
+    }
+    fn src_export(&mut self, urls: Option<Vec<String>>, name: &str) {
+        let list: Vec<serde_json::Value> = match urls {
+            Some(u) => self.sources.iter().filter(|v| u.iter().any(|x| x == &url_of(v))).cloned().collect(),
+            None => self.sources.clone(),
+        };
+        let dir = "/mnt/us/legado-kindle/import/booksources";
+        let _ = fs::create_dir_all(dir);
+        let path = format!("{}/{}", dir, name);
+        match serde_json::to_string_pretty(&list) {
+            Ok(s) => match fs::write(&path, s) {
+                Ok(_) => self.message = format!("已导出 {} 个书源到 {}", list.len(), path),
+                Err(e) => self.message = format!("导出失败：{}", e),
+            },
+            Err(e) => self.message = format!("导出失败：{}", e),
+        }
+        self.src_sheet = None;
+        self.flash = true;
+    }
+    fn src_begin_group_input(&mut self, ctx: u8, old: &str) {
+        self.src_group_ctx = ctx;
+        self.src_group_old = old.to_string();
+        self.ime.clear();
+        self.ime.ascii = false;
+        if ctx == 1 { self.ime.text = old.to_string(); }
+        self.open_keyboard(KeyboardTarget::SourceGroup);
+    }
+    fn src_begin_batch_group(&mut self, add: bool) {
+        if self.src_selected_urls().is_empty() {
+            self.message = "请先勾选书源".to_string();
+            self.src_sheet = None;
+            self.flash = true;
+            return;
+        }
+        self.src_sheet = None;
+        self.src_begin_group_input(if add { 2 } else { 3 }, "");
+    }
+    pub(super) fn submit_source_group(&mut self) {
+        if !self.ime.pinyin.is_empty() {
+            self.message = "请先选择候选字".to_string();
+            self.flash = true;
+            return;
+        }
+        let raw = self.ime.keyword();
+        let names = split_groups(&raw);
+        if names.is_empty() {
+            self.message = "请输入分组名称".to_string();
+            self.flash = true;
+            return;
+        }
+        match self.src_group_ctx {
+            1 => {
+                let old = self.src_group_old.clone();
+                if old == raw.trim() { self.keyboard.close(); self.flash = true; return; }
+                let mut extra = self.src_extra_groups.clone();
+                extra.retain(|g| g != &old);
+                for g in &names { if !extra.contains(g) { extra.push(g.clone()); } }
+                self.src_extra_groups = extra;
+                for v in self.sources.iter_mut() {
+                    if has_group(v, &old) {
+                        let gs: Vec<String> = groups_of(v).into_iter().map(|g| if g == old { names[0].clone() } else { g }).collect();
+                        set_groups(v, &gs);
+                    }
+                }
+                if self.src_filter == SourceFilter::Group(old.clone()) { self.src_filter = SourceFilter::Group(names[0].clone()); }
+                self.src_save();
+                self.src_save_groups();
+                self.message = format!("分组已重命名为 {}", names[0]);
+            }
+            2 => {
+                let urls = self.src_selected_urls();
+                if urls.is_empty() { self.message = "请先勾选书源".to_string(); self.keyboard.close(); self.flash = true; return; }
+                for v in self.sources.iter_mut() {
+                    if urls.iter().any(|u| u == &url_of(v)) { add_groups(v, &names); }
+                }
+                for g in &names { if !self.src_extra_groups.contains(g) { self.src_extra_groups.push(g.clone()); } }
+                self.src_save();
+                self.src_save_groups();
+                self.message = format!("已把 {} 个书源加入分组 {}", urls.len(), names.join("、"));
+            }
+            3 => {
+                let urls = self.src_selected_urls();
+                if urls.is_empty() { self.message = "请先勾选书源".to_string(); self.keyboard.close(); self.flash = true; return; }
+                for v in self.sources.iter_mut() {
+                    if urls.iter().any(|u| u == &url_of(v)) { remove_groups(v, &names); }
+                }
+                self.src_save();
+                self.message = format!("已从 {} 个书源移出分组 {}", urls.len(), names.join("、"));
+            }
+            _ => {
+                for g in &names { if !self.src_extra_groups.contains(g) { self.src_extra_groups.push(g.clone()); } }
+                self.src_save_groups();
+                self.message = format!("已新增分组 {}", names.join("、"));
+            }
+        }
+        self.ime.clear();
+        self.keyboard.close();
+        self.flash = true;
+    }
+    pub(super) fn delete_source_by_url(&mut self, url: &str) {
+        let name = self.sources.iter().find(|v| url_of(v) == url).map(|v| name_of(v)).unwrap_or_default();
+        self.sources.retain(|v| url_of(v) != url);
+        self.src_select.remove(url);
+        if self.src_more.as_deref() == Some(url) { self.src_more = None; }
+        self.src_save();
+        self.message = format!("已删除书源 {}", truncate(&name, 16));
+        self.flash = true;
+    }
+    pub(super) fn delete_selected_sources(&mut self) {
+        let urls = self.src_selected_urls();
+        if urls.is_empty() { self.message = "请先勾选书源".to_string(); self.src_sheet = None; self.flash = true; return; }
+        self.sources.retain(|v| !urls.iter().any(|u| u == &url_of(v)));
+        self.src_select.clear();
+        self.src_save();
+        self.message = format!("已删除 {} 个书源", urls.len());
+        self.src_sheet = None;
+        self.flash = true;
+    }
+    pub(super) fn delete_source_group(&mut self, g: &str) {
+        self.src_extra_groups.retain(|x| x != g);
+        for v in self.sources.iter_mut() {
+            if has_group(v, g) { let rem = vec![g.to_string()]; remove_groups(v, &rem); }
+        }
+        if self.src_filter == SourceFilter::Group(g.to_string()) { self.src_filter = SourceFilter::All; }
+        self.src_save();
+        self.src_save_groups();
+        self.message = format!("已删除分组 {}", g);
+        self.flash = true;
+    }
+    fn open_source_groups(&mut self) {
+        self.src_group_page = 0;
+        self.message.clear();
+        self.screen = Screen::SourceGroups;
+        self.flash = true;
+    }
+    fn src_sort_label(&self) -> String {
+        format!("{} {}", SR_SORT_NAMES[(self.src_sort as usize).min(6)], if self.src_sort_asc { "↑" } else { "↓" })
+    }
+    fn src_filter_label(&self) -> String {
+        match &self.src_filter {
+            SourceFilter::All => "全部".to_string(),
+            SourceFilter::Enabled => "启用".to_string(),
+            SourceFilter::Disabled => "禁用".to_string(),
+            SourceFilter::Login => "需登录".to_string(),
+            SourceFilter::NoGroup => "未分组".to_string(),
+            SourceFilter::Explore => "有发现".to_string(),
+            SourceFilter::Group(g) => g.clone(),
+        }
+    }
+    fn draw_src_tag(&mut self, canvas: &mut Canvas, x: i32, y: i32, text: &str, dark: bool, font_size: u32) -> i32 {
+        let tw = self.ui_font.text_width(text, font_size) as i32;
+        let w = tw + 22;
+        let h = font_size as i32 + 18;
+        if dark {
+            canvas.fill_round_rect(x, y, w, h, h / 2, 0);
+            self.ui_font.draw_text_box_centered(canvas, x, y, w, h, text, font_size, 255);
+        } else {
+            canvas.fill_round_rect(x, y, w, h, h / 2, 255);
+            canvas.stroke_round_rect(x, y, w, h, h / 2, 2.0, G_BORDER_SOFT);
+            self.ui_font.draw_text_box_centered(canvas, x, y, w, h, text, font_size, G_MUTED);
+        }
+        w
+    }
+    fn draw_src_explore_tag(&mut self, canvas: &mut Canvas, x: i32, y: i32, on: bool) -> i32 {
+        let text = if on { "发现 开" } else { "发现 关" };
+        let tw = self.ui_font.text_width(text, 20) as i32;
+        let w = tw + 42;
+        let h = 38;
+        if on {
+            canvas.fill_round_rect(x, y, w, h, h / 2, 0);
+            canvas.fill_circle((x + 16) as f32, (y + 19) as f32, 5.0, 255);
+            self.ui_font.draw_text_ink_left_center_y(canvas, x + 28, y + 19, text, 20, 255);
+        } else {
+            canvas.fill_round_rect(x, y, w, h, h / 2, 255);
+            canvas.stroke_round_rect(x, y, w, h, h / 2, 2.0, G_BORDER_SOFT);
+            canvas.stroke_circle((x + 16) as f32, (y + 19) as f32, 5.0, 2.0, G_MUTED);
+            self.ui_font.draw_text_ink_left_center_y(canvas, x + 28, y + 19, text, 20, G_MUTED);
+        }
+        w
+    }
+    fn draw_src_switch(&self, canvas: &mut Canvas, x: i32, y: i32, on: bool) {
+        let (w, h) = (92, 48);
+        if on {
+            canvas.fill_round_rect(x, y, w, h, 24, 0);
+            canvas.fill_round_rect(x + w - 44, y + 4, 40, 40, 20, 255);
+        } else {
+            canvas.fill_round_rect(x, y, w, h, 24, 255);
+            canvas.stroke_round_rect(x, y, w, h, 24, 2.0, G_BORDER);
+            canvas.fill_round_rect(x + 4, y + 4, 36, 36, 18, 153);
+        }
+    }
+    fn draw_src_checkbox(&self, canvas: &mut Canvas, x: i32, y: i32, on: bool) {
+        if on {
+            canvas.fill_round_rect(x, y, 38, 38, 8, 0);
+            draw_icon(canvas, Icon::Check, x + 6, y + 6, 26, 255);
+        } else {
+            canvas.stroke_round_rect(x, y, 38, 38, 8, 3.0, G_BORDER);
+        }
+    }
+
+    fn back_to_sources(&mut self) {
+        self.sources = self.store.load_sources();
+        self.src_extra_groups = load_extra_groups(&self.store.dir);
+        self.src_sheet = None;
+        self.src_more = None;
+        self.message.clear();
+        self.screen = Screen::Sources;
+        self.flash = true;
+    }
+
+    pub(super) fn render_sources(&mut self, canvas: &mut Canvas) {
+        let total = self.sources.len();
+        let enabled = self.sources.iter().filter(|s| sb(s, "enabled", true)).count();
+        draw_icon(canvas, Icon::Back, 44 + (68 - 36) / 2, 14 + (68 - 36) / 2, 36, 0);
+        self.ui_font.draw_text(canvas, 120, 22, "书源管理", FS_H1, G_INK);
+        let meta = format!("{} 启用 / {} 个", enabled, total);
+        let mw = self.ui_font.text_width(&meta, FS_META) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+
+        // ===== 左侧筛选/分组栏 =====
+        canvas.fill_rect(0, 110, SR_SIDE_W, 1466, 244);
+        canvas.fill_rect(SR_SIDE_W - 2, 110, 2, 1466, G_BORDER_SOFT);
+        let filters: [(SourceFilter, &str); 6] = [
+            (SourceFilter::All, "全部"), (SourceFilter::Enabled, "启用"), (SourceFilter::Disabled, "禁用"),
+            (SourceFilter::Login, "需要登录"), (SourceFilter::NoGroup, "未分组"), (SourceFilter::Explore, "有发现"),
+        ];
+        for (i, (f, label)) in filters.iter().enumerate() {
+            let y = 124 + i as i32 * 90;
+            let on = self.src_filter == *f;
+            if on { canvas.fill_rect(0, y, SR_SIDE_W, 86, 0); }
+            let col = if on { 255 } else { G_INK };
+            self.ui_font.draw_text_ink_left_center_y(canvas, 32, y + 43, label, 28, col);
+            let cnt = self.src_count_for(f).to_string();
+            let cw = self.ui_font.text_width(&cnt, 24) as i32;
+            self.ui_font.draw_text_ink_left_center_y(canvas, SR_SIDE_W - 28 - cw, y + 43, &cnt, 24, if on { 225 } else { G_MUTED });
+        }
+        canvas.fill_rect(24, 676, SR_SIDE_W - 48, 2, G_SUNK);
+        self.ui_font.draw_text(canvas, 32, 690, "分组", 22, G_MUTED);
+        let groups = self.src_all_groups();
+        let max_groups = 7usize;
+        let show = groups.len().min(max_groups);
+        for i in 0..show {
+            let g = &groups[i];
+            let y = 728 + i as i32 * 86;
+            let on = self.src_filter == SourceFilter::Group(g.clone());
+            if on { canvas.fill_rect(0, y, SR_SIDE_W, 86, 0); }
+            let col = if on { 255 } else { G_INK };
+            let label = fit_text(&mut self.ui_font, g, 26, 190);
+            self.ui_font.draw_text_ink_left_center_y(canvas, 32, y + 43, &label, 26, col);
+            let cnt = self.src_count_for(&SourceFilter::Group(g.clone())).to_string();
+            let cw = self.ui_font.text_width(&cnt, 24) as i32;
+            self.ui_font.draw_text_ink_left_center_y(canvas, SR_SIDE_W - 28 - cw, y + 43, &cnt, 24, if on { 225 } else { G_MUTED });
+        }
+        if groups.len() > max_groups {
+            let y = 728 + max_groups as i32 * 86;
+            self.ui_font.draw_text_ink_left_center_y(canvas, 32, y + 43, "更多分组…", 26, G_MUTED);
+        }
+        self.ui_font.draw_text_ink_left_center_y(canvas, 32, 1520, "管理分组…", 26, G_MUTED);
+
+        // ===== 搜索框 =====
+        let editing_search = self.keyboard.open && self.keyboard_target == KeyboardTarget::SourceSearch;
+        draw_ui_card(canvas, SR_MAIN_X, 112, SR_MAIN_W, 84, if editing_search { G_INK } else { G_BORDER_SOFT }, if editing_search { 3.0 } else { 2.0 });
+        draw_icon(canvas, Icon::Search, 364, 138, 32, G_MUTED);
+        let shown_search = if editing_search { self.ime.display() } else { self.src_search.clone() };
+        if shown_search.trim().is_empty() {
+            self.font.draw_text_ink_left_center_y(canvas, 412, 154, "搜索书源名称 / 网址 / 分组", 28, 119);
+        } else {
+            let shown = fit_text(&mut self.font, &shown_search, 28, 650);
+            self.font.draw_text_ink_left_center_y(canvas, 412, 154, &shown, 28, G_INK);
+            let cw = self.font.text_width("清除", 22) as i32;
+            self.font.draw_text_ink_left_center_y(canvas, SR_MAIN_X + SR_MAIN_W - 24 - cw, 154, "清除", 22, G_MUTED);
+        }
+
+        // ===== 排序 / 分组 / 批量 / 翻页 =====
+        let sy = 212;
+        self.draw_button(canvas, SR_MAIN_X, sy, 240, 76, &format!("排序 {}", self.src_sort_label()), 24, false);
+        self.draw_button(canvas, 598, sy, 240, 76, &format!("分组 {}", truncate(&self.src_filter_label(), 6)), 24, false);
+        self.draw_button(canvas, 852, sy, 150, 76, "批量", 24, false);
+        self.draw_button(canvas, 1016, sy, 90, 76, "上页", 24, false);
+        self.draw_button(canvas, 1116, sy, 90, 76, "下页", 24, false);
+
+        // ===== 书源列表 =====
+        let filtered = self.src_filtered_indices();
+        let pages = ((filtered.len() + SR_ROWS - 1) / SR_ROWS).max(1);
+        if self.src_page >= pages { self.src_page = pages - 1; }
+        let page = self.src_page;
+        if filtered.is_empty() {
+            let (t, s) = if total == 0 {
+                ("书源列表为空", "点击下方「新建书源」，或把书源 JSON 放到 /mnt/us/legado-kindle/import/booksources 后导入")
+            } else {
+                ("没有找到书源", "调整搜索关键词或左侧筛选条件")
+            };
+            self.draw_empty_state(canvas, SR_MAIN_X, SR_ROW_Y0, SR_MAIN_W, (1540 - SR_ROW_Y0) as i32, t, s, G_MUTED, G_MUTED_SOFT);
+        } else {
+            for i in 0..SR_ROWS {
+                let idx = page * SR_ROWS + i;
+                if idx >= filtered.len() { break; }
+                let src_idx = filtered[idx];
+                let v = self.sources[src_idx].clone();
+                let url = url_of(&v);
+                let name = name_of(&v);
+                let grp = groups_of(&v);
+                let on = sb(&v, "enabled", true);
+                let exp_on = sb(&v, "enabledExplore", false);
+                let exp = has_explore(&v);
+                let login = has_login(&v);
+                let chk = self.src_check.get(&url).cloned();
+                let selected = self.src_select.contains(&url);
+                let y = SR_ROW_Y0 + i as i32 * SR_ROW_STEP;
+                if selected {
+                    draw_ui_card(canvas, SR_MAIN_X, y, SR_MAIN_W, SR_ROW_H, G_INK, 3.0);
+                } else {
+                    draw_ui_card(canvas, SR_MAIN_X, y, SR_MAIN_W, SR_ROW_H, G_BORDER, 2.0);
+                }
+                self.draw_src_checkbox(canvas, 364, y + 63, selected);
+                let name_fit = fit_text(&mut self.font, &name, 30, 330);
+                let nw = self.font.text_width(&name_fit, 30) as i32;
+                self.font.draw_text(canvas, 424, y + 16, &name_fit, 30, G_INK);
+                let gtxt = if grp.is_empty() { "未分组".to_string() } else if grp.len() > 1 { format!("{} +{}", grp[0], grp.len() - 1) } else { grp[0].clone() };
+                self.draw_src_tag(canvas, 424 + nw + 12, y + 14, &gtxt, false, 20);
+                let url_max = if exp || login { 360 } else { 480 };
+                let url_fit = fit_text(&mut self.font, &url, 24, url_max);
+                let uw = self.font.text_width(&url_fit, 24) as i32;
+                self.font.draw_text(canvas, 424, y + 62, &url_fit, 24, G_MUTED);
+                let mut tx = 424 + uw + 14;
+                if exp && tx < 880 {
+                    let w = self.draw_src_explore_tag(canvas, tx, y + 58, exp_on);
+                    tx += w + 10;
+                }
+                if login && tx < 880 {
+                    self.draw_src_tag(canvas, tx, y + 58, "需登录", false, 20);
+                }
+                if let Some(st) = chk {
+                    let msg = truncate(&st.msg, 40);
+                    let col = if st.status == 3 { G_MUTED } else if st.status == 2 { G_INK2 } else { G_MUTED_SOFT };
+                    self.font.draw_text(canvas, 424, y + 108, &msg, 22, col);
+                }
+                self.draw_src_switch(canvas, 952, y + 58, on);
+                draw_ui_card(canvas, 1058, y + 54, 64, 56, G_BORDER_SOFT, 2.0);
+                draw_icon(canvas, Icon::Edit, 1058 + 17, y + 54 + 13, 30, 0);
+                draw_ui_card(canvas, 1136, y + 54, 64, 56, G_BORDER_SOFT, 2.0);
+                draw_icon(canvas, Icon::More, 1136 + 18, y + 54 + 14, 28, 0);
+            }
+        }
+
+        if !self.message.is_empty() {
+            let m = fit_text(&mut self.font, &truncate(&self.message, 56), FS_META, SR_MAIN_W - 40);
+            self.font.draw_text_box_centered(canvas, SR_MAIN_X, 1544, SR_MAIN_W, 40, &m, FS_META, G_MUTED);
+        }
+
+        // ===== 底部操作栏 =====
+        if self.src_select.is_empty() {
+            let info = format!("第 {} / {} 页 · 共 {} 个", page + 1, pages, filtered.len());
+            self.ui_font.draw_text_ink_left_center_y(canvas, 56, SR_BOTTOM_Y + 40, &info, 24, G_MUTED);
+            self.draw_button(canvas, 314, SR_BOTTOM_Y, 220, SR_BTN_H, "＋ 新建书源", 26, true);
+            self.draw_button(canvas, 548, SR_BOTTOM_Y, 220, SR_BTN_H, "导入书源", 26, false);
+            self.draw_button(canvas, 782, SR_BOTTOM_Y, 220, SR_BTN_H, "分组管理", 26, false);
+            self.draw_button(canvas, 1016, SR_BOTTOM_Y, 200, SR_BTN_H, "批量操作", 26, false);
+        } else {
+            let info = format!("已选 {} 项", self.src_select.len());
+            self.ui_font.draw_text_ink_left_center_y(canvas, 56, SR_BOTTOM_Y + 40, &info, 24, G_INK);
+            self.draw_button(canvas, 286, SR_BOTTOM_Y, 140, SR_BTN_H, "全选", 24, false);
+            self.draw_button(canvas, 436, SR_BOTTOM_Y, 140, SR_BTN_H, "反选", 24, false);
+            self.draw_button(canvas, 586, SR_BOTTOM_Y, 140, SR_BTN_H, "区间", 24, false);
+            self.draw_button(canvas, 736, SR_BOTTOM_Y, 140, SR_BTN_H, "启用", 24, false);
+            self.draw_button(canvas, 886, SR_BOTTOM_Y, 140, SR_BTN_H, "分组", 24, false);
+            self.draw_button(canvas, 1036, SR_BOTTOM_Y, 180, SR_BTN_H, "批量…", 24, false);
+        }
+
+        if let Some(sheet) = self.src_sheet { self.render_source_sheet(canvas, sheet); }
+        if let Some(url) = self.src_more.clone() { self.render_source_more(canvas, &url); }
+    }
+
+    fn render_source_sheet(&mut self, canvas: &mut Canvas, sheet: SourceSheet) {
+        match sheet {
+            SourceSheet::Sort => {
+                let (x, y, w) = (SR_MAIN_X, 240, SR_MAIN_W);
+                let rows = 7 + 1 + 1;
+                let h = 80 + rows * 86 + 16;
+                draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
+                self.ui_font.draw_text(canvas, x + 24, y + 24, "排序方式", FS_H2, G_INK);
+                for i in 0..7 {
+                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, SR_SORT_NAMES[i], 26, self.src_sort as usize == i);
+                }
+                let asc_label = format!("顺序：{}", if self.src_sort_asc { "升序 ↑" } else { "降序 ↓" });
+                self.draw_button(canvas, x + 24, y + 80 + 7 * 86, w - 48, 78, &asc_label, 26, false);
+                self.draw_button(canvas, x + 24, y + 80 + 8 * 86, w - 48, 78, "关闭", 26, false);
+            }
+            SourceSheet::GroupPick => {
+                let (x, y, w) = (SR_MAIN_X, 240, SR_MAIN_W);
+                let groups = self.src_all_groups();
+                let show = groups.len().min(8);
+                let rows = 2 + show + 2;
+                let h = 80 + rows as i32 * 86 + 16;
+                draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
+                self.ui_font.draw_text(canvas, x + 24, y + 24, "筛选分组", FS_H2, G_INK);
+                let mut labels: Vec<(String, bool)> = Vec::new();
+                labels.push(("全部".to_string(), self.src_filter == SourceFilter::All));
+                labels.push(("未分组".to_string(), self.src_filter == SourceFilter::NoGroup));
+                for g in groups.iter().take(show) {
+                    labels.push((format!("分组：{}", g), self.src_filter == SourceFilter::Group(g.clone())));
+                }
+                for (i, (label, on)) in labels.iter().enumerate() {
+                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, 26, *on);
+                }
+                let base = y + 80 + labels.len() as i32 * 86;
+                self.draw_button(canvas, x + 24, base, w - 48, 78, "管理分组…", 26, false);
+                self.draw_button(canvas, x + 24, base + 86, w - 48, 78, "关闭", 26, false);
+            }
+            SourceSheet::ImportMenu => {
+                let (x, y, w) = (760, 240, 456);
+                let h = 80 + 4 * 86 + 16;
+                draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
+                self.ui_font.draw_text(canvas, x + 24, y + 24, "导入 / 导出书源", FS_H2, G_INK);
+                for (i, label) in ["本地导入", "在线导入", "导出全部书源", "关闭"].iter().enumerate() {
+                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, 26, i == 0);
+                }
+            }
+            SourceSheet::Batch => {
+                let (x, y, w) = (SR_MAIN_X, 220, SR_MAIN_W);
+                let h = 80 + 8 * 86 + 16;
+                draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
+                let title = format!("批量操作 · 已选 {} 项", self.src_select.len());
+                self.ui_font.draw_text(canvas, x + 24, y + 24, &title, FS_H2, G_INK);
+                for (i, label) in SR_BATCH_ACTIONS.iter().enumerate() {
+                    let col = (i % 2) as i32;
+                    let row = (i / 2) as i32;
+                    let bx = x + 24 + col * 420;
+                    let by = y + 80 + row * 86;
+                    self.draw_button(canvas, bx, by, 404, 78, label, 25, i == 15);
+                }
+            }
+        }
+    }
+
+    fn render_source_more(&mut self, canvas: &mut Canvas, url: &str) {
+        let actions = self.src_item_actions(url);
+        let (x, y, w) = (760, 280, 456);
+        let h = 80 + actions.len() as i32 * 86 + 16;
+        draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
+        let name = self.sources.iter().find(|v| url_of(v) == url).map(name_of).unwrap_or_else(|| "书源操作".to_string());
+        self.ui_font.draw_text(canvas, x + 24, y + 24, &truncate(&name, 14), FS_H2, G_INK);
+        for (i, (_, label)) in actions.iter().enumerate() {
+            let active = label == "取消";
+            self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, 26, active);
+        }
+    }
+
+    fn src_item_actions(&self, url: &str) -> Vec<(u8, String)> {
+        let v = match self.sources.iter().find(|v| url_of(v) == url) { Some(v) => v, None => return vec![(0, "取消".to_string())] };
+        let mut a = vec![(1, "置顶".to_string()), (2, "置底".to_string())];
+        if has_login(v) { a.push((3, "登录".to_string())); }
+        a.push((4, "搜索".to_string()));
+        a.push((5, "调试".to_string()));
+        if has_explore(v) {
+            a.push((7, if sb(v, "enabledExplore", false) { "关闭发现".to_string() } else { "开启发现".to_string() }));
+        }
+        a.push((6, "删除".to_string()));
+        a.push((0, "取消".to_string()));
+        a
+    }
+
+    fn src_batch_action(&mut self, a: u8) {
+        match a {
+            0 => { let f = self.src_filtered_indices(); self.src_select_all(&f); }
+            1 => { let f = self.src_filtered_indices(); self.src_select_invert(&f); }
+            2 => { let f = self.src_filtered_indices(); self.src_select_range(&f); }
+            3 => self.src_set_selected_enabled(true),
+            4 => self.src_set_selected_enabled(false),
+            5 => self.src_begin_batch_group(true),
+            6 => self.src_begin_batch_group(false),
+            7 => self.src_set_selected_explore(true),
+            8 => self.src_set_selected_explore(false),
+            9 => self.src_move_selected(true),
+            10 => self.src_move_selected(false),
+            11 => {
+                let u = self.src_selected_urls();
+                if u.is_empty() { self.message = "请先勾选书源".to_string(); self.src_sheet = None; self.flash = true; }
+                else { self.src_export(Some(u), "export_bookSource.json"); }
+            }
+            12 => {
+                let u = self.src_selected_urls();
+                if u.is_empty() { self.message = "请先勾选书源".to_string(); self.src_sheet = None; self.flash = true; }
+                else { self.src_export(Some(u), "share_bookSource.json"); }
+            }
+            13 => {
+                let u = self.src_selected_urls();
+                if u.is_empty() { self.message = "请先勾选书源".to_string(); self.src_sheet = None; self.flash = true; }
+                else {
+                    self.src_sheet = None;
+                    self.ime.clear();
+                    self.ime.ascii = false;
+                    self.ime.text = self.src_check_keyword.clone();
+                    self.open_keyboard(KeyboardTarget::SourceCheckKey);
+                }
+            }
+            14 => {
+                let u = self.src_selected_urls();
+                if u.is_empty() { self.message = "请先勾选书源".to_string(); self.src_sheet = None; self.flash = true; }
+                else {
+                    self.src_sheet = None;
+                    self.dialog = Some(Dialog {
+                        text: format!("删除选中的 {} 个书源？", u.len()),
+                        detail: "从本地书源列表移除，删除后不可恢复".to_string(),
+                        action: DialogAction::DeleteSourceSelected,
+                    });
+                    self.flash = true;
+                }
+            }
+            15 => { self.src_sheet = None; self.flash = true; }
+            _ => {}
+        }
+    }
+
+    fn src_move_url(&mut self, url: &str, top: bool) {
+        let mut picked: Option<serde_json::Value> = None;
+        let mut rest: Vec<serde_json::Value> = Vec::new();
+        for v in self.sources.drain(..) {
+            if picked.is_none() && url_of(&v) == url { picked = Some(v); } else { rest.push(v); }
+        }
+        if let Some(p) = picked {
+            if top { rest.insert(0, p); } else { rest.push(p); }
+            self.sources = rest;
+            self.src_save();
+            self.src_sort = 0;
+            self.src_page = 0;
+            self.message = format!("已{}", if top { "置顶" } else { "置底" });
+        }
+        self.src_more = None;
+        self.flash = true;
+    }
+
+    fn src_item_action(&mut self, url: &str, action: u8) {
+        match action {
+            1 => self.src_move_url(url, true),
+            2 => self.src_move_url(url, false),
+            3 => { self.src_more = None; self.open_source_login(url, Screen::Sources); }
+            4 => {
+                self.src_more = None;
+                self.search_scope_url = Some(url.to_string());
+                self.search_keyword.clear();
+                self.ime.clear();
+                self.screen = Screen::Search;
+                self.open_keyboard(KeyboardTarget::Search);
+                self.message = "输入关键词搜索该书源".to_string();
+                self.flash = true;
+            }
+            5 => { self.src_more = None; self.open_source_debug(url); }
+            6 => {
+                self.src_more = None;
+                let name = self.sources.iter().find(|v| url_of(v) == url).map(name_of).unwrap_or_default();
+                self.dialog = Some(Dialog {
+                    text: format!("删除书源 {}？", truncate(&name, 16)),
+                    detail: "从本地书源列表移除".to_string(),
+                    action: DialogAction::DeleteSourceByUrl(url.to_string()),
+                });
+                self.flash = true;
+            }
+            7 => {
+                let mut new_state = false;
+                if let Some(v) = self.sources.iter_mut().find(|v| url_of(v) == url) {
+                    new_state = !sb(v, "enabledExplore", false);
+                    set_bool(v, "enabledExplore", new_state);
+                }
+                self.src_save();
+                self.src_more = None;
+                self.message = format!("发现已{}", if new_state { "开启" } else { "关闭" });
+                self.flash = true;
+            }
+            _ => { self.src_more = None; self.flash = true; }
+        }
+    }
+
+    pub(super) fn tap_sources(&mut self, x: i32, y: i32) {
+        // 弹层优先
+        if let Some(sheet) = self.src_sheet {
+            match sheet {
+                SourceSheet::Sort => {
+                    let (px, py, pw) = (SR_MAIN_X, 240, SR_MAIN_W);
+                    let h = 80 + 9 * 86 + 16;
+                    if x >= px && x < px + pw && y >= py && y < py + h {
+                        let row = ((y - (py + 80)) / 86) as usize;
+                        if row < 7 { self.src_sort = row as u8; self.src_page = 0; self.src_sheet = None; }
+                        else if row == 7 { self.src_sort_asc = !self.src_sort_asc; self.src_page = 0; self.src_sheet = None; }
+                        else { self.src_sheet = None; }
+                    } else { self.src_sheet = None; }
+                    self.flash = true;
+                    return;
+                }
+                SourceSheet::GroupPick => {
+                    let (px, py, pw) = (SR_MAIN_X, 240, SR_MAIN_W);
+                    let groups = self.src_all_groups();
+                    let show = groups.len().min(8);
+                    let rows = 2 + show + 2;
+                    let h = 80 + rows as i32 * 86 + 16;
+                    if x >= px && x < px + pw && y >= py && y < py + h {
+                        let row = ((y - (py + 80)) / 86) as usize;
+                        if row == 0 { self.src_set_filter(SourceFilter::All); }
+                        else if row == 1 { self.src_set_filter(SourceFilter::NoGroup); }
+                        else if row < 2 + show { self.src_set_filter(SourceFilter::Group(groups[row - 2].clone())); }
+                        else if row == 2 + show { self.src_sheet = None; self.open_source_groups(); }
+                        else { self.src_sheet = None; self.flash = true; }
+                    } else { self.src_sheet = None; self.flash = true; }
+                    return;
+                }
+                SourceSheet::ImportMenu => {
+                    let (px, py, pw) = (760, 240, 456);
+                    let h = 80 + 4 * 86 + 16;
+                    if x >= px && x < px + pw && y >= py && y < py + h {
+                        let row = ((y - (py + 80)) / 86) as usize;
+                        self.src_sheet = None;
+                        match row {
+                            0 => self.parse_local_sources(),
+                            1 => { self.ime.clear(); self.ime.ascii = true; self.open_keyboard(KeyboardTarget::SourceUrl); }
+                            2 => self.src_export(None, "export_all_bookSource.json"),
+                            _ => { self.flash = true; }
+                        }
+                    } else { self.src_sheet = None; self.flash = true; }
+                    return;
+                }
+                SourceSheet::Batch => {
+                    let (px, py, pw) = (SR_MAIN_X, 220, SR_MAIN_W);
+                    let h = 80 + 8 * 86 + 16;
+                    if x >= px && x < px + pw && y >= py && y < py + h {
+                        let row = ((y - (py + 80)) / 86) as usize;
+                        let col = if x >= px + 24 + 420 { 1usize } else if x >= px + 24 { 0usize } else { return; };
+                        if row < 8 { self.src_batch_action((row * 2 + col) as u8); }
+                    } else { self.src_sheet = None; self.flash = true; }
+                    return;
+                }
+            }
+        }
+        if let Some(url) = self.src_more.clone() {
+            let actions = self.src_item_actions(&url);
+            let (px, py, pw) = (760, 280, 456);
+            let h = 80 + actions.len() as i32 * 86 + 16;
+            if x >= px && x < px + pw && y >= py && y < py + h {
+                let row = ((y - (py + 80)) / 86) as usize;
+                if row < actions.len() { let (a, _) = actions[row]; self.src_item_action(&url, a); }
+            } else { self.src_more = None; self.flash = true; }
+            return;
+        }
+        // 返回
+        if y < 96 && x < 130 { self.screen = Screen::Settings; self.flash = true; return; }
+        // 左侧筛选 / 分组
+        if x < SR_SIDE_W {
+            for i in 0..6usize {
+                let y0 = 124 + i as i32 * 90;
+                if y >= y0 && y < y0 + 86 {
+                    let f = match i { 0 => SourceFilter::All, 1 => SourceFilter::Enabled, 2 => SourceFilter::Disabled, 3 => SourceFilter::Login, 4 => SourceFilter::NoGroup, _ => SourceFilter::Explore };
+                    self.src_set_filter(f);
+                    return;
+                }
+            }
+            let groups = self.src_all_groups();
+            let max_groups = 7usize;
+            let show = groups.len().min(max_groups);
+            for i in 0..show {
+                let y0 = 728 + i as i32 * 86;
+                if y >= y0 && y < y0 + 86 { self.src_set_filter(SourceFilter::Group(groups[i].clone())); return; }
+            }
+            if groups.len() > max_groups {
+                let y0 = 728 + max_groups as i32 * 86;
+                if y >= y0 && y < y0 + 86 { self.open_source_groups(); return; }
+            }
+            if y >= 1470 && y < 1560 { self.open_source_groups(); return; }
+            return;
+        }
+        // 搜索框
+        if y >= 112 && y < 196 && x >= SR_MAIN_X && x < SR_MAIN_X + SR_MAIN_W {
+            if x >= SR_MAIN_X + SR_MAIN_W - 140 && !self.src_search.is_empty() {
+                self.src_search.clear();
+                self.src_page = 0;
+                self.message.clear();
+                self.flash = true;
+            } else {
+                self.ime.clear();
+                self.ime.text = self.src_search.clone();
+                self.ime.ascii = false;
+                self.open_keyboard(KeyboardTarget::SourceSearch);
+            }
+            return;
+        }
+        // 排序 / 分组 / 批量 / 翻页
+        if y >= 212 && y < 288 {
+            let filtered = self.src_filtered_indices();
+            let pages = ((filtered.len() + SR_ROWS - 1) / SR_ROWS).max(1);
+            if x >= 344 && x < 584 { self.src_sheet = Some(SourceSheet::Sort); self.flash = true; return; }
+            if x >= 598 && x < 838 { self.src_sheet = Some(SourceSheet::GroupPick); self.flash = true; return; }
+            if x >= 852 && x < 1002 { self.src_sheet = Some(SourceSheet::Batch); self.flash = true; return; }
+            if x >= 1016 && x < 1106 {
+                if self.src_page > 0 { self.src_page -= 1; self.flash = true; }
+                return;
+            }
+            if x >= 1116 && x < 1206 {
+                if self.src_page + 1 < pages { self.src_page += 1; self.flash = true; }
+                return;
+            }
+        }
+        // 列表行
+        if y >= SR_ROW_Y0 && y < SR_ROW_Y0 + SR_ROWS as i32 * SR_ROW_STEP && x >= SR_MAIN_X && x < SR_MAIN_X + SR_MAIN_W {
+            let i = ((y - SR_ROW_Y0) / SR_ROW_STEP) as usize;
+            let ry = SR_ROW_Y0 + i as i32 * SR_ROW_STEP;
+            if i < SR_ROWS && y < ry + SR_ROW_H {
+                let filtered = self.src_filtered_indices();
+                let idx = self.src_page * SR_ROWS + i;
+                if let Some(&src_idx) = filtered.get(idx) {
+                    let url = url_of(&self.sources[src_idx]);
+                    if x >= 356 && x < 410 {
+                        self.src_toggle_select(&url);
+                    } else if x >= 944 && x < 1048 {
+                        let mut cur = true;
+                        if let Some(v) = self.sources.get_mut(src_idx) { cur = sb(v, "enabled", true); set_bool(v, "enabled", !cur); }
+                        self.src_save();
+                        self.message = format!("已{}书源", if cur { "停用" } else { "启用" });
+                        self.flash = true;
+                    } else if x >= 1052 && x < 1126 {
+                        self.open_source_edit(Some(&url));
+                    } else if x >= 1130 && x < 1204 {
+                        self.src_more = Some(url);
+                        self.flash = true;
+                    } else {
+                        self.open_source_edit(Some(&url));
+                    }
+                }
+                return;
+            }
+        }
+        // 底部操作栏
+        if y >= SR_BOTTOM_Y && y < SR_BOTTOM_Y + SR_BTN_H {
+            if self.src_select.is_empty() {
+                if x >= 314 && x < 534 { self.open_source_edit(None); }
+                else if x >= 548 && x < 768 { self.src_sheet = Some(SourceSheet::ImportMenu); self.flash = true; }
+                else if x >= 782 && x < 1002 { self.open_source_groups(); }
+                else if x >= 1016 && x < 1216 { self.src_sheet = Some(SourceSheet::Batch); self.flash = true; }
+            } else {
+                let filtered = self.src_filtered_indices();
+                if x >= 286 && x < 426 { self.src_select_all(&filtered); }
+                else if x >= 436 && x < 576 { self.src_select_invert(&filtered); }
+                else if x >= 586 && x < 726 { self.src_select_range(&filtered); }
+                else if x >= 736 && x < 876 { self.src_set_selected_enabled(true); }
+                else if x >= 886 && x < 1026 { self.src_begin_batch_group(true); }
+                else if x >= 1036 && x < 1216 { self.src_sheet = Some(SourceSheet::Batch); self.flash = true; }
+            }
+        }
+    }
+
+    pub(super) fn tap_source_longpress(&mut self, x: i32, y: i32) {
+        if self.src_sheet.is_some() || self.src_more.is_some() { return; }
+        if x >= SR_MAIN_X && x < SR_MAIN_X + SR_MAIN_W && y >= SR_ROW_Y0 && y < SR_ROW_Y0 + SR_ROWS as i32 * SR_ROW_STEP {
+            let i = ((y - SR_ROW_Y0) / SR_ROW_STEP) as usize;
+            let ry = SR_ROW_Y0 + i as i32 * SR_ROW_STEP;
+            if i < SR_ROWS && y < ry + SR_ROW_H {
+                let filtered = self.src_filtered_indices();
+                let idx = self.src_page * SR_ROWS + i;
+                if let Some(&src_idx) = filtered.get(idx) {
+                    let url = url_of(&self.sources[src_idx]);
+                    self.src_toggle_select(&url);
+                }
+            }
+        }
+    }
+
+    pub(super) fn submit_source_search(&mut self) {
+        if !self.ime.pinyin.is_empty() {
+            self.message = "请先选择候选字".to_string();
+            self.flash = true;
+            return;
+        }
+        self.src_search = self.ime.keyword();
+        self.src_page = 0;
+        self.ime.clear();
+        self.keyboard.close();
+        self.message.clear();
+        self.flash = true;
+    }
+
+    // ===== 分组管理页 =====
+    pub(super) fn render_source_groups(&mut self, canvas: &mut Canvas) {
+        let groups = self.src_all_groups();
+        draw_icon(canvas, Icon::Back, 44 + (68 - 36) / 2, 14 + (68 - 36) / 2, 36, 0);
+        self.ui_font.draw_text(canvas, 120, 22, "分组管理", FS_H1, G_INK);
+        let meta = format!("{} 个分组", groups.len());
+        let mw = self.ui_font.text_width(&meta, FS_META) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+        self.draw_button(canvas, 56, 112, 240, 76, "＋ 新增分组", 26, true);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 320, 150, "点分组可重命名，右侧按钮可删除", 24, G_MUTED);
+        let pages = ((groups.len() + SR_GROUP_PER_PAGE - 1) / SR_GROUP_PER_PAGE).max(1);
+        if self.src_group_page >= pages { self.src_group_page = pages - 1; }
+        if groups.is_empty() {
+            self.draw_empty_state(canvas, 56, 212, SCREEN_W as i32 - 112, (1560 - 212) as i32, "暂无分组", "点击上方「新增分组」创建分组，或在书源编辑中填写分组", G_MUTED, G_MUTED_SOFT);
+        } else {
+            for i in 0..SR_GROUP_PER_PAGE {
+                let idx = self.src_group_page * SR_GROUP_PER_PAGE + i;
+                if idx >= groups.len() { break; }
+                let g = &groups[idx];
+                let y = 212 + i as i32 * 112;
+                draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, 100, G_BORDER, 2.0);
+                let name = fit_text(&mut self.font, g, FS_ITEM, 760);
+                self.font.draw_text(canvas, 84, y + 18, &name, FS_ITEM, G_INK);
+                let cnt = self.src_count_for(&SourceFilter::Group(g.clone()));
+                self.font.draw_text(canvas, 84, y + 62, &format!("{} 个书源", cnt), FS_META, G_MUTED);
+                self.draw_button(canvas, 1216 - 20 - 150, y + 18, 150, 64, "删除", FS_META, false);
+            }
+        }
+        let info = format!("第 {} / {} 页 · 共 {} 个分组", self.src_group_page + 1, pages, groups.len());
+        self.ui_font.draw_text_ink_left_center_y(canvas, 56, SR_BOTTOM_Y + 40, &info, 24, G_MUTED);
+        self.draw_button(canvas, 880, SR_BOTTOM_Y, 160, SR_BTN_H, "上一页", 24, false);
+        self.draw_button(canvas, 1056, SR_BOTTOM_Y, 160, SR_BTN_H, "下一页", 24, false);
+        if !self.message.is_empty() {
+            let m = truncate(&self.message, 50);
+            self.font.draw_text_box_centered(canvas, 56, 1550, SCREEN_W as i32 - 112, 36, &m, FS_META, G_MUTED);
+        }
+    }
+
+    pub(super) fn tap_source_groups(&mut self, x: i32, y: i32) {
+        if y < 96 && x < 130 { self.back_to_sources(); return; }
+        if y >= 112 && y < 188 && x >= 56 && x < 296 { self.src_begin_group_input(0, ""); return; }
+        let groups = self.src_all_groups();
+        let pages = ((groups.len() + SR_GROUP_PER_PAGE - 1) / SR_GROUP_PER_PAGE).max(1);
+        if y >= 212 && y < 212 + SR_GROUP_PER_PAGE as i32 * 112 && x >= 56 && x < SCREEN_W as i32 - 56 {
+            let i = ((y - 212) / 112) as usize;
+            let ry = 212 + i as i32 * 112;
+            if i < SR_GROUP_PER_PAGE && y < ry + 100 {
+                let idx = self.src_group_page * SR_GROUP_PER_PAGE + i;
+                if let Some(g) = groups.get(idx).cloned() {
+                    if x >= 1036 && x < 1200 {
+                        self.dialog = Some(Dialog {
+                            text: format!("删除分组 {}？", truncate(&g, 16)),
+                            detail: "只删除分组，不会删除书源".to_string(),
+                            action: DialogAction::DeleteSourceGroup(g),
+                        });
+                        self.flash = true;
+                    } else {
+                        self.src_begin_group_input(1, &g);
+                    }
+                }
+                return;
+            }
+        }
+        if y >= SR_BOTTOM_Y && y < SR_BOTTOM_Y + SR_BTN_H {
+            if x >= 880 && x < 1040 { if self.src_group_page > 0 { self.src_group_page -= 1; self.flash = true; } }
+            else if x >= 1056 && x < 1216 { if self.src_group_page + 1 < pages { self.src_group_page += 1; self.flash = true; } }
+        }
+    }
+
+    // ===== 新建 / 编辑书源 =====
+    fn open_source_edit(&mut self, url: Option<&str>) {
+        let (value, is_new, orig_url) = match url {
+            Some(u) => match self.sources.iter().find(|v| url_of(v) == u) {
+                Some(v) => (v.clone(), false, u.to_string()),
+                None => return,
+            },
+            None => {
+                let mut v = serde_json::json!({
+                    "bookSourceUrl": "", "bookSourceName": "", "bookSourceGroup": "",
+                    "enabled": true, "enabledExplore": false, "bookSourceType": 0
+                });
+                normalize_source(&mut v);
+                (v, true, String::new())
+            }
+        };
+        self.src_edit = Some(SourceEditState { value, is_new, orig_url, tab: 0, page: 0 });
+        self.src_edit_path.clear();
+        self.message.clear();
+        self.screen = Screen::SourceEdit;
+        self.flash = true;
+    }
+
+    fn save_source_edit(&mut self) -> Option<String> {
+        let state = self.src_edit.clone()?;
+        let mut v = state.value.clone();
+        normalize_source(&mut v);
+        let url = url_of(&v);
+        let name = sv(&v, "bookSourceName");
+        if url.trim().is_empty() { self.message = "请填写书源 URL".to_string(); self.flash = true; return None; }
+        if name.trim().is_empty() { self.message = "请填写书源名称".to_string(); self.flash = true; return None; }
+        if state.is_new {
+            if self.sources.iter().any(|x| url_of(x) == url) {
+                self.message = "已存在相同 URL 的书源".to_string(); self.flash = true; return None;
+            }
+            self.sources.push(v);
+        } else {
+            let pos = self.sources.iter().position(|x| url_of(x) == state.orig_url)
+                .or_else(|| self.sources.iter().position(|x| url_of(x) == url));
+            if let Some(pos) = pos { self.sources[pos] = v; } else { self.sources.push(v); }
+        }
+        self.src_save();
+        if let Some(st) = self.src_edit.as_mut() { st.is_new = false; st.orig_url = url.clone(); }
+        self.message = format!("已保存书源 {}", truncate(&name, 16));
+        Some(url)
+    }
+
+    fn open_source_field(&mut self, path: &str) {
+        let Some(st) = self.src_edit.as_ref() else { return };
+        let val = json_get_path(&st.value, path);
+        self.src_edit_path = path.to_string();
+        self.ime.clear();
+        self.ime.text = val;
+        self.ime.ascii = path.contains("Url") || path == "header" || path.contains("Js") || path.contains("js")
+            || path.contains("Regex") || path == "jsLib" || path == "concurrentRate" || path == "loginUi";
+        self.open_keyboard(KeyboardTarget::SourceField);
+    }
+
+    pub(super) fn submit_source_field(&mut self) {
+        if !self.ime.pinyin.is_empty() { self.message = "请先选择候选字".to_string(); self.flash = true; return; }
+        let val = self.ime.keyword();
+        let path = self.src_edit_path.clone();
+        if let Some(st) = self.src_edit.as_mut() { json_set_path(&mut st.value, &path, &val); }
+        self.ime.clear();
+        self.keyboard.close();
+        self.message.clear();
+        self.flash = true;
+    }
+
+    pub(super) fn render_source_edit(&mut self, canvas: &mut Canvas) {
+        let Some(st) = self.src_edit.clone() else { return };
+        draw_icon(canvas, Icon::Back, 44 + (68 - 36) / 2, 14 + (68 - 36) / 2, 36, 0);
+        self.ui_font.draw_text(canvas, 120, 22, if st.is_new { "新建书源" } else { "编辑书源" }, FS_H1, G_INK);
+        self.draw_button(canvas, 890, 16, 150, 64, "调试", 26, false);
+        self.draw_button(canvas, 1056, 16, 160, 64, "保存", 26, true);
+        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+
+        let enabled = sb(&st.value, "enabled", true);
+        let explore = sb(&st.value, "enabledExplore", false);
+        let cookie = sb(&st.value, "enabledCookieJar", false);
+        let typ = si(&st.value, "bookSourceType", 0);
+        let type_names = ["文本", "音频", "图片", "文件"];
+        let type_label = format!("类型：{}", type_names[(typ.clamp(0, 3)) as usize]);
+        let toggles = [
+            (format!("启用 · {}", if enabled { "开" } else { "关" }), enabled),
+            (format!("发现 · {}", if explore { "开" } else { "关" }), explore),
+            (format!("Cookie · {}", if cookie { "开" } else { "关" }), cookie),
+            (type_label, false),
+        ];
+        for (i, (label, on)) in toggles.iter().enumerate() {
+            self.draw_button(canvas, 56 + i as i32 * 294, 112, 278, 78, label, 26, *on);
+        }
+        for (i, tab) in SR_TABS.iter().enumerate() {
+            let x = 56 + i as i32 * 166;
+            self.draw_button(canvas, x, 210, 158, 72, tab, 26, i == st.tab);
+        }
+        let fields = fields_for_tab(st.tab);
+        let pages = ((fields.len() + SR_EDIT_PER_PAGE - 1) / SR_EDIT_PER_PAGE).max(1);
+        let page = st.page.min(pages - 1);
+        if let Some(s) = self.src_edit.as_mut() { s.page = page; }
+        for i in 0..SR_EDIT_PER_PAGE {
+            let idx = page * SR_EDIT_PER_PAGE + i;
+            if idx >= fields.len() { break; }
+            let (label, path) = fields[idx];
+            let val = json_get_path(&st.value, path);
+            let y = 304 + i as i32 * 142;
+            draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, 128, G_BORDER, 2.0);
+            self.font.draw_text(canvas, 80, y + 16, label, 22, G_MUTED);
+            if val.trim().is_empty() {
+                self.font.draw_text(canvas, 80, y + 56, "（未设置）", 26, 119);
+            } else {
+                let shown = fit_text(&mut self.font, &val, 28, SCREEN_W as i32 - 112 - 48);
+                self.font.draw_text(canvas, 80, y + 56, &shown, 28, G_INK);
+            }
+        }
+        if !self.message.is_empty() {
+            let m = truncate(&self.message, 54);
+            self.font.draw_text_box_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
+        }
+        let info = format!("第 {} / {} 页 · 共 {} 项", page + 1, pages, fields.len());
+        self.ui_font.draw_text_ink_left_center_y(canvas, 56, SR_BOTTOM_Y + 40, &info, 24, G_MUTED);
+        self.draw_button(canvas, 340, SR_BOTTOM_Y, 150, SR_BTN_H, "上一页", 24, false);
+        self.draw_button(canvas, 504, SR_BOTTOM_Y, 150, SR_BTN_H, "下一页", 24, false);
+        self.draw_button(canvas, 668, SR_BOTTOM_Y, 180, SR_BTN_H, "清 Cookie", 24, false);
+        self.draw_button(canvas, 862, SR_BOTTOM_Y, 140, SR_BTN_H, "登录", 24, false);
+        self.draw_button(canvas, 1016, SR_BOTTOM_Y, 200, SR_BTN_H, "校验书源", 24, false);
+    }
+
+    pub(super) fn tap_source_edit(&mut self, x: i32, y: i32) {
+        if y < 96 && x < 130 { self.src_edit = None; self.back_to_sources(); return; }
+        if y >= 16 && y < 80 {
+            if x >= 890 && x < 1040 {
+                if let Some(url) = self.save_source_edit() { self.open_source_debug(&url); }
+                return;
+            }
+            if x >= 1056 && x < 1216 {
+                if self.save_source_edit().is_some() { self.src_edit = None; self.screen = Screen::Sources; self.flash = true; }
+                return;
+            }
+        }
+        if y >= 112 && y < 190 {
+            let idx = if x >= 938 { 3 } else if x >= 644 { 2 } else if x >= 350 { 1 } else if x >= 56 { 0 } else { 99 };
+            if idx == 99 { return; }
+            if let Some(st) = self.src_edit.as_mut() {
+                match idx {
+                    0 => { let v = sb(&st.value, "enabled", true); set_bool(&mut st.value, "enabled", !v); }
+                    1 => { let v = sb(&st.value, "enabledExplore", false); set_bool(&mut st.value, "enabledExplore", !v); }
+                    2 => { let v = sb(&st.value, "enabledCookieJar", false); set_bool(&mut st.value, "enabledCookieJar", !v); }
+                    _ => { let v = si(&st.value, "bookSourceType", 0); if let Some(o) = st.value.as_object_mut() { o.insert("bookSourceType".to_string(), serde_json::Value::from((v + 1) % 4)); } }
+                }
+            }
+            self.message.clear();
+            self.flash = true;
+            return;
+        }
+        if y >= 210 && y < 282 {
+            for i in 0..7usize {
+                let tx = 56 + i as i32 * 166;
+                if x >= tx && x < tx + 158 {
+                    if let Some(st) = self.src_edit.as_mut() { st.tab = i; st.page = 0; }
+                    self.message.clear();
+                    self.flash = true;
+                    return;
+                }
+            }
+        }
+        if y >= 304 && y < 304 + SR_EDIT_PER_PAGE as i32 * 142 && x >= 56 && x < SCREEN_W as i32 - 56 {
+            let i = ((y - 304) / 142) as usize;
+            let ry = 304 + i as i32 * 142;
+            if i < SR_EDIT_PER_PAGE && y < ry + 128 {
+                let Some(st) = self.src_edit.as_ref() else { return };
+                let fields = fields_for_tab(st.tab);
+                let idx = st.page * SR_EDIT_PER_PAGE + i;
+                if let Some((_, path)) = fields.get(idx) {
+                    let path = path.to_string();
+                    self.open_source_field(&path);
+                }
+                return;
+            }
+        }
+        if y >= SR_BOTTOM_Y && y < SR_BOTTOM_Y + SR_BTN_H {
+            if x >= 340 && x < 490 {
+                if let Some(st) = self.src_edit.as_mut() { if st.page > 0 { st.page -= 1; self.flash = true; } }
+            } else if x >= 504 && x < 654 {
+                if let Some(st) = self.src_edit.as_mut() {
+                    let pages = ((fields_for_tab(st.tab).len() + SR_EDIT_PER_PAGE - 1) / SR_EDIT_PER_PAGE).max(1);
+                    if st.page + 1 < pages { st.page += 1; self.flash = true; }
+                }
+            } else if x >= 668 && x < 848 {
+                if let Some(st) = self.src_edit.as_mut() { set_header_cookie(&mut st.value, ""); }
+                self.message = "已清除 Cookie".to_string();
+                self.flash = true;
+            } else if x >= 862 && x < 1002 {
+                let url = self.src_edit.as_ref().map(|st| url_of(&st.value)).unwrap_or_default();
+                if !url.trim().is_empty() && self.sources.iter().any(|v| url_of(v) == url) {
+                    self.open_source_login(&url, Screen::SourceEdit);
+                } else {
+                    self.message = "请先保存书源再登录".to_string();
+                    self.flash = true;
+                }
+            } else if x >= 1016 && x < 1216 {
+                if let Some(url) = self.save_source_edit() {
+                    self.src_edit = None;
+                    self.screen = Screen::Sources;
+                    self.start_source_check(vec![url], "我的".to_string());
+                }
+            }
+        }
+    }
+
+    // ===== 导入书源（本地 / 在线预览） =====
+    fn parse_source_payload(text: &str) -> Result<Vec<serde_json::Value>, String> {
+        let s = text.trim_start_matches('\u{feff}').trim();
+        let parsed: serde_json::Value = serde_json::from_str(s).map_err(|e| format!("JSON 解析失败：{}", e))?;
+        let arr = match parsed {
+            serde_json::Value::Array(a) => a,
+            serde_json::Value::Object(_) => vec![parsed],
+            _ => return Err("内容不是 JSON 对象或数组".to_string()),
+        };
+        let mut out = Vec::new();
+        for mut v in arr {
+            if !v.is_object() { continue; }
+            normalize_source(&mut v);
+            if url_of(&v).trim().is_empty() && sv(&v, "bookSourceName").trim().is_empty() { continue; }
+            out.push(v);
+        }
+        if out.is_empty() { Err("未解析到任何书源".to_string()) } else { Ok(out) }
+    }
+
+    fn build_source_import(&mut self, items: Vec<serde_json::Value>) {
+        let mut out = Vec::new();
+        for mut v in items {
+            normalize_source(&mut v);
+            let url = url_of(&v);
+            if url.trim().is_empty() && sv(&v, "bookSourceName").trim().is_empty() { continue; }
+            let state = if let Some(old) = self.sources.iter().find(|x| url_of(x) == url) {
+                if si(&v, "lastUpdateTime", 0) > si(old, "lastUpdateTime", 0) { 1 } else { 2 }
+            } else { 0 };
+            out.push(SourceImportItem { value: v, state, selected: state != 2 });
+        }
+        if out.is_empty() { self.message = "未解析到任何书源".to_string(); self.flash = true; return; }
+        self.src_import_items = out;
+        self.src_import_page = 0;
+        self.message.clear();
+        self.screen = Screen::SourceImport;
+        self.flash = true;
+    }
+
+    fn parse_local_sources(&mut self) {
+        let dir = "/mnt/us/legado-kindle/import/booksources";
+        let rd = match fs::read_dir(dir) { Ok(r) => r, Err(_) => { self.message = format!("未找到目录 {}", dir); self.flash = true; return; } };
+        let mut items = Vec::new();
+        for ent in rd.flatten() {
+            let p = ent.path();
+            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            if ext != "json" && ext != "txt" { continue; }
+            if let Ok(s) = fs::read_to_string(&p) {
+                if let Ok(mut v) = Self::parse_source_payload(&s) { items.append(&mut v); }
+            }
+        }
+        if items.is_empty() {
+            self.message = format!("没有可导入的书源文件（放到 {}）", dir);
+            self.flash = true;
+            return;
+        }
+        self.build_source_import(items);
+    }
+
+    pub(super) fn submit_source_url(&mut self) {
+        if !self.ime.pinyin.is_empty() { self.message = "请先选择候选字".to_string(); self.flash = true; return; }
+        let url = self.ime.keyword();
+        if url.trim().is_empty() { self.message = "请输入书源地址".to_string(); self.flash = true; return; }
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            self.message = "地址需以 http:// 或 https:// 开头".to_string();
+            self.flash = true;
+            return;
+        }
+        self.ime.clear();
+        self.keyboard.close();
+        if self.pending.is_some() { self.message = "正在处理中，请稍候...".to_string(); self.flash = true; return; }
+        self.message = "正在下载书源…".to_string();
+        self.flash = true;
+        let req = WorkerRequest::HttpGet { url: url.trim().to_string(), timeout: 20 };
+        self.send_job(PendingJob::SourceImportUrl, req, Duration::from_secs(30));
+    }
+
+    pub(super) fn finish_source_import_url(&mut self, res: Result<serde_json::Value, String>) {
+        match res {
+            Ok(v) => {
+                let text = v.as_str().unwrap_or("").to_string();
+                match Self::parse_source_payload(&text) {
+                    Ok(items) => self.build_source_import(items),
+                    Err(e) => { self.message = format!("导入失败：{}", truncate(&e, 34)); self.flash = true; }
+                }
+            }
+            Err(e) => { self.message = format!("下载失败：{}", truncate(&e, 34)); self.flash = true; }
+        }
+    }
+
+    pub(super) fn render_source_import(&mut self, canvas: &mut Canvas) {
+        let items = self.src_import_items.clone();
+        let n_new = items.iter().filter(|x| x.state == 0).count();
+        let n_upd = items.iter().filter(|x| x.state == 1).count();
+        let n_old = items.iter().filter(|x| x.state == 2).count();
+        draw_icon(canvas, Icon::Back, 44 + (68 - 36) / 2, 14 + (68 - 36) / 2, 36, 0);
+        self.ui_font.draw_text(canvas, 120, 22, "导入书源", FS_H1, G_INK);
+        let meta = format!("新增 {} / 更新 {} / 已有 {}", n_new, n_upd, n_old);
+        let mw = self.ui_font.text_width(&meta, FS_META) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+        let toggles = [
+            (format!("保留原名：{}", if self.src_import_keep_name { "开" } else { "关" }), self.src_import_keep_name),
+            (format!("保留分组：{}", if self.src_import_keep_group { "开" } else { "关" }), self.src_import_keep_group),
+            (format!("保留启用：{}", if self.src_import_keep_enable { "开" } else { "关" }), self.src_import_keep_enable),
+        ];
+        let xs = [56, 286, 516];
+        for (i, (label, on)) in toggles.iter().enumerate() {
+            self.draw_button(canvas, xs[i], 112, 220, 72, label, 24, *on);
+        }
+        self.draw_button(canvas, 746, 112, 230, 72, "全选新增", 24, false);
+        self.draw_button(canvas, 986, 112, 230, 72, "全选更新", 24, false);
+        let pages = ((items.len() + SR_IMPORT_PER_PAGE - 1) / SR_IMPORT_PER_PAGE).max(1);
+        if self.src_import_page >= pages { self.src_import_page = pages - 1; }
+        if items.is_empty() {
+            self.draw_empty_state(canvas, 56, 212, SCREEN_W as i32 - 112, (1540 - 212) as i32, "没有可导入的书源", "请选择本地或在线书源文件", G_MUTED, G_MUTED_SOFT);
+        } else {
+            for i in 0..SR_IMPORT_PER_PAGE {
+                let idx = self.src_import_page * SR_IMPORT_PER_PAGE + i;
+                if idx >= items.len() { break; }
+                let it = &items[idx];
+                let name = name_of(&it.value);
+                let url = url_of(&it.value);
+                let group = sv(&it.value, "bookSourceGroup");
+                let y = 212 + i as i32 * 190;
+                draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, 176, if it.selected { G_INK } else { G_BORDER }, if it.selected { 3.0 } else { 2.0 });
+                self.draw_src_checkbox(canvas, 76, y + 69, it.selected);
+                let name_fit = fit_text(&mut self.font, &name, FS_ITEM, 760);
+                self.font.draw_text(canvas, 132, y + 18, &name_fit, FS_ITEM, G_INK);
+                let state_label = match it.state { 0 => "新增", 1 => "更新", _ => "已有" };
+                self.draw_src_tag(canvas, 1000, y + 16, state_label, it.state == 0, 22);
+                let meta = if group.trim().is_empty() { "未分组".to_string() } else { group };
+                self.font.draw_text(canvas, 132, y + 66, &format!("分组：{}", truncate(&meta, 20)), FS_META, G_MUTED);
+                let url_fit = fit_text(&mut self.font, &url, FS_META, 900);
+                self.font.draw_text(canvas, 132, y + 110, &url_fit, FS_META, G_MUTED);
+            }
+        }
+        if !self.message.is_empty() {
+            let m = truncate(&self.message, 54);
+            self.font.draw_text_box_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
+        }
+        let info = format!("第 {} / {} 页 · 共 {} 个", self.src_import_page + 1, pages, items.len());
+        self.ui_font.draw_text_ink_left_center_y(canvas, 56, SR_BOTTOM_Y + 40, &info, 24, G_MUTED);
+        self.draw_button(canvas, 494, SR_BOTTOM_Y, 150, SR_BTN_H, "上一页", 24, false);
+        self.draw_button(canvas, 658, SR_BOTTOM_Y, 150, SR_BTN_H, "下一页", 24, false);
+        self.draw_button(canvas, 822, SR_BOTTOM_Y, 160, SR_BTN_H, "取消", 24, false);
+        self.draw_button(canvas, 996, SR_BOTTOM_Y, 220, SR_BTN_H, "导入选中", 24, true);
+    }
+
+    pub(super) fn tap_source_import(&mut self, x: i32, y: i32) {
+        if y < 96 && x < 130 {
+            self.src_import_items.clear();
+            self.back_to_sources();
+            self.message = "已取消导入".to_string();
+            self.flash = true;
+            return;
+        }
+        if y >= 112 && y < 184 {
+            if x >= 56 && x < 276 { self.src_import_keep_name = !self.src_import_keep_name; self.flash = true; }
+            else if x >= 286 && x < 506 { self.src_import_keep_group = !self.src_import_keep_group; self.flash = true; }
+            else if x >= 516 && x < 736 { self.src_import_keep_enable = !self.src_import_keep_enable; self.flash = true; }
+            else if x >= 746 && x < 976 {
+                for it in self.src_import_items.iter_mut() { if it.state == 0 { it.selected = true; } }
+                self.flash = true;
+            } else if x >= 986 && x < 1216 {
+                for it in self.src_import_items.iter_mut() { if it.state == 1 { it.selected = true; } }
+                self.flash = true;
+            }
+            return;
+        }
+        if y >= 212 && y < 212 + SR_IMPORT_PER_PAGE as i32 * 190 && x >= 56 && x < SCREEN_W as i32 - 56 {
+            let i = ((y - 212) / 190) as usize;
+            let ry = 212 + i as i32 * 190;
+            if i < SR_IMPORT_PER_PAGE && y < ry + 176 {
+                let idx = self.src_import_page * SR_IMPORT_PER_PAGE + i;
+                if let Some(it) = self.src_import_items.get_mut(idx) { it.selected = !it.selected; self.flash = true; }
+                return;
+            }
+        }
+        if y >= SR_BOTTOM_Y && y < SR_BOTTOM_Y + SR_BTN_H {
+            let pages = ((self.src_import_items.len() + SR_IMPORT_PER_PAGE - 1) / SR_IMPORT_PER_PAGE).max(1);
+            if x >= 494 && x < 644 { if self.src_import_page > 0 { self.src_import_page -= 1; self.flash = true; } }
+            else if x >= 658 && x < 808 { if self.src_import_page + 1 < pages { self.src_import_page += 1; self.flash = true; } }
+            else if x >= 822 && x < 982 {
+                self.src_import_items.clear();
+                self.back_to_sources();
+                self.message = "已取消导入".to_string();
+                self.flash = true;
+            } else if x >= 996 && x < 1216 { self.apply_source_import(); }
+        }
+    }
+
+    fn apply_source_import(&mut self) {
+        let items = std::mem::take(&mut self.src_import_items);
+        if !items.iter().any(|x| x.selected) {
+            self.src_import_items = items;
+            self.message = "请先勾选要导入的书源".to_string();
+            self.flash = true;
+            return;
+        }
+        let mut added = 0usize;
+        let mut updated = 0usize;
+        for it in items {
+            if !it.selected { continue; }
+            let mut v = it.value;
+            let url = url_of(&v);
+            if let Some(pos) = self.sources.iter().position(|x| url_of(x) == url) {
+                if self.src_import_keep_name {
+                    let old = sv(&self.sources[pos], "bookSourceName");
+                    if !old.trim().is_empty() { set_str(&mut v, "bookSourceName", &old); }
+                }
+                if self.src_import_keep_group {
+                    let old = sv(&self.sources[pos], "bookSourceGroup");
+                    set_str(&mut v, "bookSourceGroup", &old);
+                }
+                if self.src_import_keep_enable {
+                    let old = sb(&self.sources[pos], "enabled", true);
+                    set_bool(&mut v, "enabled", old);
+                }
+                self.sources[pos] = v;
+                updated += 1;
+            } else {
+                self.sources.push(v);
+                added += 1;
+            }
+        }
+        self.src_save();
+        self.screen = Screen::Sources;
+        self.message = format!("导入完成：新增 {}，更新 {}", added, updated);
+        self.flash = true;
+    }
+
+    // ===== 书源调试 =====
+    fn open_source_debug(&mut self, url: &str) {
+        let v = match self.sources.iter().find(|v| url_of(v) == url) { Some(v) => v.clone(), None => { self.message = "书源不存在".to_string(); self.flash = true; return; } };
+        self.src_debug_url = url.to_string();
+        self.src_debug_logs.clear();
+        self.src_debug_logs.push(format!("调试书源：{}", name_of(&v)));
+        self.src_debug_logs.push(format!("地址：{}", url));
+        self.message.clear();
+        self.screen = Screen::SourceDebug;
+        self.flash = true;
+    }
+
+    pub(super) fn render_source_debug(&mut self, canvas: &mut Canvas) {
+        let name = self.sources.iter().find(|v| url_of(v) == self.src_debug_url).map(name_of).unwrap_or_else(|| "书源".to_string());
+        draw_icon(canvas, Icon::Back, 44 + (68 - 36) / 2, 14 + (68 - 36) / 2, 36, 0);
+        self.ui_font.draw_text(canvas, 120, 22, &format!("调试 · {}", truncate(&name, 16)), FS_H1, G_INK);
+        let meta = "书源调试";
+        let mw = self.ui_font.text_width(meta, FS_META) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
+        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+        let editing = self.keyboard.open && self.keyboard_target == KeyboardTarget::SourceDebug;
+        draw_ui_card(canvas, 56, 112, 860, 80, if editing { G_INK } else { G_BORDER_SOFT }, if editing { 3.0 } else { 2.0 });
+        let kw = if editing { self.ime.display() } else { self.src_debug_keyword.clone() };
+        if kw.trim().is_empty() {
+            self.font.draw_text_ink_left_center_y(canvas, 84, 152, "输入搜索关键词", 28, 119);
+        } else {
+            let shown = fit_text(&mut self.font, &kw, 28, 780);
+            self.font.draw_text_ink_left_center_y(canvas, 84, 152, &shown, 28, G_INK);
+        }
+        self.draw_button(canvas, 932, 112, 284, 80, "搜索测试", 26, true);
+        self.draw_button(canvas, 56, 208, 280, 72, "发现测试", 26, false);
+        self.draw_button(canvas, 352, 208, 280, 72, "清空日志", 26, false);
+        self.draw_button(canvas, 648, 208, 280, 72, "返回书源", 26, false);
+        draw_ui_card(canvas, 56, 304, SCREEN_W as i32 - 112, 1236, G_BORDER_SOFT, 2.0);
+        if self.src_debug_logs.is_empty() {
+            self.font.draw_text_box_centered(canvas, 56, 304, SCREEN_W as i32 - 112, 1236, "点击「搜索测试」开始调试", FS_BODY, G_MUTED);
+        } else {
+            let total = self.src_debug_logs.len();
+            let start = total.saturating_sub(14);
+            let mut y = 328;
+            for line in self.src_debug_logs.iter().skip(start) {
+                let t = truncate(line, 76);
+                self.font.draw_text(canvas, 84, y, &t, 24, G_INK2);
+                y += 42;
+            }
+        }
+        if !self.message.is_empty() {
+            let m = truncate(&self.message, 50);
+            self.font.draw_text_box_centered(canvas, 56, 1548, SCREEN_W as i32 - 112, 36, &m, FS_META, G_MUTED);
+        }
+    }
+
+    pub(super) fn tap_source_debug(&mut self, x: i32, y: i32) {
+        if y < 96 && x < 130 { self.back_to_sources(); return; }
+        if y >= 112 && y < 192 && x >= 56 && x < 916 {
+            self.ime.clear();
+            self.ime.text = self.src_debug_keyword.clone();
+            self.ime.ascii = false;
+            self.open_keyboard(KeyboardTarget::SourceDebug);
+            return;
+        }
+        if y >= 112 && y < 192 && x >= 932 && x < 1216 { self.run_debug_search(); return; }
+        if y >= 208 && y < 280 {
+            if x >= 56 && x < 336 { self.run_debug_explore(); }
+            else if x >= 352 && x < 632 { self.src_debug_logs.clear(); self.message.clear(); self.flash = true; }
+            else if x >= 648 && x < 928 { self.back_to_sources(); }
+        }
+    }
+
+    pub(super) fn submit_source_debug(&mut self) {
+        if !self.ime.pinyin.is_empty() { self.message = "请先选择候选字".to_string(); self.flash = true; return; }
+        let k = self.ime.keyword();
+        if k.trim().is_empty() { self.message = "请输入关键词".to_string(); self.flash = true; return; }
+        self.src_debug_keyword = k;
+        self.ime.clear();
+        self.keyboard.close();
+        self.message = "关键词已更新，点「搜索测试」开始".to_string();
+        self.flash = true;
+    }
+
+    fn run_debug_search(&mut self) {
+        if self.pending.is_some() { self.message = "正在处理中，请稍候...".to_string(); self.flash = true; return; }
+        let url = self.src_debug_url.clone();
+        let source = match self.sources.iter().find(|v| url_of(v) == url).cloned() { Some(v) => v, None => { self.message = "书源不存在".to_string(); self.flash = true; return; } };
+        let key = if self.src_debug_keyword.trim().is_empty() { "我的".to_string() } else { self.src_debug_keyword.trim().to_string() };
+        self.src_debug_logs.push(format!("搜索测试：关键词「{}」", key));
+        self.message = "正在搜索测试…".to_string();
+        self.flash = true;
+        let req = WorkerRequest::Search { source, key: key.clone(), page: 1 };
+        self.send_job(PendingJob::SourceDebugSearch { url, keyword: key }, req, Duration::from_secs(25));
+    }
+
+    fn run_debug_explore(&mut self) {
+        if self.pending.is_some() { self.message = "正在处理中，请稍候...".to_string(); self.flash = true; return; }
+        let url = self.src_debug_url.clone();
+        let source = match self.sources.iter().find(|v| url_of(v) == url).cloned() { Some(v) => v, None => { self.message = "书源不存在".to_string(); self.flash = true; return; } };
+        if !has_explore(&source) { self.message = "该书源未配置发现地址".to_string(); self.flash = true; return; }
+        self.src_debug_logs.push("发现测试：开始加载发现分类".to_string());
+        self.message = "正在发现测试…".to_string();
+        self.flash = true;
+        let req = WorkerRequest::ExploreKinds { source };
+        self.send_job(PendingJob::SourceDebugExplore { url }, req, Duration::from_secs(30));
+    }
+
+    pub(super) fn finish_source_debug_search(&mut self, _url: &str, _keyword: &str, res: Result<serde_json::Value, String>) {
+        match res {
+            Ok(v) => {
+                let arr = v.as_array().cloned().unwrap_or_default();
+                self.src_debug_logs.push(format!("搜索完成：返回 {} 条结果", arr.len()));
+                for item in arr.iter().take(3) {
+                    let n = item.get("name").and_then(|x| x.as_str()).unwrap_or("");
+                    let a = item.get("author").and_then(|x| x.as_str()).unwrap_or("");
+                    self.src_debug_logs.push(format!("  · {} {}", truncate(n, 20), truncate(a, 12)));
+                }
+                if arr.is_empty() { self.src_debug_logs.push("  未返回书籍，请检查搜索规则或关键词".to_string()); }
+            }
+            Err(e) => self.src_debug_logs.push(format!("搜索失败：{}", truncate(&e, 60))),
+        }
+        if self.src_debug_logs.len() > 200 { let cut = self.src_debug_logs.len() - 200; self.src_debug_logs.drain(0..cut); }
+        self.message.clear();
+        self.flash = true;
+    }
+
+    pub(super) fn finish_source_debug_explore(&mut self, _url: &str, res: Result<serde_json::Value, String>) {
+        match res {
+            Ok(v) => {
+                let kinds: Vec<ExploreKind> = serde_json::from_value(v).unwrap_or_default();
+                self.src_debug_logs.push(format!("发现分类：{} 个", kinds.len()));
+                for k in kinds.iter().take(4) {
+                    self.src_debug_logs.push(format!("  · {}", truncate(&k.title, 24)));
+                }
+                if kinds.is_empty() { self.src_debug_logs.push("  未解析到发现分类".to_string()); }
+            }
+            Err(e) => self.src_debug_logs.push(format!("发现测试失败：{}", truncate(&e, 60))),
+        }
+        if self.src_debug_logs.len() > 200 { let cut = self.src_debug_logs.len() - 200; self.src_debug_logs.drain(0..cut); }
+        self.message.clear();
+        self.flash = true;
+    }
+
+    // ===== 登录 / Cookie =====
+    fn open_source_login(&mut self, url: &str, back: Screen) {
+        let v = match self.sources.iter().find(|v| url_of(v) == url) { Some(v) => v.clone(), None => { self.message = "书源不存在".to_string(); self.flash = true; return; } };
+        if !has_login(&v) { self.message = "该书源未配置登录地址".to_string(); self.flash = true; return; }
+        self.src_login_url = url.to_string();
+        self.src_login_cookie = header_cookie(&v);
+        self.src_login_back = back;
+        self.message.clear();
+        self.screen = Screen::SourceLogin;
+        self.flash = true;
+    }
+
+    pub(super) fn render_source_login(&mut self, canvas: &mut Canvas) {
+        let v = self.sources.iter().find(|v| url_of(v) == self.src_login_url).cloned();
+        let name = v.as_ref().map(name_of).unwrap_or_else(|| "书源".to_string());
+        let login_url = v.as_ref().map(|v| sv(v, "loginUrl")).unwrap_or_default();
+        draw_icon(canvas, Icon::Back, 44 + (68 - 36) / 2, 14 + (68 - 36) / 2, 36, 0);
+        self.ui_font.draw_text(canvas, 120, 22, &format!("登录 · {}", truncate(&name, 16)), FS_H1, G_INK);
+        let meta = "书源 Cookie";
+        let mw = self.ui_font.text_width(meta, FS_META) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
+        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+        draw_ui_card(canvas, 56, 112, SCREEN_W as i32 - 112, 140, G_BORDER, 2.0);
+        self.font.draw_text(canvas, 80, 128, "登录地址", 22, G_MUTED);
+        if login_url.trim().is_empty() {
+            self.font.draw_text(canvas, 80, 168, "（未配置登录地址）", 28, 119);
+        } else {
+            let shown = fit_text(&mut self.font, &login_url, 28, SCREEN_W as i32 - 160);
+            self.font.draw_text(canvas, 80, 168, &shown, 28, G_INK);
+        }
+        let editing = self.keyboard.open && self.keyboard_target == KeyboardTarget::SourceCookie;
+        draw_ui_card(canvas, 56, 272, SCREEN_W as i32 - 112, 200, if editing { G_INK } else { G_BORDER_SOFT }, if editing { 3.0 } else { 2.0 });
+        self.font.draw_text(canvas, 80, 288, "Cookie（点此输入 / 粘贴）", 22, G_MUTED);
+        let cookie = if editing { self.ime.display() } else { self.src_login_cookie.clone() };
+        if cookie.trim().is_empty() {
+            self.font.draw_text(canvas, 80, 336, "（未设置）", 28, 119);
+        } else {
+            let lines = self.font.wrap_text(&cookie, 26, (SCREEN_W as i32 - 160) as usize);
+            let mut y = 330;
+            for line in lines.iter().take(3) {
+                let t = truncate(line, 80);
+                self.font.draw_text(canvas, 80, y, &t, 26, G_INK);
+                y += 40;
+            }
+        }
+        let hint = "在浏览器登录该书源后复制 Cookie 粘贴到上方；保存后写入书源请求头 Cookie。";
+        let lines = self.font.wrap_text(hint, FS_META, (SCREEN_W as i32 - 112) as usize);
+        let mut y = 500;
+        for line in lines.iter().take(3) { self.font.draw_text(canvas, 56, y, line, FS_META, G_MUTED); y += 38; }
+        draw_ui_card(canvas, 56, 580, SCREEN_W as i32 - 112, 960, G_BORDER_SOFT, 2.0);
+        self.font.draw_text(canvas, 80, 596, "当前请求头（header）", 22, G_MUTED);
+        let header_raw = v.as_ref().map(|x| sv(x, "header")).unwrap_or_default();
+        if header_raw.trim().is_empty() {
+            self.font.draw_text(canvas, 80, 640, "（空）", 26, 119);
+        } else {
+            let hlines = self.font.wrap_text(&header_raw, 24, (SCREEN_W as i32 - 160) as usize);
+            let mut hy = 640;
+            for line in hlines.iter().take(20) {
+                let t = truncate(line, 84);
+                self.font.draw_text(canvas, 80, hy, &t, 24, G_INK2);
+                hy += 38;
+            }
+        }
+        if !self.message.is_empty() {
+            let m = truncate(&self.message, 50);
+            self.font.draw_text_box_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
+        }
+        self.ui_font.draw_text_ink_left_center_y(canvas, 56, SR_BOTTOM_Y + 40, "Cookie 会写入请求头", 24, G_MUTED);
+        self.draw_button(canvas, 548, SR_BOTTOM_Y, 220, SR_BTN_H, "清除 Cookie", 24, false);
+        self.draw_button(canvas, 782, SR_BOTTOM_Y, 240, SR_BTN_H, "保存 Cookie", 24, true);
+        self.draw_button(canvas, 1036, SR_BOTTOM_Y, 180, SR_BTN_H, "返回", 24, false);
+    }
+
+    pub(super) fn tap_source_login(&mut self, x: i32, y: i32) {
+        if (y < 96 && x < 130) || (y >= SR_BOTTOM_Y && y < SR_BOTTOM_Y + SR_BTN_H && x >= 1036 && x < 1216) {
+            self.screen = self.src_login_back;
+            self.message.clear();
+            self.flash = true;
+            return;
+        }
+        if y >= 272 && y < 472 && x >= 56 && x < SCREEN_W as i32 - 56 {
+            self.ime.clear();
+            self.ime.text = self.src_login_cookie.clone();
+            self.ime.ascii = true;
+            self.open_keyboard(KeyboardTarget::SourceCookie);
+            return;
+        }
+        if y >= SR_BOTTOM_Y && y < SR_BOTTOM_Y + SR_BTN_H {
+            if x >= 548 && x < 768 {
+                self.apply_login_cookie("");
+            } else if x >= 782 && x < 1022 {
+                let c = self.src_login_cookie.clone();
+                self.apply_login_cookie(&c);
+            }
+        }
+    }
+
+    fn apply_login_cookie(&mut self, cookie: &str) {
+        let url = self.src_login_url.clone();
+        if let Some(v) = self.sources.iter_mut().find(|v| url_of(v) == url) {
+            set_header_cookie(v, cookie);
+        }
+        self.src_save();
+        if let Some(st) = self.src_edit.as_mut() {
+            if url_of(&st.value) == url { set_header_cookie(&mut st.value, cookie); }
+        }
+        if cookie.trim().is_empty() {
+            self.src_login_cookie.clear();
+            self.message = "Cookie 已清除".to_string();
+        } else {
+            self.src_login_cookie = cookie.trim().to_string();
+            self.message = "Cookie 已保存到书源请求头".to_string();
+        }
+        self.flash = true;
+    }
+
+    pub(super) fn submit_source_cookie(&mut self) {
+        if !self.ime.pinyin.is_empty() { self.message = "请先选择候选字".to_string(); self.flash = true; return; }
+        self.src_login_cookie = self.ime.keyword();
+        self.ime.clear();
+        self.keyboard.close();
+        self.message = "已输入 Cookie，点「保存 Cookie」生效".to_string();
+        self.flash = true;
+    }
+
+    // ===== 校验书源 =====
+    fn start_source_check(&mut self, urls: Vec<String>, keyword: String) {
+        if self.pending.is_some() { self.message = "正在处理中，请稍候...".to_string(); self.flash = true; return; }
+        if urls.is_empty() { self.message = "请先勾选书源".to_string(); self.flash = true; return; }
+        let key = if keyword.trim().is_empty() { "我的".to_string() } else { keyword.trim().to_string() };
+        self.src_check_keyword = key.clone();
+        for u in &urls { self.src_check.insert(u.clone(), SourceCheckState { status: 1, msg: "校验中…".to_string() }); }
+        self.message = format!("开始校验 {} 个书源…", urls.len());
+        self.flash = true;
+        self.send_source_check_next(urls, 0, key, 0, 0);
+    }
+
+    fn send_source_check_next(&mut self, urls: Vec<String>, idx: usize, keyword: String, ok: usize, fail: usize) {
+        if idx >= urls.len() {
+            self.message = format!("校验完成：成功 {}，失败 {}", ok, fail);
+            self.flash = true;
+            return;
+        }
+        let url = urls[idx].clone();
+        let source = match self.sources.iter().find(|v| url_of(v) == url).cloned() {
+            Some(v) => v,
+            None => { self.send_source_check_next(urls, idx + 1, keyword, ok, fail); return; }
+        };
+        self.src_check.insert(url.clone(), SourceCheckState { status: 1, msg: "校验中…".to_string() });
+        let req = WorkerRequest::Search { source, key: keyword.clone(), page: 1 };
+        let timeout = self.config.source_check_timeout_secs.clamp(5, 120);
+        let started = self.send_job(PendingJob::SourceCheck { keyword: keyword.clone(), queue: urls.clone(), idx, ok, fail }, req, Duration::from_secs(timeout));
+        if !started {
+            self.src_check.insert(url, SourceCheckState { status: 3, msg: "校验失败：后台任务启动失败".to_string() });
+            self.send_source_check_next(urls, idx + 1, keyword, ok, fail + 1);
+        }
+    }
+
+    pub(super) fn finish_source_check(&mut self, keyword: &str, queue: Vec<String>, idx: usize, mut ok: usize, mut fail: usize, res: Result<serde_json::Value, String>) {
+        let url = queue.get(idx).cloned().unwrap_or_default();
+        let (success, msg) = match res {
+            Ok(v) => {
+                let arr = v.as_array().cloned().unwrap_or_default();
+                let cnt = arr.iter().filter(|b| b.get("name").and_then(|x| x.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false)).count();
+                if cnt > 0 { (true, format!("校验成功 · {} 条结果", cnt)) }
+                else { (false, "校验失败：无搜索结果".to_string()) }
+            }
+            Err(e) => (false, format!("校验失败：{}", truncate(&e, 36))),
+        };
+        if success { ok += 1; } else { fail += 1; }
+        if !url.is_empty() { self.src_check.insert(url, SourceCheckState { status: if success { 2 } else { 3 }, msg }); }
+        self.flash = true;
+        self.send_source_check_next(queue, idx + 1, keyword.to_string(), ok, fail);
+    }
+
+    pub(super) fn submit_source_check_key(&mut self) {
+        if !self.ime.pinyin.is_empty() { self.message = "请先选择候选字".to_string(); self.flash = true; return; }
+        let key = self.ime.keyword();
+        let key = if key.trim().is_empty() { "我的".to_string() } else { key.trim().to_string() };
+        self.ime.clear();
+        self.keyboard.close();
+        let urls = self.src_selected_urls();
+        self.start_source_check(urls, key);
+    }
+}

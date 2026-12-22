@@ -1,0 +1,5 @@
+cd /home/jinyu/eink-emulator
+echo "== serial grep sdk/opkg =="
+grep -a -i -E 'opkg|sdk|activate|eink-addons|download|wget' machines/pw186/pw186.serial.log | tail -15 | tr -d '\r'
+echo "== guest proc/log =="
+timeout 10 ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -i build/ssh/id_ed25519 -p 2222 root@127.0.0.1 'echo PROCS:; for p in /proc/[0-9]*; do c=$(tr "\0" " " < "$p/cmdline" 2>/dev/null); [ -n "$c" ] && echo "$p $c"; done | grep -E "opkg|sdk|activate|wget|curl|python|node|sh -e" | head -15; echo ADDONS:; ls -la /var/local/eink-addons; echo CONF:; head -40 /etc/upstart/qemu-sdk-activate.conf 2>/dev/null; echo LOGS:; find / -maxdepth 3 -iname "*opkg*" -o -iname "*sdk*log*" 2>/dev/null | head -15; echo MSG:; grep -i -E "sdk|opkg|eink-addons|qemu-sdk" /var/log/messages | tail -10' 2>&1 | tail -70

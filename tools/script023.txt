@@ -1,0 +1,57 @@
+wait 500
+tap 1144 1610
+wait 1000
+tap 400 1000
+wait 1000
+tap 250 180
+wait 1500
+dump /mnt/us/y023/s01b-replace.pgm
+tap 1060 1435
+wait 1000
+tap 890 1610
+wait 1500
+tap 250 180
+wait 1500
+dump /mnt/us/y023/s01-sources.pgm
+tap 381 1610
+wait 1200
+tap 348 743
+tap 318 411
+tap 264 577
+tap 760 577
+tap 930 411
+wait 1000
+tap 470 271
+wait 1000
+tap 1194 271
+wait 250
+tap 1194 271
+wait 250
+tap 1194 271
+wait 250
+tap 1194 271
+wait 500
+tap 346 271
+wait 1000
+dump /mnt/us/y023/s04-keyword.pgm
+tap 1098 909
+wait 9000
+tap 400 200
+wait 2000
+tap 280 1430
+wait 12000
+dump /mnt/us/y023/s07-reader-s1.pgm
+tap 636 900
+wait 1000
+tap 940 1423
+wait 2000
+tap 700 1430
+wait 7000
+tap 400 200
+wait 12000
+dump /mnt/us/y023/s11-reader-s2.pgm
+tap 636 900
+wait 1000
+tap 330 1521
+wait 12000
+dump /mnt/us/y023/s12-cached.pgm

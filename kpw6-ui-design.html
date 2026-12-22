@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kindle Paperwhite 6 · 阅读器 UI 重做方案</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Noto+Serif+SC:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f5f2ea; --card:#fffdf8; --ink:#191b18; --body:#343831; --muted:#6f736b;
+  --line:#ddd6c8; --soft:#ece7dc; --accent:#2f6f5e; --accent-soft:rgba(47,111,94,.09);
+  --serif:'DM Serif Display','Noto Serif SC',serif; --sans:'Outfit','Noto Sans SC',sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.62;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1120px;margin:0 auto;padding:42px 28px 88px}
+.topline{display:flex;align-items:center;gap:12px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:600}
+.topline i{display:block;width:34px;height:2px;background:var(--accent)}
+h1{font-family:var(--serif);font-weight:400;font-size:42px;line-height:1.16;letter-spacing:.01em;margin:16px 0 14px;max-width:16em}
+.lead{font-size:16px;color:var(--body);max-width:46em;margin:0}
+.hero-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.pill{border:1px solid #cfc7b6;background:rgba(255,253,248,.7);border-radius:999px;padding:6px 14px;font-size:13px;color:var(--body)}
+.pill b{font-weight:600;color:var(--ink)}
+
+.metrics{display:grid;grid-template-columns:repeat(5,1fr);border-top:2px solid var(--ink);border-bottom:1px solid var(--line);margin-top:34px}
+.metric{padding:16px 14px 15px;border-left:1px solid var(--line)}
+.metric:first-child{border-left:0;padding-left:0}
+.metric .k{font-family:var(--serif);font-size:25px;line-height:1.1;color:var(--ink)}
+.metric .v{font-size:12.5px;color:var(--muted);margin-top:5px}
+.callout{margin-top:26px;background:var(--accent-soft);border:1px solid rgba(47,111,94,.25);border-radius:14px;padding:16px 20px;display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start}
+.callout .mark{width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.callout p{margin:0;color:var(--body);font-size:14.5px}
+.callout strong{color:var(--ink)}
+.rule-section{margin-top:44px}
+h2.sec{font-family:var(--serif);font-weight:400;font-size:28px;margin:0 0 8px;letter-spacing:.01em}
+.sec-sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+.spec-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:18px;align-items:start}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px}
+.panel h3{font-size:15px;margin:0 0 12px;font-weight:600;letter-spacing:.02em}
+.kv{display:grid;grid-template-columns:8.5em 1fr;gap:0;margin:0;font-size:13.5px}
+.kv dt,.kv dd{margin:0;padding:8px 0;border-bottom:1px dashed var(--line)}
+.kv dt{color:var(--muted)}
+.kv dd{color:var(--ink)}
+.kv dt:last-of-type,.kv dd:last-of-type{border-bottom:0}
+.bars{display:flex;flex-direction:column;gap:11px;margin-top:4px}
+.barrow{display:grid;grid-template-columns:112px 1fr 64px;align-items:center;gap:10px;font-size:12.5px;color:var(--muted)}
+.bartrack{height:14px;border-radius:4px;background:var(--soft);overflow:hidden}
+.barfill{height:100%;background:var(--accent);border-radius:4px}
+.barfill.b2{background:#c97b3f}
+.barval{text-align:right;font-variant-numeric:tabular-nums;color:var(--body)}
+.scale-note{font-size:12.5px;color:var(--muted);margin:12px 0 0}
+.mode-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+.mode{border:1px solid var(--line);border-radius:12px;padding:13px 14px;background:rgba(255,253,248,.55)}
+.mode b{display:block;font-size:13.5px;margin-bottom:3px}
+.mode span{font-size:12.5px;color:var(--muted)}
+
+/* scheme blocks */
+.scheme{margin-top:58px;padding-top:6px}
+.scheme + .scheme{border-top:1px solid var(--line);padding-top:44px}
+.s-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.kicker{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:600}
+.kicker .dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.s-head h2{font-family:var(--serif);font-weight:400;font-size:31px;margin:8px 0 0;letter-spacing:.01em}
+.s-tag{font-size:12.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:5px 12px;background:var(--card)}
+.s-lead{margin:10px 0 0;color:var(--body);max-width:52em;font-size:14.5px}
+
+.pair{--sc:.385;display:flex;flex-wrap:wrap;gap:20px 22px;justify-content:center;margin:26px 0 6px}
+.device{background:#232522;padding:10px 10px 17px;border-radius:28px;box-shadow:0 2px 0 rgba(0,0,0,.35),0 14px 28px -14px rgba(30,30,25,.35)}
+.screen-scaler{width:calc(1272px * var(--sc));height:calc(1696px * var(--sc));overflow:hidden;background:#fff;border-radius:2px}
+.stage{width:1272px;height:1696px;transform-origin:top left;transform:scale(var(--sc));background:#fff;color:#111;position:relative;overflow:hidden;font-family:'Noto Sans SC','Source Han Sans SC',sans-serif;line-height:1.35}
+.stage.serif{font-family:'Noto Serif SC','Source Han Serif SC',serif}
+.device + figcaption{font-size:12.5px;color:var(--muted);text-align:center;margin-top:10px;line-height:1.5}
+figcaption b{color:var(--body);font-weight:600}
+.pair-note{text-align:center;color:var(--muted);font-size:12px;margin-top:26px}
+
+/* stage common */
+.st-status{height:46px;padding:0 48px;display:flex;align-items:center;justify-content:space-between;font-size:25px;color:#333;letter-spacing:.02em}
+.st-status.tall{height:82px;padding:0 72px;font-size:26px;color:#444}
+.st-status .r{display:flex;align-items:center;gap:14px}
+.ico{width:46px;height:46px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;display:block}
+.ico.s{width:34px;height:34px}
+.cover{position:relative;overflow:hidden;border:2px solid #1d1d1d;border-radius:5px;display:flex;align-items:center;justify-content:center;flex:none}
+.cover .vt{writing-mode:vertical-rl;font-family:'Noto Serif SC',serif;font-weight:700;letter-spacing:5px;line-height:1.15}
+.cv1{background:linear-gradient(140deg,#232323 0 46%,#3c3c3c 46% 49%,#1d1d1d 49% 100%);color:#f2f2f2}
+.cv2{background:#f1f1f1;color:#181818;border-color:#333;background-image:repeating-linear-gradient(90deg,rgba(0,0,0,.07) 0 2px,transparent 2px 16px)}
+.cv3{background:#6a6a6a;color:#fff}
+.cv4{background:#d7d7d7;color:#151515}
+.cv5{background:#141414;color:#efefef}
+.cv6{background:#bdbdbd;color:#111}
+.bar{height:10px;background:#e3e3e3;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:#171717}
+.bar.inv{background:#4a4a4a}
+.bar.inv i{background:#f4f4f4}
+.btn-dark{display:inline-flex;align-items:center;justify-content:center;background:#161616;color:#fff;font-weight:600;border-radius:999px}
+
+/* A shelf */
+.a-head{display:flex;align-items:center;justify-content:space-between;padding:4px 56px 0}
+.a-title{font-size:58px;font-weight:700;letter-spacing:.02em}
+.a-actions{display:flex;gap:12px}
+.a-iconbtn{width:84px;height:84px;border:2px solid #2b2b2b;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.a-chips{display:flex;align-items:center;gap:14px;padding:16px 56px 0}
+.chip{height:64px;padding:0 28px;border:2px solid #b9b9b9;border-radius:999px;display:flex;align-items:center;font-size:30px;color:#444}
+.chip.on{background:#161616;color:#fff;border-color:#161616;font-weight:600}
+.a-chips .sp{flex:1}
+.a-hero{margin:22px 56px 0;border:2.5px solid #1a1a1a;border-radius:22px;padding:22px 26px;display:flex;gap:24px;align-items:center;height:224px}
+.a-hero .cover{width:118px;height:166px;font-size:25px}
+.a-hero-body{flex:1;min-width:0}
+.eyebrow{font-size:25px;color:#666;letter-spacing:.08em}
+.a-hero .book-title{font-family:'Noto Serif SC',serif;font-size:45px;font-weight:700;margin:2px 0 0}
+.a-hero .book-meta{font-size:27px;color:#555;margin-top:3px}
+.a-hero .bar{margin-top:14px;width:100%}
+.a-hero-foot{display:flex;align-items:center;justify-content:space-between;margin-top:12px;font-size:25px;color:#555}
+.a-hero-foot .btn-dark{height:62px;padding:0 30px;font-size:29px}
+.a-sec{display:flex;justify-content:space-between;align-items:baseline;padding:18px 56px 8px}
+.a-sec .t{font-size:36px;font-weight:700}
+.a-sec .m{font-size:27px;color:#555}
+.a-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:28px 72px;padding:0 56px}
+.a-book{width:264px}
+.a-book .cover{width:264px;height:368px;font-size:36px}
+.a-book .bt{font-size:33px;font-weight:600;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-book .bm{display:flex;justify-content:space-between;font-size:26px;color:#666;margin-top:2px}
+.a-book .bar{margin-top:7px;height:8px}
+.a-nav{position:absolute;left:0;right:0;bottom:0;height:156px;border-top:2px solid #1c1c1c;display:grid;grid-template-columns:repeat(4,1fr);background:#fff}
+.a-nav .ni{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#8a8a8a;font-size:27px;font-weight:500;position:relative}
+.a-nav .ni .ico{width:52px;height:52px}
+.a-nav .ni.on{color:#111;font-weight:700}
+.a-nav .ni.on::before{content:'';position:absolute;top:0;width:76px;height:6px;background:#111;border-radius:0 0 4px 4px}
+
+/* A reader */
+.a-reader{position:absolute;left:0;right:0;top:82px;bottom:104px;padding:0 72px;display:flex;flex-direction:column;justify-content:center}
+.a-reader h2{font-family:'Noto Serif SC',serif;font-size:52px;line-height:1.28;margin:0 0 8px;font-weight:700;letter-spacing:.01em}
+.a-reader .meta{font-size:26px;color:#666;margin-bottom:30px}
+.a-reader p{font-size:44px;line-height:72px;text-indent:2em;margin:0;letter-spacing:0;text-align:justify;text-justify:inter-ideograph;text-align-last:left}
+.a-reader p.quote{text-indent:2em;color:#1c1c1c;font-weight:500}
+.a-foot{position:absolute;left:72px;right:72px;bottom:34px;display:flex;justify-content:space-between;font-size:25px;color:#666}
+.a-progress{position:absolute;left:0;right:0;bottom:0;height:10px;background:#e8e8e8}
+.a-progress i{display:block;height:100%;width:42%;background:#171717}
+
+/* B shelf */
+.b-mast{display:flex;align-items:flex-end;justify-content:space-between;padding:18px 56px 12px}
+.b-mast h2{font-family:'Noto Serif SC',serif;font-size:66px;font-weight:700;margin:0;letter-spacing:.03em}
+.b-mast .date{text-align:right;font-size:26px;color:#555;line-height:1.55}
+.b-tabs{display:flex;gap:46px;padding:0 56px;height:78px;align-items:center;border-bottom:2px solid #191919;font-size:31px;color:#666}
+.b-tabs .on{color:#111;font-weight:700;position:relative;height:100%;display:flex;align-items:center}
+.b-tabs .on::after{content:'';position:absolute;left:-8px;right:-8px;bottom:-2px;height:7px;background:#111}
+.b-hero{margin:22px 56px 0;background:#191919;color:#fff;border-radius:18px;padding:28px 34px;height:352px;display:flex;gap:28px;align-items:center}
+.b-hero .txt{flex:1}
+.b-hero .eyebrow{color:#b9b9b9;font-size:25px}
+.b-hero .bt{font-family:'Noto Serif SC',serif;font-size:54px;font-weight:700;line-height:1.25;margin-top:4px}
+.b-hero .ba{font-size:29px;color:#cfcfcf;margin-top:6px}
+.b-hero .bar{margin-top:22px;width:520px;height:9px}
+.b-hero .bf{display:flex;justify-content:space-between;align-items:center;margin-top:14px;width:520px;font-size:25px;color:#c9c9c9}
+.b-hero .btn-line{display:inline-flex;align-items:center;justify-content:center;height:60px;padding:0 28px;border:2px solid #f0f0f0;border-radius:999px;color:#fff;font-size:27px;font-weight:600}
+.b-hero .cover{width:158px;height:224px;font-size:30px;border-color:#f0f0f0}
+.b-list-head{display:flex;align-items:baseline;justify-content:space-between;padding:20px 56px 8px}
+.b-list-head .t{font-size:36px;font-weight:700;font-family:'Noto Serif SC',serif}
+.b-list-head .m{font-size:26px;color:#666}
+.b-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px 22px;padding:0 56px}
+.b-card{display:flex;gap:18px;border:1.5px solid #cfcfcf;border-radius:12px;padding:16px 18px;height:252px;align-items:center}
+.b-card .cover{width:122px;height:184px;font-size:27px}
+.b-card .bt{font-family:'Noto Serif SC',serif;font-size:35px;font-weight:700;line-height:1.25}
+.b-card .ba{font-size:26px;color:#666;margin-top:5px}
+.b-card .bar{margin-top:14px;height:7px}
+.b-card .bp{font-size:24px;color:#666;margin-top:6px}
+.b-foot{position:absolute;left:56px;right:56px;bottom:36px;display:flex;justify-content:space-between;font-size:24px;color:#777;border-top:1.5px solid #d5d5d5;padding-top:14px}
+
+/* B reader */
+.b-reader{position:absolute;left:120px;right:120px;top:84px;bottom:0;padding-top:32px}
+.b-reader .chap{font-size:28px;letter-spacing:.5em;color:#555;font-weight:500}
+.b-reader h2{font-family:'Noto Serif SC',serif;font-size:76px;font-weight:700;line-height:1.22;margin:10px 0 18px;letter-spacing:.03em}
+.b-reader .rule{width:132px;height:5px;background:#161616;margin-bottom:22px}
+.b-reader .meta{font-size:26px;color:#666;margin-bottom:40px;letter-spacing:.05em}
+.b-reader p{font-family:'Noto Serif SC',serif;font-size:46px;line-height:80px;text-indent:2em;margin:0 0 28px;letter-spacing:0;text-align:justify;text-justify:inter-ideograph;text-align-last:left}
+.b-pagenum{position:absolute;left:0;right:0;bottom:44px;text-align:center;font-family:'Noto Serif SC',serif;font-size:29px;color:#444;letter-spacing:.15em}
+.b-reader .side{position:absolute;left:0;right:0;bottom:44px;display:flex;justify-content:space-between;font-size:23px;color:#777}
+
+/* C shelf */
+.c-body{position:absolute;left:48px;right:48px;top:78px;bottom:40px;display:flex;gap:24px}
+.c-side{width:280px;flex:none;display:flex;flex-direction:column}
+.c-brand{display:flex;align-items:center;gap:12px;font-size:38px;font-weight:700;margin:6px 0 22px}
+.c-group{display:flex;justify-content:space-between;align-items:center;height:72px;padding:0 20px;border-radius:12px;font-size:29px;color:#333;margin-bottom:8px}
+.c-group span:last-child{font-size:24px;color:#777}
+.c-group.on{background:#161616;color:#fff;font-weight:600}
+.c-group.on span:last-child{color:#ddd}
+.c-group.add{border:2px dashed #b9b9b9;color:#555;justify-content:center;margin-top:8px}
+.c-sidefoot{margin-top:auto;border-top:2px solid #d5d5d5;padding-top:12px;display:flex;flex-direction:column;gap:4px}
+.c-tab{display:flex;align-items:center;gap:14px;height:76px;padding:0 16px;font-size:27px;color:#777}
+.c-tab.on{color:#111;font-weight:700}
+.c-main{flex:1;min-width:0}
+.c-searchrow{display:flex;gap:14px;margin-bottom:16px}
+.c-search{flex:1;height:84px;border:2.5px solid #222;border-radius:16px;display:flex;align-items:center;gap:14px;padding:0 22px;font-size:29px;color:#777}
+.c-btn{width:84px;height:84px;border:2.5px solid #222;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.c-listhead{display:flex;justify-content:space-between;font-size:26px;color:#666;padding:6px 2px 10px}
+.c-row{height:162px;border-bottom:1.5px solid #d8d8d8;display:flex;align-items:center;gap:20px}
+.c-row .cover{width:100px;height:140px;font-size:24px}
+.c-info{flex:1;min-width:0}
+.c-info .bt{font-size:34px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-info .ba{font-size:26px;color:#666;margin-top:3px}
+.c-info .bar{height:7px;margin-top:10px;width:78%}
+.c-info .bp{font-size:23px;color:#666;margin-top:4px}
+.c-more{width:70px;height:70px;display:flex;align-items:center;justify-content:center;color:#555}
+
+/* C reader */
+.c-status{height:42px;padding:0 40px;font-size:23px}
+.c-toolbar{height:98px;border-bottom:2.5px solid #1a1a1a;display:flex;align-items:center;justify-content:space-between;padding:0 40px}
+.c-toolbtn{display:flex;align-items:center;gap:10px;font-size:29px;font-weight:600;height:76px;padding:0 10px}
+.c-toolbar .ctitle{font-size:27px;color:#555;font-weight:500;max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-tools-right{display:flex;gap:8px}
+.c-readmain{position:absolute;left:56px;top:186px;width:836px;bottom:104px;overflow:hidden}
+.c-readmain p{font-size:40px;line-height:70px;text-indent:2em;margin:0 0 22px;letter-spacing:0;text-align:justify;text-justify:inter-ideograph;text-align-last:left}
+.c-readmain p.hl{background:#e9e9e9;box-shadow:6px 0 0 #e9e9e9,-6px 0 0 #e9e9e9;border-bottom:3px solid #1a1a1a;padding-bottom:4px}
+.c-readmain .ch{font-family:'Noto Serif SC',serif;font-size:46px;font-weight:700;margin:0 0 22px}
+.c-divider{position:absolute;left:916px;top:186px;bottom:104px;width:2px;background:#cfcfcf}
+.c-rail{position:absolute;left:944px;top:186px;width:280px;bottom:104px}
+.c-rail h4{font-size:31px;margin:0 0 6px;font-weight:700}
+.c-rail .cnt{font-size:23px;color:#666;margin-bottom:16px}
+.note{border:1.5px solid #bfbfbf;border-radius:12px;padding:14px 16px;margin-bottom:14px;background:#fafafa}
+.note.active{border-color:#161616;border-width:2px;background:#f1f1f1}
+.note .q{font-family:'Noto Serif SC',serif;font-size:25px;line-height:1.55;color:#222}
+.note .n{font-size:23px;color:#666;margin-top:8px}
+.c-readfoot{position:absolute;left:56px;right:56px;bottom:34px;display:flex;align-items:center;gap:18px;font-size:24px;color:#555}
+.c-readfoot .bar{flex:1;height:9px}
+.c-foot-right{display:flex;align-items:center;gap:28px}
+
+/* notes */
+.notes{display:grid;grid-template-columns:1.2fr .8fr;gap:18px;margin-top:22px}
+.notes ul{margin:0;padding:0 0 0 18px;color:var(--body);font-size:13.5px}
+.notes li{margin:0 0 8px}
+.notes li::marker{color:var(--accent)}
+.notes .panel h3{margin-bottom:10px}
+.notes .kv{grid-template-columns:6.4em 1fr;font-size:12.8px}
+.notes .kv dt,.notes .kv dd{padding:6px 0}
+
+/* compare + rec */
+.compare{margin-top:24px;width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.compare th{text-align:left;font-weight:600;padding:12px 14px;border-bottom:2px solid var(--ink);background:rgba(47,111,94,.05);font-size:13px}
+.compare td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--body)}
+.compare tr:last-child td{border-bottom:0}
+.compare td:first-child{font-weight:600;color:var(--ink);white-space:nowrap}
+.rec{margin-top:30px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px 26px;display:grid;grid-template-columns:1fr 1fr;gap:26px}
+.rec h2{font-family:var(--serif);font-weight:400;font-size:28px;margin:0 0 8px}
+.rec p{margin:0 0 10px;font-size:14px;color:var(--body)}
+.rec ul{margin:6px 0 0;padding-left:18px;font-size:13.5px;color:var(--body)}
+.rec li{margin-bottom:7px}
+.rec .final{border-left:2px solid var(--accent);padding-left:18px}
+.rec .final b{display:block;font-size:14px;margin-bottom:4px}
+.footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+@media (max-width:1080px){
+  .pair{--sc:.335}
+  .metrics{grid-template-columns:repeat(3,1fr)}
+  .metric:nth-child(4){border-left:0;padding-left:0}
+  .metric:nth-child(n+4){border-top:1px solid var(--line)}
+}
+@media (max-width:900px){
+  .spec-grid,.notes,.rec{grid-template-columns:1fr}
+  .mode-grid{grid-template-columns:1fr}
+  h1{font-size:35px}
+}
+@media (max-width:820px){
+  .pair{--sc:.34}
+}
+@media (max-width:640px){
+  .wrap{padding:28px 16px 64px}
+  .pair{--sc:.25;gap:16px 14px}
+  .device{padding:7px 7px 12px;border-radius:20px}
+  .device figcaption{font-size:11.5px}
+  .metrics{grid-template-columns:repeat(2,1fr)}
+  .metric:nth-child(odd){border-left:0;padding-left:0}
+  .metric:nth-child(even){border-left:1px solid var(--line);padding-left:14px}
+  .metric:nth-child(3){border-top:1px solid var(--line)}
+  .metric:nth-child(4),.metric:nth-child(5){border-top:1px solid var(--line)}
+  .metric:nth-child(5){grid-column:1 / -1;border-left:0;padding-left:0}
+  .callout{grid-template-columns:1fr;gap:8px}
+  .compare{font-size:12.5px;display:block;overflow-x:auto;white-space:normal}
+  .compare th,.compare td{padding:9px 10px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topline"><i></i> Kindle Paperwhite 6 · UI Redesign Study</div>
+  <h1>定稿方向 A：墨读 · 强迫症级对齐</h1>
+  <p class="lead">按 KPW6 的 300 ppi 与 16 级灰度重定尺度后，采用微信读书式沉浸布局，并额外收紧排版：<strong>正文两端对齐、最后一行左对齐；所有行共用 72 px 垂直网格，段落间不留额外空隙；版心上下留白严格对称。</strong>下方是 A 定稿预览，另附 B/C 作为后续主题储备。</p>
+  <div class="hero-meta">
+    <span class="pill"><b>7.0″</b> 墨水屏</span>
+    <span class="pill"><b>1272 × 1696 px</b> 竖屏</span>
+    <span class="pill"><b>300 ppi</b> · 1 mm ≈ 11.8 px</span>
+    <span class="pill"><b>16 级灰阶</b> · 无彩色、无阴影</span>
+    <span class="pill" style="border-color:#2f6f5e;color:#2f6f5e"><b>排版</b> 两端对齐 · 上下等距</span>
+  </div>
+
+  <div class="metrics">
+    <div class="metric"><div class="k">44 px</div><div class="v">正文字号 ≈ 10.6 pt</div></div>
+    <div class="metric"><div class="k">72 px</div><div class="v">阅读行高 ≈ 1.64 倍</div></div>
+    <div class="metric"><div class="k">72 px</div><div class="v">页边距 ≈ 6.1 mm</div></div>
+    <div class="metric"><div class="k">96 px+</div><div class="v">最小触控目标 ≈ 8.1 mm</div></div>
+    <div class="metric"><div class="k">~25 字 / 行</div><div class="v">每页约 500 字 · 19–20 行</div></div>
+  </div>
+
+  <div class="callout">
+    <div class="mark">i</div>
+    <p><strong>已采用方案 A：</strong>默认主界面用<strong>墨读</strong>（最接近微信读书，学习成本最低）；并按你的要求锁定文字版式——<strong>左右两端对齐</strong>（末行保持左对齐）；<strong>行距固定 72 px、段落间不另加空行、整块版心上下留白对称</strong>。B 的出版排版、C 的列表书库只作为后续可选主题/书库视图，不在首版同时暴露。</p>
+  </div>
+
+  <section class="rule-section">
+    <h2 class="sec">先定尺度，再谈风格</h2>
+    <p class="sec-sub">KPW6 的 300 ppi 决定了一件事：所有“看起来差不多”的尺寸都要按物理毫米重新检查。</p>
+    <div class="spec-grid">
+      <div class="panel">
+        <h3>共享设计 Token（单位：屏幕像素）</h3>
+        <dl class="kv">
+          <dt>状态栏</dt><dd>46 px（约 3.9 mm）；阅读态 82 px，含章名与电量</dd>
+          <dt>页面边距</dt><dd>外边缘 48–56 px；正文左右 72 px（约 6.1 mm）</dd>
+          <dt>正文与对齐</dt><dd>44 px / 行高 72 px；两端对齐（末行左对齐），行距等距，版心上下居中</dd>
+          <dt>最小文字</dt><dd>≥ 28 px（约 6.7 pt），仅用于页码/注脚，不用于正文</dd>
+          <dt>触控目标</dt><dd>普通按钮 ≥ 96 px；底部导航高 156 px；菜单行高 120 px</dd>
+          <dt>线条与图标</dt><dd>图标 48 px / 线宽 2.4–3 px；分隔线 2 px；进度条 8–12 px</dd>
+          <dt>灰阶层级</dt><dd>#111 正文 · #444 次要 · #666 注释 · #C9C9C9 线 · #EDEDED 底 · #FFF 纸</dd>
+          <dt>圆角 / 阴影</dt><dd>控件 12–24 px 圆角；胶囊按钮 999 px；<b>不使用阴影</b>，用 2 px 描边区分层级</dd>
+        </dl>
+      </div>
+      <div class="panel">
+        <h3>尺寸的物理直觉</h3>
+        <div class="bars">
+          <div class="barrow"><span>正文 44 px</span><div class="bartrack"><div class="barfill" style="width:17%"></div></div><span class="barval">5.2 mm</span></div>
+          <div class="barrow"><span>行高 72 px</span><div class="bartrack"><div class="barfill" style="width:28%"></div></div><span class="barval">6.1 mm</span></div>
+          <div class="barrow"><span>触控 96 px</span><div class="bartrack"><div class="barfill b2" style="width:38%"></div></div><span class="barval">8.1 mm</span></div>
+          <div class="barrow"><span>底部导航 156 px</span><div class="bartrack"><div class="barfill b2" style="width:62%"></div></div><span class="barval">13.2 mm</span></div>
+          <div class="barrow"><span>屏幕高 1696 px</span><div class="bartrack"><div class="barfill" style="width:100%"></div></div><span class="barval">143.6 mm</span></div>
+        </div>
+        <p class="scale-note">版心：左右 72 px，正文宽 1128 px；状态栏下与页脚分隔线上各留 48 px 对称边距，行块居中后上下留白相等。44 px / 72 px 下约 25 字/行，19 行/页；段落之间只换行不加空行，保证基线严格落在 72 px 网格上。</p>
+        <div class="mode-grid">
+          <div class="mode"><b>刷新</b><span>菜单/按钮/芯选项：脏矩形局部刷新；翻页：整页区域；每 6 页或章节切换 GC16 全刷清残影。</span></div>
+          <div class="mode"><b>手势</b><span>阅读页左 30% 上一页、右 30% 下一页、中间 40% 呼出菜单。</span></div>
+          <div class="mode"><b>动效</b><span>不做淡入/滑动动画；开关用反白即时切换，减少刷新次数。</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Scheme A ============ -->
+  <section class="scheme" id="scheme-a">
+    <div class="s-head">
+      <div>
+        <div class="kicker"><span class="dot"></span>方案 A · 推荐默认</div>
+        <h2>墨读 · 两端对齐定稿</h2>
+      </div>
+      <div class="s-tag">低学习成本 · 大留白 · 单手/双手都自然</div>
+    </div>
+    <p class="s-lead">书架用「继续阅读大卡片 + 三列封面」，阅读页只剩正文与一条极细进度。排版按强迫症标准：左右两端对齐、末行左对齐；固定 72 px 行距与等距基线；标题/元信息/正文作为同一版心垂直居中，上下留白对称。</p>
+
+    <div class="pair">
+      <figure style="margin:0">
+        <div class="device">
+          <div class="screen-scaler">
+            <div class="stage">
+              <div class="st-status"><span>9:41</span><span class="r"><span>Wi‑Fi</span><span>82%</span></span></div>
+              <div class="a-head">
+                <div class="a-title">书架</div>
+                <div class="a-actions">
+                  <div class="a-iconbtn"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg></div>
+                  <div class="a-iconbtn"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>
+                </div>
+              </div>
+              <div class="a-chips">
+                <span class="chip on">全部</span><span class="chip">在读</span><span class="chip">已完</span><span class="chip">分组</span>
+                <span class="sp"></span>
+                <svg class="ico s" viewBox="0 0 24 24" style="color:#444"><path d="M7 4v16M12 4v16M17 4v16"/></svg>
+              </div>
+              <div class="a-hero">
+                <div class="cover cv1"><span class="vt">长安的荔枝</span></div>
+                <div class="a-hero-body">
+                  <div class="eyebrow">继续阅读</div>
+                  <div class="book-title">长安的荔枝</div>
+                  <div class="book-meta">马伯庸 · 读至 第 4 章 荔枝使</div>
+                  <div class="bar"><i style="width:42%"></i></div>
+                  <div class="a-hero-foot"><span>已读 42% · 约 3 小时读完</span><span class="btn-dark">继续阅读</span></div>
+                </div>
+              </div>
+              <div class="a-sec"><span class="t">最近阅读</span><span class="m">管理</span></div>
+              <div class="a-grid">
+                <div class="a-book">
+                  <div class="cover cv2"><span class="vt">雪国</span></div>
+                  <div class="bt">雪国</div>
+                  <div class="bm"><span>川端康成</span><span>68%</span></div>
+                  <div class="bar"><i style="width:68%"></i></div>
+                </div>
+                <div class="a-book">
+                  <div class="cover cv5"><span class="vt">三体</span></div>
+                  <div class="bt">三体</div>
+                  <div class="bm"><span>刘慈欣</span><span>23%</span></div>
+                  <div class="bar"><i style="width:23%"></i></div>
+                </div>
+                <div class="a-book">
+                  <div class="cover cv4"><span class="vt">人类简史</span></div>
+                  <div class="bt">人类简史</div>
+                  <div class="bm"><span>尤瓦尔·赫拉利</span><span>已读完</span></div>
+                  <div class="bar"><i style="width:100%"></i></div>
+                </div>
+                <div class="a-book">
+                  <div class="cover cv3"><span class="vt">活着</span></div>
+                  <div class="bt">活着</div>
+                  <div class="bm"><span>余华</span><span>15%</span></div>
+                  <div class="bar"><i style="width:15%"></i></div>
+                </div>
+                <div class="a-book">
+                  <div class="cover cv6"><span class="vt">围城</span></div>
+                  <div class="bt">围城</div>
+                  <div class="bm"><span>钱锺书</span><span>54%</span></div>
+                  <div class="bar"><i style="width:54%"></i></div>
+                </div>
+                <div class="a-book">
+                  <div class="cover cv1"><span class="vt">白夜行</span></div>
+                  <div class="bt">白夜行</div>
+                  <div class="bm"><span>东野圭吾</span><span>7%</span></div>
+                  <div class="bar"><i style="width:7%"></i></div>
+                </div>
+              </div>
+              <div class="a-nav">
+                <div class="ni on"><svg class="ico" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span>书架</span></div>
+                <div class="ni"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M15 9l-2 5-5 2 2-5z"/></svg><span>发现</span></div>
+                <div class="ni"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>书源</span></div>
+                <div class="ni"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.5-4 4-5 7-5s5.5 1 7 5"/></svg><span>我的</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>书架</b> · 继续阅读大卡片 + 3 列封面 + 4 项底部导航</figcaption>
+      </figure>
+
+      <figure style="margin:0">
+        <div class="device">
+          <div class="screen-scaler">
+            <div class="stage">
+              <div class="st-status tall"><span>第一章 灯火</span><span class="r"><span>9:41</span><span>82%</span></span></div>
+              <div class="a-reader">
+                <h2>第一章　灯火</h2>
+                <div class="meta">共 23 段 · 预计阅读 12 分钟</div>
+                <p>火车驶出隧道时，窗外的雪正好落下来。她把书签插在书页之间，听见邻座有人轻轻打了个呵欠，车厢里重新安静下来。</p>
+                <p>冬天的北方没有颜色，只有深浅不一的灰。原野、屋顶、远处的烟囱，都被同一场雪盖住了边角，连时间也像慢了一格。</p>
+                <p class="quote">“如果一本书能让人在漫长的冬天里安静下来，那它就是好书的全部意义。”</p>
+                <p>她翻到下一章，指尖在粗糙的纸页上停了一下。墨迹在灯光下显得很深，像一条刚被踩过的雪路。</p>
+                <p>窗外偶尔掠过一两盏灯，很快就退到很远的地方。车厢轻轻晃着，像一只旧木船，把所有人都载向同一个安静的深夜。</p>
+                <p>她合上书，又忍不住打开，把刚才那一页重新读了一遍。有些句子只读一次是不够的。</p>
+                <p>雪还在下。等到站的时候，站台上已经积了薄薄一层白，踩上去发出细小的声响。</p>
+                <div class="a-foot"><span>第 12 / 86 页</span><span>本章 42%</span></div>
+                <div class="a-progress"><i></i></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>阅读页</b> · 44px 正文 / 72px 等距行高 / 两端对齐 · 上下对称留白</figcaption>
+      </figure>
+    </div>
+    <p class="pair-note">排版规则：除段落末行外每行左右同时贴齐版心（行首两字缩进不参与拉伸）；段落之间不额外留空；整块文字在页眉线与页脚分隔线之间垂直居中，上下间距完全相等。点按正文中央呼出底部菜单。</p>
+
+    <div class="notes">
+      <div class="panel">
+        <h3>设计要点</h3>
+        <ul>
+          <li><b>信息层级三档：</b>继续阅读（220 px 高）→ 最近阅读 → 底部导航；首屏第一眼就是“接着读”。</li>
+          <li><b>3 列封面 300×420：</b>封面内文字至少 30 px；每本书只保留书名、作者/进度、细进度条三层。</li>
+          <li><b>阅读页零装饰：</b>不要常驻工具栏；章首 52 px 粗宋 + 元信息；正文两端对齐、末行左对齐、首行缩进 2 字符。</li>
+          <li><b>版心强迫症：</b>左右边距严格 72 px；所有行（含段落切换）等距 72 px；版心上下居中，页眉/页脚两侧留白对称。</li>
+          <li><b>底部导航 156 px：</b>图标 52 px + 30 px 标签；选中项黑底条，不用柔和阴影。</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>KPW6 适配尺度</h3>
+        <dl class="kv">
+          <dt>书架网格</dt><dd>3 列 × 300 px 封面，列距 64 px；可放 2 行</dd>
+          <dt>正文</dt><dd>44 px / 72 px，左右 72 px；两端对齐，约 25 字×19 行</dd>
+          <dt>章名</dt><dd>52 px 粗宋；元信息 26 px #666</dd>
+          <dt>触控</dt><dd>图标按钮 84 px；导航高度 156 px；封面整块可点</dd>
+          <dt>刷新</dt><dd>书架进入首帧全刷；点按菜单局部；翻页局部 + 周期全刷</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Scheme B ============ -->
+  <section class="scheme" id="scheme-b">
+    <div class="s-head">
+      <div>
+        <div class="kicker"><span class="dot"></span>方案 B · 出版主题</div>
+        <h2>书页 · 杂志与出版感</h2>
+      </div>
+      <div class="s-tag">衬线标题 · 章首设计 · 居中页码</div>
+    </div>
+    <p class="s-lead">更像一本书，而不是一个 App。书架使用杂志式报头与黑色主卡片；阅读页放大章首、加装饰线、页码居中。适合长时间纯阅读、文艺类与出版书读者，代价是每屏信息更少。</p>
+
+    <div class="pair">
+      <figure style="margin:0">
+        <div class="device">
+          <div class="screen-scaler">
+            <div class="stage">
+              <div class="st-status"><span>9:41</span><span class="r"><span>Wi‑Fi</span><span>82%</span></span></div>
+              <div class="b-mast">
+                <h2>我的书架</h2>
+                <div class="date">12 月 18 日 · 周五<br>在读 3 本 · 本月 12 小时</div>
+              </div>
+              <div class="b-tabs"><span class="on">书架</span><span>书单</span><span>发现</span><span>书源</span><span>设置</span></div>
+              <div class="b-hero">
+                <div class="txt">
+                  <div class="eyebrow">正在阅读</div>
+                  <div class="bt">长安的荔枝</div>
+                  <div class="ba">马伯庸 · 第 4 章 荔枝使</div>
+                  <div class="bar inv"><i style="width:42%"></i></div>
+                  <div class="bf"><span>已读 42% · 还剩约 3 小时</span><span class="btn-line">继续</span></div>
+                </div>
+                <div class="cover cv1"><span class="vt">长安的荔枝</span></div>
+              </div>
+              <div class="b-list-head"><span class="t">全部藏书</span><span class="m">共 12 本 · 按最近阅读</span></div>
+              <div class="b-grid">
+                <div class="b-card">
+                  <div class="cover cv2"><span class="vt">雪国</span></div>
+                  <div style="flex:1;min-width:0">
+                    <div class="bt">雪国</div><div class="ba">川端康成</div>
+                    <div class="bar"><i style="width:68%"></i></div><div class="bp">已读 68%</div>
+                  </div>
+                </div>
+                <div class="b-card">
+                  <div class="cover cv5"><span class="vt">三体</span></div>
+                  <div style="flex:1;min-width:0">
+                    <div class="bt">三体</div><div class="ba">刘慈欣</div>
+                    <div class="bar"><i style="width:23%"></i></div><div class="bp">已读 23%</div>
+                  </div>
+                </div>
+                <div class="b-card">
+                  <div class="cover cv4"><span class="vt">人类简史</span></div>
+                  <div style="flex:1;min-width:0">
+                    <div class="bt">人类简史</div><div class="ba">尤瓦尔·赫拉利</div>
+                    <div class="bar"><i style="width:100%"></i></div><div class="bp">已读完</div>
+                  </div>
+                </div>
+                <div class="b-card">
+                  <div class="cover cv3"><span class="vt">活着</span></div>
+                  <div style="flex:1;min-width:0">
+                    <div class="bt">活着</div><div class="ba">余华</div>
+                    <div class="bar"><i style="width:15%"></i></div><div class="bp">已读 15%</div>
+                  </div>
+                </div>
+                <div class="b-card">
+                  <div class="cover cv6"><span class="vt">围城</span></div>
+                  <div style="flex:1;min-width:0">
+                    <div class="bt">围城</div><div class="ba">钱锺书</div>
+                    <div class="bar"><i style="width:54%"></i></div><div class="bp">已读 54%</div>
+                  </div>
+                </div>
+                <div class="b-card">
+                  <div class="cover cv1"><span class="vt">白夜行</span></div>
+                  <div style="flex:1;min-width:0">
+                    <div class="bt">白夜行</div><div class="ba">东野圭吾</div>
+                    <div class="bar"><i style="width:7%"></i></div><div class="bp">已读 7%</div>
+                  </div>
+                </div>
+              </div>
+              <div class="b-foot"><span>已与 WebDAV 同步 · 12 本</span><span>书库设置</span></div>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>书架</b> · 杂志报头 + 顶部文字导航 + 黑色主卡片 + 2 列书目</figcaption>
+      </figure>
+
+      <figure style="margin:0">
+        <div class="device">
+          <div class="screen-scaler">
+            <div class="stage serif">
+              <div class="st-status tall"><span></span><span class="r"><span>9:41</span><span>82%</span></span></div>
+              <div class="b-reader">
+                <div class="chap">第 三 章</div>
+                <h2>雪夜来客</h2>
+                <div class="rule"></div>
+                <div class="meta">长安的荔枝 · 马伯庸</div>
+                <p>雪下到后半夜，院子里已经听不见脚步。她起身拨了拨灯芯，火光在墙上晃了一下，又慢慢稳住。</p>
+                <p>门外有人叩了三下，不轻不重。她想起丈夫临走前说过的话：若是雪夜有人来，不必问姓名，只把茶温上。</p>
+                <p>她推开门，风卷着雪粒扑面而来。台阶下站着一个披着旧斗篷的人，肩上落满了白，像一尊刚从雪里挖出来的石像。</p>
+                <p>来客没有立刻说话，只把斗篷的兜帽往后一掀。灯影里露出一张很年轻的脸，眉眼间带着赶了很远路的疲惫。</p>
+                <p>“茶还温着。”她侧过身，让出一条窄窄的路。</p>
+                <div class="b-pagenum">— 42 —</div>
+                <div class="side"><span>长安的荔枝</span><span>11%</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>阅读页</b> · 衬线章首 76px / 正文 46px / 80px 行高 / 居中页码</figcaption>
+      </figure>
+    </div>
+    <p class="pair-note">阅读菜单仍沿用方案 A 的底部胶囊条，只把背景与线框换成 2 px 墨线；标题/章节切换时可做一次全屏 GC16 刷新，强调纸质翻章的停顿感。</p>
+
+    <div class="notes">
+      <div class="panel">
+        <h3>设计要点</h3>
+        <ul>
+          <li><b>报头即品牌：</b>64 px 粗宋“我的书架”，右上角放日期与阅读统计，建立纸质刊物气质。</li>
+          <li><b>顶部文字导航：</b>代替底部图标栏，减少一层固定占位；当前项用 7 px 下划线。</li>
+          <li><b>黑色主卡片：</b>整屏唯一的大面积深色，只给“正在阅读”，信息密度低但识别度高。</li>
+          <li><b>章首仪式感：</b>“第 三 章”字距拉开 + 76 px 标题 + 132 px 短线，再进入正文。</li>
+          <li><b>页码居中：</b>底部只有 “— 42 —”，两侧小字放书名与百分比；不设进度条，减少视觉噪音。</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>KPW6 适配尺度</h3>
+        <dl class="kv">
+          <dt>书架卡片</dt><dd>2 列横向卡 568×212 px；封面 112×168 px</dd>
+          <dt>正文</dt><dd>46 px / 80 px；左右 120 px；约 22 字×18 行</dd>
+          <dt>章首</dt><dd>76 px 粗宋；章号 28 px；短线 132×5 px</dd>
+          <dt>触控</dt><dd>顶部 tab 高 78 px；卡片整块可点；最小 96 px</dd>
+          <dt>刷新</dt><dd>仅整页变化；翻章全刷，普通翻页局部，无动效</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Scheme C ============ -->
+  <section class="scheme" id="scheme-c">
+    <div class="s-head">
+      <div>
+        <div class="kicker"><span class="dot"></span>方案 C · 效率书库</div>
+        <h2>书案 · 分栏与笔记书房</h2>
+      </div>
+      <div class="s-tag">多书/书源重度用户 · 列表 + 侧栏笔记</div>
+    </div>
+    <p class="s-lead">适合藏书多、常换书源、边读边做笔记的人。书架左侧分组、右侧 5 行列表；阅读时保留一条窄笔记栏，划线与想法同屏可见。</p>
+
+    <div class="pair">
+      <figure style="margin:0">
+        <div class="device">
+          <div class="screen-scaler">
+            <div class="stage">
+              <div class="st-status"><span>9:41</span><span class="r"><span>Wi‑Fi</span><span>82%</span></span></div>
+              <div class="c-body">
+                <div class="c-side">
+                  <div class="c-brand"><svg class="ico" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>书库</div>
+                  <div class="c-group on"><span>全部书籍</span><span>24</span></div>
+                  <div class="c-group"><span>在读</span><span>3</span></div>
+                  <div class="c-group"><span>小说</span><span>12</span></div>
+                  <div class="c-group"><span>社科</span><span>6</span></div>
+                  <div class="c-group"><span>技术</span><span>3</span></div>
+                  <div class="c-group add"><span>＋ 新建分组</span></div>
+                  <div class="c-sidefoot">
+                    <div class="c-tab on"><svg class="ico s" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/></svg>书库</div>
+                    <div class="c-tab"><svg class="ico s" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M15 9l-2 5-5 2 2-5z"/></svg>发现</div>
+                    <div class="c-tab"><svg class="ico s" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>书源</div>
+                    <div class="c-tab"><svg class="ico s" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.5-4 4-5 7-5s5.5 1 7 5"/></svg>设置</div>
+                  </div>
+                </div>
+                <div class="c-main">
+                  <div class="c-searchrow">
+                    <div class="c-search"><svg class="ico s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>搜索书名、作者、书源</div>
+                    <div class="c-btn"><svg class="ico s" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg></div>
+                  </div>
+                  <div class="c-listhead"><span>全部书籍 · 24 本</span><span>按最近阅读 ↓</span></div>
+                  <div class="c-row">
+                    <div class="cover cv1"><span class="vt">长安的荔枝</span></div>
+                    <div class="c-info"><div class="bt">长安的荔枝</div><div class="ba">马伯庸 · 小说 · 第 4 章</div><div class="bar"><i style="width:42%"></i></div><div class="bp">42% · 2 天前读过</div></div>
+                    <div class="c-more"><svg class="ico s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></div>
+                  </div>
+                  <div class="c-row">
+                    <div class="cover cv2"><span class="vt">雪国</span></div>
+                    <div class="c-info"><div class="bt">雪国</div><div class="ba">川端康成 · 外国文学 · 第 7 章</div><div class="bar"><i style="width:68%"></i></div><div class="bp">68% · 今天读过</div></div>
+                    <div class="c-more"><svg class="ico s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></div>
+                  </div>
+                  <div class="c-row">
+                    <div class="cover cv5"><span class="vt">三体</span></div>
+                    <div class="c-info"><div class="bt">三体</div><div class="ba">刘慈欣 · 科幻 · 第 2 章</div><div class="bar"><i style="width:23%"></i></div><div class="bp">23% · 3 天前读过</div></div>
+                    <div class="c-more"><svg class="ico s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></div>
+                  </div>
+                  <div class="c-row">
+                    <div class="cover cv4"><span class="vt">人类简史</span></div>
+                    <div class="c-info"><div class="bt">人类简史</div><div class="ba">尤瓦尔·赫拉利 · 社科 · 已读完</div><div class="bar"><i style="width:100%"></i></div><div class="bp">100% · 上周读完</div></div>
+                    <div class="c-more"><svg class="ico s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></div>
+                  </div>
+                  <div class="c-row">
+                    <div class="cover cv3"><span class="vt">活着</span></div>
+                    <div class="c-info"><div class="bt">活着</div><div class="ba">余华 · 小说 · 第 1 章</div><div class="bar"><i style="width:15%"></i></div><div class="bp">15% · 5 天前读过</div></div>
+                    <div class="c-more"><svg class="ico s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></div>
+                  </div>
+                  <div class="c-row">
+                    <div class="cover cv6"><span class="vt">围城</span></div>
+                    <div class="c-info"><div class="bt">围城</div><div class="ba">钱锺书 · 小说 · 第 5 章</div><div class="bar"><i style="width:54%"></i></div><div class="bp">54% · 上周读过</div></div>
+                    <div class="c-more"><svg class="ico s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></div>
+                  </div>
+                  <div class="c-row">
+                    <div class="cover cv1"><span class="vt">白夜行</span></div>
+                    <div class="c-info"><div class="bt">白夜行</div><div class="ba">东野圭吾 · 推理 · 第 1 章</div><div class="bar"><i style="width:7%"></i></div><div class="bp">7% · 2 周前读过</div></div>
+                    <div class="c-more"><svg class="ico s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></div>
+                  </div>
+                  <div class="c-row">
+                    <div class="cover cv3"><span class="vt">百年孤独</span></div>
+                    <div class="c-info"><div class="bt">百年孤独</div><div class="ba">马尔克斯 · 小说 · 第 3 章</div><div class="bar"><i style="width:31%"></i></div><div class="bp">31% · 1 个月前读过</div></div>
+                    <div class="c-more"><svg class="ico s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>书库</b> · 280 px 分组侧栏 + 5 行列表 + 搜索/筛选置顶</figcaption>
+      </figure>
+
+      <figure style="margin:0">
+        <div class="device">
+          <div class="screen-scaler">
+            <div class="stage">
+              <div class="st-status c-status"><span>9:41</span><span class="r"><span>Wi‑Fi</span><span>82%</span></span></div>
+              <div class="c-toolbar">
+                <div class="c-toolbtn"><svg class="ico s" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>目录</div>
+                <div class="ctitle">第三章 雪夜来客</div>
+                <div class="c-tools-right">
+                  <div class="c-toolbtn"><svg class="ico s" viewBox="0 0 24 24"><path d="M5 4h14v16l-7-4-7 4z"/></svg>笔记</div>
+                  <div class="c-toolbtn"><svg class="ico s" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/></svg>排版</div>
+                </div>
+              </div>
+              <div class="c-readmain">
+                <div class="ch">雪夜来客</div>
+                <p>雪下到后半夜，院子里已经听不见脚步。她起身拨了拨灯芯，火光在墙上晃了一下，又慢慢稳住。</p>
+                <p class="hl">门外有人叩了三下，不轻不重。她想起丈夫临走前说过的话：若是雪夜有人来，不必问姓名，只把茶温上。</p>
+                <p>她推开门，风卷着雪粒扑面而来。台阶下站着一个披着旧斗篷的人，肩上落满了白，像一尊刚从雪里挖出来的石像。</p>
+                <p>“请问，这里是沈家吗？”来客开口，声音被风吹得很轻。她侧过身，让出一条窄窄的路。</p>
+                <p>屋里的炭盆还亮着，茶壶在炉上发出很轻的响声。来客在门槛外站了一会儿，拍落肩上的雪，才慢慢走进来。</p>
+              </div>
+              <div class="c-divider"></div>
+              <div class="c-rail">
+                <h4>本章笔记</h4>
+                <div class="cnt">2 条划线 · 1 条想法</div>
+                <div class="note active">
+                  <div class="q">“若是雪夜有人来，不必问姓名，只把茶温上。”</div>
+                  <div class="n">我的想法 · 与后文来客身份呼应</div>
+                </div>
+                <div class="note">
+                  <div class="q">“肩上落满了白，像一尊刚从雪里挖出来的石像。”</div>
+                  <div class="n">划线 · 第 3 页</div>
+                </div>
+                <div class="note">
+                  <div class="q">“风卷着雪粒扑面而来。”</div>
+                  <div class="n">划线 · 环境描写</div>
+                </div>
+              </div>
+              <div class="c-readfoot">
+                <span>第 18 / 64 页</span>
+                <div class="bar"><i style="width:28%"></i></div>
+                <div class="c-foot-right"><span>本章 42%</span><span>整本 28%</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>阅读 + 笔记栏</b> · 正文 40px / 70px；右侧 280px 同步划线笔记</figcaption>
+      </figure>
+    </div>
+    <p class="pair-note">笔记栏可一键收起（点“笔记”按钮），收起后正文区扩展到 1128 px、字号自动回到 44 px；划线、想法与笔记卡片通过 2 px 深色描边关联。</p>
+
+    <div class="notes">
+      <div class="panel">
+        <h3>设计要点</h3>
+        <ul>
+          <li><b>左栏管分类，右栏管内容：</b>分组列表固定 280 px；选中项反白，书库列表直接显示 5 行，减少跳转。</li>
+          <li><b>列表信息四层：</b>封面 100×140 → 书名 34 px → 作者/分类/章节 26 px → 进度条 + 百分比。</li>
+          <li><b>阅读工具常驻：</b>顶栏“目录 / 章名 / 笔记 / 排版”，全部 ≥ 76 px 高；主要操作一眼可见。</li>
+          <li><b>笔记同屏：</b>当前划线段落浅灰底 + 2 px 下划线，右侧显示对应想法；点击笔记卡片可跳转段落。</li>
+          <li><b>节省刷新：</b>分组/列表/笔记栏都是局部变化，正好发挥脏矩形刷新；翻页时只刷正文区，笔记栏保持不动。</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>KPW6 适配尺度</h3>
+        <dl class="kv">
+          <dt>书库</dt><dd>侧栏 280 px + 主区 872 px；列表行高 162 px</dd>
+          <dt>正文</dt><dd>40 px / 70 px，宽 836 px（约 20 字/行）；收起笔记后 44 px</dd>
+          <dt>笔记栏</dt><dd>280 px（含 24 px 间距）；卡片内文字 25 px</dd>
+          <dt>触控</dt><dd>工具按钮 76 px 高；列表整行可点；更多按钮 70 px</dd>
+          <dt>刷新</dt><dd>笔记栏/列表局部刷新，正文翻页局部 + 周期全刷</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- compare -->
+  <section class="rule-section">
+    <h2 class="sec">三套方案怎么选</h2>
+    <p class="sec-sub">它们不是互斥皮肤，而是可组合的三种界面模式。</p>
+    <table class="compare">
+      <thead>
+        <tr><th>维度</th><th>方案 A · 墨读</th><th>方案 B · 书页</th><th>方案 C · 书案</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>第一印象</td><td>像微信读书，熟悉、轻快</td><td>像一本精装书，安静、有仪式感</td><td>像书房工作台，信息密度高</td></tr>
+        <tr><td>首屏信息</td><td>继续阅读 + 6 本书</td><td>正在阅读 + 6 本书 + 统计</td><td>分组 + 6 行列表 + 搜索</td></tr>
+        <tr><td>触控友好</td><td>高，控件大、路径短</td><td>中高，卡片整块可点</td><td>高，但行内元素较多</td></tr>
+        <tr><td>阅读页</td><td>44 px，约 25 字/行，最均衡</td><td>46 px，约 22 字/行，最像纸书</td><td>40 px + 笔记栏，偏学习</td></tr>
+        <tr><td>适合人群</td><td>绝大多数用户，默认首选</td><td>长时间纯阅读、文学读者</td><td>藏书多、重度书源、边读边记</td></tr>
+        <tr><td>主要代价</td><td>缺少强出版风格</td><td>书架同屏书籍数量少</td><td>正文变窄；可收起笔记栏缓解</td></tr>
+        <tr><td>实现成本</td><td>最低，与原界面结构最接近</td><td>中：新增顶部文字导航和章首页</td><td>高：新增侧栏、列表与笔记联动</td></tr>
+      </tbody>
+    </table>
+
+    <div class="rec">
+      <div>
+        <h2>建议的落地组合</h2>
+        <ul>
+          <li><b>默认外壳：</b>方案 A 的书架 + 底部 4 项导航（书架 / 发现 / 书源 / 我的），先把核心路径做到微信读书级顺畅。</li>
+          <li><b>阅读页提供两套主题：</b>「沉浸」（A：无工具栏，中央呼出菜单）与「出版」（B：衬线章首 + 居中页码），用户可在排版设置里切换。</li>
+          <li><b>书库视图二选一：</b>默认三列封面；书房模式可切换为方案 C 的左侧分组 + 列表，适合藏书 50 本以上。</li>
+          <li><b>字体与字号：</b>正文默认 44 px / 72 px，提供 38 / 41 / 44 / 48 / 52 / 58 / 64 px；最小文字 26 px，正文区不小于 60% 屏宽。</li>
+        </ul>
+      </div>
+      <div class="final">
+        <h2>与现有实现的衔接</h2>
+        <b>不用重写渲染器，先改布局常量与命中区域。</b>
+        <p>现有 Rust 自绘 UI 已有 Canvas、文字栅格化、分区刷新和页面状态机；按这套 token 调整字号、边距、触控矩形与绘制坐标即可落地 A 方案。B/C 作为后续主题与布局模式增量加入。</p>
+        <ul>
+          <li>所有按钮命中区 ≥ 96 px，误触率会比现在的小按钮明显下降</li>
+          <li>3 列封面 / 列表行 / 底部导航都按 48–64 px 边距对齐，整屏栅格统一</li>
+          <li>菜单与弹窗使用纯白底 + 2 px 描边，刷新时只更新弹窗矩形</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>KPW6 UI Study · 三套方案与共享尺度规范</span>
+      <span>基于 1272×1696 · 300 ppi · 16 级灰阶绘制；预览按屏幕比例缩放</span>
+    </div>
+  </section>
+</div>
+</body>
+</html>

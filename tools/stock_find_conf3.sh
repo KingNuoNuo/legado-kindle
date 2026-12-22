@@ -1,0 +1,1 @@
+echo "=== /etc/xdg/awesome ==="; ls -la /etc/xdg/awesome 2>/dev/null; echo "=== /usr/share/awesome ==="; ls -la /usr/share/awesome 2>/dev/null; echo "=== grep small ==="; grep -R -n -E "flashpages|flashnext|readerSensitivityMode|readerTimer|sensDebounce|SENSITIVITY|handle_sensitivity|eink" /etc/xdg/awesome /usr/share/awesome 2>/dev/null | head -40

@@ -1,0 +1,3 @@
+cd /home/jinyu/eink-emulator
+KEY="-i build/ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o NoHostAuthenticationForLocalhost=yes"
+timeout 25 ssh $KEY -o ConnectTimeout=6 -p 2222 root@127.0.0.1 'echo ---HALL---; ls -d /sys/devices/platform/*hall* /sys/bus/platform/devices/*hall* 2>/dev/null; ls /sys/devices/platform/*hall*/ 2>/dev/null | head -20; echo ---INPUT---; for d in /sys/class/input/input*; do n=$(cat $d/name 2>/dev/null); k=$(cat $d/capabilities/key 2>/dev/null | cut -c1-60); echo "$(basename $d) | $n | key=$k"; done; echo ---GPIOKEYS---; ls /sys/devices/platform/gpio-keys* 2>/dev/null | head; cat /proc/bus/input/devices 2>/dev/null | grep -E "Name=|Handlers=|Key=" | head -30' 2>&1 | head -50

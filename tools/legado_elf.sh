@@ -1,0 +1,1 @@
+cd /tmp/legado-bin; file kindle-legado screen-refresh; readelf -h screen-refresh | head -15; readelf -S screen-refresh | grep -E "rodata|text|symtab|dynsym"; nm -D screen-refresh 2>/dev/null | head -20; readelf -s screen-refresh | head -15

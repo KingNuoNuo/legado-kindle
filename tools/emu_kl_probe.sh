@@ -1,0 +1,4 @@
+cd /home/jinyu/eink-emulator
+KEY="-i build/ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o NoHostAuthenticationForLocalhost=yes"
+echo "=== 238 EMU ==="
+timeout 25 ssh $KEY -o ConnectTimeout=6 -p 2222 root@127.0.0.1 'echo "--- documents ---"; ls -la /mnt/us/documents | head -25; echo "--- extensions ---"; ls -la /mnt/us/extensions | head; ls -la /mnt/us/extensions/k2 2>/dev/null | head; echo "--- fonts ---"; ls -la /mnt/us/fonts | head; echo "--- root ---"; ls /mnt/us | tr "\n" " "; echo; echo "--- kual ---"; ls /mnt/us/extensions/kual* /mnt/us/kual* 2>/dev/null | head -5; echo "--- ps ---"; ps -ef | grep -E "kindle-legado|legado|weread|reader.lua" | grep -v grep | cut -c1-100 | head -5; echo "--- weread log ---"; cat /mnt/us/weread-install.log 2>/dev/null | head -10; echo "--- free ---"; free -m | head -2; df -h /mnt/us | tail -1' 2>&1 | head -70

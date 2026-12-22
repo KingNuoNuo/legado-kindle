@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/>
+<title>书架管理</title>
+<link rel="stylesheet" href="../shared.css"/>
+<link rel="stylesheet" href="../eink.css?v=20261208i"/>
+<style>
+    .sub { font-size:12.5px; color:var(--ink2); margin:4px 0 16px; }
+    .panel { background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow);
+             padding:16px; margin-bottom:14px; }
+    .panel h2 { font-size:15px; font-weight:700; margin:0 0 12px; color:var(--ink);
+                display:flex; align-items:center; gap:8px; }
+    .hint { font-size:12px; color:var(--ink3); font-weight:400; margin-left:auto; }
+    .fld { display:block; font-size:12px; color:var(--ink2); margin:10px 0 4px; font-weight:600; }
+    .row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; align-items:center; }
+    .grow { flex:1; min-width:0; }
+
+    /* 书籍条目 */
+    .bk { display:flex; gap:11px; padding:12px 0; border-top:1px solid var(--line); }
+    .bk:first-child { border-top:0; }
+    .bk .info { flex:1; min-width:0; }
+    .bk .nm { font-size:14px; font-weight:700; word-break:break-all; line-height:1.35;
+              display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .bk .meta { font-size:11.5px; color:var(--ink3); margin-top:3px; word-break:break-all; }
+    .bk .prog { font-size:11.5px; color:var(--ink2); margin-top:4px; }
+    .bk .ops { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+    .bk .chk { align-self:center; flex:0 0 auto; }
+
+    /* 搜索候选 */
+    .cand { display:flex; gap:10px; padding:10px 0; border-top:1px solid var(--line); align-items:flex-start; }
+    .cand:first-child { border-top:0; }
+    .cand .info { flex:1; min-width:0; }
+    .cand .nm { font-size:13.5px; font-weight:700; word-break:break-all; line-height:1.4;
+                display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .cand .meta { font-size:11.5px; color:var(--ink3); margin-top:2px; word-break:break-all; }
+    .cand .intro { font-size:11.5px; color:var(--ink2); margin-top:4px; display:-webkit-box;
+                   -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+
+    .msg { margin-top:10px; font-size:12.5px; color:var(--ink2); min-height:18px; word-break:break-all; }
+    .msg.err { color:var(--danger); }
+    .msg.ok { color:var(--ok); }
+    .loading { text-align:center; padding:22px; color:var(--ink3); font-size:12.5px; }
+    .spin { display:inline-block; width:15px; height:15px; border:2px solid var(--line);
+            border-top-color:var(--accent); border-radius:50%; animation:sp .7s linear infinite;
+            vertical-align:-3px; margin-right:7px; }
+    @keyframes sp { to { transform:rotate(360deg); } }
+    .bar { display:flex; align-items:center; gap:8px; padding:8px 11px; background:var(--accent-soft);
+           border-radius:10px; margin-bottom:10px; font-size:12.5px; color:var(--accent); font-weight:600; }
+    .bar .grow { flex:1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <div class="topbar"><a class="back ico" href="../index.html" data-ico="back"></a><h1>书架管理</h1>
+    <span id="einkToggle" role="button" tabindex="0" class="einkBtn" style="display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:5px !important;flex:0 0 auto !important;white-space:nowrap !important;line-height:1 !important;font-family:inherit !important;font-size:12px !important;font-weight:700 !important;cursor:pointer !important;padding:7px 12px !important;border:1px solid #4361ee !important;border-radius:999px !important;background:#4361ee !important;background-color:#4361ee !important;color:#ffffff !important;box-shadow:0 2px 6px rgba(67,97,238,.28) !important;text-decoration:none !important;-webkit-appearance:none !important;appearance:none !important;" onclick="Eink.toggle()"><span class="ico" data-ico="einkOff" style="color:#ffffff !important"></span><span class="lbl" style="color:#ffffff !important">彩色</span></span>
+    
+    </div>
+    <div class="sub">管理 App 书架 · 按网址添加 · 按书源搜索添加</div>
+    <hr class="rule"/>
+
+    <div class="tabs">
+        <div class="tab on" data-pane="paneList">书架</div>
+        <div class="tab" data-pane="paneUrl">网址添加</div>
+        <div class="tab" data-pane="paneSearch">搜索添加</div>
+    </div>
+
+    <!-- 书架列表 -->
+    <div class="pane on" id="paneList">
+        <div class="panel">
+            <h2>我的书架<span class="hint" id="count">加载中…</span></h2>
+            <div class="row">
+                <input type="text" id="filter" class="grow" placeholder="按书名 / 作者 / 书源筛选"/>
+                <button class="btn sm" id="btnReload">刷新</button>
+            </div>
+            <div class="bar" id="selBar" style="display:none">
+                <span class="grow" id="selText">已选 0 本</span>
+                <button class="btn sm danger" id="btnDelSel">删除所选</button>
+                <button class="btn sm" id="btnClearSel">取消</button>
+            </div>
+            <div id="listBox"><div class="loading"><span class="spin"></span>读取中…</div></div>
+            <div class="msg" id="listMsg"></div>
+        </div>
+    </div>
+
+    <!-- 网址添加 -->
+    <div class="pane" id="paneUrl">
+        <div class="panel">
+            <h2>通过网址添加</h2>
+            <div class="sub" style="margin:0 0 10px">粘贴书籍详情页地址，自动识别所属书源并补全书名与作者</div>
+            <input type="url" id="addUrl" placeholder="https://www.example.com/book/12345.html"/>
+            <div class="row" style="margin-top:10px">
+                <button class="btn primary" id="btnAddUrl">添加到书架</button>
+                <button class="btn sm" id="btnPaste">从剪贴板粘贴</button>
+            </div>
+            <div class="msg" id="urlMsg"></div>
+        </div>
+    </div>
+
+    <!-- 搜索添加 -->
+    <div class="pane" id="paneSearch">
+        <div class="panel">
+            <h2>按书源搜索添加</h2>
+            <div class="sub" style="margin:0 0 10px">在所有启用书源中搜索，选中结果加入书架</div>
+            <div class="row">
+                <input type="text" id="searchKey" class="grow" placeholder="书名或作者"/>
+                <button class="btn primary" id="btnSearch">搜索</button>
+            </div>
+            <div class="msg" id="searchMsg"></div>
+            <div id="searchBox"></div>
+        </div>
+    </div>
+
+    <div class="foot">Eink阅读 · 书架管理</div>
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    var $ = function (id) { return document.getElementById(id); };
+    var books = [];
+    var selected = new Set();
+    var searching = false;
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    /* 部分书源把书名和简介拼在 name 字段里，渲染前拆出真正的书名 */
+    function cleanName(b) {
+        var name = String(b.name || '').replace(/\s+/g, ' ').trim();
+        var intro = String(b.intro || '').replace(/\s+/g, ' ').trim();
+        if (intro.length >= 10) {
+            /* 书源可能在 name 里夹带空格，去掉所有空白后再比对开头 */
+            var head = intro.replace(/\s+/g, '').slice(0, 20);
+            var sq = name.replace(/\s+/g, '');
+            var idx = sq.indexOf(head);
+            if (idx > 0) {
+                var n = 0, pos = 0;
+                while (pos < name.length && n < idx) {
+                    if (!/\s/.test(name.charAt(pos))) n++;
+                    pos++;
+                }
+                name = name.slice(0, pos).trim();
+            }
+        }
+        if (name.length > 40) name = name.slice(0, 40) + '…';
+        return name;
+    }
+
+    function setMsg(el, text, type) {
+        var n = typeof el === 'string' ? $(el) : el;
+        if (!n) return;
+        n.textContent = text || '';
+        n.className = 'msg' + (type ? ' ' + type : '');
+    }
+
+    function api(url, opts) {
+        return fetch(url, opts).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        }).then(function (j) {
+            if (j.errorMsg) throw new Error(j.errorMsg);
+            return j.data;
+        });
+    }
+
+    /* ---------- 书架列表 ---------- */
+
+    function renderList() {
+        var box = $('listBox');
+        var kw = ($('filter').value || '').trim().toLowerCase();
+        var list = books.filter(function (b) {
+            if (!kw) return true;
+            return (b.name || '').toLowerCase().indexOf(kw) >= 0
+                || (b.author || '').toLowerCase().indexOf(kw) >= 0
+                || (b.origin || '').toLowerCase().indexOf(kw) >= 0;
+        });
+
+        $('count').textContent = books.length ? ('共 ' + books.length + ' 本') : '空';
+
+        if (!list.length) {
+            box.innerHTML = '<div class="empty">' +
+                (books.length ? '没有匹配的书籍' : '书架还是空的，试试「网址添加」或「搜索添加」') + '</div>';
+            return;
+        }
+
+        box.innerHTML = list.map(function (b, i) {
+            var url = b.bookUrl || '';
+            var on = selected.has(url);
+            var prog = [];
+            if (b.durChapterTitle) prog.push('读到 ' + esc(b.durChapterTitle));
+            if (b.chapterCount) prog.push('共 ' + b.chapterCount + ' 章');
+            if (b.isLocal) prog.push('本地');
+
+            return '<div class="bk">' +
+                '<label class="chk"><input type="checkbox" data-url="' + esc(url) + '"' +
+                (on ? ' checked' : '') + '/></label>' +
+                '<div class="info">' +
+                '<div class="nm">' + esc(cleanName(b)) + '</div>' +
+                '<div class="meta">' + esc(b.author || '未知作者') +
+                ' · ' + esc(b.origin || '未知书源') + '</div>' +
+                (prog.length ? '<div class="prog">' + esc(prog.join(' · ')) + '</div>' : '') +
+                '<div class="ops">' +
+                '<button class="btn sm" data-read="' + esc(url) + '">阅读</button>' +
+                '<button class="btn sm danger" data-del="' + esc(url) + '">删除</button>' +
+                '</div></div></div>';
+        }).join('');
+
+        box.querySelectorAll('input[type=checkbox]').forEach(function (cb) {
+            cb.addEventListener('change', function () {
+                if (cb.checked) selected.add(cb.dataset.url);
+                else selected.delete(cb.dataset.url);
+                updateSelBar();
+            });
+        });
+        box.querySelectorAll('[data-read]').forEach(function (btn) {
+            btn.onclick = function () {
+                location.href = '/reader?url=' + encodeURIComponent(btn.getAttribute('data-read'));
+            };
+        });
+        box.querySelectorAll('[data-del]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var url = btn.dataset.del;
+                var bk = books.find(function (x) { return x.bookUrl === url; });
+                if (!confirm('删除《' + (bk ? bk.name : url) + '》？')) return;
+                doDelete([url]);
+            });
+        });
+    }
+
+    function updateSelBar() {
+        var bar = $('selBar');
+        if (!selected.size) {
+            bar.style.display = 'none';
+            return;
+        }
+        bar.style.display = 'flex';
+        $('selText').textContent = '已选 ' + selected.size + ' 本';
+    }
+
+    function doDelete(urls) {
+        setMsg('listMsg', '正在删除…');
+        api('/bookshelf/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(urls)
+        }).then(function (d) {
+            setMsg('listMsg', '已删除 ' + d.deleted + ' 本', 'ok');
+            selected.clear();
+            updateSelBar();
+            loadList();
+        }).catch(function (e) {
+            setMsg('listMsg', '删除失败：' + e.message, 'err');
+        });
+    }
+
+    function loadList() {
+        $('listBox').innerHTML = '<div class="loading"><span class="spin"></span>读取中…</div>';
+        setMsg('listMsg', '');
+        api('/bookshelf/list').then(function (d) {
+            books = d || [];
+            renderList();
+        }).catch(function (e) {
+            $('listBox').innerHTML = '<div class="empty">读取失败</div>';
+            setMsg('listMsg', '读取失败：' + e.message, 'err');
+        });
+    }
+
+    /* ---------- 网址添加 ---------- */
+
+    function addByUrl() {
+        var url = ($('addUrl').value || '').trim();
+        if (!url) { setMsg('urlMsg', '请填写书籍地址', 'err'); return; }
+        var btn = $('btnAddUrl');
+        btn.disabled = true;
+        setMsg('urlMsg', '正在添加，可能需要几秒…');
+        api('/bookshelf/addByUrl?url=' + encodeURIComponent(url)).then(function (d) {
+            if (d.existed) {
+                setMsg('urlMsg', '《' + d.name + '》已在书架中', 'ok');
+            } else {
+                var extra = d.infoFetched ? '' : '（书籍信息未取到，可稍后刷新目录补全）';
+                setMsg('urlMsg', '已添加《' + d.name + '》' +
+                    (d.author ? ' · ' + d.author : '') + extra, 'ok');
+                $('addUrl').value = '';
+                loadList();
+            }
+        }).catch(function (e) {
+            setMsg('urlMsg', '添加失败：' + e.message, 'err');
+        }).finally(function () {
+            btn.disabled = false;
+        });
+    }
+
+    /* ---------- 搜索添加 ---------- */
+
+    function doSearch() {
+        var key = ($('searchKey').value || '').trim();
+        if (!key) { setMsg('searchMsg', '请填写搜索关键词', 'err'); return; }
+        if (searching) return;
+        searching = true;
+        var btn = $('btnSearch');
+        btn.disabled = true;
+        setMsg('searchMsg', '正在搜索所有启用书源，最多约 60 秒…');
+        $('searchBox').innerHTML = '<div class="loading"><span class="spin"></span>搜索中…</div>';
+
+        api('/bookshelf/search?key=' + encodeURIComponent(key)).then(function (d) {
+            renderCandidates(d || []);
+            setMsg('searchMsg', '找到 ' + (d || []).length + ' 条结果', 'ok');
+        }).catch(function (e) {
+            $('searchBox').innerHTML = '';
+            setMsg('searchMsg', e.message, 'err');
+        }).finally(function () {
+            searching = false;
+            btn.disabled = false;
+        });
+    }
+
+    function renderCandidates(list) {
+        var box = $('searchBox');
+        if (!list.length) {
+            box.innerHTML = '<div class="empty">没有搜索到结果</div>';
+            return;
+        }
+        box.innerHTML = list.map(function (b) {
+            return '<div class="cand">' +
+                '<div class="info">' +
+                '<div class="nm">' + esc(cleanName(b)) + '</div>' +
+                '<div class="meta">' + esc(b.author || '未知作者') +
+                ' · ' + esc(b.originName || b.origin) + '</div>' +
+                (b.intro ? '<div class="intro">' + esc(b.intro) + '</div>' : '') +
+                '</div>' +
+                (b.existed
+                    ? '<span class="badge gray" style="align-self:center">已在书架</span>'
+                    : '<button class="btn sm primary" data-add="' + esc(b.bookUrl) +
+                      '" data-origin="' + esc(b.origin) + '">添加</button>') +
+                '</div>';
+        }).join('');
+
+        box.querySelectorAll('[data-add]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var url = btn.dataset.add;
+                var origin = btn.dataset.origin;
+                btn.disabled = true;
+                btn.textContent = '添加中';
+                api('/bookshelf/addFromSearch?url=' + encodeURIComponent(url) +
+                    '&origin=' + encodeURIComponent(origin)).then(function (d) {
+                    btn.textContent = d.existed ? '已在书架' : '已添加';
+                    btn.classList.remove('primary');
+                    if (!d.existed) loadList();
+                }).catch(function (e) {
+                    btn.disabled = false;
+                    btn.textContent = '重试';
+                    setMsg('searchMsg', '添加失败：' + e.message, 'err');
+                });
+            });
+        });
+    }
+
+    /* ---------- Tab 切换 ---------- */
+
+    document.querySelectorAll('.tab').forEach(function (t) {
+        t.addEventListener('click', function () {
+            document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('on'); });
+            document.querySelectorAll('.pane').forEach(function (x) { x.classList.remove('on'); });
+            t.classList.add('on');
+            $(t.dataset.pane).classList.add('on');
+        });
+    });
+
+    /* ---------- 事件绑定 ---------- */
+
+    $('btnReload').addEventListener('click', loadList);
+    $('filter').addEventListener('input', renderList);
+    $('btnClearSel').addEventListener('click', function () {
+        selected.clear();
+        updateSelBar();
+        renderList();
+    });
+    $('btnDelSel').addEventListener('click', function () {
+        if (!selected.size) return;
+        if (!confirm('删除所选 ' + selected.size + ' 本书？')) return;
+        doDelete(Array.from(selected));
+    });
+    $('btnAddUrl').addEventListener('click', addByUrl);
+    $('addUrl').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') addByUrl();
+    });
+    $('btnPaste').addEventListener('click', function () {
+        if (!navigator.clipboard || !navigator.clipboard.readText) {
+            setMsg('urlMsg', '当前浏览器不支持读取剪贴板，请手动粘贴', 'err');
+            return;
+        }
+        navigator.clipboard.readText().then(function (t) {
+            if (t) { $('addUrl').value = t.trim(); setMsg('urlMsg', '已粘贴'); }
+        }).catch(function () {
+            setMsg('urlMsg', '读取剪贴板被拒绝，请手动粘贴', 'err');
+        });
+    });
+    $('btnSearch').addEventListener('click', doSearch);
+    $('searchKey').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') doSearch();
+    });
+
+    loadList();
+})();
+</script>
+<script src="../eink.js?v=20261208i"></script>
+</body>
+</html>

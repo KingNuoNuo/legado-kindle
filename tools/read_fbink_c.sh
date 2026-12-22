@@ -1,0 +1,1 @@
+sed -n '2230,2420p' /home/jinyu/fbink-src/fbink.c

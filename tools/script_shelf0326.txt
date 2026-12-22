@@ -1,0 +1,2 @@
+wait 1800
+dump /mnt/us/legado-kindle/v0326-shelf.pgm

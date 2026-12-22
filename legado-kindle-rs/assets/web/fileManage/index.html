@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/>
+<title>文件管理</title>
+<link rel="stylesheet" href="../shared.css"/>
+<link rel="stylesheet" href="../eink.css?v=20261208i"/>
+<style>
+/* 数据源切换沿用主题的 .tabs/.tab（彩色走强调色，e-ink 模式自动转黑白描边） */
+.fld { display:flex; flex-direction:column; gap:4px; margin-bottom:10px; }
+.fld label { font-size:12px; color:#555; }
+.fld .in { display:flex; align-items:center; gap:8px; border:1px solid #111; border-radius:8px; padding:0 10px; }
+.fld input { flex:1; border:0; outline:0; background:transparent; color:#111; font-family:inherit;
+  font-size:15px; padding:11px 0; min-width:0; }
+.fld .eye { border-left:1px solid #ddd; padding-left:8px; font-size:12px; color:#555; cursor:pointer; }
+.pager { display:flex; align-items:center; gap:10px; margin-top:10px; }
+.pager .pg { flex:1; text-align:center; font-size:13px; font-weight:700; color:#111; }
+.pager button { min-width:96px; }
+/* 长文件名不换行，超出省略（本机与 WebDAV 两个列表都生效） */
+.list .row .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a class="back ico" href="../index.html" data-ico="back"></a>
+    <h1>文件管理</h1>
+    <span id="einkToggle" role="button" tabindex="0" class="einkBtn" style="display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:5px !important;flex:0 0 auto !important;white-space:nowrap !important;line-height:1 !important;font-family:inherit !important;font-size:12px !important;font-weight:700 !important;cursor:pointer !important;padding:7px 12px !important;border:1px solid #4361ee !important;border-radius:999px !important;background:#4361ee !important;background-color:#4361ee !important;color:#ffffff !important;box-shadow:0 2px 6px rgba(67,97,238,.28) !important;text-decoration:none !important;-webkit-appearance:none !important;appearance:none !important;" onclick="Eink.toggle()"><span class="ico" data-ico="einkOff" style="color:#ffffff !important"></span><span class="lbl" style="color:#ffffff !important">彩色</span></span>
+    <button class="btn sm" id="btnUp" title="上级目录"><span class="ico" data-ico="up"></span></button>
+    <button class="btn sm" id="btnRefresh" title="刷新"><span class="ico" data-ico="refresh"></span></button>
+  </div>
+
+  <div class="card">
+    <h2><span class="dot"></span>数据源</h2>
+    <div class="tabs" id="seg">
+      <div class="tab on" data-src="local">本机</div>
+      <div class="tab" data-src="dav">WebDAV</div>
+    </div>
+    <div class="tiny" id="srcHint">手机本地目录</div>
+  </div>
+
+  <!-- ================= 本机 ================= -->
+  <div id="localPane" class="pane on">
+    <div class="card">
+      <h2><span class="dot"></span>当前位置</h2>
+      <div class="muted" id="path" style="word-break:break-all;">读取中…</div>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>上传到当前目录</h2>
+      <div class="btn-row">
+        <label class="btn" style="cursor:pointer;" id="pickLabel">选择文件
+          <input type="file" id="file" multiple accept=".txt,.epub,.umd,.mobi,.azw3,.pdf,.ttf,.otf" style="display:none;"/>
+        </label>
+        <button class="btn primary" id="btnUpload" disabled>开始上传</button>
+      </div>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>当前目录 <span class="tiny" id="selCount"></span></h2>
+      <div class="btn-row" style="margin-bottom:12px;">
+        <button class="btn sm" id="btnDownload" disabled><span class="ico" data-ico="download"></span>下载</button>
+        <button class="btn sm" id="btnCopy" disabled>复制</button>
+        <button class="btn sm" id="btnMove" disabled>移动</button>
+        <button class="btn sm" id="btnPaste" disabled>粘贴</button>
+        <button class="btn sm danger" id="btnDel" disabled>删除</button>
+        <button class="btn sm" id="btnMkdir">新建文件夹</button>
+      </div>
+      <div class="list" id="list"><div class="empty">读取中…</div></div>
+      <div class="tiny" style="margin-top:10px;">提示：点复选框选择，按住 Shift 再点可连选一段。</div>
+    </div>
+  </div>
+
+  <!-- ================= WebDAV ================= -->
+  <div id="davPane" class="pane">
+    <div class="card" id="davConfigCard">
+      <h2><span class="dot"></span>WebDAV 设置</h2>
+      <div id="davConfigForm">
+        <div class="fld"><label>服务器地址</label>
+          <div class="in"><input id="davUrl" type="url" placeholder="https://dav.example.com/dav/"/></div>
+        </div>
+        <div class="fld"><label>账号</label>
+          <div class="in"><input id="davAccount" type="text" placeholder="邮箱或用户名"/></div>
+        </div>
+        <div class="fld"><label>密码</label>
+          <div class="in"><input id="davPassword" type="password" placeholder="留空则不改"/>
+            <span class="eye" id="davEye">显示</span></div>
+        </div>
+        <div class="fld"><label>远端路径（可选）</label>
+          <div class="in"><input id="davDir" type="text" placeholder="legado"/></div>
+        </div>
+        <div class="btn-row">
+          <button class="btn" id="btnDavTest">测试连接</button>
+          <button class="btn primary" id="btnDavSave">保存</button>
+          <button class="btn" id="btnDavCollapse" style="display:none;">收起</button>
+        </div>
+        <div class="tiny">与「备份与服务」共用同一个账号；密码不显示，留空表示保持原密码。</div>
+      </div>
+      <div id="davConfigSummary" style="display:none;">
+        <div class="muted" id="davSummary" style="word-break:break-all;"></div>
+        <div class="btn-row" style="margin-top:10px;">
+          <button class="btn sm" id="btnDavEdit">修改配置</button>
+          <button class="btn sm" id="btnDavTest2">测试连接</button>
+        </div>
+      </div>
+      <!-- 提示放在表单和摘要外面：收起状态下点「测试连接」也要看得到结果 -->
+      <div class="msg" id="davMsg"></div>
+    </div>
+
+    <div class="card" id="davBrowseCard">
+      <h2><span class="dot"></span>当前位置 <span class="tiny" id="davCount"></span></h2>
+      <div class="muted" id="davPath" style="word-break:break-all;">/</div>
+    </div>
+
+    <div class="card" id="davUploadCard">
+      <h2><span class="dot"></span>上传到当前目录</h2>
+      <div class="btn-row">
+        <label class="btn" style="cursor:pointer;" id="davPickLabel">选择文件
+          <input type="file" id="davFile" multiple style="display:none;"/>
+        </label>
+        <button class="btn primary" id="btnDavUpload" disabled>开始上传</button>
+      </div>
+      <div class="msg" id="davUpMsg"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>当前目录 <span class="tiny" id="davSelCount"></span></h2>
+      <div class="btn-row" style="margin-bottom:12px;">
+        <button class="btn sm" id="btnDavCopy" disabled>复制</button>
+        <button class="btn sm" id="btnDavMove" disabled>移动</button>
+        <button class="btn sm" id="btnDavPaste" disabled>粘贴</button>
+        <button class="btn sm danger" id="btnDavDel" disabled>删除</button>
+        <button class="btn sm" id="btnDavMkdir">新建文件夹</button>
+      </div>
+      <div class="list" id="davList"><div class="empty">未连接</div></div>
+      <div class="tiny" style="margin-top:10px;">提示：点复选框选择，按住 Shift 再点可连选一段（限当前页）。</div>
+      <div class="pager" id="davPager" style="display:none;">
+        <button class="btn sm" id="btnDavPrev">上一页</button>
+        <span class="pg" id="davPage">1 / 1</span>
+        <button class="btn sm" id="btnDavNext">下一页</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var PAGE_SIZE = 20;
+
+  var $ = function (id) { return document.getElementById(id); };
+  function msg(el, t, cls) { el.textContent = t || ''; el.className = 'msg' + (cls ? ' ' + cls : ''); }
+  function fmt(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(1) + ' MB';
+  }
+  function get(url, cb) {
+    var x = new XMLHttpRequest();
+    x.open('GET', url);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var r = null; try { r = JSON.parse(x.responseText); } catch (e) {}
+      cb(r);
+    };
+    x.send();
+  }
+  function post(url, form, cb) {
+    var fd = new FormData();
+    for (var k in form) fd.append(k, form[k]);
+    var x = new XMLHttpRequest();
+    x.open('POST', url);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var r = null; try { r = JSON.parse(x.responseText); } catch (e) {}
+      cb(r);
+    };
+    x.send(fd);
+  }
+  function postJson(url, obj, cb) {
+    var x = new XMLHttpRequest();
+    x.open('POST', url);
+    x.setRequestHeader('Content-Type', 'application/json');
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var r = null; try { r = JSON.parse(x.responseText); } catch (e) {}
+      cb(r);
+    };
+    x.send(JSON.stringify(obj || {}));
+  }
+  function errText(res, fallback) { return (res && res.errorMsg) || fallback; }
+
+  /** 速度文本：字节/秒 → 「812.0 KB/s」 */
+  function speedText(bps) {
+    return bps > 0 ? (fmt(Math.round(bps)) + '/s') : '';
+  }
+
+  /**
+   * 给上传中的 XHR 挂进度：百分比 + 实时速度 + 已传/总大小。
+   *
+   * - 速度取最近约 0.8s 的滑动窗口，避免单次事件抖动出「3.1 GB/s」这种数字；
+   * - 文字更新节流到 200ms：墨水屏浏览器重排很贵，逐帧刷反而卡住上传回调。
+   */
+  function attachUploadProgress(x, msgEl, label) {
+    // curSpeed 必须放外层：算速度的那一次事件多半会被下面的 200ms 节流丢掉，
+    // 只存在局部变量里就会出现「进度有、速度一直不显示」的情况（实测踩过）。
+    var winT = Date.now(), winLoaded = 0, lastPaint = 0, curSpeed = '';
+    x.upload.onprogress = function (e) {
+      if (!e.lengthComputable) return;
+      var now = Date.now();
+      var dt = (now - winT) / 1000;
+      if (dt >= 0.8) {
+        curSpeed = speedText((e.loaded - winLoaded) / dt);
+        winT = now;
+        winLoaded = e.loaded;
+      }
+      if (now - lastPaint < 200) return;
+      lastPaint = now;
+      var pct = e.total ? Math.floor(e.loaded * 100 / e.total) : 0;
+      msg(msgEl, label + ' ' + pct + '%' + (curSpeed ? ' · ' + curSpeed : '') + ' · ' + fmt(e.loaded) + ' / ' + fmt(e.total));
+    };
+    x.upload.onload = function () {
+      // 传完但还没收到响应：给个明确状态，避免看着停在 99%
+      msg(msgEl, label + ' 100% · 等待服务器确认…');
+    };
+  }
+
+  // ---------------- 数据源切换 ----------------
+  var source = 'local';
+  var davConfigured = false;
+  var davLoaded = false;
+
+  function setSource(s) {
+    source = s;
+    var btns = document.querySelectorAll('#seg .tab');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-src') === s);
+    $('localPane').classList.toggle('on', s === 'local');
+    $('davPane').classList.toggle('on', s === 'dav');
+    // 这行提示紧贴在 tab 下面，写成「手机本地目录」会被当成第三个数据源；说清楚它是什么
+    $('srcHint').textContent = s === 'local'
+      ? '本机 = 手机上的存储目录（内部存储与 SD 卡），可直接上传书籍/字体'
+      : '远端 WebDAV 目录（与备份共用同一个账号）';
+    if (s === 'dav') {
+      if (!davLoaded) { davLoadConfig(); davLoaded = true; }
+    }
+  }
+  $('seg').onclick = function (e) {
+    var t = e.target;
+    if (t && t.getAttribute && t.getAttribute('data-src')) setSource(t.getAttribute('data-src'));
+  };
+
+  // ================= 本机（原有逻辑） =================
+  var curPath = '', parentPath = null;
+  var sel = {};
+  var clip = { paths: [], mode: 'copy' };
+  var lastCheckedIdx = -1;
+  var shown = [];
+  var elPath = $('path'), elList = $('list'), elMsg = $('msg');
+  var elSelCount = $('selCount'), elFile = $('file'), elPickLabel = $('pickLabel');
+  var elUpload = $('btnUpload');
+
+  function selPaths() { var a = []; for (var k in sel) a.push(k); return a; }
+
+  function syncButtons() {
+    var n = selPaths().length;
+    // 选中文件后「开始上传」要能点。这行在 7080be51bc 加 WebDAV 数据源重写本函数时丢了，
+    // 结果按钮只有初始 disabled 和 onclick 里的 disabled = true，再没人把它打开 —— 上传功能完全不可用。
+    elUpload.disabled = !elFile.files || elFile.files.length === 0;
+    elSelCount.textContent = n ? ('已选 ' + n + ' 项') : '';
+    $('btnCopy').disabled = !n;
+    $('btnMove').disabled = !n;
+    $('btnDel').disabled = !n;
+    $('btnPaste').disabled = !clip.paths.length;
+    // 下载：仅选中单个文件时可用
+    var one = selPaths();
+    var canDl = one.length === 1 && shown.some(function (it) { return it.path === one[0] && !it.isDir; });
+    $('btnDownload').disabled = !canDl;
+  }
+
+  $('btnDownload').onclick = function () {
+    var one = selPaths();
+    if (one.length !== 1) return;
+    window.location.href = '../file/download?path=' + encodeURIComponent(one[0]);
+  };
+
+  function render(data) {
+    curPath = data.path || '';
+    parentPath = data.parent;
+    elPath.textContent = curPath || '/';
+    elList.innerHTML = '';
+    sel = {}; lastCheckedIdx = -1;
+    var entries = data.entries || [];
+    shown = entries;
+    // 「.. 上级目录」行（旧版行为）：父目录存在、且仍落在某个存储卷里才显示 ——
+    // 卷根的父目录在卷外，点它只会得到「目录不可访问」，所以用后端返回的 roots 先判一下。
+    var upRow = null;
+    var roots = data.roots || [];
+    var parentOk = !!parentPath && roots.some(function (r) {
+      return parentPath === r.path || parentPath.indexOf(r.path + '/') === 0;
+    });
+    if (parentOk) {
+      upRow = document.createElement('div');
+      upRow.className = 'row';
+      var upNm = document.createElement('div');
+      upNm.className = 'nm dir';
+      upNm.textContent = '.. 上级目录';
+      upNm.onclick = function () { load(parentPath); };
+      upRow.appendChild(upNm);
+      elList.appendChild(upRow);
+    }
+    if (!entries.length) {
+      // 只有上级行时（空目录）不写「空目录」，否则会盖掉刚加的那一行
+      if (!upRow) elList.innerHTML = '<div class="empty">空目录</div>';
+      syncButtons(); return;
+    }
+    entries.forEach(function (it, i) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.onclick = function (ev) {
+        // Shift + 点击：从上次点的那一项连选到当前项（原版行为）
+        if (ev.shiftKey && lastCheckedIdx >= 0) {
+          var a = Math.min(lastCheckedIdx, i), b = Math.max(lastCheckedIdx, i);
+          var on = cb.checked;
+          for (var j = a; j <= b; j++) {
+            // 有上级行时，列表第 j 个条目是 elList 的第 j+1 个子节点
+            var r2 = elList.children[upRow ? j + 1 : j];
+            var c2 = r2 && r2.querySelector('input[type=checkbox]');
+            if (c2) {
+              c2.checked = on;
+              var p2 = shown[j].path;
+              if (on) sel[p2] = true; else delete sel[p2];
+              r2.classList.toggle('sel', on);
+            }
+          }
+        } else {
+          if (cb.checked) sel[it.path] = true; else delete sel[it.path];
+          row.classList.toggle('sel', cb.checked);
+        }
+        lastCheckedIdx = i;
+        syncButtons();
+      };
+      row.appendChild(cb);
+      var nm = document.createElement('div');
+      nm.className = 'nm' + (it.isDir ? ' dir' : '');
+      nm.textContent = it.name;
+      nm.onclick = function () { if (it.isDir) load(it.path); };
+      row.appendChild(nm);
+      if (it.isFont || it.isBook) {
+        var t = document.createElement('span'); t.className = 'badge ' + (it.isFont ? 'blue' : 'green');
+        t.textContent = it.isFont ? '字体' : '书籍'; row.appendChild(t);
+      }
+      var sz = document.createElement('div'); sz.className = 'meta';
+      sz.textContent = it.isDir ? '目录' : fmt(it.size); row.appendChild(sz);
+      if (!it.isDir) {
+        var dl = document.createElement('a');
+        dl.className = 'btn sm';
+        dl.href = '../file/download?path=' + encodeURIComponent(it.path);
+        dl.innerHTML = '<span class="ico" data-ico="download"></span>';
+        dl.title = '下载';
+        row.appendChild(dl);
+      }
+      elList.appendChild(row);
+    });
+    syncButtons();
+  }
+
+  function load(path) {
+    get('../file/list' + (path ? '?path=' + encodeURIComponent(path) : ''), function (res) {
+      if (!res || !res.isSuccess) { msg(elMsg, '打不开该目录：' + errText(res, '未知错误'), 'err'); return; }
+      render(res.data);
+    });
+  }
+
+  $('btnUp').onclick = function () {
+    if (source === 'dav') { davUp(); return; }
+    if (parentPath) load(parentPath); else msg(elMsg, '已是存储根目录');
+  };
+  $('btnRefresh').onclick = function () {
+    if (source === 'dav') { davList(davPath); return; }
+    load(curPath);
+  };
+  $('btnMkdir').onclick = function () {
+    var name = prompt('新建文件夹名称'); if (!name) return;
+    post('../file/mkdir', { path: curPath, name: name }, function (res) {
+      msg(elMsg, res && res.isSuccess ? res.data : ('创建失败：' + errText(res, '')), res && res.isSuccess ? 'ok' : 'err');
+      if (res && res.isSuccess) load(curPath);
+    });
+  };
+  $('btnCopy').onclick = function () {
+    clip = { paths: selPaths(), mode: 'copy' };
+    msg(elMsg, '已复制 ' + clip.paths.length + ' 项，到目标目录点「粘贴」', 'ok'); syncButtons();
+  };
+  $('btnMove').onclick = function () {
+    clip = { paths: selPaths(), mode: 'move' };
+    msg(elMsg, '已剪切 ' + clip.paths.length + ' 项，到目标目录点「粘贴」', 'ok'); syncButtons();
+  };
+  $('btnPaste').onclick = function () {
+    if (!clip.paths.length) return;
+    post('../file/paste', { paths: JSON.stringify(clip.paths), dest: curPath, mode: clip.mode }, function (res) {
+      msg(elMsg, res && res.isSuccess ? res.data : ('操作失败：' + errText(res, '')), res && res.isSuccess ? 'ok' : 'err');
+      if (res && res.isSuccess) { if (clip.mode === 'move') clip = { paths: [], mode: 'copy' }; load(curPath); }
+    });
+  };
+  $('btnDel').onclick = function () {
+    var paths = selPaths(); if (!paths.length) return;
+    if (!confirm('删除 ' + paths.length + ' 项？此操作不可恢复')) return;
+    post('../file/delete', { paths: JSON.stringify(paths) }, function (res) {
+      msg(elMsg, res && res.isSuccess ? res.data : ('删除失败：' + errText(res, '')), res && res.isSuccess ? 'ok' : 'err');
+      if (res && res.isSuccess) load(curPath);
+    });
+  };
+  elFile.onchange = function () {
+    var n = elFile.files ? elFile.files.length : 0;
+    elPickLabel.firstChild.nodeValue = n > 0 ? ('已选 ' + n + ' 个文件') : '选择文件';
+    syncButtons(); msg(elMsg, '');
+  };
+  elUpload.onclick = function () {
+    var files = elFile.files; if (!files || !files.length) return;
+    elUpload.disabled = true;
+    var idx = 0, done = 0, fail = 0, sentBytes = 0;
+    var allStart = Date.now();
+    function next() {
+      if (idx >= files.length) {
+        var secs = (Date.now() - allStart) / 1000;
+        msg(
+          elMsg,
+          '上传完成：成功 ' + done + ' 个' + (fail ? ('，失败 ' + fail + ' 个') : '') +
+            (sentBytes ? (' · 共 ' + fmt(sentBytes)) : '') +
+            ' · 用时 ' + secs.toFixed(1) + 's' +
+            (secs > 0.3 && sentBytes ? ('（均速 ' + speedText(sentBytes / secs) + '）') : ''),
+          fail ? 'err' : 'ok'
+        );
+        elFile.value = ''; elPickLabel.firstChild.nodeValue = '选择文件';
+        syncButtons(); load(curPath); return;
+      }
+      var f = files[idx++];
+      msg(elMsg, '正在上传 ' + f.name + '（' + idx + '/' + files.length + '）…');
+      var fd = new FormData();
+      fd.append('path', curPath); fd.append('fileName', f.name);
+      fd.append('toShelf', 'false'); fd.append('file', f, f.name);
+      var x = new XMLHttpRequest();
+      x.open('POST', '../file/upload');
+      attachUploadProgress(x, elMsg, '正在上传 ' + f.name + '（' + idx + '/' + files.length + '）');
+      x.onreadystatechange = function () {
+        if (x.readyState !== 4) return;
+        var r = null; try { r = JSON.parse(x.responseText); } catch (e) {}
+        if (r && r.isSuccess) { done++; sentBytes += f.size; } else { fail++; msg(elMsg, '上传 ' + f.name + ' 失败：' + errText(r, x.responseText), 'err'); }
+        next();
+      };
+      x.send(fd);
+    }
+    next();
+  };
+
+  // ================= WebDAV =================
+  var davMsgEl = $('davMsg'), davUpMsgEl = $('davUpMsg');
+  var davPath = '', davParent = null, davPage = 0, davEntries = [], davTotalPages = 1;
+  var davShown = [], davLastIdx = -1;
+  var davSel = {}, davEntryMap = {}, davClip = { paths: [], mode: 'copy' };
+
+  function davSelPaths() { var a = []; for (var k in davSel) a.push(k); return a; }
+  function davSyncButtons() {
+    var n = davSelPaths().length;
+    $('davSelCount').textContent = n ? ('已选 ' + n + ' 项') : '';
+    $('btnDavCopy').disabled = !n;
+    $('btnDavMove').disabled = !n;
+    $('btnDavDel').disabled = !n;
+    $('btnDavPaste').disabled = !davClip.paths.length || !davConfigured;
+  }
+
+  function davLoadConfig() {
+    get('../webdav/config', function (res) {
+      if (!res || !res.isSuccess) { msg(davMsgEl, '读取配置失败：' + errText(res, '未知错误'), 'err'); return; }
+      var d = res.data;
+      davConfigured = !!d.configured;
+      $('davUrl').value = d.url || '';
+      $('davAccount').value = d.account || '';
+      $('davDir').value = d.dir || '';
+      $('davPassword').value = '';
+      $('davPassword').placeholder = d.hasPassword ? '留空则不改' : '请输入密码';
+      if (davConfigured) {
+        $('davConfigForm').style.display = 'none';
+        $('davConfigSummary').style.display = '';
+        // 已配置时才给「收起」：首次配置没有摘要可回退
+        $('btnDavCollapse').style.display = '';
+        $('davSummary').textContent = (d.account || '') + ' @ ' + (d.rootUrl || '');
+        davList('');
+      } else {
+        $('davConfigForm').style.display = '';
+        $('davConfigSummary').style.display = 'none';
+        $('davList').innerHTML = '<div class="empty">未配置 WebDAV</div>';
+        $('davPath').textContent = '/';
+        $('davPager').style.display = 'none';
+        davSyncButtons();
+      }
+    });
+  }
+
+  function davForm() {
+    return {
+      url: $('davUrl').value.trim(),
+      account: $('davAccount').value.trim(),
+      password: $('davPassword').value,
+      dir: $('davDir').value.trim()
+    };
+  }
+
+  /** 后端已经给出「连接失败：原因」，这里不再重复加前缀 */
+  function showTestResult(res) {
+    msg(
+      davMsgEl,
+      res && res.isSuccess ? res.data : errText(res, '连接失败'),
+      res && res.isSuccess ? 'ok' : 'err'
+    );
+  }
+  $('btnDavTest').onclick = function () {
+    msg(davMsgEl, '测试中…');
+    postJson('../webdav/test', davForm(), showTestResult);
+  };
+  $('btnDavTest2').onclick = function () {
+    msg(davMsgEl, '测试中…');
+    postJson('../webdav/test', {}, showTestResult);
+  };
+  $('btnDavSave').onclick = function () {
+    var f = davForm();
+    if (!f.account) { msg(davMsgEl, '账号不能为空', 'err'); return; }
+    postJson('../webdav/saveConfig', f, function (res) {
+      if (res && res.isSuccess) {
+        msg(davMsgEl, '已保存', 'ok');
+        davLoaded = false; davLoadConfig();
+      } else {
+        msg(davMsgEl, '保存失败：' + errText(res, '未知错误'), 'err');
+      }
+    });
+  };
+  $('btnDavEdit').onclick = function () {
+    $('davConfigSummary').style.display = 'none';
+    $('davConfigForm').style.display = '';
+    $('davPassword').value = '';
+  };
+  /** 收起：放弃未保存的改动，回到摘要态（首次配置时没有摘要，按钮不显示） */
+  $('btnDavCollapse').onclick = function () {
+    davLoaded = false;
+    davLoadConfig();
+  };
+  $('davEye').onclick = function () {
+    var p = $('davPassword');
+    p.type = p.type === 'password' ? 'text' : 'password';
+    this.textContent = p.type === 'password' ? '显示' : '隐藏';
+  };
+
+  function davRenderPage() {
+    var listEl = $('davList');
+    listEl.innerHTML = '';
+    davSel = {}; davSyncButtons();
+    if (!davEntries.length) { listEl.innerHTML = '<div class="empty">空目录</div>'; $('davPager').style.display = 'none'; return; }
+    var start = davPage * PAGE_SIZE;
+    var slice = davEntries.slice(start, start + PAGE_SIZE);
+    davShown = slice; davLastIdx = -1;
+    slice.forEach(function (it, i) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.onclick = function (ev) {
+        // Shift + 点击：在当前页内连选（翻页会重置锚点）
+        if (ev.shiftKey && davLastIdx >= 0) {
+          var a = Math.min(davLastIdx, i), b = Math.max(davLastIdx, i);
+          var on = cb.checked;
+          for (var j = a; j <= b; j++) {
+            var r2 = $('davList').children[j];
+            var c2 = r2 && r2.querySelector('input[type=checkbox]');
+            if (c2) {
+              c2.checked = on;
+              var p2 = davShown[j].path;
+              if (on) davSel[p2] = true; else delete davSel[p2];
+              r2.classList.toggle('sel', on);
+            }
+          }
+        } else {
+          if (cb.checked) davSel[it.path] = true; else delete davSel[it.path];
+          row.classList.toggle('sel', cb.checked);
+        }
+        davLastIdx = i;
+        davSyncButtons();
+      };
+      row.appendChild(cb);
+      var nm = document.createElement('div');
+      nm.className = 'nm' + (it.isDir ? ' dir' : '');
+      nm.textContent = it.name;
+      nm.onclick = function () { if (it.isDir) davList(it.path); };
+      row.appendChild(nm);
+      var sz = document.createElement('div');
+      sz.className = 'meta';
+      sz.textContent = it.isDir ? '目录' : fmt(it.size);
+      row.appendChild(sz);
+      listEl.appendChild(row);
+    });
+    $('davPager').style.display = davEntries.length > PAGE_SIZE ? '' : 'none';
+    $('davPage').textContent = (davPage + 1) + ' / ' + davTotalPages;
+    $('btnDavPrev').disabled = davPage <= 0;
+    $('btnDavNext').disabled = davPage >= davTotalPages - 1;
+  }
+
+  function davList(path) {
+    if (!davConfigured) { msg(davUpMsgEl, '请先配置 WebDAV', 'err'); return; }
+    msg(davUpMsgEl, '读取中…');
+    get('../webdav/list?path=' + encodeURIComponent(path || ''), function (res) {
+      if (!res || !res.isSuccess) {
+        msg(davUpMsgEl, '读取失败：' + errText(res, '未知错误'), 'err');
+        $('davList').innerHTML = '<div class="empty">读取失败</div>';
+        return;
+      }
+      davPath = res.data.path || '';
+      davParent = res.data.parent;
+      davEntries = res.data.entries || [];
+      davEntryMap = {};
+      davEntries.forEach(function (e) { davEntryMap[e.path] = e; });
+      davTotalPages = Math.max(1, Math.ceil(davEntries.length / PAGE_SIZE));
+      davPage = 0;
+      $('davPath').textContent = '/' + davPath;
+      $('davCount').textContent = '共 ' + davEntries.length + ' 项';
+      msg(davUpMsgEl, '');
+      davRenderPage();
+    });
+  }
+
+  function davUp() {
+    if (!davPath) { msg(davUpMsgEl, '已是根目录'); return; }
+    davList(davParent || '');
+  }
+
+  $('btnDavPrev').onclick = function () { if (davPage > 0) { davPage--; davRenderPage(); } };
+  $('btnDavNext').onclick = function () { if (davPage < davTotalPages - 1) { davPage++; davRenderPage(); } };
+
+  $('btnDavMkdir').onclick = function () {
+    if (!davConfigured) { msg(davUpMsgEl, '请先配置 WebDAV', 'err'); return; }
+    var name = prompt('新建文件夹名称'); if (!name) return;
+    postJson('../webdav/mkdir', { path: davPath, name: name }, function (res) {
+      msg(davUpMsgEl, res && res.isSuccess ? res.data : ('创建失败：' + errText(res, '')), res && res.isSuccess ? 'ok' : 'err');
+      if (res && res.isSuccess) davList(davPath);
+    });
+  };
+  $('btnDavCopy').onclick = function () {
+    davClip = { paths: davSelPaths(), mode: 'copy' };
+    msg(davUpMsgEl, '已复制 ' + davClip.paths.length + ' 项，到目标目录点「粘贴」', 'ok');
+    davSyncButtons();
+  };
+  $('btnDavMove').onclick = function () {
+    davClip = { paths: davSelPaths(), mode: 'move' };
+    msg(davUpMsgEl, '已剪切 ' + davClip.paths.length + ' 项，到目标目录点「粘贴」', 'ok');
+    davSyncButtons();
+  };
+  $('btnDavPaste').onclick = function () {
+    if (!davClip.paths.length) return;
+    msg(davUpMsgEl, '处理中…');
+    postJson('../webdav/paste', { mode: davClip.mode, sources: davClip.paths, target: davPath }, function (res) {
+      msg(davUpMsgEl, res && res.isSuccess ? res.data : ('操作失败：' + errText(res, '')), res && res.isSuccess ? 'ok' : 'err');
+      if (res && res.isSuccess) {
+        if (davClip.mode === 'move') { davClip = { paths: [], mode: 'copy' }; }
+        davList(davPath);
+      }
+    });
+  };
+  $('btnDavDel').onclick = function () {
+    var paths = davSelPaths(); if (!paths.length) return;
+    if (!confirm('删除 ' + paths.length + ' 项？目录会连同里面所有内容一起删除，不可恢复')) return;
+    var items = paths.map(function (p) {
+      var e = davEntryMap[p];
+      return { path: p, isDir: !!(e && e.isDir) };
+    });
+    msg(davUpMsgEl, '删除中…');
+    postJson('../webdav/delete', { items: items }, function (res) {
+      msg(davUpMsgEl, res && res.isSuccess ? res.data : ('删除失败：' + errText(res, '')), res && res.isSuccess ? 'ok' : 'err');
+      if (res && res.isSuccess) davList(davPath);
+    });
+  };
+
+  var davFile = $('davFile'), davPickLabel = $('davPickLabel'), btnDavUpload = $('btnDavUpload');
+  davFile.onchange = function () {
+    var n = davFile.files ? davFile.files.length : 0;
+    davPickLabel.firstChild.nodeValue = n > 0 ? ('已选 ' + n + ' 个文件') : '选择文件';
+    btnDavUpload.disabled = n === 0;
+    msg(davUpMsgEl, '');
+  };
+  btnDavUpload.onclick = function () {
+    var files = davFile.files; if (!files || !files.length) return;
+    if (!davConfigured) { msg(davUpMsgEl, '请先配置 WebDAV', 'err'); return; }
+    btnDavUpload.disabled = true;
+    var idx = 0, done = 0, fail = 0, sentBytes = 0;
+    var allStart = Date.now();
+    function next() {
+      if (idx >= files.length) {
+        var secs = (Date.now() - allStart) / 1000;
+        msg(
+          davUpMsgEl,
+          '上传完成：成功 ' + done + ' 个' + (fail ? ('，失败 ' + fail + ' 个') : '') +
+            (sentBytes ? (' · 共 ' + fmt(sentBytes)) : '') +
+            ' · 用时 ' + secs.toFixed(1) + 's' +
+            (secs > 0.3 && sentBytes ? ('（均速 ' + speedText(sentBytes / secs) + '）') : ''),
+          fail ? 'err' : 'ok'
+        );
+        davFile.value = ''; davPickLabel.firstChild.nodeValue = '选择文件';
+        btnDavUpload.disabled = true;
+        davList(davPath); return;
+      }
+      var f = files[idx++];
+      msg(davUpMsgEl, '正在上传 ' + f.name + '（' + idx + '/' + files.length + '）…');
+      var fd = new FormData();
+      fd.append('path', davPath);
+      fd.append('fileName', f.name);
+      fd.append('file', f, f.name);
+      var x = new XMLHttpRequest();
+      x.open('POST', '../webdav/upload');
+      attachUploadProgress(x, davUpMsgEl, '正在上传 ' + f.name + '（' + idx + '/' + files.length + '）');
+      x.onreadystatechange = function () {
+        if (x.readyState !== 4) return;
+        var r = null; try { r = JSON.parse(x.responseText); } catch (e) {}
+        if (r && r.isSuccess) { done++; sentBytes += f.size; }
+        else { fail++; msg(davUpMsgEl, '上传 ' + f.name + ' 失败：' + errText(r, x.responseText), 'err'); }
+        next();
+      };
+      x.send(fd);
+    }
+    next();
+  };
+
+  // ---------------- 启动 ----------------
+  setSource('local');
+  load('');
+})();
+</script>
+<script src="../eink.js?v=20261208i"></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+grep -R -n -E "liglSetSensitive|SENSITIVITY_MODE|ligl_set_sensitivity|refreshOnTurn" /etc/xdg/awesome 2>/dev/null | head -60

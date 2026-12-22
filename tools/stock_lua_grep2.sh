@@ -1,0 +1,1 @@
+grep -R -n -E "setSensitive|sensitivity|Sensitivity|refreshOnTurn|flashpages|flashnext" /etc/xdg/awesome 2>/dev/null | grep -v "lab126_ligl.lua" | head -80; echo "=== utils snippet ==="; sed -n '130,200p' /etc/xdg/awesome/lab126_utils.lua

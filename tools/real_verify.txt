@@ -1,0 +1,62 @@
+wait 800
+tap 1144 1610
+wait 1000
+tap 400 1000
+wait 1000
+tap 250 180
+wait 1500
+dump /mnt/us/legado-verify/shots/s01b-replace.pgm
+tap 1060 1435
+wait 1000
+tap 890 1610
+wait 1200
+tap 250 180
+wait 1500
+dump /mnt/us/legado-verify/shots/s01-sources.pgm
+tap 381 1610
+wait 1200
+tap 348 743
+tap 318 411
+tap 264 577
+tap 760 577
+tap 930 411
+wait 800
+dump /mnt/us/legado-verify/shots/s02-keyboard.pgm
+tap 470 271
+wait 800
+tap 1194 271
+wait 250
+tap 1194 271
+wait 250
+tap 1194 271
+wait 250
+tap 1194 271
+wait 400
+tap 346 271
+wait 800
+dump /mnt/us/legado-verify/shots/s04-keyword.pgm
+tap 1098 909
+wait 5000
+dump /mnt/us/legado-verify/shots/s05-results.pgm
+tap 400 200
+wait 2000
+dump /mnt/us/legado-verify/shots/s06-detail.pgm
+tap 280 1430
+wait 7000
+dump /mnt/us/legado-verify/shots/s07-reader-s1.pgm
+tap 636 900
+wait 1000
+tap 940 1423
+wait 1500
+dump /mnt/us/legado-verify/shots/s09-detail2.pgm
+tap 700 1430
+wait 5000
+dump /mnt/us/legado-verify/shots/s10-switch.pgm
+tap 400 200
+wait 8000
+dump /mnt/us/legado-verify/shots/s11-reader-s2.pgm
+tap 636 900
+wait 1000
+tap 330 1521
+wait 8000
+dump /mnt/us/legado-verify/shots/s12-cached.pgm

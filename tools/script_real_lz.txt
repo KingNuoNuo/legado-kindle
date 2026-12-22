@@ -1,0 +1,13 @@
+wait 900
+tap 1113 1620
+wait 1200
+dump /mnt/us/legado-kindle/lz1-settings.pgm
+tap 159 1620
+wait 1000
+tap 180 600
+wait 2600
+tap 636 848
+wait 1000
+tap 1009 1626
+wait 1200
+dump /mnt/us/legado-kindle/lz2-bright.pgm

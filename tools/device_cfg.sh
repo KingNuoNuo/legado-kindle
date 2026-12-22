@@ -1,0 +1,1 @@
+cat /mnt/us/legado-kindle/config.json 2>/dev/null; echo; ls -l /mnt/us/legado-kindle/config.json; ps -ef | grep legado-kindle-run | grep -v grep

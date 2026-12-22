@@ -1,0 +1,10 @@
+wait 600
+dump /mnt/us/legado-kindle/shot-shelf.pgm
+tap 1113 1610
+wait 1200
+dump /mnt/us/legado-kindle/shot-settings.pgm
+tap 300 1170
+wait 1200
+dump /mnt/us/legado-kindle/shot-exit-dialog.pgm
+tap 900 1040
+wait 500

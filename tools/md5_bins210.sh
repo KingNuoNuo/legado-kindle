@@ -1,0 +1,2 @@
+md5sum /home/jinyu/legado-kindle-rs/target/armv7-unknown-linux-gnueabihf/release/legado-kindle /home/jinyu/legado-worker/target/armv7-unknown-linux-gnueabihf/release/legado-worker
+ls -l /home/jinyu/legado-kindle-rs/target/armv7-unknown-linux-gnueabihf/release/legado-kindle /home/jinyu/legado-worker/target/armv7-unknown-linux-gnueabihf/release/legado-worker

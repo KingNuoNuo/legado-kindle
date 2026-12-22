@@ -1,0 +1,23 @@
+wait 300
+dump /mnt/us/legado-kindle/t-shelf.pgm
+tap 240 300
+wait 300
+dump /mnt/us/legado-kindle/t-page1.pgm
+tap 1100 900
+wait 300
+dump /mnt/us/legado-kindle/t-page2.pgm
+tap 1100 900
+wait 300
+tap 636 900
+wait 300
+dump /mnt/us/legado-kindle/t-menu.pgm
+tap 636 900
+wait 300
+tap 1113 1610
+wait 300
+dump /mnt/us/legado-kindle/t-settings.pgm
+tap 300 1170
+wait 300
+dump /mnt/us/legado-kindle/t-dialog.pgm
+tap 900 1040
+wait 300

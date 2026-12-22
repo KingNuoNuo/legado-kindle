@@ -1,0 +1,3 @@
+cd /home/jinyu/eink-emulator
+KEY="-i build/ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o NoHostAuthenticationForLocalhost=yes"
+timeout 20 ssh $KEY -p 2222 root@127.0.0.1 'echo ---ERRORS---; grep -a -i -E "error|failed|panic|timeout|意外|超时|失败" /mnt/us/y023/run.log | head -20; echo ---WORKERLINES---; grep -a -n "worker" /mnt/us/y023/run.log | head -20; echo ---LIBSTALE---; /mnt/us/y023/legado-kindle --data /tmp/nodata 2>&1 | head -3' </dev/null 2>&1 | head -40

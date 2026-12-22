@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mockup.css"></head>
+<body>
+  <div class="reader">
+    <div class="r-head"><span>第一章 天生风流种</span><span>已加书签　87%</span></div>
+    <div class="r-body">
+      <p>夜色如墨，山风带着松涛声掠过屋檐。少年握紧手中的旧书，书页泛黄，却记载着失传已久的剑法。他翻开第一页，只见一行小字：心静则明，剑随意动。</p>
+      <p>他深吸一口气，按照书中所述调整呼吸，一股暖流自丹田升起，沿经脉缓缓流转。远处传来更鼓声，已是三更时分。窗外月光落在案前，映出纸页上一道道沉静而清晰的墨痕。</p>
+      <p>“从今日起，我便不再是那个任人欺辱的少年了。”他低声说道，目光坚定如铁。</p>
+      <p>次日清晨，薄雾尚未散尽，院中老槐树下已经站着一位白发老人。剑鞘古朴，纹路间隐约可见“华山”二字。</p>
+    </div>
+    <div class="r-bar"><i></i></div>
+  </div>
+<section class="panel-a">
+  <div class="pa-head">
+    <div class="pa-head-left"><span class="pa-title">排版</span><span class="pa-sub">正文实时预览</span></div>
+    <div class="btn" style="width:180px;height:64px;">恢复默认</div>
+  </div>
+  <div class="pa-grid">
+    <div class="ctrl-card">
+      <div class="cc-top"><span class="cc-label">字号</span><span class="cc-value">44 px</span></div>
+      <div class="cc-ctl"><button class="step">−</button><div class="track"><div class="fill" style="width:46%"></div><div class="knob" style="left:46%"></div></div><button class="step">+</button></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="cc-top"><span class="cc-label">字重</span><span class="cc-value">+10%</span></div>
+      <div class="cc-ctl"><button class="step">−</button><div class="track"><div class="fill" style="width:33%"></div><div class="knob" style="left:33%"></div></div><button class="step">+</button></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="cc-top"><span class="cc-label">行距</span><span class="cc-value">1.64</span></div>
+      <div class="cc-ctl"><button class="step">−</button><div class="track"><div class="fill" style="width:50%"></div><div class="knob" style="left:50%"></div></div><button class="step">+</button></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="cc-top"><span class="cc-label">段距</span><span class="cc-value">0.4 em</span></div>
+      <div class="cc-ctl"><button class="step">−</button><div class="track"><div class="fill" style="width:28%"></div><div class="knob" style="left:28%"></div></div><button class="step">+</button></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="cc-top"><span class="cc-label">左右边距</span><span class="cc-value">72 px</span></div>
+      <div class="cc-ctl"><button class="step">−</button><div class="track"><div class="fill" style="width:36%"></div><div class="knob" style="left:36%"></div></div><button class="step">+</button></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="cc-top"><span class="cc-label">上下边距</span><span class="cc-value">48 px</span></div>
+      <div class="cc-ctl"><button class="step">−</button><div class="track"><div class="fill" style="width:30%"></div><div class="knob" style="left:30%"></div></div><button class="step">+</button></div>
+    </div>
+  </div>
+  <div class="pa-row4">
+    <div class="chip"><span class="k">字体</span><span class="v">黑体</span><span class="arrow">›</span></div>
+    <div class="chip"><span class="k">缩进</span><span class="v">2 字</span><span class="arrow">›</span></div>
+    <div class="chip"><span class="k">对齐</span><span class="v">两端</span><span class="arrow">›</span></div>
+    <div class="chip"><span class="k">简繁</span><span class="v">原字</span><span class="arrow">›</span></div>
+  </div>
+  <div class="pa-row3">
+    <div class="chip"><span class="k">标点挤压</span><span class="v">相邻+行尾</span><span class="arrow">›</span></div>
+    <div class="chip"><span class="k">段首悬挂</span><span class="state-on">开</span></div>
+    <div class="chip"><span class="k">抗锯齿</span><span class="state-on">开</span></div>
+  </div>
+  <div class="pa-foot">
+    <span class="hint">改动即时生效 · 正文自动重排</span>
+    <div class="btn primary" style="width:224px;height:74px;font-size:30px;">完成</div>
+  </div>
+</section>
+<script>
+window.addEventListener('load', () => {
+  const root = document.querySelector('.panel-a') || document.querySelector('.wb') || document.querySelector('.panel-c');
+  const els = [...root.querySelectorAll('*')].map(e => { const b = e.getBoundingClientRect(); return { cls: e.className || e.tagName, l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) }; });
+  const bad = els.filter(x => x.r > 1265 || x.b > 1690 || x.l < -1 || x.t < 0).slice(0, 6);
+  const scroll = document.documentElement.scrollHeight;
+  const maxB = Math.max(...els.map(x => x.b));
+  const pre = document.createElement('pre'); pre.id = 'AUDIT'; pre.textContent = JSON.stringify({ scroll, maxB, root: [Math.round(root.getBoundingClientRect().top), Math.round(root.getBoundingClientRect().bottom)], bad });
+  document.body.appendChild(pre);
+});
+</script></body></html>

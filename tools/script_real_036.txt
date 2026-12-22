@@ -1,0 +1,74 @@
+wait 1500
+tap 795 1600
+wait 1000
+dump /mnt/us/legado-kindle/ime036-01-search.pgm
+# xiu
+tap 224 743
+wait 250
+tap 946 411
+wait 250
+tap 822 411
+wait 600
+dump /mnt/us/legado-kindle/ime036-02-xiu.pgm
+# 选 修（第 2 个候选）
+tap 222 271
+wait 600
+# xian
+tap 224 743
+wait 250
+tap 946 411
+wait 250
+tap 140 577
+wait 250
+tap 720 743
+wait 700
+dump /mnt/us/legado-kindle/ime036-03-xian.pgm
+# 选 仙（第 1 个候选）
+tap 98 271
+wait 700
+dump /mnt/us/legado-kindle/ime036-04-xiuxian.pgm
+# 清空，输入 ren 后直接点搜索：应提示先选候选字
+tap 425 909
+wait 350
+tap 450 411
+wait 200
+tap 326 411
+wait 200
+tap 720 743
+wait 500
+tap 1098 909
+wait 700
+dump /mnt/us/legado-kindle/ime036-05-guard.pgm
+# 选 人
+tap 98 271
+wait 600
+dump /mnt/us/legado-kindle/ime036-06-ren.pgm
+# 清空，yi 候选翻页
+tap 425 909
+wait 350
+tap 698 411
+wait 200
+tap 946 411
+wait 600
+dump /mnt/us/legado-kindle/ime036-07-yi1.pgm
+tap 1194 271
+wait 600
+dump /mnt/us/legado-kindle/ime036-08-yi2.pgm
+# 清空，切英文直输 abc
+tap 425 909
+wait 350
+tap 177 909
+wait 500
+tap 140 577
+wait 200
+tap 596 743
+wait 200
+tap 348 743
+wait 600
+dump /mnt/us/legado-kindle/ime036-09-english.pgm
+# 退格一次，清空
+tap 1070 743
+wait 400
+dump /mnt/us/legado-kindle/ime036-10-english-bs.pgm
+tap 425 909
+wait 300

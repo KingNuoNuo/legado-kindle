@@ -1,0 +1,18 @@
+wait 900
+tap 180 600
+wait 3000
+dump /mnt/us/legado-kindle/rt1-hidden.pgm
+tap 636 848
+wait 1200
+dump /mnt/us/legado-kindle/rt2-chrome.pgm
+tap 636 848
+wait 1200
+dump /mnt/us/legado-kindle/rt3-hidden.pgm
+tap 636 848
+wait 1000
+tap 595 1626
+wait 1000
+dump /mnt/us/legado-kindle/rt4-toc.pgm
+tap 400 388
+wait 1500
+dump /mnt/us/legado-kindle/rt5-after-chapter.pgm

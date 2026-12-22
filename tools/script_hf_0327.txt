@@ -1,0 +1,29 @@
+wait 1500
+tap 1194 62
+wait 800
+tap 900 526
+wait 1100
+tap 350 350
+wait 1800
+dump /mnt/us/legado-kindle/v0327-reader_hf.pgm
+tap 1100 800
+wait 900
+tap 1100 800
+wait 900
+dump /mnt/us/legado-kindle/v0327-reader_hf2.pgm
+tap 636 800
+wait 700
+dump /mnt/us/legado-kindle/v0327-chrome.pgm
+tap 870 1600
+wait 900
+dump /mnt/us/legado-kindle/v0327-layout.pgm
+tap 432 951
+wait 700
+tap 644 951
+wait 700
+dump /mnt/us/legado-kindle/v0327-layout_off.pgm
+tap 1106 1637
+wait 700
+tap 636 800
+wait 800
+dump /mnt/us/legado-kindle/v0327-reader_nohf.pgm

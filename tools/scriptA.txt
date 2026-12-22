@@ -1,0 +1,10 @@
+wait 300
+dump /mnt/us/y023/a1-shelf.pgm
+tap 1150 60
+wait 200
+dump /mnt/us/y023/a2-search.pgm
+tap 159 1600
+wait 200
+tap 300 300
+wait 400
+dump /mnt/us/y023/a3-reader.pgm

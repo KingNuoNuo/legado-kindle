@@ -1,0 +1,59 @@
+<!DOCTYPE HTML>
+<html lang="zh-CN">
+<head>
+    <title>Eink阅读 · 传书</title>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no"/>
+    <link rel="stylesheet" href="shared.css"/>
+<link rel="stylesheet" href="eink.css?v=20261208i"/>
+</head>
+<body>
+<div class="wrap">
+    <div class="topbar">
+        <div class="brand">EINK READER</div>
+        <h1>传书与管理</h1>
+    <span id="einkToggle" role="button" tabindex="0" class="einkBtn" style="display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:5px !important;flex:0 0 auto !important;white-space:nowrap !important;line-height:1 !important;font-family:inherit !important;font-size:12px !important;font-weight:700 !important;cursor:pointer !important;padding:7px 12px !important;border:1px solid #4361ee !important;border-radius:999px !important;background:#4361ee !important;background-color:#4361ee !important;color:#ffffff !important;box-shadow:0 2px 6px rgba(67,97,238,.28) !important;text-decoration:none !important;-webkit-appearance:none !important;appearance:none !important;" onclick="Eink.toggle()"><span class="ico" data-ico="einkOff" style="color:#ffffff !important"></span><span class="lbl" style="color:#ffffff !important">彩色</span></span>
+    
+    
+    </div>
+    <div class="card hero">
+        <div style="font-size:15px;font-weight:700;letter-spacing:.5px;">昨日邻家乞新火，晓窗分与读书灯</div>
+        <div style="font-size:12px;opacity:.8;margin-top:6px;">局域网 WiFi 传书 · 书源与朗读引擎管理</div>
+    </div>
+    <div class="menu">
+        <a href="bookshelf/index.html">
+            <span class="ico" data-ico="books"></span>
+            <span><span class="t">书架管理</span><span class="d" style="display:block">管理书籍 / 按网址添加 / 按书源搜索添加</span></span>
+            <span class="arrow ico" data-ico="chevron"></span>
+        </a>
+        <a href="explore/index.html">
+            <span class="ico" data-ico="search"></span>
+            <span><span class="t">发现</span><span class="d" style="display:block">按书源分类浏览，点书直接加入书架</span></span>
+            <span class="arrow ico" data-ico="chevron"></span>
+        </a>
+        <a href="fileManage/index.html">
+            <span class="ico" data-ico="folder"></span>
+            <span><span class="t">文件管理</span><span class="d" style="display:block">上传书籍 / 字体，浏览、复制、移动、删除</span></span>
+            <span class="arrow ico" data-ico="chevron"></span>
+        </a>
+        <a href="booksource/index.html">
+            <span class="ico" data-ico="source"></span>
+            <span><span class="t">书源管理</span><span class="d" style="display:block">导入 / 导出 / 测试 / 编辑书源</span></span>
+            <span class="arrow ico" data-ico="chevron"></span>
+        </a>
+        <a href="rules/index.html">
+            <span class="ico" data-ico="edit"></span>
+            <span><span class="t">规则管理</span><span class="d" style="display:block">替换净化 / 高亮规则：上传、下载、编辑、测试</span></span>
+            <span class="arrow ico" data-ico="chevron"></span>
+        </a>
+        <a href="importTts/index.html">
+            <span class="ico" data-ico="audio"></span>
+            <span><span class="t">朗读引擎</span><span class="d" style="display:block">导入 / 下载 HTTP 朗读引擎配置（JSON）</span></span>
+            <span class="arrow ico" data-ico="chevron"></span>
+        </a>
+    </div>
+    <div class="foot">Eink阅读 · 本地 Web 服务</div>
+</div>
+<script src="eink.js?v=20261208i"></script>
+</body>
+</html>

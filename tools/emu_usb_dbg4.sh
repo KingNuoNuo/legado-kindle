@@ -1,0 +1,3 @@
+cd /home/jinyu/eink-emulator
+KEY="-i build/ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o NoHostAuthenticationForLocalhost=yes"
+timeout 25 ssh $KEY -o ConnectTimeout=6 -p 2223 root@127.0.0.1 'echo "=== usbnetd.conf ==="; cat /etc/upstart/usbnetd.conf 2>/dev/null | head -30; echo "=== usbnet-autostart.conf ==="; cat /etc/upstart/usbnet-autostart.conf 2>/dev/null | head -30; echo "=== status ==="; initctl status usbnetd 2>&1 | head -2; initctl status usbnet-autostart 2>&1 | head -2; initctl status qemu-usb-network 2>&1 | head -2; echo "=== ps usbnet ==="; ps -ef | grep -E "usbnet|qemu-usb" | grep -v grep | cut -c1-120 | head -5'

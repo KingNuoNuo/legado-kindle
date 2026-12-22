@@ -1,0 +1,25 @@
+wait 700
+tap 192 600
+wait 2600
+tap 636 800
+wait 700
+dump /mnt/us/legado-kindle/lt1-menu.pgm
+tap 300 1240
+wait 900
+dump /mnt/us/legado-kindle/lt2-layout.pgm
+tap 390 1084
+wait 500
+tap 1170 1084
+wait 400
+tap 780 1450
+wait 400
+tap 250 1545
+wait 400
+tap 780 1356
+wait 300
+tap 1170 1356
+wait 500
+dump /mnt/us/legado-kindle/lt3-adjusted.pgm
+tap 1100 1637
+wait 800
+dump /mnt/us/legado-kindle/lt4-reader.pgm

@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/>
+<title>发现</title>
+<link rel="stylesheet" href="../shared.css"/>
+<link rel="stylesheet" href="../eink.css?v=20261208i"/>
+<style>
+    .sub { font-size:12.5px; color:var(--ink2); margin:4px 0 16px; }
+    .panel { background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow);
+             padding:16px; margin-bottom:14px; }
+    .panel h2 { font-size:15px; font-weight:700; margin:0 0 12px; color:var(--ink);
+                display:flex; align-items:center; gap:8px; }
+    .hint { font-size:12px; color:var(--ink3); font-weight:400; margin-left:auto; }
+    .row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; align-items:center; }
+    .grow { flex:1; min-width:0; }
+
+    /* 分类区 */
+    .srcGrp { margin-bottom:14px; }
+    .srcGrp:last-child { margin-bottom:0; }
+    .srcName { font-size:12px; font-weight:700; color:var(--ink2); margin-bottom:8px;
+               display:flex; align-items:center; gap:6px; }
+    .srcName::after { content:""; flex:1; height:1px; background:var(--line); }
+    .cats { display:flex; flex-wrap:wrap; gap:7px; }
+    .cat { padding:7px 13px; font-size:12.5px; border-radius:9px; cursor:pointer;
+           background:#f2f4fa; color:var(--ink2); border:1px solid transparent;
+           -webkit-appearance:none; appearance:none; font-family:inherit; font-weight:600;
+           transition:none; }
+    .cat.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+    .cat:active { opacity:.75; }
+
+    /* 书籍条目 */
+    .bk { display:flex; gap:11px; padding:12px 0; border-top:1px solid var(--line); }
+    .bk:first-child { border-top:0; }
+    .bk .info { flex:1; min-width:0; }
+    .bk .nm { font-size:14px; font-weight:700; word-break:break-all; line-height:1.35; }
+    .bk .meta { font-size:11.5px; color:var(--ink3); margin-top:3px; word-break:break-all; }
+    .bk .intro { font-size:11.5px; color:var(--ink2); margin-top:5px; line-height:1.5;
+                 display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+                 overflow:hidden; }
+    .bk .ops { margin-top:8px; display:flex; gap:6px; align-items:center; }
+
+    .msg { margin-top:10px; font-size:12.5px; color:var(--ink2); min-height:18px; word-break:break-all; }
+    .msg.err { color:var(--danger); }
+    .msg.ok { color:var(--ok); }
+    .loading { text-align:center; padding:26px; color:var(--ink3); font-size:12.5px; }
+    .spin { display:inline-block; width:15px; height:15px; border:2px solid var(--line);
+            border-top-color:var(--accent); border-radius:50%; animation:sp .7s linear infinite;
+            vertical-align:-3px; margin-right:7px; }
+    @keyframes sp { to { transform:rotate(360deg); } }
+    .pager { display:flex; align-items:center; gap:8px; margin-top:14px; }
+    .pager .btn { flex:1; text-align:center; }
+    .pager .num { flex:0 0 auto; font-size:12.5px; color:var(--ink2);
+                  font-weight:700; min-width:64px; text-align:center; }
+    .empty { text-align:center; padding:26px 12px; color:var(--ink3); font-size:12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <div class="topbar"><a class="back ico" href="../index.html" data-ico="back"></a><h1>发现</h1>
+    <span id="einkToggle" role="button" tabindex="0" class="einkBtn" style="display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:5px !important;flex:0 0 auto !important;white-space:nowrap !important;line-height:1 !important;font-family:inherit !important;font-size:12px !important;font-weight:700 !important;cursor:pointer !important;padding:7px 12px !important;border:1px solid #4361ee !important;border-radius:999px !important;background:#4361ee !important;background-color:#4361ee !important;color:#ffffff !important;box-shadow:0 2px 6px rgba(67,97,238,.28) !important;text-decoration:none !important;-webkit-appearance:none !important;appearance:none !important;" onclick="Eink.toggle()"><span class="ico" data-ico="einkOff" style="color:#ffffff !important"></span><span class="lbl" style="color:#ffffff !important">彩色</span></span>
+    </div>
+    <div class="sub">按书源分类浏览 · 点书籍直接加入书架</div>
+    <hr class="rule"/>
+
+    <div class="panel">
+        <h2>分类<span class="hint" id="catHint">加载中…</span></h2>
+        <div id="catBox"><div class="loading"><span class="spin"></span>读取书源发现配置…</div></div>
+    </div>
+
+    <div class="panel" id="listPanel" style="display:none">
+        <h2><span id="listTitle">书籍</span><span class="hint" id="listHint"></span></h2>
+        <div id="listBox"></div>
+        <div class="pager" id="pager" style="display:none">
+            <button class="btn sm" id="btnPrev">上一页</button>
+            <div class="num" id="pgNum">第 1 页</div>
+            <button class="btn sm" id="btnNext">下一页</button>
+        </div>
+        <div class="msg" id="listMsg"></div>
+    </div>
+</div>
+
+<script src="../eink.js?v=20261208i"></script>
+<script>
+var CATS = [];        // 扁平分类列表
+var cur = null;       // 当前分类 {sourceUrl,url,title,sourceName}
+var page = 1;
+var seq = 0;          // 请求序号：只认最后一次请求的响应，丢弃过期结果
+
+function api(url, opts) {
+    return fetch(url, opts).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+    }).then(function (j) {
+        if (j.errorMsg) throw new Error(j.errorMsg);
+        return j.data;
+    });
+}
+
+function esc(s) {
+    return String(s == null ? '' : s).replace(/[<>&"]/g, function (c) {
+        return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c];
+    });
+}
+
+/* ---------- 分类 ---------- */
+
+function loadCats() {
+    api('/exploreList').then(function (list) {
+        CATS = list || [];
+        renderCats();
+    }).catch(function (e) {
+        document.getElementById('catBox').innerHTML =
+            '<div class="empty">' + esc(e.message) + '</div>';
+        document.getElementById('catHint').textContent = '无可用分类';
+    });
+}
+
+function renderCats() {
+    var box = document.getElementById('catBox');
+    document.getElementById('catHint').textContent = CATS.length + ' 个分类';
+    if (!CATS.length) {
+        box.innerHTML = '<div class="empty">没有可用的发现分类</div>';
+        return;
+    }
+    // 按书源分组
+    var groups = {}, order = [];
+    CATS.forEach(function (c, i) {
+        if (!groups[c.sourceName]) { groups[c.sourceName] = []; order.push(c.sourceName); }
+        groups[c.sourceName].push({ c: c, i: i });   // 记下原始下标，避免 indexOf 在重复项上取错
+    });
+    box.innerHTML = order.map(function (name) {
+        var cats = groups[name].map(function (it) {
+            return '<button class="cat" data-i="' + it.i + '">' + esc(it.c.title) + '</button>';
+        }).join('');
+        return '<div class="srcGrp"><div class="srcName">' + esc(name) + '</div>' +
+               '<div class="cats">' + cats + '</div></div>';
+    }).join('');
+
+    Array.prototype.forEach.call(box.querySelectorAll('.cat'), function (el) {
+        el.onclick = function () { pickCat(parseInt(el.getAttribute('data-i'), 10)); };
+    });
+}
+
+function pickCat(i) {
+    cur = CATS[i];
+    page = 1;
+    Array.prototype.forEach.call(document.querySelectorAll('.cat'), function (el) {
+        el.classList.toggle('on', parseInt(el.getAttribute('data-i'), 10) === i);
+    });
+    document.getElementById('listPanel').style.display = '';
+    document.getElementById('listTitle').textContent = cur.title;
+    loadBooks();
+}
+
+/* ---------- 书籍列表 ---------- */
+
+function loadBooks() {
+    if (!cur) return;
+    var my = ++seq;
+    var box = document.getElementById('listBox');
+    var msg = document.getElementById('listMsg');
+    var hint = document.getElementById('listHint');
+    msg.textContent = '';
+    msg.className = 'msg';
+    hint.textContent = '';
+    document.getElementById('pager').style.display = 'none';
+    box.innerHTML = '<div class="loading"><span class="spin"></span>加载中，站点响应可能较慢…</div>';
+
+    var q = '?source=' + encodeURIComponent(cur.sourceUrl) +
+            '&url=' + encodeURIComponent(cur.url) +
+            '&page=' + page;
+
+    api('/exploreBooks' + q).then(function (list) {
+        if (my !== seq) return;          // 已被更新的请求取代
+        renderBooks(list || []);
+    }).catch(function (e) {
+        if (my !== seq) return;
+        box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+        msg.className = 'msg err';
+        msg.textContent = e.message;
+    });
+}
+
+function renderBooks(list) {
+    var box = document.getElementById('listBox');
+    var hint = document.getElementById('listHint');
+    hint.textContent = list.length ? '共 ' + list.length + ' 本' : '';
+    if (!list.length) {
+        box.innerHTML = '<div class="empty">这一页没有书</div>';
+        return;
+    }
+    box.innerHTML = list.map(function (b, i) {
+        var meta = [];
+        if (b.author) meta.push(esc(b.author));
+        if (b.kind) meta.push(esc(b.kind));
+        if (b.wordCount) meta.push(esc(b.wordCount));
+        return '<div class="bk">' +
+            '<div class="info">' +
+                '<div class="nm">' + esc(b.name) + '</div>' +
+                (meta.length ? '<div class="meta">' + meta.join(' · ') + '</div>' : '') +
+                (b.intro ? '<div class="intro">' + esc(b.intro) + '</div>' : '') +
+                '<div class="ops">' +
+                    '<button class="btn sm" data-add="' + i + '">加入书架</button>' +
+                '</div>' +
+            '</div>' +
+        '</div>';
+    }).join('');
+
+    Array.prototype.forEach.call(box.querySelectorAll('[data-add]'), function (el) {
+        el.onclick = function () { addBook(list[parseInt(el.getAttribute('data-add'), 10)], el); };
+    });
+
+    var pg = document.getElementById('pager');
+    pg.style.display = '';
+    document.getElementById('pgNum').textContent = '第 ' + page + ' 页';
+    document.getElementById('btnPrev').disabled = (page <= 1);
+}
+
+function addBook(b, btn) {
+    if (!b || !b.bookUrl) return;
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '添加中…';
+    var msg = document.getElementById('listMsg');
+    msg.className = 'msg';
+    msg.textContent = '正在抓取目录，可能需要十几秒…';
+
+    // 复用书架页的按网址添加接口（GET，参数走 query）
+    api('/bookshelf/addByUrl?url=' + encodeURIComponent(b.bookUrl)).then(function (d) {
+        btn.textContent = (d && d.existed) ? '已在书架' : '已加入';
+        msg.className = 'msg ok';
+        msg.textContent = '《' + ((d && d.name) || b.name) + '》' +
+            ((d && d.existed) ? '本来就在书架里' : '已加入书架，正在抓取目录');
+        einkPaint();
+    }).catch(function (e) {
+        btn.disabled = false;
+        btn.textContent = old;
+        msg.className = 'msg err';
+        msg.textContent = '添加失败：' + e.message;
+    });
+}
+
+function einkPaint() {
+    if (window.Eink && window.Eink.paint) window.Eink.paint(document);
+}
+
+/* ---------- 事件 ---------- */
+
+document.getElementById('btnPrev').onclick = function () {
+    if (page <= 1) return;
+    page--; loadBooks();
+};
+document.getElementById('btnNext').onclick = function () {
+    page++; loadBooks();
+};
+
+loadCats();
+</script>
+</body>
+</html>

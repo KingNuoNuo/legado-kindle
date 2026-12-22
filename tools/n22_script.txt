@@ -1,0 +1,11 @@
+wait 600
+tap 1150 62
+wait 600
+tap 900 350
+wait 700
+tap 300 900
+wait 600
+tap 240 62
+wait 800
+tap 350 62
+wait 800

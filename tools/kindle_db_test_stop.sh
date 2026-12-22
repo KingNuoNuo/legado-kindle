@@ -1,0 +1,1 @@
+if [ -f /tmp/test-dropbear.pid ]; then kill $(cat /tmp/test-dropbear.pid) 2>/dev/null || true; fi; rm -f /tmp/test-dropbear.pid; echo stopped

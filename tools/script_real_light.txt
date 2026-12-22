@@ -1,0 +1,17 @@
+wait 600
+tap 1100 1620
+wait 800
+dump /mnt/us/legado-kindle/l1-settings.pgm
+tap 1100 400
+wait 700
+dump /mnt/us/legado-kindle/l2-settings-bright1.pgm
+tap 160 1620
+wait 500
+tap 192 600
+wait 2400
+tap 636 800
+wait 700
+dump /mnt/us/legado-kindle/l3-menu.pgm
+tap 900 1620
+wait 700
+dump /mnt/us/legado-kindle/l4-menu-bright2.pgm

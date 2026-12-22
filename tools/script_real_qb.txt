@@ -1,0 +1,28 @@
+wait 900
+tap 180 600
+wait 3000
+tap 636 848
+wait 1000
+tap 1009 1626
+wait 1000
+dump /mnt/us/legado-kindle/qb1-panel.pgm
+tap 883 1591
+wait 1200
+dump /mnt/us/legado-kindle/qb2-brightoff.pgm
+tap 883 1591
+wait 1200
+dump /mnt/us/legado-kindle/qb3-brightback.pgm
+tap 750 1659
+wait 1200
+dump /mnt/us/legado-kindle/qb4-warm1.pgm
+tap 883 1659
+wait 1200
+dump /mnt/us/legado-kindle/qb5-warmoff.pgm
+tap 883 1659
+wait 1200
+dump /mnt/us/legado-kindle/qb6-warmback.pgm
+tap 638 1659
+wait 1000
+tap 1096 1620
+wait 1000
+dump /mnt/us/legado-kindle/qb7-after.pgm

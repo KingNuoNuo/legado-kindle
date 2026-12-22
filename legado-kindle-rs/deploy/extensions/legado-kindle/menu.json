@@ -1,0 +1,11 @@
+{
+  "items": [
+    {
+      "name": "启动 阅读EINK",
+      "exclude_modes": ["usb"],
+      "priority": 1,
+      "action": "bin/start.sh",
+      "status": "bin/status.sh"
+    }
+  ]
+}

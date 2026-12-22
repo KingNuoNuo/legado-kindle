@@ -1,0 +1,1 @@
+md5sum /home/jinyu/legado-kindle-rs/target/armv7-unknown-linux-gnueabihf/release/legado-kindle; ls -l --time-style=full-iso /home/jinyu/legado-kindle-rs/target/armv7-unknown-linux-gnueabihf/release/legado-kindle /home/jinyu/legado-kindle-rs/src/fb.rs

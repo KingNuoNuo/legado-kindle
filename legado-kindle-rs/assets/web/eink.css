@@ -1,0 +1,393 @@
+/* Eink阅读 Web · 全局墨水屏主题
+   用法：任意页面 <link rel="stylesheet" href="shared.css"/> 之后引入本文件，
+   并在 <body> 上由 eink.js 自动挂 data-eink="on"。
+
+   设计原则（墨屏无灰阶抗锯齿，必须极简高对比）：
+   - 纯白底 + 纯黑字，正文不用中间灰
+   - 无渐变 / 无阴影 / 无圆角 / 无动画（墨屏刷不动）
+   - 边框 2px 纯黑，靠线框分层级
+   - 所有图标为内联 SVG（设备 WebView 缺 emoji 字体） */
+
+/* ============ 变量覆盖 ============ */
+body[data-eink="on"] {
+  --bg: #ffffff;
+  --bg2: #ffffff;
+  --card: #ffffff;
+  --ink: #000000;
+  --ink2: #333333;
+  --ink3: #555555;
+  --line: #000000;
+  --accent: #000000;
+  --accent-d: #000000;
+  --accent-soft: #f0f0f0;
+  --ok: #000000;
+  --warn: #000000;
+  --danger: #000000;
+  --shadow: none;
+  --radius: 0px;
+}
+
+body[data-eink="on"] {
+  background: #ffffff;
+  color: #000000;
+  font-size: 15px;
+  -webkit-font-smoothing: none;
+  -webkit-text-stroke: .2px #000;
+}
+
+/* ============ 顶栏 ============ */
+body[data-eink="on"] .topbar {
+  padding-bottom: 12px; margin-bottom: 14px; border-bottom: 3px solid #000;
+}
+body[data-eink="on"] .brand { font-size: 12px; font-weight: 700; letter-spacing: .5px; }
+body[data-eink="on"] .topbar h1 { font-size: 19px; }
+body[data-eink="on"] .back {
+  border: 2px solid #000; border-radius: 0; box-shadow: none;
+  width: 34px; height: 34px; transform: none;
+}
+body[data-eink="on"] .back:hover { transform: none; box-shadow: none; }
+body[data-eink="on"] .back svg { width: 18px; height: 18px; }
+
+/* ============ 卡片 ============ */
+body[data-eink="on"] .card,
+body[data-eink="on"] .panel {
+  background: #fff; border: 2px solid #000; border-radius: 0;
+  box-shadow: none; padding: 14px; margin-bottom: 12px;
+}
+body[data-eink="on"] .card h2,
+body[data-eink="on"] .panel h2 {
+  font-size: 15px; padding-bottom: 8px; border-bottom: 1px solid #000;
+  margin-bottom: 10px;
+}
+body[data-eink="on"] .card h2 .dot { display: none; }
+body[data-eink="on"] .muted { color: #333; font-size: 13px; }
+body[data-eink="on"] .tiny { color: #555; font-size: 12px; }
+body[data-eink="on"] .sub { color: #333; font-size: 13px; }
+body[data-eink="on"] .hint { color: #555; }
+
+/* ============ 按钮 ============ */
+body[data-eink="on"] .btn {
+  border: 2px solid #000; border-radius: 0; background: #fff; color: #000;
+  font-weight: 700; font-size: 13.5px; box-shadow: none; transform: none;
+}
+body[data-eink="on"] .btn:hover:not(:disabled) {
+  border-color: #000; color: #000; transform: none; box-shadow: none;
+  background: #f0f0f0;
+}
+body[data-eink="on"] .btn:active:not(:disabled) { transform: none; }
+body[data-eink="on"] .btn.primary { background: #000; color: #fff; border-color: #000; }
+body[data-eink="on"] .btn.primary:hover:not(:disabled) { background: #000; color: #fff; }
+body[data-eink="on"] .btn:disabled { color: #888; border-color: #888; }
+body[data-eink="on"] .btn.primary:disabled { background: #888; color: #fff; }
+body[data-eink="on"] .btn.on { background: #000; color: #fff; border-color: #000; }
+
+/* 发现页分类胶囊：墨水屏下改成方框，选中反白 */
+body[data-eink="on"] .cat {
+  border: 2px solid #000; border-radius: 0; background: #fff; color: #000;
+  box-shadow: none; font-weight: 700;
+}
+body[data-eink="on"] .cat.on { background: #000; color: #fff; border-color: #000; }
+body[data-eink="on"] .cat:active { opacity: 1; background: #f0f0f0; }
+body[data-eink="on"] .cat.on:active { background: #000; }
+body[data-eink="on"] .srcName::after { background: #000; }
+body[data-eink="on"] .pager .num { color: #000; }
+body[data-eink="on"] .btn .ico svg { width: 16px; height: 16px; }
+body[data-eink="on"] .btn.sm .ico svg { width: 14px; height: 14px; }
+
+/* ============ 输入 ============ */
+body[data-eink="on"] input[type=text],
+body[data-eink="on"] input[type=url],
+body[data-eink="on"] input[type=password],
+body[data-eink="on"] input[type=number],
+body[data-eink="on"] textarea,
+body[data-eink="on"] select,
+body[data-eink="on"] .field {
+  border: 2px solid #000; border-radius: 0; background: #fff; color: #000;
+  font-size: 13.5px; box-shadow: none;
+}
+body[data-eink="on"] input:focus,
+body[data-eink="on"] textarea:focus,
+body[data-eink="on"] select:focus { background: #f0f0f0; box-shadow: none; border-color: #000; }
+body[data-eink="on"] label.chk { color: #000; font-size: 13px; }
+body[data-eink="on"] input[type=checkbox] { accent-color: #000; width: 16px; height: 16px; }
+
+/* ============ 标签 / 徽章 ============ */
+body[data-eink="on"] .chip {
+  border: 2px solid #000; border-radius: 0; background: #fff; color: #000;
+  font-size: 12.5px;
+}
+body[data-eink="on"] .chip:hover { border-color: #000; color: #000; background: #f0f0f0; }
+body[data-eink="on"] .chip.on { background: #000; color: #fff; }
+body[data-eink="on"] .badge {
+  border: 1px solid #000; border-radius: 0; background: #fff; color: #000;
+}
+body[data-eink="on"] .badge.blue,
+body[data-eink="on"] .badge.green,
+body[data-eink="on"] .badge.gray { background: #fff; color: #000; }
+
+/* ============ 列表 ============ */
+body[data-eink="on"] .list { border: 2px solid #000; border-radius: 0; }
+body[data-eink="on"] .row {
+  border-bottom: 1px solid #000; background: #fff; border-radius: 0;
+}
+body[data-eink="on"] .row:hover { background: #f0f0f0; }
+body[data-eink="on"] .row.sel { background: #f0f0f0; }
+body[data-eink="on"] .row .nm { font-weight: 700; }
+body[data-eink="on"] .row .meta { color: #333; }
+body[data-eink="on"] .row .nm.dir::before { content: none; }
+body[data-eink="on"] .row .nm .ico { margin-right: 6px; vertical-align: -3px; }
+body[data-eink="on"] .empty { color: #333; }
+
+/* ============ 消息 ============ */
+body[data-eink="on"] .msg { color: #000; font-size: 13px; }
+body[data-eink="on"] .msg.err { font-weight: 700; }
+body[data-eink="on"] .msg.ok { font-weight: 700; }
+
+/* ============ 首页菜单 ============ */
+body[data-eink="on"] .menu { gap: 10px; }
+body[data-eink="on"] .menu a {
+  background: #fff; border: 2px solid #000; border-radius: 0; box-shadow: none;
+  padding: 15px 16px; transform: none;
+}
+body[data-eink="on"] .menu a:hover { transform: none; box-shadow: none; background: #f0f0f0; }
+body[data-eink="on"] .menu .ico {
+  width: 38px; height: 38px; border: 2px solid #000; border-radius: 0;
+  background: #fff; color: #000;
+}
+body[data-eink="on"] .menu .ico svg { width: 20px; height: 20px; }
+body[data-eink="on"] .menu .d { color: #333; }
+body[data-eink="on"] .menu .arrow { color: #000; }
+body[data-eink="on"] .menu .arrow svg { width: 16px; height: 16px; }
+
+/* ============ Tab ============ */
+body[data-eink="on"] .tabs {
+  background: #fff; border: 2px solid #000; border-radius: 0; gap: 0; padding: 0;
+}
+body[data-eink="on"] .tab {
+  border-right: 1px solid #000; border-radius: 0; background: #fff;
+  color: #000; font-weight: 700; font-size: 13px; box-shadow: none;
+}
+body[data-eink="on"] .tab:last-child { border-right: 0; }
+body[data-eink="on"] .tab.on { background: #000; color: #fff; box-shadow: none; }
+
+/* ============ 横幅 ============ */
+body[data-eink="on"] .hero,
+body[data-eink="on"] .card.hero {
+  background: #fff !important; color: #000 !important;
+  border: 2px solid #000 !important; border-radius: 0 !important;
+  box-shadow: none !important;
+}
+body[data-eink="on"] .hero .l1,
+body[data-eink="on"] .card.hero > div:first-child {
+  color: #000 !important; font-weight: 700;
+}
+body[data-eink="on"] .hero .l2,
+body[data-eink="on"] .card.hero > div:last-child {
+  color: #333 !important; opacity: 1 !important;
+}
+
+/* 普通模式下的横幅保持原样（蓝底渐变由 shared.css 提供） */
+.card.hero {
+  background: linear-gradient(135deg,#4361ee,#5a7bff);
+  color: #fff; border-radius: 18px;
+}
+.card.hero > div:first-child { font-size: 15px; font-weight: 700; letter-spacing: .5px; }
+.card.hero > div:last-child { font-size: 12px; opacity: .8; margin-top: 6px; }
+
+/* ============ 其他 ============ */
+body[data-eink="on"] .rule { background: #000; height: 2px; }
+body[data-eink="on"] .foot { color: #333; }
+body[data-eink="on"] .res {
+  background: #fff; border: 2px solid #000; border-radius: 0;
+}
+body[data-eink="on"] .item { border-top: 1px solid #000; }
+body[data-eink="on"] .item .meta { color: #333; }
+body[data-eink="on"] .bk .cv {
+  background: #fff; border: 2px solid #000; border-radius: 0; color: #000;
+}
+body[data-eink="on"] .bk .meta { color: #333; }
+body[data-eink="on"] .bk .prog { color: #333; }
+body[data-eink="on"] .pick {
+  border: 2px dashed #000; border-radius: 0; background: #fff; color: #000;
+}
+
+/* ============ 主题切换按钮（顶栏最右） ============
+   注意：这是原生 <button>，必须先清掉 WebView 的 UA 默认样式
+   （-webkit-appearance: push-button 会盖掉 background/padding/border）。 */
+.topbar .einkBtn,
+.einkBtn {
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  line-height: 1;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 7px 12px;
+  border: 1px solid var(--accent, #4361ee);
+  border-radius: 999px;
+  background: var(--accent, #4361ee);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(67,97,238,.28);
+  transition: background .15s, box-shadow .15s, transform .12s;
+  outline: none;
+  text-align: center;
+}
+.topbar .einkBtn:hover,
+.einkBtn:hover {
+  background: var(--accent-d, #3449c9);
+  border-color: var(--accent-d, #3449c9);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(67,97,238,.36);
+}
+.topbar .einkBtn:active,
+.einkBtn:active { transform: translateY(1px); box-shadow: 0 1px 3px rgba(67,97,238,.3); }
+.einkBtn .ico { display: inline-flex; align-items: center; }
+.einkBtn .ico svg { width: 13px; height: 13px; display: block; }
+.einkBtn .lbl { letter-spacing: .3px; color: inherit; }
+
+/* 墨水屏模式：方角黑框白底 */
+body[data-eink="on"] .topbar .einkBtn,
+body[data-eink="on"] .einkBtn {
+  -webkit-border-radius: 0;
+  padding: 6px 11px;
+  border: 2px solid #000;
+  border-radius: 0;
+  background: #fff;
+  color: #000;
+  font-weight: 700;
+  box-shadow: none;
+  transform: none;
+}
+body[data-eink="on"] .topbar .einkBtn:hover,
+body[data-eink="on"] .einkBtn:hover {
+  background: #f0f0f0; color: #000; border-color: #000; box-shadow: none;
+}
+body[data-eink="on"] .einkBtn:active { background: #e0e0e0; transform: none; }
+
+/* ============================================================
+   彩色主题：让工具按钮有层次，不再是一排同样的灰框
+   ============================================================ */
+
+/* 顶栏整体：给一个柔和的底，按钮浮在上面 */
+body:not([data-eink="on"]) .topbar {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow);
+  margin-bottom: 16px;
+}
+
+/* 品牌名做成小色块 */
+body:not([data-eink="on"]) .brand {
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+/* 顶栏里的普通按钮：淡底 + 圆角，去掉硬边框 */
+body:not([data-eink="on"]) .topbar .btn {
+  background: var(--bg2);
+  border: 1px solid transparent;
+  color: var(--ink2);
+  border-radius: 10px;
+  font-weight: 600;
+}
+body:not([data-eink="on"]) .topbar .btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+body:not([data-eink="on"]) .topbar .btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* 返回按钮：圆形、白底、轻阴影 */
+body:not([data-eink="on"]) .back {
+  border-radius: 50%;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 3px rgba(24,39,75,.06);
+}
+
+/* ---------- 按功能给图标上色 ---------- */
+/* 主操作（添加/上传/保存）：主题色 */
+body:not([data-eink="on"]) .btn .ico[data-ico="plus"] { color: var(--accent); }
+body:not([data-eink="on"]) .btn .ico[data-ico="upload"] { color: var(--accent); }
+body:not([data-eink="on"]) .btn .ico[data-ico="download"] { color: var(--ok); }
+body:not([data-eink="on"]) .btn .ico[data-ico="refresh"] { color: var(--accent); }
+body:not([data-eink="on"]) .btn .ico[data-ico="search"] { color: var(--accent); }
+
+/* 危险操作（删除/关闭）：红 */
+body:not([data-eink="on"]) .btn .ico[data-ico="del"] { color: var(--danger); }
+body:not([data-eink="on"]) .btn .ico[data-ico="close"] { color: var(--ink2); }
+body:not([data-eink="on"]) .btn.danger .ico { color: var(--danger); }
+
+/* 导航类：次要灰 */
+body:not([data-eink="on"]) .btn .ico[data-ico="back"],
+body:not([data-eink="on"]) .btn .ico[data-ico="up"],
+body:not([data-eink="on"]) .btn .ico[data-ico="chevron"],
+body:not([data-eink="on"]) .btn .ico[data-ico="arrowR"] { color: var(--ink2); }
+
+/* 主按钮里的图标反白 */
+body:not([data-eink="on"]) .btn.primary .ico { color: #fff !important; }
+body:not([data-eink="on"]) .btn.on .ico { color: #fff !important; }
+
+/* ---------- 首页菜单：每个入口一个主色 ---------- */
+body:not([data-eink="on"]) .menu a { border: 1px solid var(--line); }
+body:not([data-eink="on"]) .menu a:hover { border-color: var(--accent); }
+body:not([data-eink="on"]) .menu .ico[data-ico="folder"] {
+  background: #fff4e6; color: #e8590c;
+}
+body:not([data-eink="on"]) .menu .ico[data-ico="books"] {
+  background: #eef1ff; color: #4361ee;
+}
+body:not([data-eink="on"]) .menu .ico[data-ico="source"] {
+  background: #e6f7ef; color: #22a06b;
+}
+body:not([data-eink="on"]) .menu .ico[data-ico="audio"] {
+  background: #f3e8ff; color: #8b5cf6;
+}
+body:not([data-eink="on"]) .menu .arrow { color: var(--ink3); }
+
+/* ---------- 卡片标题圆点：主题色 ---------- */
+body:not([data-eink="on"]) .card h2 .dot { background: var(--accent); }
+
+/* ---------- Tab：选中态用主题色 ---------- */
+body:not([data-eink="on"]) .tab.on { background: var(--card); color: var(--accent); }
+
+/* ---------- 徽章：恢复彩色 ---------- */
+body:not([data-eink="on"]) .badge.blue { background: var(--accent-soft); color: var(--accent); }
+body:not([data-eink="on"]) .badge.green { background: #e6f7ef; color: var(--ok); }
+body:not([data-eink="on"]) .badge.gray { background: #f0f2f6; color: var(--ink2); }
+
+
+/* ============================================================
+   顶栏布局：标题占满剩余空间，按钮不换行、不挤压标题
+   ============================================================ */
+.topbar { flex-wrap: nowrap; }
+.topbar h1 { flex: 1 1 auto; min-width: 0; white-space: nowrap;
+             overflow: hidden; text-overflow: ellipsis; }
+.topbar .einkBtn { flex: 0 0 auto; }
+.topbar .btn { flex: 0 0 auto; white-space: nowrap; }
+.topbar .brand { flex: 0 0 auto; }
+
+/* 窄屏：品牌名藏起来，把空间留给标题和按钮 */
+@media (max-width: 480px) {
+  body:not([data-eink="on"]) .brand { display: none; }
+}
+
+/* 文件管理页顶栏按钮多：图标化省空间 */
+.topbar .btn.sm { padding: 6px 9px; }

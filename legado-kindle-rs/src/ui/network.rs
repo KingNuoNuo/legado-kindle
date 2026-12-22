@@ -1,0 +1,282 @@
+use super::*;
+
+const NET_ROW_X: i32 = 56;
+const NET_ROW_W: i32 = SCREEN_W as i32 - 112;
+const NET_ROW_H: i32 = 124;
+const NET_BOTTOM_Y: i32 = SCREEN_H as i32 - 24 - 80;
+const NET_CHECK_TIMEOUTS: [u64; 7] = [10, 15, 20, 25, 30, 45, 60];
+const NET_ROW_Y: [i32; 8] = [152, 290, 428, 566, 756, 894, 1084, 1222];
+
+fn local_ipv4() -> Option<String> {
+    unsafe {
+        let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut ifap) != 0 { return None; }
+        let mut cur = ifap;
+        let mut found: Option<String> = None;
+        while !cur.is_null() {
+            let ifa = &*cur;
+            if !ifa.ifa_addr.is_null() {
+                let fam = (*ifa.ifa_addr).sa_family as i32;
+                if fam == libc::AF_INET {
+                    let flags = ifa.ifa_flags as i32;
+                    if flags & libc::IFF_UP != 0 && flags & libc::IFF_LOOPBACK == 0 {
+                        let sin = &*(ifa.ifa_addr as *const libc::sockaddr_in);
+                        let ip = u32::from_be(sin.sin_addr.s_addr);
+                        if ip != 0 {
+                            found = Some(format!("{}.{}.{}.{}", (ip >> 24) & 255, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255));
+                            break;
+                        }
+                    }
+                }
+            }
+            cur = ifa.ifa_next;
+        }
+        libc::freeifaddrs(ifap);
+        found
+    }
+}
+
+fn proxy_mode_name(m: u8) -> &'static str {
+    match m { 1 => "手动代理", 2 => "直连", _ => "跟随系统" }
+}
+
+impl App {
+    pub(super) fn write_network_config(&self) {
+        let mode = match self.config.network_proxy_mode { 1 => "manual", 2 => "direct", _ => "system" };
+        let v = serde_json::json!({
+            "proxy_mode": mode,
+            "proxy": self.config.network_proxy.trim(),
+            "user_agent": self.config.network_user_agent.trim(),
+        });
+        let _ = fs::create_dir_all(&self.store.dir);
+        let _ = fs::write(self.store.dir.join("network.json"), serde_json::to_string_pretty(&v).unwrap_or_default());
+    }
+
+    pub(super) fn apply_network_config(&mut self) {
+        self.store.save_config(&self.config);
+        self.write_network_config();
+        if let Some(c) = self.client.as_mut() {
+            if c.is_running() {
+                let mode = match self.config.network_proxy_mode { 1 => "manual", 2 => "direct", _ => "system" };
+                let req = WorkerRequest::Configure {
+                    proxy_mode: mode.to_string(),
+                    proxy: self.config.network_proxy.trim().to_string(),
+                    user_agent: self.config.network_user_agent.trim().to_string(),
+                };
+                let _ = c.request_sync(req, Duration::from_secs(3));
+            }
+        }
+    }
+
+    pub(super) fn reset_network_settings(&mut self) {
+        self.config.network_proxy_mode = 0;
+        self.config.network_proxy.clear();
+        self.config.network_user_agent.clear();
+        self.config.source_check_timeout_secs = 25;
+        self.apply_network_config();
+        self.net_test_result.clear();
+        self.message = "网络设置已恢复默认".to_string();
+        self.flash = true;
+    }
+
+    pub(super) fn open_network_settings(&mut self) {
+        self.net_input_field = 0;
+        self.message.clear();
+        self.screen = Screen::NetworkSettings;
+        self.flash = true;
+    }
+
+    fn start_net_test(&mut self) {
+        if self.pending.is_some() { self.message = "正在处理中，请稍候...".to_string(); self.flash = true; return; }
+        self.net_test_result = "正在测试…".to_string();
+        self.net_test_ok = false;
+        self.message.clear();
+        self.flash = true;
+        let req = WorkerRequest::HttpGet { url: "https://www.baidu.com/".to_string(), timeout: 10 };
+        let started = std::time::Instant::now();
+        let ok = self.send_job(PendingJob::NetTest { started }, req, Duration::from_secs(15));
+        if !ok { self.net_test_result = "测试失败：后台任务启动失败".to_string(); }
+    }
+
+    pub(super) fn finish_net_test(&mut self, started: std::time::Instant, res: Result<serde_json::Value, String>) {
+        let ms = started.elapsed().as_millis();
+        match res {
+            Ok(v) => {
+                let len = v.as_str().map(|s| s.len()).unwrap_or(0);
+                self.net_test_result = format!("连接成功 · {} ms · 返回 {} 字节", ms, len);
+                self.net_test_ok = true;
+            }
+            Err(e) => {
+                self.net_test_result = format!("连接失败：{}", truncate(&e, 34));
+                self.net_test_ok = false;
+            }
+        }
+        self.message.clear();
+        self.flash = true;
+    }
+
+    fn draw_net_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str) {
+        draw_ui_card(canvas, NET_ROW_X, y, NET_ROW_W, NET_ROW_H, G_BORDER, 2.0);
+        self.ui_font.draw_text(canvas, NET_ROW_X + 28, y + 26, label, 27, G_INK);
+        let val = fit_text(&mut self.font, value, 25, 620);
+        let vw = self.font.text_width(&val, 25) as i32;
+        self.font.draw_text(canvas, NET_ROW_X + NET_ROW_W - 28 - vw, y + 28, &val, 25, G_INK2);
+        if !sub.is_empty() {
+            let s = fit_text(&mut self.font, sub, 20, NET_ROW_W - 56);
+            self.font.draw_text(canvas, NET_ROW_X + 28, y + 76, &s, 20, G_MUTED_SOFT);
+        }
+    }
+
+    pub(super) fn render_network_settings(&mut self, canvas: &mut Canvas) {
+        draw_icon(canvas, Icon::Back, 44 + (68 - 36) / 2, 14 + (68 - 36) / 2, 36, 0);
+        self.ui_font.draw_text(canvas, 120, 22, "网络设置", FS_H1, G_INK);
+        let meta = "本机网络";
+        let mw = self.ui_font.text_width(meta, FS_META) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
+        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+
+        self.font.draw_text(canvas, 56, 112, "连接", 22, G_MUTED);
+        self.font.draw_text(canvas, 56, 716, "传送服务", 22, G_MUTED);
+        self.font.draw_text(canvas, 56, 1044, "诊断", 22, G_MUTED);
+
+        let mode = self.config.network_proxy_mode.min(2);
+        let proxy_val = if self.config.network_proxy.trim().is_empty() { "未设置".to_string() } else { self.config.network_proxy.trim().to_string() };
+        let ua_val = if self.config.network_user_agent.trim().is_empty() { "默认（Chrome 120）".to_string() } else { self.config.network_user_agent.trim().to_string() };
+        let timeout_val = format!("{} 秒", self.config.source_check_timeout_secs);
+        let ip = local_ipv4().unwrap_or_else(|| "无 IP".to_string());
+        let port = std::env::var("LEGADO_WEB_PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(self.config.web_port);
+        let web_run = if self.web.is_some() { "运行中" } else { "已关闭" };
+        let web_val = format!("http://{}:{} · {}", ip, port, web_run);
+        let pwd = self.config.web_password.trim();
+        let pwd_val = if pwd.is_empty() { "未设置（关闭认证）".to_string() } else { format!("已设置（{} 位，开启认证）", pwd.chars().count()) };
+        let test_val = if self.net_test_result.is_empty() { "点击测试（www.baidu.com）".to_string() } else { self.net_test_result.clone() };
+
+        let rows: [(String, String, &str); 8] = [
+            (format!("代理模式"), proxy_mode_name(mode).to_string(), "点击切换：跟随系统 / 手动代理 / 直连；书源与网络测试共用"),
+            ("代理地址".to_string(), proxy_val, "手动代理地址，如 http://127.0.0.1:7890（点击编辑，留空清除）"),
+            ("默认 User-Agent".to_string(), ua_val, "点击编辑；留空恢复内置默认 UA，对书源与 HTTP 请求生效"),
+            ("校验超时".to_string(), timeout_val, "点击切换：10 / 15 / 20 / 25 / 30 / 45 / 60 秒"),
+            ("Web 服务".to_string(), web_val, "点击开启 / 关闭 Web 传送服务（端口 1122）"),
+            ("Web 访问密码".to_string(), pwd_val, "点击设置 / 修改；留空清除密码并关闭 Web 认证"),
+            ("测试网络连接".to_string(), test_val, "通过后台引擎请求 https://www.baidu.com/，验证代理与网络是否可用"),
+            ("重置网络设置".to_string(), "恢复默认代理 / UA / 校验超时".to_string(), "点击确认重置"),
+        ];
+        for (i, (label, value, sub)) in rows.iter().enumerate() {
+            let y = NET_ROW_Y[i];
+            let value = if i == 6 && !self.net_test_result.is_empty() && self.net_test_result.starts_with("连接失败") { truncate(value, 34) } else { value.clone() };
+            self.draw_net_row(canvas, y, label, &value, sub);
+        }
+        let hint = "说明：代理 / User-Agent 由后台引擎应用，保存后立即生效并写入 network.json；校验超时用于书源管理中的「校验选中」。Android 专属项（WebView 内核、清除 WebView 数据、直链上传、IPv6 协议选择）在 Kindle 上不可用，未加入本页。";
+        let lines = self.font.wrap_text(hint, 21, (SCREEN_W as i32 - 112) as usize);
+        let mut hy = 1378;
+        for line in lines.iter().take(3) {
+            let t = truncate(line, 70);
+            self.font.draw_text(canvas, 56, hy, &t, 21, G_MUTED_SOFT);
+            hy += 34;
+        }
+        if !self.message.is_empty() {
+            let m = truncate(&self.message, 52);
+            self.font.draw_text_box_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
+        }
+        self.ui_font.draw_text_ink_left_center_y(canvas, 56, NET_BOTTOM_Y + 40, "修改立即生效 · 配置保存在本机", 24, G_MUTED);
+        self.draw_button(canvas, 1016, NET_BOTTOM_Y, 200, 80, "返回设置", 26, false);
+    }
+
+    pub(super) fn tap_network_settings(&mut self, x: i32, y: i32) {
+        if (y < 96 && x < 130) || (y >= NET_BOTTOM_Y && y < NET_BOTTOM_Y + 80 && x >= 1016 && x < 1216) {
+            self.screen = Screen::Settings;
+            self.message.clear();
+            self.flash = true;
+            return;
+        }
+        if x < NET_ROW_X || x >= NET_ROW_X + NET_ROW_W { return; }
+        let mut hit: Option<usize> = None;
+        for (i, &ry) in NET_ROW_Y.iter().enumerate() {
+            if y >= ry && y < ry + NET_ROW_H { hit = Some(i); break; }
+        }
+        let Some(idx) = hit else { return; };
+        match idx {
+            0 => {
+                self.config.network_proxy_mode = (self.config.network_proxy_mode + 1) % 3;
+                self.apply_network_config();
+                self.message = format!("代理模式：{}", proxy_mode_name(self.config.network_proxy_mode));
+                self.flash = true;
+            }
+            1 => {
+                self.net_input_field = 0;
+                self.ime.clear();
+                self.ime.text = self.config.network_proxy.clone();
+                self.ime.ascii = true;
+                self.open_keyboard(KeyboardTarget::NetworkInput);
+            }
+            2 => {
+                self.net_input_field = 1;
+                self.ime.clear();
+                self.ime.text = self.config.network_user_agent.clone();
+                self.ime.ascii = true;
+                self.open_keyboard(KeyboardTarget::NetworkInput);
+            }
+            3 => {
+                let cur = self.config.source_check_timeout_secs;
+                let pos = NET_CHECK_TIMEOUTS.iter().position(|&v| v == cur).unwrap_or(3);
+                self.config.source_check_timeout_secs = NET_CHECK_TIMEOUTS[(pos + 1) % NET_CHECK_TIMEOUTS.len()];
+                self.store.save_config(&self.config);
+                self.message = format!("校验超时：{} 秒", self.config.source_check_timeout_secs);
+                self.flash = true;
+            }
+            4 => {
+                self.toggle_web_service();
+                self.flash = true;
+            }
+            5 => {
+                self.net_input_field = 2;
+                self.ime.clear();
+                self.ime.text = self.config.web_password.clone();
+                self.ime.ascii = true;
+                self.open_keyboard(KeyboardTarget::NetworkInput);
+            }
+            6 => { self.start_net_test(); }
+            7 => {
+                self.dialog = Some(Dialog {
+                    text: "重置网络设置？".to_string(),
+                    detail: "代理恢复跟随系统、清空自定义 User-Agent、校验超时恢复 25 秒".to_string(),
+                    action: DialogAction::ResetNetworkSettings,
+                });
+                self.flash = true;
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn submit_network_input(&mut self) {
+        if !self.ime.pinyin.is_empty() { self.message = "请先选择候选字".to_string(); self.flash = true; return; }
+        let val = self.ime.keyword();
+        match self.net_input_field {
+            0 => {
+                let p = val.trim().to_string();
+                if !p.is_empty() && !(p.starts_with("http://") || p.starts_with("https://") || p.starts_with("socks5://") || p.starts_with("socks5h://")) {
+                    self.message = "代理地址需以 http:// 或 socks5:// 开头".to_string();
+                    self.flash = true;
+                    return;
+                }
+                self.config.network_proxy = p;
+                if !self.config.network_proxy.is_empty() { self.config.network_proxy_mode = 1; }
+                self.apply_network_config();
+                self.message = if self.config.network_proxy.is_empty() { "代理地址已清空".to_string() } else { "代理地址已保存，模式设为手动代理".to_string() };
+            }
+            1 => {
+                self.config.network_user_agent = val.trim().to_string();
+                self.apply_network_config();
+                self.message = if self.config.network_user_agent.is_empty() { "已恢复默认 User-Agent".to_string() } else { "User-Agent 已保存".to_string() };
+            }
+            _ => {
+                self.config.web_password = val.trim().to_string();
+                self.store.save_config(&self.config);
+                self.message = if self.config.web_password.is_empty() { "Web 访问密码已清除（关闭认证）".to_string() } else { "Web 访问密码已保存（开启认证）".to_string() };
+            }
+        }
+        self.ime.clear();
+        self.keyboard.close();
+        self.flash = true;
+    }
+}

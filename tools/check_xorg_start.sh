@@ -1,0 +1,3 @@
+cd /home/jinyu/eink-emulator
+KEY="-i build/ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+timeout 10 ssh $KEY -p 2222 root@127.0.0.1 'echo PS:; ps | grep -E "Xorg|lab126_gui|X$" | grep -v grep; echo JOBS:; grep -rl -i "Xorg" /etc/upstart 2>/dev/null | head; echo LAB126_GUI:; grep -n -E "exec|Xorg|script|start on" /etc/upstart/lab126_gui.conf 2>/dev/null | head -25; echo X_CONF:; ls /etc/upstart | grep -i -E "^x|xorg|gui" | head -15; echo XLOG:; head -15 /var/log/Xorg.0.log 2>/dev/null' 2>&1 | tail -35

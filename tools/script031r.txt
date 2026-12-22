@@ -1,0 +1,9 @@
+wait 900
+tap 400 200
+wait 2500
+tap 636 850
+wait 900
+dump /mnt/us/legado-verify/shots/r031-menu.pgm
+tap 636 300
+wait 900
+dump /mnt/us/legado-verify/shots/r031-restore.pgm

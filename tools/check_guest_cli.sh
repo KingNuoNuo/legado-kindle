@@ -1,0 +1,3 @@
+cd /home/jinyu/eink-emulator
+KEY="-i build/ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+timeout 15 ssh $KEY -p 2222 root@127.0.0.1 'cd /mnt/us; echo EPUBS; ./legado-kindle/legado-kindle --data /mnt/us/legado-kindle --import /mnt/us/books/sample.epub; echo ep_rc=$?; echo LIST:; ./legado-kindle/legado-kindle --data /mnt/us/legado-kindle --list; echo list_rc=$?; ls -la /mnt/us/legado-kindle; ls -la /mnt/us/legado-kindle/books | head' 2>&1 | tail -30

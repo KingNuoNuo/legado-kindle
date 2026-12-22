@@ -1,0 +1,11 @@
+wait 600
+dump /mnt/us/y028/grid.pgm
+tap 1150 62
+wait 600
+dump /mnt/us/y028/menu.pgm
+tap 880 174
+wait 700
+dump /mnt/us/y028/listmenu.pgm
+tap 300 900
+wait 600
+dump /mnt/us/y028/list.pgm

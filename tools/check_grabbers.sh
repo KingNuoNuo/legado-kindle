@@ -1,0 +1,3 @@
+cd /home/jinyu/eink-emulator
+KEY="-i build/ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+timeout 10 ssh $KEY -p 2222 root@127.0.0.1 'echo QEMU_APP:; ps | grep -E "legado|Xorg|/usr/bin/X|lab126_gui|framework" | grep -v grep | head -10; echo GRABBERS:; for p in /proc/[0-9]*; do for f in "$p"/fd/*; do l=$(readlink "$f" 2>/dev/null); case "$l" in *event1*|*fb0*) echo "$p $(tr "\0" " " < "$p/cmdline" 2>/dev/null) -> $l";; esac; done; done | head -15' 2>&1 | tail -30

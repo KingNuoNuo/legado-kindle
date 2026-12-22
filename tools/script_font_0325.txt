@@ -1,0 +1,26 @@
+wait 1500
+tap 1194 62
+wait 800
+tap 900 526
+wait 1100
+tap 350 350
+wait 1800
+tap 636 800
+wait 700
+tap 870 1600
+wait 900
+dump /mnt/us/legado-kindle/v0325-layout.pgm
+tap 180 1450
+wait 900
+dump /mnt/us/legado-kindle/v0325-picker.pgm
+tap 350 792
+wait 1700
+dump /mnt/us/legado-kindle/v0325-after.pgm
+tap 180 1450
+wait 800
+dump /mnt/us/legado-kindle/v0325-picker-current.pgm
+tap 1046 192
+wait 600
+tap 1100 1637
+wait 900
+dump /mnt/us/legado-kindle/v0325-reader-after.pgm

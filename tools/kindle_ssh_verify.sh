@@ -1,0 +1,1 @@
+echo VERIFY_OK; ps -ef | grep dropbear | grep -v grep; sh /mnt/us/legado-kindle/ssh/ssh.sh status

@@ -1,0 +1,18 @@
+wait 900
+dump /mnt/us/legado-verify/shots/r027-shelf.pgm
+tap 1150 60
+wait 800
+dump /mnt/us/legado-verify/shots/r027-search.pgm
+tap 160 1610
+wait 700
+tap 1110 1610
+wait 800
+dump /mnt/us/legado-verify/shots/r027-settings.pgm
+tap 160 1610
+wait 700
+tap 400 200
+wait 2500
+dump /mnt/us/legado-verify/shots/r027-reader.pgm
+tap 636 850
+wait 700
+dump /mnt/us/legado-verify/shots/r027-menu.pgm

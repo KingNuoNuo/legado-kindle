@@ -1,0 +1,32 @@
+wait 900
+tap 192 600
+wait 3000
+dump /tmp/rv1-reader.pgm
+tap 1068 48
+wait 700
+dump /tmp/rv2-marked.pgm
+tap 1068 48
+wait 500
+tap 595 1626
+wait 800
+dump /tmp/rv3-toc.pgm
+tap 1060 1430
+wait 800
+tap 871 1626
+wait 900
+dump /tmp/rv4-layout.pgm
+tap 1100 1637
+wait 800
+tap 1009 1626
+wait 600
+dump /tmp/rv5-bright.pgm
+tap 1116 1626
+wait 600
+tap 1147 1626
+wait 700
+dump /tmp/rv6-menu.pgm
+tap 500 200
+wait 600
+tap 78 48
+wait 700
+dump /tmp/rv7-shelf.pgm

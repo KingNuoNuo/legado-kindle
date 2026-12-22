@@ -1,0 +1,66 @@
+@font-face { font-family: 'Puhui'; src: url('../../kindle-legado-0.7.1/fonts/AlibabaPuHuiTi-3-55-Regular.ttf') format('truetype'); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1272px; height: 1696px; overflow: hidden; background: #fff; color: #000; font-family: 'Puhui', sans-serif; }
+.page { position: relative; width: 1272px; height: 1696px; overflow: hidden; background: #fff; }
+svg { display: block; }
+
+/* 顶栏 */
+.hdr { position: absolute; left: 0; top: 0; width: 1272px; height: 96px; display: flex; align-items: center; padding: 0 56px; }
+.title { font-size: 40px; line-height: 1; font-weight: 600; letter-spacing: 1px; }
+.hdr-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.rule { position: absolute; left: 56px; right: 56px; top: 94px; height: 2px; background: #ddd; }
+.subrule { position: absolute; left: 56px; right: 56px; height: 2px; background: #e6e6e6; }
+
+/* 书源选择胶囊 */
+.src-pill { display: flex; align-items: center; gap: 10px; height: 62px; padding: 0 22px; border: 2px solid #b5b5b5; border-radius: 31px; font-size: 25px; color: #111; background: #fff; white-space: nowrap; }
+.src-pill .muted { color: #777; font-size: 22px; }
+.src-pill.on { background: #000; color: #fff; border-color: #000; }
+.src-pill.on .muted { color: #cfcfcf; }
+
+/* 分类 chips */
+.chips { position: absolute; left: 56px; right: 56px; display: flex; align-items: center; gap: 12px; }
+.chip { display: flex; align-items: center; justify-content: center; height: 58px; padding: 0 22px; border: 2px solid #bdbdbd; border-radius: 29px; font-size: 24px; color: #222; background: #fff; white-space: nowrap; }
+.chip.on { background: #000; color: #fff; border-color: #000; }
+.chip.more { border-style: dashed; color: #555; }
+
+/* 通用卡片 */
+.card { border: 2px solid #b5b5b5; border-radius: 16px; background: #fff; }
+.card.soft { border-color: #cfcfcf; }
+.tag { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border: 2px solid #c8c8c8; border-radius: 17px; font-size: 19px; color: #555; background: #fff; white-space: nowrap; }
+.tag.dark { background: #000; border-color: #000; color: #fff; }
+.tag.fill { background: #ededed; border-color: #dedede; color: #444; }
+
+/* 占位封面 */
+.cover { position: relative; overflow: hidden; border-radius: 10px; border: 2px solid #b9b9b9; background: #f1f1f1; }
+.cover .big { position: absolute; right: 8px; bottom: -12px; font-size: 120px; line-height: 1; color: #dcdcdc; font-weight: 700; }
+.cover .ct { position: absolute; left: 12px; top: 14px; width: 72%; font-size: 22px; line-height: 1.25; font-weight: 600; color: #222; }
+.cover .ca { position: absolute; left: 12px; bottom: 12px; font-size: 15px; color: #666; }
+.cover .badge { position: absolute; right: 8px; top: 8px; height: 24px; padding: 0 7px; border-radius: 5px; background: #fff; border: 1.5px solid #aaa; font-size: 13px; line-height: 21px; color: #444; }
+.cover.dark { background: #2a2a2a; border-color: #2a2a2a; }
+.cover.dark .big { color: #3d3d3d; }
+.cover.dark .ct { color: #fff; }
+.cover.dark .ca { color: #c9c9c9; }
+.cover.dark .badge { background: #111; border-color: #666; color: #eee; }
+.cover .band { position: absolute; left: 0; right: 0; bottom: 0; height: 34%; background: rgba(255,255,255,.55); border-top: 1.5px solid rgba(0,0,0,.12); }
+
+/* 分页栏 */
+.pager-rule { position: absolute; left: 56px; right: 56px; top: 1394px; height: 2px; background: #ddd; }
+.pager { position: absolute; left: 56px; right: 56px; top: 1436px; height: 80px; display: flex; align-items: center; gap: 16px; }
+.pager .info { font-size: 24px; color: #666; white-space: nowrap; }
+.pager .spacer { flex: 1; }
+.btn { display: flex; align-items: center; justify-content: center; gap: 8px; height: 80px; border: 2px solid #c4c4c4; border-radius: 12px; font-size: 26px; color: #111; background: #fff; white-space: nowrap; }
+.btn.primary { background: #000; border-color: #000; color: #fff; }
+.btn.off { color: #aaa; border-color: #ddd; }
+.btn.sm { height: 62px; font-size: 23px; border-radius: 10px; }
+.btn.icon { width: 80px; padding: 0; }
+
+/* 底部导航 */
+.nav { position: absolute; left: 0; bottom: 0; width: 1272px; height: 156px; background: #fff; border-top: 2px solid #d8d8d8; display: flex; align-items: center; }
+.nav .item { flex: 1; height: 108px; margin: 0 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 23px; color: #777; border-radius: 16px; }
+.nav .item.on { color: #000; border: 2px solid #cfcfcf; background: #fafafa; font-weight: 600; }
+
+.muted { color: #777; }
+.muted2 { color: #555; }
+.small { font-size: 21px; }
+.tiny { font-size: 18px; }
+.bold { font-weight: 600; }

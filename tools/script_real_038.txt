@@ -1,0 +1,18 @@
+wait 1500
+tap 477 1600
+wait 1400
+dump /mnt/us/legado-kindle/src038-01-discover.pgm
+# 打开切换书源面板
+tap 600 154
+wait 1100
+dump /mnt/us/legado-kindle/src038-02-picker.pgm
+# 选第一行书源
+tap 600 171
+wait 1600
+dump /mnt/us/legado-kindle/src038-03-first.pgm
+# 再打开，选第二行书源
+tap 600 154
+wait 1000
+tap 600 299
+wait 1400
+dump /mnt/us/legado-kindle/src038-04-second.pgm

@@ -1,0 +1,72 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page">
+  <header class="hdr">
+    <div class="title">发现</div>
+    <div class="hdr-right">
+      <div class="src-pill"><span class="muted">书源</span><span class="bold">番茄小说</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></div>
+    </div>
+  </header>
+  <div class="rule"></div>
+
+  <div class="chips" style="top:116px;height:62px">
+    <div class="chip on">热读榜</div>
+    <div class="chip">新书榜</div>
+    <div class="chip">完结榜</div>
+    <div class="chip">口碑榜</div>
+    <div class="chip">玄幻</div>
+    <div class="chip">都市</div>
+    <div class="chip more">更多 ›</div>
+  </div>
+
+  <div style="position:absolute;left:56px;right:56px;top:196px;display:flex;align-items:center">
+    <div style="font-size:27px;font-weight:600">本周热读榜</div>
+    <div class="small muted" style="margin-left:14px">第 1 / 6 页 · 共 30 本</div>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:22px;color:#555">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>换一批
+    </div>
+  </div>
+
+  <div id="list"></div>
+
+  <div class="pager-rule"></div>
+  <div class="pager">
+    <div class="info">第 1 / 6 页 · 共 30 本</div>
+    <div class="spacer"></div>
+    <div class="btn sm off" style="width:150px">上一页</div>
+    <div class="btn sm" style="width:150px">下一页</div>
+  </div>
+
+  <div class="nav">
+    <div class="item"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v14H4z"/><path d="M8 5v14"/></svg>书架</div>
+    <div class="item on"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M15 9l-2 5-4 1 2-5z"/></svg>发现</div>
+    <div class="item"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>搜索</div>
+    <div class="item"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>我的</div>
+  </div>
+</div>
+<script>
+const books = [
+  {t:'十日终焉', a:'杀虫队队员', k:'悬疑', latest:'第 1280 章 终焉', intro:'当我以为这只是寻常的一天时，却发现自己被捉到了终焉之地。', big:'十', dark:true},
+  {t:'我在精神病院学斩神', a:'三九音域', k:'都市', latest:'第 1560 章 神明', intro:'你是否想过，在这世界上，有些人在守护着什么？', big:'斩'},
+  {t:'开局摆摊卖大力', a:'弈青锋', k:'都市', latest:'第 890 章 大结局', intro:'灵气复苏，全民觉醒。江澈却觉醒了摆摊系统。', big:'摆'},
+  {t:'重生之都市修仙', a:'十里剑神', k:'都市', latest:'第 1102 章 归来', intro:'渡劫失败的修仙者，重回地球少年时代。', big:'重'},
+  {t:'大奉打更人', a:'卖报小郎君', k:'仙侠', latest:'第 1024 章 番外', intro:'这个世界，有儒；有道；有佛；有妖；有术士。', big:'大'},
+];
+const list = document.getElementById('list');
+books.forEach((b,i)=>{
+  const y = 252 + i * 218;
+  const rank = String(i+1).padStart(2,'0');
+  list.innerHTML += '<div style="position:absolute;left:56px;top:'+y+'px;width:1160px;height:206px;display:flex;align-items:center;gap:20px;border-bottom:2px solid #e2e2e2">'+
+    '<div style="width:72px;text-align:center;font-size:46px;font-weight:700;color:'+(i<3?'#000':'#999')+'">'+rank+'</div>'+
+    '<div class="cover '+(b.dark?'dark':'')+'" style="width:116px;height:164px;flex:0 0 auto">'+
+      '<div class="big" style="font-size:72px;bottom:-6px;right:4px">'+b.big+'</div><div class="ct" style="font-size:16px;top:9px;left:8px;width:80%">'+b.t+'</div><div class="ca" style="font-size:12px;left:8px;bottom:7px">'+b.a+'</div>'+
+    '</div>'+
+    '<div style="flex:1;min-width:0">'+
+      '<div style="display:flex;align-items:center;gap:10px"><div style="font-size:31px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+b.t+'</div><span class="tag fill" style="height:32px;font-size:18px;padding:0 10px">'+b.k+'</span></div>'+
+      '<div style="margin-top:6px;font-size:22px;color:#666">'+b.a+'</div>'+
+      '<div style="margin-top:8px;font-size:21px;line-height:1.4;color:#444;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">'+b.intro+'</div>'+
+    '</div>'+
+    '<div style="width:220px;text-align:right;font-size:19px;color:#777;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+b.latest+'</div>'+
+  '</div>';
+});
+</script>
+</body></html>

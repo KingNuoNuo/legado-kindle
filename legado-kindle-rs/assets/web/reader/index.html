@@ -1,0 +1,2439 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Eink 阅读</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* 墨水屏翻页要瞬时跳转：平滑滚动会拖出残影、看着发糊 */
+  html, body { scroll-behavior: auto; }
+  :root { --ink:#222; --dim:#666; --line:#ccc; --bg:#fafafa; --hl:#d8d8d8;
+          --panel:#fff; --card:#f0f0f0; --press:#e8e8e8; --lh:33px; }
+
+  /* ---------- 配色主题 ---------- */
+  /* 纸白（默认） */
+  body[data-theme="paper"] { --ink:#222; --dim:#666; --line:#ccc; --bg:#fafafa;
+                              --hl:#d8d8d8; --panel:#fff; --card:#f0f0f0; --press:#e8e8e8; }
+  /* 米黄护眼 */
+  body[data-theme="sepia"] { --ink:#4a3b28; --dim:#8a7a60; --line:#d8c9a8; --bg:#f5ecd8;
+                              --hl:#e0d0a8; --panel:#fbf5e6; --card:#eadfc4; --press:#e0d3b4; }
+  /* 豆沙绿 */
+  body[data-theme="green"] { --ink:#26382c; --dim:#5f7566; --line:#b9ccbc; --bg:#cce8cf;
+                              --hl:#b0d4b6; --panel:#ddf0e0; --card:#bcdcc0; --press:#a9cfaf; }
+  /* 淡蓝 */
+  body[data-theme="blue"] { --ink:#1f3247; --dim:#5a7089; --line:#b8cbdd; --bg:#dce9f5;
+                             --hl:#c2d6ea; --panel:#e9f2fa; --card:#cddff0; --press:#bcd3e8; }
+  /* 夜间 */
+  body[data-theme="dark"] { --ink:#c8c8c8; --dim:#8a8a8a; --line:#444; --bg:#1c1c1c;
+                             --hl:#3a3a3a; --panel:#262626; --card:#2e2e2e; --press:#3a3a3a; }
+  /* 纯黑（墨水屏省刷新） */
+  body[data-theme="black"] { --ink:#e0e0e0; --dim:#9a9a9a; --line:#333; --bg:#000;
+                              --hl:#333; --panel:#141414; --card:#1c1c1c; --press:#2a2a2a; }
+  /* 灰白高对比 */
+  body[data-theme="gray"] { --ink:#111; --dim:#555; --line:#999; --bg:#fff;
+                             --hl:#d0d0d0; --panel:#fff; --card:#eee; --press:#dcdcdc; }
+  /* 墨水屏专用：纯白底 + 纯黑字，去掉一切中间灰和圆角，
+     边框加粗到 2px —— 墨屏没有灰阶抗锯齿，高对比才清晰。 */
+  body[data-theme="eink"] { --ink:#000; --dim:#333; --line:#000; --bg:#fff;
+                            --hl:#d0d0d0; --panel:#fff; --card:#f2f2f2; --press:#e0e0e0; }
+  body { background: var(--bg); color: var(--ink); font-family: "Noto Sans SC", system-ui, sans-serif;
+         -webkit-text-size-adjust: 100%; }
+
+  /* ---------- 顶栏 ---------- */
+  .hd { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:2px solid var(--ink);
+        position:sticky; top:0; background:var(--bg); z-index:10; }
+  .hd a { color:var(--ink); text-decoration:none; line-height:1; flex-shrink:0;
+          display:inline-flex; align-items:center; justify-content:center;
+          width:30px; height:30px; }
+  .hd a svg { width:20px; height:20px; }
+  .hd .nm { flex:1; min-width:40px; font-weight:bold; font-size:16px; overflow:hidden;
+            text-overflow:ellipsis; white-space:nowrap; }
+  .hd .tools { display:flex; gap:6px; align-items:center; flex-shrink:1; min-width:0;
+               overflow-x:auto; scrollbar-width:none; }
+  .hd .tools::-webkit-scrollbar { display:none; }
+  .hd .tools .btn, .hd > .btn { flex-shrink:0; }
+  /* 顶栏按钮：图标与文字统一垂直居中，A-/A+ 这类纯文字按钮同高 */
+  .hd .btn { display:inline-flex; align-items:center; justify-content:center;
+             gap:4px; line-height:1; }
+  .hd .btn .lbl { line-height:1; }
+  .hd .btn .ico { line-height:1; display:inline-flex; align-items:center; justify-content:center; }
+  .ico svg { width:15px; height:15px; display:block; }
+  /* 兜底：万一还有纯文字图标，与 SVG 视觉重量对齐 */
+  .hd .btn .ico.txt { min-width:15px; height:15px; font-size:13px; font-weight:bold;
+                      letter-spacing:0; }
+
+  /* ---------- 状态条 ---------- */
+  .stat { padding:6px 12px; font-size:12px; color:var(--dim); border-bottom:1px solid var(--line); }
+
+  /* ---------- 布局 ---------- */
+  .wrap { display:flex; align-items:flex-start; }
+
+  /* ---------- 目录 ---------- */
+  .toc { width:240px; flex-shrink:0; border-right:1px solid var(--line); display:none;
+         flex-direction:column; max-height:calc(100vh - 74px); position:sticky; top:74px; }
+  .toc.open { display:flex; }
+  .toc-hd { display:flex; align-items:center; justify-content:space-between;
+            padding:8px 10px; border-bottom:1px solid var(--line); font-size:13px; font-weight:bold;
+            background:var(--bg); flex-shrink:0; }
+  .toc-hd .ttl { color:var(--dim); font-weight:normal; }
+  .toc-close { border:1px solid var(--ink); background:var(--panel); color:var(--ink);
+               width:30px; height:26px; cursor:pointer; border-radius:3px;
+               display:inline-flex; align-items:center; justify-content:center; }
+  .toc-close svg { width:15px; height:15px; }
+  .toc-close:active { background:var(--press); }
+  .toc-list { overflow-y:auto; flex:1; -webkit-overflow-scrolling:touch; }
+  .toc .ch { padding:8px 10px; font-size:13px; border-bottom:1px solid var(--line); cursor:pointer;
+             display:flex; gap:6px; align-items:baseline; }
+  .toc .ch:active { background:var(--press); }
+  .toc .ch.cur { background:var(--card); font-weight:bold; }
+  .toc .dot { width:12px; flex-shrink:0; display:inline-flex;
+              align-items:center; justify-content:center; color:#999; }
+  .toc .dot svg { width:12px; height:12px; }
+  .toc .dot.ok { color:#1a7a1a; }
+  body[data-theme="eink"] .toc .dot,
+  body[data-theme="eink"] .toc .dot.ok { color:#000; }
+  .toc .ch .t { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .toc .ch.vol { color:var(--dim); background:var(--card); }
+
+  /* ---------- 正文 ---------- */
+  .main { flex:1; min-width:0; }
+  .ctrl { display:flex; gap:6px; padding:8px 10px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .btn { padding:7px 12px; border:1px solid var(--ink); background:var(--panel); color:var(--ink);
+         font-size:13px; cursor:pointer; border-radius:3px; white-space:nowrap; }
+  .btn:active { background:var(--press); }
+  .btn.on { background:var(--ink); color:var(--bg); }
+  .btn.sm { padding:4px 9px; font-size:12px; }
+
+  /* 分页要准，正文必须严格落在「整数行」网格上：
+     行高用整数 px，段间距取行高整数倍（这里取 0，靠首行缩进分段落），
+     这样 scrollTop 只要是行高倍数，就永远切在行边界，不会切半行。 */
+  .content { padding:var(--lh) 18px 90px; font-size:17px; line-height:var(--lh);
+             max-width:780px; margin:0 auto; }
+  .content p { margin:0; text-align:justify; text-indent:2em; }
+  .ch-title { font-size:15px; font-weight:bold; color:var(--dim);
+              line-height:var(--lh); margin-bottom:var(--lh);
+              border-bottom:1px solid var(--line); }
+
+  /* 朗读高亮：灰底，墨水屏友好 */
+    .s.hl { background:var(--hl); box-shadow:0 0 0 2px var(--hl); border-radius:2px; }
+
+  /* ---------- 底部导航 ---------- */
+  .nav { position:fixed; bottom:0; left:0; right:0; background:var(--panel); border-top:2px solid var(--ink);
+         display:flex; padding:10px; gap:10px; z-index:15; }
+  .nav .btn { flex:1; text-align:center; display:inline-flex;
+              align-items:center; justify-content:center; gap:6px; }
+  .nav .btn .ico svg { width:14px; height:14px; }
+
+  /* ---------- 进度条 ---------- */
+  /* 视口高度通常不是行高的整数倍，底部会露出半截行。
+     用背景色遮住这半行，视觉上每页都是完整行，翻页无缝衔接。 */
+  .lineMask { position:fixed; left:0; right:0; bottom:0; height:0;
+              background:var(--bg); z-index:15; pointer-events:none; }
+
+  .pgbar { position:fixed; left:0; right:0; bottom:0; height:3px; background:var(--line); z-index:20; }
+  .pgbar i { display:block; height:100%; background:var(--ink); width:0; }
+
+  /* Eink 主题：加粗边框，墨屏上才看得清 */
+
+  /* ============================================================
+     彩色主题：顶栏工具按钮做成彩色图标 chip，和全局 Web 主题统一
+     墨水屏主题走下面的 eink 规则，保持纯黑线框
+     ============================================================ */
+  body:not([data-theme="eink"]) .hd .btn {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0,0,0,.05);
+    transition: background .15s, border-color .15s, box-shadow .15s;
+  }
+  body:not([data-theme="eink"]) .hd .btn:hover {
+    background: var(--card);
+    border-color: var(--ink);
+  }
+  body:not([data-theme="eink"]) .hd .btn:active {
+    background: var(--press);
+    box-shadow: none;
+  }
+
+  /* 每个工具按钮一个主色：图标和描边都用它 */
+  body:not([data-theme="eink"]) .hd .btn .ico { color: inherit; }
+
+  body:not([data-theme="eink"]) #btnTheme  { color:#4361ee; border-color:#c3cdf8; background:#eef1ff; }
+  body:not([data-theme="eink"]) #btnSpeak  { color:#22a06b; border-color:#b6e3ce; background:#e6f7ef; }
+  body:not([data-theme="eink"]) #btnTimer  { color:#8b5cf6; border-color:#d8c9f8; background:#f3e8ff; }
+  body:not([data-theme="eink"]) #btnCache  { color:#0891b2; border-color:#a8dcea; background:#e0f5fa; }
+  body:not([data-theme="eink"]) #btnMode   { color:#5a7089; border-color:#c8d5e2; background:#eef3f8; }
+  body:not([data-theme="eink"]) #btnToc    { color:#4361ee; border-color:#c3cdf8; background:#eef1ff; }
+
+  /* 字号：灰色中性，不抢眼 */
+  body:not([data-theme="eink"]) #btnFont {
+    color:#666; border-color:#dcdcdc; background:#f7f7f7;
+  }
+
+  /* 激活态：实心主色 + 白图标 */
+  body:not([data-theme="eink"]) .hd .btn.on {
+    background:#4361ee; border-color:#4361ee; color:#fff;
+    box-shadow:0 2px 6px rgba(67,97,238,.3);
+  }
+  body:not([data-theme="eink"]) #btnSpeak.on {
+    background:#22a06b; border-color:#22a06b;
+    box-shadow:0 2px 6px rgba(34,160,107,.3);
+  }
+  body:not([data-theme="eink"]) #btnTimer.on {
+    background:#8b5cf6; border-color:#8b5cf6;
+    box-shadow:0 2px 6px rgba(139,92,246,.3);
+  }
+  body:not([data-theme="eink"]) #btnCache.on {
+    background:#0891b2; border-color:#0891b2;
+    box-shadow:0 2px 6px rgba(8,145,178,.3);
+  }
+  body:not([data-theme="eink"]) .hd .btn.on .ico,
+  body:not([data-theme="eink"]) .hd .btn.on .lbl { color:#fff; }
+
+  /* 顶栏本身也做成浮起卡片，和全局 Web 顶栏一致 */
+  body:not([data-theme="eink"]) .hd {
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 2px 10px rgba(0,0,0,.06);
+  }
+  /* 返回箭头做圆形 */
+  body:not([data-theme="eink"]) .hd a {
+    border:1px solid var(--line); border-radius:50%;
+    background:var(--panel); box-shadow:0 1px 3px rgba(0,0,0,.06);
+    width:30px; height:30px;
+  }
+  /* 底部导航按钮同样彩色化 */
+  body:not([data-theme="eink"]) .nav .btn {
+    border-radius:10px; border-color:var(--line);
+    background:var(--panel); box-shadow:0 1px 2px rgba(0,0,0,.05);
+  }
+  body:not([data-theme="eink"]) .nav .btn:active { background:var(--press); }
+
+  body[data-theme="eink"] .btn,
+  body[data-theme="eink"] .toc-close { border-width:2px; }
+  body[data-theme="eink"] .hd { border-bottom-width:3px; }
+  body[data-theme="eink"] .content { font-weight:500; }
+
+  /* ---------- 提示 ---------- */
+  .tapHint { position:fixed; left:50%; bottom:44%; transform:translateX(-50%);
+             background:var(--ink); color:var(--bg); font-size:13px; padding:8px 15px;
+             border-radius:4px; z-index:50; pointer-events:none; opacity:0;
+             max-width:80vw; text-align:center; }
+  .tapHint.show { opacity:1; }
+
+  /* ---------- 定时面板 ---------- */
+  .timerMask { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:60;
+               display:none; align-items:center; justify-content:center; }
+  .timerMask.show { display:flex; }
+  .timerBox { background:var(--panel); border:2px solid var(--ink); border-radius:6px;
+              width:min(86vw,320px); padding:16px; }
+  .timerBox h4 { font-size:15px; margin-bottom:12px; font-weight:bold; }
+  .timerOpts { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .timerOpts .btn { flex:0 0 calc(50% - 4px); text-align:center; padding:10px 6px; }
+  .timerOpts .btn.on { background:var(--ink); color:var(--bg); }
+  .timerFoot { display:flex; gap:8px; }
+  .timerFoot .btn { flex:1; padding:10px; text-align:center; }
+  .timerCnt { font-size:12px; color:#666; margin-bottom:10px; text-align:center; }
+
+  /* ---------- 字号面板 ---------- */
+  .fontMask { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:60;
+              display:none; align-items:center; justify-content:center; }
+  .fontMask.show { display:flex; }
+  .fontBox { background:var(--panel); border:2px solid var(--ink); border-radius:6px;
+             width:min(86vw,320px); padding:16px; }
+  .fontBox h4 { font-size:15px; margin-bottom:12px; font-weight:bold; }
+  .fontRow { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .fontRow .btn { flex:0 0 46px; padding:12px 0; text-align:center; font-size:18px; font-weight:bold; }
+  .fontVal { flex:1; text-align:center; font-size:26px; font-weight:bold; font-variant-numeric:tabular-nums; }
+  .fontVal span { font-size:12px; font-weight:normal; margin-left:2px; }
+  .fontPrev { border:1px solid var(--line); border-radius:4px; padding:10px;
+              font-size:15px; line-height:1.7; margin-bottom:14px; color:var(--ink); }
+  .fontFoot { display:flex; gap:8px; }
+  .fontFoot .btn { flex:1; padding:10px; text-align:center; }
+
+  /* ---------- 配色面板 ---------- */
+  .themeMask { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:60;
+               display:none; align-items:center; justify-content:center; }
+  .themeMask.show { display:flex; }
+  .themeBox { background:var(--panel); border:2px solid var(--ink); border-radius:6px;
+              width:min(90vw,360px); padding:16px; }
+  .themeBox h4 { font-size:15px; margin-bottom:14px; font-weight:bold; color:var(--ink); }
+  .themeGrid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:14px; }
+  .themeItem { border:2px solid var(--line); border-radius:5px; cursor:pointer;
+               overflow:hidden; padding:0; background:none; }
+  .themeItem.on { border-color:var(--ink); border-width:3px; }
+  .themeItem .swatch { height:52px; display:flex; align-items:center; justify-content:center;
+                       font-size:17px; font-weight:bold; }
+  .themeItem .tname { font-size:11px; padding:4px 2px; text-align:center;
+                      color:var(--dim); border-top:1px solid var(--line);
+                      background:var(--panel); }
+  .themeItem.on .tname { color:var(--ink); font-weight:bold; }
+  .themeFoot { display:flex; gap:8px; }
+  .themeFoot .btn { flex:1; padding:10px; text-align:center; }
+
+  .load { text-align:center; padding:40px 20px; color:#888; font-size:14px; }
+  .err { color:#a00; padding:16px; font-size:14px; }
+  .tocMask { display:none; }
+
+  /* ================= 手机端 ================= */
+  body.mobile .stat,
+  body.mobile .ctrl,
+  body.mobile .nav { display:none; }
+  body.mobile.menu-open .stat { display:block; }
+  body.mobile.menu-open .ctrl,
+  body.mobile.menu-open .nav { display:flex; }
+  /* 顶栏（含工具栏）跟随菜单显隐：默认收起，点屏幕中间才展开 */
+  /* 手机端顶栏浮在正文之上：收起/展开不推挤正文，避免文字位置跳动 */
+  body.mobile .hd { display:none; padding:5px 6px; gap:5px;
+                    position:fixed; top:0; left:0; right:0; z-index:50; }
+  body.mobile.menu-open .hd { display:flex; }
+  body.mobile .wrap { padding-top:0; }
+  body.mobile .hd .nm { font-size:13px; flex:0 1 auto; max-width:22vw; }
+  /* 手机端：8 个图标按钮等分剩余宽度，一屏全部可见 */
+  body.mobile .hd .tools { gap:3px; flex:1 1 auto; min-width:0;
+                           display:flex; justify-content:space-between; }
+  body.mobile .hd .tools .btn { flex:1 1 0; min-width:0; }
+  body.mobile .hd .btn .lbl { display:none; }
+  body.mobile .hd .btn { padding:0; height:28px; font-size:14px;
+                         display:inline-flex; align-items:center; justify-content:center; }
+  body.mobile .hd > .btn { flex:0 0 30px; }
+  body.mobile .hd .btn .ico { font-size:15px; }
+  body.mobile .ico svg { width:18px; height:18px; }
+  body.mobile .hd .btn .ico.txt { min-width:18px; height:18px; font-size:12px; }
+  body.mobile .content { padding:var(--lh) 16px calc(var(--lh) * 2); font-size:18px; }
+  body.mobile .wrap { display:block; }
+
+  /* 目录变抽屉 */
+  /* 工具栏是 fixed 且 z-index 更高，会盖住抽屉标题栏和关闭按钮。
+     抽屉从工具栏下边缘开始，标题栏和 × 才完整可见。 */
+  body.mobile .toc { position:fixed; top:var(--hdH, 0px); bottom:0; left:0;
+                     width:82vw; max-width:340px;
+                     max-height:none; background:var(--bg); z-index:40;
+                     border-right:2px solid var(--ink); display:flex;
+                     transform:translateX(-102%); transition:transform .2s ease; }
+  body.mobile .toc.open { transform:translateX(0); }
+  body.mobile .toc-hd { padding:12px 14px; font-size:15px; }
+  body.mobile .toc-close { width:40px; height:36px; font-size:17px; }
+  body.mobile .toc .ch { padding:12px 14px; font-size:15px; }
+  body.mobile .tocMask { display:block; position:fixed; top:var(--hdH, 0px);
+                         left:0; right:0; bottom:0;
+                         background:rgba(0,0,0,.35); z-index:35; opacity:0;
+                         pointer-events:none; transition:opacity .2s; }
+  body.mobile.toc-open .tocMask { opacity:1; pointer-events:auto; }
+  body.mobile.menu-open .pgbar { bottom:62px; }
+
+/* ============================================================
+   B + M2 v2 —— 纯追加层（body.bm2）
+   下面所有规则都带 bm2 前缀；不挂 bm2 时此文件与原版逐字节等价。
+   ============================================================ */
+
+/* ---------- 配色变量（书海阁 read.css 真实色值），只在 bm2 下覆盖 ---------- */
+body.bm2 { --bg:#f4f1ea; --ink:#333; --dim:#6b6455; --line:#d9d2c2;
+           --panel:#fbf9f4; --card:#fbf9f4; --press:#e8e2d4; --hl:#e0d9c6; }
+body.bm2[data-theme="sepia"] { --bg:#ece2c8; --ink:#4a3b28; --dim:#8a7a60;
+           --line:#ddd0b0; --panel:#fbf5e6; --card:#f6efdc; --press:#e0d3b4; }
+body.bm2[data-theme="green"]  { --bg:#cbdec9; --ink:#26382c; --dim:#5f7566;
+           --line:#b9ccbc; --panel:#e2f0e3; --card:#dcecdd; --press:#b0d3b6; }
+body.bm2[data-theme="blue"]   { --bg:#f4e5e5; --ink:#4a3236; --dim:#8a6b6f;
+           --line:#e5d3d3; --panel:#fbf1f1; --card:#fbf0f0; --press:#eed7d7; }
+body.bm2[data-theme="gray"]   { --bg:#e5e5e5; --ink:#111; --dim:#555;
+           --line:#d3d3d3; --panel:#f7f7f7; --card:#f4f4f4; --press:#dcdcdc; }
+body.bm2[data-theme="dark"]   { --bg:#272727; --ink:#c9c9c9; --dim:#8a8a8a;
+           --line:#444; --panel:#2e2e2e; --card:#333; --press:#3c3c3c; }
+body.bm2[data-theme="black"]  { --bg:#000; --ink:#e0e0e0; --dim:#9a9a9a;
+           --line:#333; --panel:#141414; --card:#181818; --press:#2a2a2a; }
+/* 墨屏：纯白纯黑 + 2px 线 + 无圆角 */
+body.bm2[data-theme="eink"]   { --bg:#fff; --ink:#000; --dim:#333; --line:#000;
+           --panel:#fff; --card:#fff; --press:#ebebeb; --hl:#d0d0d0; }
+body.bm2[data-theme="eink"] .btn,
+body.bm2[data-theme="eink"] .pill,
+body.bm2[data-theme="eink"] .bm2-rail button,
+body.bm2[data-theme="eink"] .bm2-panel { border-width:2px !important; border-radius:0 !important;
+           box-shadow:none !important; }
+body.bm2[data-theme="eink"] .bm2-card { border:2px solid #000 !important; border-radius:0 !important;
+           box-shadow:none !important; }
+
+/* ---------- 桌面 B ---------- */
+body.bm2 .stat { display:none; }               /* 章序信息进顶栏副标题 */
+/* 桌面：顶栏只留返回+书名+副标题，功能键全在右侧竖排，去掉重复 */
+body.bm2:not(.mobile) .hd .tools,
+body.bm2:not(.mobile) .hd > .btn { display:none; }
+body.bm2 .hd { border-bottom:1px solid var(--line); box-shadow:none; }
+body.bm2 .bm2-hd-sub { font-size:12px; color:var(--dim); margin-left:auto; }
+/* 顶栏按钮去彩色 chip，改素色胶囊 */
+body.bm2:not([data-theme="eink"]) .hd .btn { background:transparent; border:1px solid var(--line);
+           border-radius:999px; color:var(--dim); box-shadow:none; }
+body.bm2:not([data-theme="eink"]) .hd .btn.on { background:var(--ink); color:var(--panel); }
+
+/* 新布局容器：wrap 里追加的 bm2-stage 承载白卡+竖排+面板+右侧目录 */
+body.bm2 .bm2-stage { display:flex; align-items:flex-start; justify-content:center;
+           gap:18px; padding:18px 24px 32px; }
+body.bm2 .bm2-main { flex:1 1 auto; min-width:0; max-width:820px; display:flex; flex-direction:column; }
+body.bm2 .bm2-card { width:100%; background:var(--panel); border:1px solid var(--line);
+           border-radius:8px; box-shadow:0 6px 20px rgba(0,0,0,.05); overflow:hidden; }
+body.bm2 .bm2-booknav { display:flex; align-items:center; gap:10px; padding:10px 18px;
+           font-size:12.5px; color:var(--dim); border-bottom:1px solid var(--line); }
+body.bm2 .bm2-booknav .sp { flex:1; }
+/* 正文：padding 上下仍是行高整数倍，分页网格不破 */
+body.bm2 .bm2-card .content { padding:var(--lh) 44px calc(var(--lh) * 2);
+           font-size:17px; line-height:var(--lh); max-width:none; margin:0; }
+/* 章头：2 行高 + 1 行间隙 = 3 行网格 */
+body.bm2 .bm2-card .ch-title { position:relative; text-align:center; font-weight:700;
+           font-size:22px; color:var(--ink); border:0; padding:0;
+           line-height:calc(var(--lh) * 2); margin:0 0 var(--lh); }
+body.bm2 .bm2-card .ch-title::after { content:''; position:absolute; left:10%; right:10%;
+           bottom:calc(var(--lh) * .35); border-bottom:1px dashed var(--line); }
+body.bm2[data-theme="eink"] .bm2-card .ch-title::after { border-bottom:2px solid #000; }
+
+/* 底部胶囊三键 */
+body.bm2 .bm2-bottom { display:flex; gap:12px; padding:18px 0 0; }
+body.bm2 .pill { flex:1; height:48px; border-radius:999px; border:1px solid var(--line);
+           background:var(--panel); color:var(--ink); font-size:14.5px; font-weight:600;
+           box-shadow:0 3px 10px rgba(0,0,0,.05); cursor:pointer; }
+body.bm2 .pill:active { background:var(--press); }
+
+/* 右侧竖排 */
+body.bm2 .bm2-rail { position:sticky; top:88px; flex:0 0 auto; display:flex;
+           flex-direction:column; gap:8px; }
+body.bm2 .bm2-rail button { width:54px; height:54px; display:flex; flex-direction:column;
+           align-items:center; justify-content:center; gap:3px; font-size:10.5px;
+           border:1px solid var(--line); border-radius:10px; background:var(--panel);
+           color:var(--ink); box-shadow:0 3px 10px rgba(0,0,0,.05); cursor:pointer; }
+body.bm2 .bm2-rail .ico svg { width:17px; height:17px; }
+body.bm2 .bm2-rail button.on { background:var(--ink); color:var(--panel); }
+
+/* 常驻设置面板：默认隐藏，点「设置」显示 */
+body.bm2 .bm2-panel { display:none; width:250px; flex:0 0 250px; position:sticky; top:88px;
+           background:var(--panel); border:1px solid var(--line); border-radius:12px;
+           box-shadow:0 6px 20px rgba(0,0,0,.05); padding:16px; }
+body.bm2.bm2-panel-open .bm2-panel { display:block; }
+body.bm2 .bm2-panel h3 { font-size:12.5px; color:var(--dim); font-weight:400; margin:0 0 10px; }
+body.bm2 .bm2-panel .row { display:flex; align-items:center; justify-content:space-between;
+           font-size:13px; padding:9px 0; border-bottom:1px solid var(--line); }
+body.bm2 .bm2-panel .row:last-child { border-bottom:0; }
+body.bm2 .bm2-panel .step { display:inline-flex; align-items:center; gap:8px; }
+body.bm2 .bm2-panel .step button { width:26px; height:26px; border:1px solid var(--line);
+           border-radius:6px; background:var(--panel); color:var(--ink); font-size:14px;
+           cursor:pointer; }
+body.bm2 .bm2-panel .step button.on { background:var(--ink); color:var(--panel); }
+body.bm2 .bm2-panel .step i { font-style:normal; min-width:34px; text-align:center; }
+body.bm2 .bm2-panel .sw { display:flex; gap:6px; }
+body.bm2 .bm2-panel .sw i { width:20px; height:20px; border-radius:5px;
+           border:1px solid rgba(0,0,0,.18); cursor:pointer; display:block; }
+@media (max-width:1239px) {
+  body.bm2.bm2-panel-open .bm2-panel { position:fixed; right:12px; top:70px;
+           z-index:55; box-shadow:0 8px 28px rgba(0,0,0,.18); }
+}
+
+/* 右侧目录：桌面打开时显示在右侧栏。
+   #toc 由 bm2Relayout() 搬进 .bm2-stage（在 .bm2-rail / .bm2-panel 之后），
+   DOM 顺序天然靠右；这里只改样式，不改 id / open 逻辑。 */
+body.bm2:not(.mobile) .bm2-stage > .toc { width:240px; flex-shrink:0;
+           border:1px solid var(--line); border-radius:12px; background:var(--panel);
+           box-shadow:0 6px 20px rgba(0,0,0,.05);
+           max-height:calc(100vh - 120px); position:sticky; top:88px; overflow:hidden; }
+
+/* 桌面隐藏原版底栏（用胶囊替代） */
+body.bm2 .nav { display:none; }
+
+/* ---------- 手机 M2 ---------- */
+/* 手机端把 bm2 桌面壳整个关掉，启用 M2 */
+body.bm2.mobile .bm2-stage { display:block; padding:0; }
+body.bm2.mobile .bm2-main { display:block; max-width:none; }
+body.bm2.mobile .bm2-card { border:0; border-radius:0; box-shadow:none;
+           background:var(--bg); overflow:visible; }
+body.bm2.mobile .bm2-booknav,
+body.bm2.mobile .bm2-bottom,
+body.bm2.mobile .bm2-rail,
+body.bm2.mobile .bm2-panel { display:none !important; }
+/* HUD 默认隐藏，仅手机 M2 显示 */
+body.bm2 .bm2-hud { display:none; }
+/* HUD 固定一行高 */
+body.bm2.mobile .bm2-hud { display:flex; position:fixed; top:0; left:0; right:0;
+           height:var(--lh); align-items:center; gap:6px; padding:0 14px; z-index:30;
+           font-size:11px; color:var(--dim); background:var(--bg);
+           border-bottom:1px solid var(--line); }
+body.bm2.mobile[data-theme="eink"] .bm2-hud { border-bottom:2px solid #000; }
+body.bm2.mobile .bm2-hud b { color:var(--ink); font-size:12px; font-weight:700;
+           max-width:42vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+body.bm2.mobile .bm2-hud .sp { flex:1; }
+/* 手机正文：HUD 是 fixed，padding-top 仍是一个 --lh，行网格不变 */
+body.bm2.mobile .bm2-card .content { padding:var(--lh) 16px calc(var(--lh) * 2);
+           font-size:18px; }
+body.bm2.mobile .bm2-card .ch-title { font-size:19px; line-height:var(--lh);
+           margin:0; }
+body.bm2.mobile .bm2-card .ch-title::after { display:none; }
+/* 手机无底栏，只留 2px 进度线 */
+body.bm2.mobile .pgbar { height:2px; bottom:0; }
+
+/* 手机目录抽屉：沿用原版 #toc 的 open 逻辑，只覆盖定位 */
+body.bm2.mobile .bm2-stage > .toc { position:fixed; top:0; bottom:0; left:0; width:86vw;
+           max-width:340px; max-height:none; z-index:45; border:0;
+           border-right:1px solid var(--line); border-radius:0; box-shadow:none;
+           background:var(--panel); transform:translateX(-102%); }
+body.bm2.mobile .bm2-stage > .toc.open { transform:translateX(0); }
+body.bm2.mobile .toc-hd { border-bottom:1px solid var(--line); }
+body.bm2.mobile .toc .ch { border-bottom:1px solid var(--line); }
+body.bm2.mobile[data-theme="eink"] .bm2-stage > .toc { border-right:2px solid #000; }
+body.bm2.mobile[data-theme="eink"] .toc-hd,
+body.bm2.mobile[data-theme="eink"] .toc .ch { border-bottom:2px solid #000; }
+body.bm2.mobile[data-theme="eink"] .tocMask { background:transparent; }
+
+/* 底部抽屉（M2 菜单） */
+body.bm2 .bm2-sheet { display:none; position:fixed; left:0; right:0; bottom:0; z-index:46;
+           background:var(--panel); border-top:1px solid var(--line); }
+body.bm2[data-theme="eink"] .bm2-sheet { border-top:2px solid #000; }
+body.bm2.mobile.bm2-sheet-open .bm2-sheet { display:block; }
+body.bm2 .bm2-sheet .st { height:38px; display:flex; align-items:center; gap:8px;
+           padding:0 14px; border-bottom:1px solid var(--line); font-size:11px; color:var(--dim); }
+body.bm2[data-theme="eink"] .bm2-sheet .st { border-bottom:2px solid #000; }
+body.bm2 .bm2-sheet .st b { color:var(--ink); font-size:13px; }
+body.bm2 .bm2-sheet .row { height:52px; display:flex; align-items:center; gap:10px;
+           padding:0 14px; border-bottom:1px solid var(--line); font-size:14.5px;
+           font-weight:700; color:var(--ink); cursor:pointer; }
+body.bm2[data-theme="eink"] .bm2-sheet .row { border-bottom:2px solid #000; }
+body.bm2 .bm2-sheet .row:last-child { border-bottom:0; }
+body.bm2 .bm2-sheet .row .ico svg { width:21px; height:21px; }
+body.bm2 .bm2-sheet .row .sp { flex:1; }
+body.bm2 .bm2-sheet .row .v { font-size:12px; color:var(--dim); font-weight:400; }
+body.bm2 .bm2-sheet .row .b { width:34px; height:34px; border:1px solid var(--line);
+           display:flex; align-items:center; justify-content:center; font-size:16px; }
+body.bm2[data-theme="eink"] .bm2-sheet .row .b { border:2px solid #000; }
+body.bm2 .bm2-sheet .row .sw { display:flex; gap:6px; }
+body.bm2 .bm2-sheet .row .sw i { width:22px; height:22px; border:1px solid var(--line);
+           display:block; }
+body.bm2[data-theme="eink"] .bm2-sheet .row .sw i { border:2px solid #000; }
+body.bm2 .bm2-sheet .row.on { background:var(--ink); color:var(--panel); }
+
+/* 桌面两种翻页都是连续滚动，不遮半行。
+   手机是分页翻页，必须保留原版 updateLineMask() 的余数遮罩，
+   否则视口高不是行高整数倍时底部露出半行（昨天已解决的旧问题）。 */
+body.bm2:not(.mobile) .lineMask { display:none !important; }
+body.bm2.mobile .lineMask { display:block; }
+
+/* ---------- 无缝滚动翻页（书海阁「滚动」模式） ----------
+   章节首尾相接铺成一条连续流，滚到章末自动把下一章接上，
+   不存在「翻页」边界；滚回章首可接上一章。 */
+body.bm2[data-flip="scroll"] .bm2-card { overflow:visible; }
+/* 平滑滚动：章节自动接续，底部换章胶囊隐藏 */
+body.bm2[data-flip="scroll"] .bm2-bottom,
+body.bm2[data-flip="scroll"] .nav { display:none; }
+body.bm2[data-flip="scroll"] .bm2-card .content { padding-bottom:var(--lh); }
+body.bm2 .bm2-chunk { border-top:1px dashed var(--line); padding:var(--lh) 44px calc(var(--lh) * 2); }
+body.bm2 .bm2-chunk .ch-title { position:relative; text-align:center; font-weight:700;
+           font-size:22px; color:var(--ink); border:0; padding:0;
+           line-height:calc(var(--lh) * 2); margin:0 0 var(--lh); }
+body.bm2 .bm2-chunk p { margin:0; text-align:justify; text-indent:2em;
+           font-size:17px; line-height:var(--lh); }
+body.bm2[data-theme="eink"] .bm2-chunk { border-top:2px solid #000; }
+body.bm2 .bm2-more { padding:14px; text-align:center; font-size:13px; color:var(--dim); }
+body.bm2[data-flip="scroll"] .bm2-card .ch-title::after { display:none; }
+
+
+</style>
+</head>
+<body class="bm2">
+
+<div class="hd">
+  <a href="/bookshelf" class="ico" data-ico="back" title="返回书架"></a>
+  <span class="nm" id="bkName">加载中…</span>
+  <div class="tools">
+    <button class="btn sm" id="btnFont" onclick="openFont()" title="字号"><span class="ico" data-ico="fontInc"></span><span class="lbl">字号</span></button>
+    <button class="btn sm" id="btnTheme" onclick="openTheme()" title="配色"><span class="ico" data-ico="palette"></span><span class="lbl">配色</span></button>
+    <button class="btn sm" id="btnSpeak" onclick="toggleSpeak()" title="朗读"><span class="ico" data-ico="play"></span><span class="lbl">朗读</span></button>
+    <button class="btn sm" id="btnTimer" onclick="openTimer()" title="定时停止"><span class="ico" data-ico="clock"></span><span class="lbl">定时</span></button>
+    <button class="btn sm" id="btnCache" onclick="toggleCache()" title="缓存"><span class="ico" data-ico="down"></span><span class="lbl">缓存</span></button>
+    <button class="btn sm" id="btnMode" onclick="toggleMobileMode()" title="手机模式"><span class="ico" data-ico="phone"></span><span class="lbl">手机模式</span></button>
+  </div>
+  <button class="btn sm" id="btnToc" onclick="toggleToc()" title="目录"><span class="ico" data-ico="list"></span><span class="lbl">目录</span></button>
+</div>
+
+<div class="stat" id="stat">–</div>
+
+<div class="wrap">
+  <aside class="toc" id="toc">
+    <div class="toc-hd">
+      <span class="ttl" id="tocTtl">目录</span>
+      <button class="toc-close" id="btnTocClose" onclick="closeToc()" title="收起目录"><span class="ico" data-ico="close"></span></button>
+    </div>
+    <div class="toc-list" id="tocList"></div>
+  </aside>
+
+  <div class="main">
+    <div class="content" id="content"><div class="load">加载中…</div></div>
+  </div>
+</div>
+
+<div class="nav">
+  <button class="btn" onclick="go(-1)"><span class="ico" data-ico="prev"></span><span>上一章</span></button>
+  <button class="btn" onclick="go(1)"><span>下一章</span><span class="ico" data-ico="next"></span></button>
+</div>
+
+<div class="tocMask" id="tocMask" onclick="closeToc()"></div>
+
+<div class="themeMask" id="themeMask" onclick="if(event.target===this)closeTheme()">
+  <div class="themeBox">
+    <h4>文字与背景配色</h4>
+    <div class="themeGrid" id="themeGrid"></div>
+    <div class="themeFoot">
+      <button class="btn" onclick="closeTheme()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="timerMask" id="timerMask" onclick="if(event.target===this)closeTimer()">
+  <div class="timerBox">
+    <h4>定时停止朗读</h4>
+    <div class="timerCnt" id="timerCnt">未设定</div>
+    <div class="timerOpts" id="timerOpts"></div>
+    <div class="timerFoot">
+      <button class="btn" onclick="clearTimer()">取消定时</button>
+      <button class="btn" onclick="closeTimer()">关闭</button>
+    </div>
+  </div>
+</div>
+<div class="fontMask" id="fontMask" onclick="if(event.target===this)closeFont()">
+  <div class="fontBox">
+    <h4>文字大小</h4>
+    <div class="fontRow">
+      <button class="btn" onclick="fontDelta(-1)" title="缩小">A−</button>
+      <div class="fontVal" id="fontVal">17<span>px</span></div>
+      <button class="btn" onclick="fontDelta(1)" title="放大">A+</button>
+    </div>
+    <div class="fontPrev" id="fontPrev">字体的样子，调到看着舒服为止。</div>
+    <div class="fontFoot">
+      <button class="btn" onclick="fontReset()">恢复默认</button>
+      <button class="btn" onclick="closeFont()">关闭</button>
+    </div>
+  </div>
+</div>
+<div class="lineMask" id="lineMask"></div>
+<div class="pgbar"><i id="pgbar"></i></div>
+<div class="tapHint" id="tapHint"></div>
+
+<script>
+/* ==================== 基础工具 ==================== */
+var Q = new URLSearchParams(location.search);
+var URL_ = Q.get('url') || '';
+var FS = parseInt(localStorage.getItem('webfs') || '17', 10);
+applyThemeOnLoad();
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[<>&"]/g, function (c) {
+    return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c];
+  });
+}
+function unwrap(d) { return (d && d.data !== undefined) ? d.data : d; }
+function api(path, body) {
+  if (body) {
+    return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                         body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+  }
+  return fetch(path).then(function (r) { return r.json(); });
+}
+
+var hintTimer = null;
+function showHint(text) {
+  if (!text) return;
+  var el = document.getElementById('tapHint');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(function () { el.classList.remove('show'); }, 1400);
+}
+
+/* ==================== 移动端判定 ==================== */
+function detectMobile() {
+  var ua = navigator.userAgent;
+  var narrow = Math.min(window.innerWidth, screen.width || 9999) <= 820;
+  var phoneUA = /Android|iPhone|iPod|Mobile|HarmonyOS/i.test(ua) || /iPad|Tablet/i.test(ua);
+  var coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  var noHover = window.matchMedia && matchMedia('(hover: none)').matches;
+  return narrow || phoneUA || (coarse && noHover);
+}
+var IS_MOBILE = detectMobile();
+if (IS_MOBILE) document.body.classList.add('mobile');
+window.addEventListener('resize', function () {
+  var m = detectMobile();
+  if (m !== IS_MOBILE) {
+    IS_MOBILE = m;
+    document.body.classList.toggle('mobile', m);
+    if (!m) { setMenu(false); closeToc(); }
+  }
+});
+function toggleMobileMode() {
+  IS_MOBILE = !IS_MOBILE;
+  document.body.classList.toggle('mobile', IS_MOBILE);
+  if (!IS_MOBILE) { setMenu(false); closeToc(); }
+  showHint(IS_MOBILE ? '手机阅读模式' : '桌面模式');
+  setTimeout(upPgBar, 80);
+}
+
+/* ==================== 状态 ==================== */
+var chapters = [], cur = -1, bookName = '', tocPulled = false;
+var pieces = [], spanRefs = [], curPiece = -1;
+// follow 恒为 true：朗读时自动翻到当前朗读位置，不提供开关
+var speaking = false, follow = true, followPaused = 0, followLock = false;
+var audioCtx = null, audioSrc = null, ttsCfg = null;
+var audioCacheMap = {};          // text -> ArrayBuffer，避免重复取
+var AUDIO_CACHE_MAX = 60;
+var cacheTimer = null, autoCacheAt = 0, autoCachePending = false;
+var menuOpen = false, tocOpen = false, touchStart = null;
+var AUTO_CACHE_AHEAD = 30;
+
+/* ==================== 菜单 / 目录 ==================== */
+/* 工具栏高度写进 --hdH：手机端目录抽屉靠它让出顶部空间，
+   工具栏内容变化（书名长短、按钮换行）也能自动跟随。 */
+function syncHdHeight() {
+  var hd = document.querySelector('.hd');
+  var h = 0;
+  if (hd && getComputedStyle(hd).display !== 'none') h = hd.offsetHeight;
+  document.documentElement.style.setProperty('--hdH', h + 'px');
+  return h;
+}
+
+function setMenu(open) {
+  menuOpen = open;
+  document.body.classList.toggle('menu-open', open);
+  syncHdHeight();
+  // 底部导航条出现/消失会改变可用高度，重算行网格并保持阅读位置
+  requestAnimationFrame(function () {
+    var line = curLine();
+    snapToLine();
+    window.scrollTo(0, Math.min(line * lineH(), maxScroll()));
+    updateLineMask();
+    upPgBar();
+  });
+}
+function toggleMenu() { setMenu(!menuOpen); }
+
+function openToc() {
+  tocOpen = true;
+  syncHdHeight();
+  document.getElementById('toc').classList.add('open');
+  document.body.classList.add('toc-open');
+  // 滚动到当前章
+  var el = document.querySelector('.toc .ch.cur');
+  if (el) el.scrollIntoView({ block: 'center' });
+}
+function closeToc() {
+  tocOpen = false;
+  document.getElementById('toc').classList.remove('open');
+  document.body.classList.remove('toc-open');
+}
+function toggleToc() {
+  if (tocOpen) closeToc(); else openToc();
+}
+
+/* ==================== 字号 ==================== */
+function fontApply() {
+  var box = document.getElementById('content');
+  box.style.fontSize = FS + 'px';
+  // 行高必须取整数 px：1.95 倍在 18px 字号下会得到 35.1px，
+  // 小数行高会让 scrollTop 永远对不齐行边界，翻页就切半行。
+  var lh = Math.round(FS * 1.95);
+  box.style.lineHeight = lh + 'px';
+  document.documentElement.style.setProperty('--lh', lh + 'px');
+  localStorage.setItem('webfs', FS);
+  localStorage.setItem('weblh', lh);
+}
+function fontDelta(d) {
+  FS = Math.max(12, Math.min(34, FS + d * 2));
+  fontApply();
+  // 行高变了，旧的行边界失效；重新对齐到新行高，
+  // 否则翻页会从半行开始，底部遮罩也会错位。
+  snapToLine();
+  syncFontPanel();
+}
+
+/* 面板里的数字和预览随字号实时更新 */
+function syncFontPanel() {
+  var v = document.getElementById('fontVal');
+  if (v) v.innerHTML = FS + '<span>px</span>';
+  var pv = document.getElementById('fontPrev');
+  if (pv) pv.style.fontSize = FS + 'px';
+}
+
+function openFont() {
+  syncFontPanel();
+  document.getElementById('fontMask').classList.add('show');
+}
+function closeFont() {
+  document.getElementById('fontMask').classList.remove('show');
+}
+function fontReset() {
+  FS = 17;
+  fontApply();
+  snapToLine();
+  syncFontPanel();
+}
+
+/* ==================== 进度条 ==================== */
+function upPgBar() {
+  var bar = document.getElementById('pgbar');
+  if (!bar) return;
+  var h = document.documentElement.scrollHeight - window.innerHeight;
+  bar.style.width = h > 0 ? Math.min(100, (window.scrollY / h) * 100) + '%' : '100%';
+}
+window.addEventListener('scroll', function () {
+  upPgBar();
+  if (!followLock && speaking) followPaused = Date.now() + 6000;  // 用户手动滚动时暂停跟随
+}, { passive: true });
+
+/* ==================== 加载书籍详情 ==================== */
+/* 网页端搜索/网址加书只写 books 表，不抓目录（手机端是进阅读时由
+   ReadBook.loadChapterList 拉）。所以这里发现章节表为空就先补拉目录，
+   否则 getBookContent 永远等不到章节，正文一片空白。 */
+var tocPulling = false;
+function ensureToc(done) {
+  if (chapters.length || tocPulling) { done(); return; }
+  tocPulling = true;
+  document.getElementById('content').innerHTML =
+    '<div class="loading"><span class="spin"></span>正在拉取目录…</div>';
+  api('/refreshToc?url=' + encodeURIComponent(URL_)).then(function (res) {
+    tocPulling = false;
+    if (res && res.errorMsg) {
+      document.getElementById('content').innerHTML =
+        '<div class="err">拉取目录失败：' + esc(res.errorMsg) +
+        '<br><br><button class="btn sm" onclick="loadDetail()">重试</button></div>';
+      return;
+    }
+    done();
+  }).catch(function (e) {
+    tocPulling = false;
+    document.getElementById('content').innerHTML =
+      '<div class="err">拉取目录失败：' + esc(e.message || '网络错误') +
+      '<br><br><button class="btn sm" onclick="loadDetail()">重试</button></div>';
+  });
+}
+
+function loadDetail() {
+  api('/bookshelf/cacheDetail?url=' + encodeURIComponent(URL_)).then(function (res) {
+    if (res.errorMsg) {
+      document.getElementById('content').innerHTML = '<div class="err">' + esc(res.errorMsg) + '</div>';
+      return;
+    }
+    var d = unwrap(res);
+    chapters = d.chapters || [];
+    // 章节表空 → 先拉目录再继续
+    if (!chapters.length) {
+      ensureToc(function () {
+        chapters = [];
+        loadDetail();
+      });
+      return;
+    }
+    bookName = d.name || '';
+    document.getElementById('bkName').textContent = bookName;
+    document.title = bookName || 'Eink 阅读';
+    renderToc(d.durChapterIndex || 0);
+    updateStat(d.cache);
+    var target = d.durChapterIndex || 0;
+    openChapter(target, d.durChapterPos || 0, false);
+    if (d.cache && d.cache.isRun) {
+      cacheRunning = true;
+      updateCacheBtn();
+      startCacheTimer();
+    } else {
+      cacheRunning = false;
+      updateCacheBtn();
+    }
+  }).catch(function () {
+    document.getElementById('content').innerHTML = '<div class="err">连接失败，请确认设备上的传送服务已开启</div>';
+  });
+}
+
+function updateStat(cache) {
+  var el = document.getElementById('stat');
+  var cachedN = chapters.filter(function (c) { return c.cached; }).length;
+  if (cache && cache.isRun) {
+    el.textContent = '后台缓存中：' + cache.summary + '（剩余 ' + cache.remaining + '）';
+  } else {
+    el.textContent = '已缓存 ' + cachedN + ' / ' + chapters.length + ' 章';
+  }
+  document.getElementById('tocTtl').textContent =
+    '目录 ' + chapters.length + ' 章 · 已缓存 ' + cachedN;
+}
+
+function renderToc(curIdx) {
+  var list = document.getElementById('tocList');
+  list.innerHTML = chapters.map(function (ch) {
+    var icoName = ch.isVolume ? 'dotVol' : (ch.cached ? 'dotOn' : 'dotOff');
+    var cls = 'ch' + (ch.index === curIdx ? ' cur' : '') + (ch.isVolume ? ' vol' : '');
+    return '<div class="' + cls + '" data-i="' + ch.index + '" data-vol="' + (ch.isVolume ? 1 : 0) + '">' +
+           '<span class="dot' + (ch.cached ? ' ok' : '') + '">' + iconSvg(icoName) + '</span>' +
+           '<span class="t">' + esc(ch.title) + '</span></div>';
+  }).join('');
+  list.querySelectorAll('[data-i]').forEach(function (el) {
+    el.onclick = function () {
+      if (el.getAttribute('data-vol') === '1') return;
+      var i = parseInt(el.getAttribute('data-i'), 10);
+      closeToc();
+      if (speaking) stopSpeak();
+      openChapter(i, 0, true);
+    };
+  });
+}
+
+/* ==================== 正文渲染（带句子切分，供高亮用） ==================== */
+var SENT_END = '。！？!?；;…\n';
+
+function splitPiece(text) {
+  if (text.length <= 160) return [text];
+  var out = [], buf = '';
+  for (var i = 0; i < text.length; i++) {
+    buf += text[i];
+    if (SENT_END.indexOf(text[i]) >= 0 && buf.length >= 40) { out.push(buf); buf = ''; }
+  }
+  if (buf) out.push(buf);
+  return out.length ? out : [text];
+}
+
+/* 把整章切成「段落 → 句子」，同时建立 pieces 与 spanRefs 的对应 */
+function renderContent(text, title) {
+  var paras = String(text || '').split(/\n+/)
+      .map(function (s) { return s.replace(/\s+$/, '').replace(/^[\s　]+/, ''); })
+      .filter(function (s) { return s.length > 0; });
+
+  pieces = [];
+  var html = (title ? '<div class="ch-title">' + esc(title) + '</div>' : '') +
+    paras.map(function (para) {
+      var segs = splitPiece(para);
+      return '<p>' + segs.map(function (t) {
+        var idx = pieces.length;
+        pieces.push(t);
+        return '<span class="s" data-i="' + idx + '">' + esc(t) + '</span>';
+      }).join('') + '</p>';
+    }).join('');
+
+  var box = document.getElementById('content');
+  box.innerHTML = html;
+  spanRefs = Array.prototype.slice.call(box.querySelectorAll('.s'));
+  curPiece = -1;
+  snapToLine();          // 章节起点对齐行边界，翻页才准
+}
+
+/* ==================== 打开章节 ==================== */
+function openChapter(index, pos, push, cb) {
+  var ch = chapters[index];
+  if (!ch || ch.isVolume) { if (cb) cb(); return; }
+  cur = index;
+  var box = document.getElementById('content');
+  box.innerHTML = '<div class="load">加载第 ' + (index + 1) + ' 章…</div>';
+  renderToc(index);
+
+  api('/getBookContent?url=' + encodeURIComponent(URL_) + '&index=' + index)
+    .then(function (res) {
+      if (res.errorMsg) {
+        // 目录还没拉过 → 补拉后重试一次（网页端加的新书常见）
+        if (!tocPulled && /未找到|不存在/.test(res.errorMsg)) {
+          tocPulled = true;
+          box.innerHTML = '<div class="load"><span class="spin"></span>正在拉取目录…</div>';
+          api('/refreshToc?url=' + encodeURIComponent(URL_)).then(function (r2) {
+            if (r2 && r2.errorMsg) {
+              box.innerHTML = '<div class="err">拉取目录失败：' + esc(r2.errorMsg) + '</div>';
+              if (cb) cb();
+              return;
+            }
+            loadDetail();
+            if (cb) cb();
+          });
+          return;
+        }
+        box.innerHTML = '<div class="err">' + esc(res.errorMsg) +
+          '<br><br><button class="btn sm" onclick="openChapter(' + index + ',0,true)">重试</button></div>';
+        if (cb) cb();
+        return;
+      }
+      var text = unwrap(res) || '';
+      renderContent(text, ch.title);
+
+      // 恢复阅读位置（按字符比例近似）
+      if (pos > 0 && text.length > 0) {
+        var ratio = Math.min(1, pos / text.length);
+        setTimeout(function () {
+          var h = document.documentElement.scrollHeight - window.innerHeight;
+          window.scrollTo(0, Math.max(0, h * ratio));
+          upPgBar();
+        }, 60);
+      } else {
+        window.scrollTo(0, 0);
+        setTimeout(upPgBar, 60);
+      }
+
+      setMenu(false);
+      autoCache(index);
+      if (push !== false) {
+        api('/bookshelf/progress', { url: URL_, index: index, pos: pos || 0, title: ch.title });
+      }
+      if (cb) cb();
+    })
+    .catch(function () {
+      box.innerHTML = '<div class="err">章节加载失败</div>';
+      if (cb) cb();
+    });
+}
+
+function go(delta, keepSpeaking) {
+  var i = cur + delta;
+  while (i >= 0 && i < chapters.length && chapters[i].isVolume) i += delta;
+  if (i < 0 || i >= chapters.length) { showHint('已是最后一章'); return; }
+  var wasSpeaking = speaking;
+  if (wasSpeaking) stopSpeak();
+  openChapter(i, 0, true, function () {
+    if (keepSpeaking || wasSpeaking) startSpeak();
+  });
+}
+
+/* ==================== 自动缓存 ==================== */
+
+var cacheRunning = false;
+
+function updateCacheBtn() {
+  setBtn('btnCache', cacheRunning ? 'stopDown' : 'down',
+         cacheRunning ? '停止缓存' : '缓存', cacheRunning);
+}
+
+/* 一个按钮：没在缓存就开缓存，在缓存就停 */
+function toggleCache() {
+  if (cacheRunning) {
+    api('/bookshelf/cacheStop', {}).then(function (res) {
+      if (res.errorMsg) { showHint(res.errorMsg); return; }
+      cacheRunning = false;
+      updateCacheBtn();
+      showHint('已停止缓存');
+      if (cacheTimer) { clearInterval(cacheTimer); cacheTimer = null; }
+      loadDetailQuiet();
+    }).catch(function () { showHint('停止失败'); });
+  } else {
+    if (cur < 0) return;
+    api('/bookshelf/cache', { url: URL_, start: cur, end: chapters.length - 1 })
+      .then(function (res) {
+        if (res.errorMsg) { showHint(res.errorMsg); return; }
+        cacheRunning = true;
+        updateCacheBtn();
+        showHint('从第 ' + (cur + 1) + ' 章缓存到末尾');
+        startCacheTimer();
+      });
+  }
+}
+
+/* 自动缓存：进入未缓存章节时，往后补一段；已全部缓存则不动 */
+function autoCache(index) {
+  if (cacheRunning) return;                      // 已在跑，别重复开
+  if (autoCachePending) return;
+  // 往后看 AUTO_CACHE_AHEAD 章：全缓存了才跳过。只看当前章会导致
+  // 「当前章已缓存但后面几十章没缓存」时不补缓存。
+  var end = Math.min(index + AUTO_CACHE_AHEAD, chapters.length - 1);
+  var need = false;
+  for (var k = index; k <= end; k++) {
+    if (chapters[k] && !chapters[k].isVolume && !chapters[k].cached) { need = true; break; }
+  }
+  if (!need) return;
+  var now = Date.now();
+  if (now - autoCacheAt < 8000) return;
+  autoCacheAt = now;
+  autoCachePending = true;
+  api('/bookshelf/cache', { url: URL_, start: index, end: end })
+    .then(function (res) {
+      autoCachePending = false;
+      if (!res.errorMsg) {
+        cacheRunning = true;
+        updateCacheBtn();
+        showHint('后台缓存 ' + (index + 1) + '–' + (end + 1) + ' 章');
+        startCacheTimer();
+      }
+    })
+    .catch(function () { autoCachePending = false; });
+}
+
+function startCacheTimer() {
+  if (cacheTimer) return;
+  cacheTimer = setInterval(function () {
+    api('/bookshelf/cacheStatus?url=' + encodeURIComponent(URL_)).then(function (res) {
+      var d = unwrap(res);
+      if (!d || d.isRun === undefined) return;
+      updateStat(d);
+      cacheRunning = !!d.isRun;
+      updateCacheBtn();
+      if (!d.isRun) {
+        clearInterval(cacheTimer);
+        cacheTimer = null;
+        loadDetailQuiet();
+      }
+    });
+  }, 2500);
+}
+
+/* 只刷新缓存状态，不重新加载正文 */
+function loadDetailQuiet() {
+  api('/bookshelf/cacheDetail?url=' + encodeURIComponent(URL_)).then(function (res) {
+    var d = unwrap(res);
+    if (!d || !d.chapters) return;
+    chapters = d.chapters;
+    renderToc(cur);
+    updateStat(d.cache);
+  });
+}
+
+/* ==================== 朗读 ==================== */
+/* 用 Web Audio API 播放：不创建 <audio> 元素，因此不会注册 MediaSession，
+   安卓 Chrome 就不会弹媒体通知/播放控制面板 */
+function getAudioCtx() {
+  if (!audioCtx) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+/* 用户手势内调用，解锁 AudioContext */
+function unlockAudio() {
+  var ctx = getAudioCtx();
+  if (!ctx) return null;
+  if (ctx.state === 'suspended') {
+    var p = ctx.resume();
+    if (p && p.catch) p.catch(function () {});
+  }
+  return ctx;
+}
+
+/* 停止当前播放 */
+function stopAudioNode() {
+  if (audioSrc) {
+    try {
+      audioSrc.onended = null;
+      audioSrc.stop();
+    } catch (e) {}
+    audioSrc = null;
+  }
+}
+
+/* 播放一段音频数据（ArrayBuffer），播完回调 done */
+function playBuffer(buf, done, fail) {
+  var ctx = unlockAudio();
+  if (!ctx) { if (fail) fail('浏览器不支持 Web Audio'); return; }
+  stopAudioNode();
+  ctx.decodeAudioData(buf.slice(0), function (decoded) {
+    if (!speaking) return;
+    var src = ctx.createBufferSource();
+    src.buffer = decoded;
+    src.connect(ctx.destination);
+    src.onended = function () {
+      if (audioSrc === src) audioSrc = null;
+      if (done) done();
+    };
+    audioSrc = src;
+    try {
+      src.start(0);
+    } catch (e) {
+      if (fail) fail('播放失败');
+    }
+  }, function () {
+    if (fail) fail('音频解码失败');
+  });
+}
+
+var AUDIO_RETRY_MAX = 3;      // 单段最多重试次数
+var AUDIO_FAIL_LIMIT = 3;     // 连续失败多少段就整体停下
+var audioFailStreak = 0;      // 连续失败计数（成功一段清零）
+
+/* 判断拿到的字节是不是真音频：引擎抽风时可能返回 HTML 错误页或空体，
+   只看长度会把 HTML 当音频缓存下来，后面解码必炸 */
+function looksLikeAudio(buf) {
+  if (!buf || buf.byteLength < 512) return false;
+  var b = new Uint8Array(buf, 0, Math.min(16, buf.byteLength));
+  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return true;          // ID3
+  if (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0) return true;                  // MPEG sync
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46) return true; // RIFF
+  if (b[0] === 0x4F && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return true; // OggS
+  if (b[0] === 0x66 && b[1] === 0x4C && b[2] === 0x61 && b[3] === 0x43) return true; // fLaC
+  return false;
+}
+
+/* 取音频数据：缓存 → 直连引擎（带重试） → 服务端代理（带重试） */
+function fetchAudioData(text, done, fail) {
+  fetchAudioTry(text, done, fail, 0);
+}
+
+function fetchAudioTry(text, done, fail, attempt) {
+  if (audioCacheMap[text]) { done(audioCacheMap[text]); return; }
+  var url = buildTtsUrl(ttsCfg, text);
+  fetch(url, {mode: 'cors', credentials: 'omit'}).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.arrayBuffer();
+  }).then(function (buf) {
+    if (!looksLikeAudio(buf)) throw new Error('音频为空或格式不对');
+    cacheAudio(text, buf);
+    done(buf);
+  }).catch(function () {
+    // 直连不行 → 服务端代理；代理也失败就退避重试
+    proxyAudioBuffer(text, done, function (msg) {
+      if (attempt < AUDIO_RETRY_MAX) {
+        showHint('音频重试 ' + (attempt + 1) + '/' + AUDIO_RETRY_MAX);
+        setTimeout(function () {
+          if (speaking) fetchAudioTry(text, done, fail, attempt + 1);
+        }, 350 * (attempt + 1));
+      } else {
+        fail(msg);
+      }
+    });
+  });
+}
+
+function cacheAudio(text, buf) {
+  var keys = Object.keys(audioCacheMap);
+  if (keys.length >= AUDIO_CACHE_MAX) delete audioCacheMap[keys[0]];
+  audioCacheMap[text] = buf;
+}
+
+function loadTtsConfig(cb) {
+  if (ttsCfg) { cb(ttsCfg); return; }
+  api('/tts/config', { url: URL_ }).then(function (res) {
+    if (res.errorMsg) { showHint(res.errorMsg); cb(null); return; }
+    ttsCfg = unwrap(res);
+    cb(ttsCfg);
+  }).catch(function () { showHint('取 TTS 配置失败'); cb(null); });
+}
+
+function buildTtsUrl(cfg, text) {
+  var u = cfg.url;
+  u = u.replace(/\{\{\s*java\.encodeURI\(\s*speakText\s*\)\s*\}\}/g, encodeURIComponent(text));
+  u = u.replace(/\{\{\s*java\.encodeURIComponent\(\s*speakText\s*\)\s*\}\}/g, encodeURIComponent(text));
+  u = u.replace(/\{\{\s*speakText\s*\}\}/g, encodeURIComponent(text));
+  u = u.replace(/\{\{\s*speakSpeed\s*\*\s*(\d+)\s*\}\}/g, function (_, n) {
+    return String(cfg.speechRate * parseInt(n, 10));
+  });
+  u = u.replace(/\{\{\s*speakSpeed\s*\}\}/g, String(cfg.speechRate));
+  return u;
+}
+
+function setBtn(id, iconName, lbl, on) {
+  var b = document.getElementById(id);
+  if (!b) return;
+  b.classList.toggle('on', !!on);
+  if (iconName) setIcon(id, iconName);
+  var l = b.querySelector('.lbl');
+  if (l && lbl) l.textContent = lbl;
+}
+
+function updateSpeakBtn() {
+  setBtn('btnSpeak', speaking ? 'stop' : 'play', speaking ? '停止' : '朗读', speaking);
+}
+
+
+function startSpeak() {
+  unlockAudio();
+  if (!pieces.length) { showHint('正文未加载'); return; }
+  loadTtsConfig(function (cfg) {
+    if (!cfg) return;
+    if (!cfg.direct) {
+      alert('该 TTS 引擎带 header 或登录脚本，浏览器无法直连；请换纯 URL 模板型引擎');
+      return;
+    }
+    speaking = true;
+    audioFailStreak = 0;
+    playPiece._attempt = 0;
+    updateSpeakBtn();
+    if (curPiece < 0 || curPiece >= pieces.length) curPiece = 0;
+    playPiece(curPiece);
+  });
+}
+
+function setHighlight(i) {
+  if (curPiece >= 0 && spanRefs[curPiece]) spanRefs[curPiece].classList.remove('hl');
+  curPiece = i;
+  if (spanRefs[i]) {
+    spanRefs[i].classList.add('hl');
+    followSpan(spanRefs[i]);
+  }
+}
+
+/* 跟随：把高亮句滚到屏幕中上部 */
+function followSpan(el) {
+  if (!follow || !el) return;
+  if (Date.now() < followPaused) return;
+  followLock = true;
+  var rect = el.getBoundingClientRect();
+  var target = window.scrollY + rect.top - window.innerHeight * 0.35;
+  window.scrollTo(0, Math.max(0, target));   // 瞬时跳转，无滚动动画
+  setTimeout(function () { followLock = false; upPgBar(); }, 60);
+}
+
+function playPiece(i) {
+  if (!speaking) return;
+  if (i >= pieces.length) {
+    // 本章读完
+    if (timerBlockNextChapter()) return;   // 设了「本章读完就停」
+    if (cur < chapters.length - 1) {
+      showHint('继续下一章');
+      go(1, true);
+    } else {
+      showHint('全书读完');
+      stopSpeak();
+    }
+    return;
+  }
+  // 每段开始前检查「当前这段读完就停」——在上一段 ended 回调里已判，这里兜底
+  if (timerMode === -2 && i > 0 && i > (window.__timerStartPiece || 0)) {
+    doTimerStop();
+    return;
+  }
+  setHighlight(i);
+  var text = pieces[i];
+  var next = i + 1;
+  var attempt = playPiece._attempt || 0;
+
+  /* 一段彻底失败后的兜底：连续失败到阈值才整体停，
+     否则跳过这一段继续读，避免整篇朗读因为一段空音频卡死 */
+  function giveUp(msg) {
+    if (!speaking) return;
+    delete audioCacheMap[text];
+    audioFailStreak++;
+    if (audioFailStreak >= AUDIO_FAIL_LIMIT) {
+      showHint('连续 ' + audioFailStreak + ' 段失败，停止朗读：' + msg);
+      stopSpeak();
+      return;
+    }
+    showHint('第 ' + (i + 1) + ' 段失败，跳过：' + msg);
+    playPiece._attempt = 0;
+    if (next < pieces.length) {
+      setTimeout(function () { if (speaking) playPiece(next); }, 200);
+    } else {
+      playPiece(next);        // 走章末逻辑
+    }
+  }
+
+  /* 单段重试：清掉坏缓存，退避后再来一次 */
+  function retry(msg) {
+    if (!speaking || curPiece !== i) return;
+    if (attempt < AUDIO_RETRY_MAX) {
+      delete audioCacheMap[text];
+      playPiece._attempt = attempt + 1;
+      showHint('重试第 ' + (i + 1) + ' 段 ' + (attempt + 1) + '/' + AUDIO_RETRY_MAX);
+      setTimeout(function () {
+        if (speaking && curPiece === i) playPiece(i);
+      }, 400 * (attempt + 1));
+    } else {
+      playPiece._attempt = 0;
+      giveUp(msg);
+    }
+  }
+
+  fetchAudioData(text, function (buf) {
+    if (!speaking || curPiece !== i) return;
+    playBuffer(buf, function () {
+      if (!speaking) return;
+      playPiece._attempt = 0;
+      audioFailStreak = 0;
+      if (timerMode === -2) { doTimerStop(); return; }   // 当前这段读完就停
+      playPiece(next);
+    }, function (msg) {
+      retry(msg);            // 解码/播放失败也重试，不再直接停
+    });
+    prefetch(next);          // 播当前段时预取下一段
+  }, function (msg) {
+    retry(msg);
+  });
+}
+
+/* 预取下一段音频，减少段间停顿；失败静默重试，不打扰阅读 */
+function prefetch(i, attempt) {
+  if (!speaking || i >= pieces.length) return;
+  attempt = attempt || 0;
+  var t = pieces[i];
+  if (audioCacheMap[t]) return;
+  var url = buildTtsUrl(ttsCfg, t);
+  fetch(url, {mode: 'cors', credentials: 'omit'}).then(function (r) {
+    if (!r.ok) throw new Error('x');
+    return r.arrayBuffer();
+  }).then(function (buf) {
+    if (!looksLikeAudio(buf)) throw new Error('empty');
+    cacheAudio(t, buf);
+  }).catch(function () {
+    if (attempt < 2 && speaking) {
+      setTimeout(function () { prefetch(i, attempt + 1); }, 500 * (attempt + 1));
+    }
+  });
+}
+
+/* 服务端代理：触发合成 → 轮询 → 取字节 → 播放 */
+function proxyAudioBuffer(text, done, fail) {
+  api('/tts/audio', {url: URL_, text: text}).then(function (res) {
+    if (!speaking) return;
+    if (res.errorMsg) { fail(res.errorMsg); return; }
+    pollBuffer(text, done, fail, 0);
+  }).catch(function () { fail('合成失败'); });
+}
+
+function pollBuffer(text, done, fail, tries) {
+  if (!speaking) return;
+  if (tries > 40) { fail('合成超时'); return; }
+  api('/tts/check', {url: URL_, text: text}).then(function (res) {
+    if (!speaking) return;
+    if (res.errorMsg) { fail(res.errorMsg); return; }
+    if (unwrap(res) === 'ready') {
+      fetch('/tts/get', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                         body: JSON.stringify({url: URL_, text: text})})
+        .then(function (r) {
+          var ct = r.headers.get('content-type') || '';
+          if (ct.indexOf('audio') === 0) return r.arrayBuffer();
+          return r.json().then(function (j) { throw new Error(j.errorMsg || '取音频失败'); });
+        })
+        .then(function (buf) { cacheAudio(text, buf); done(buf); })
+        .catch(function (e) { fail(e && e.message ? e.message : '取音频失败'); });
+    } else {
+      setTimeout(function () { pollBuffer(text, done, fail, tries + 1); }, 400);
+    }
+  }).catch(function () {
+    setTimeout(function () { pollBuffer(text, done, fail, tries + 1); }, 600);
+  });
+}
+
+function stopSpeak() {
+  speaking = false;
+  audioFailStreak = 0;
+  playPiece._attempt = 0;
+  stopAudioNode();
+  if (curPiece >= 0 && spanRefs[curPiece]) spanRefs[curPiece].classList.remove('hl');
+  curPiece = -1;
+  updateSpeakBtn();
+}
+
+function toggleSpeak() { if (speaking) stopSpeak(); else startSpeak(); }
+
+/* ==================== 矢量图标 ==================== */
+/* 设备 WebView 缺 emoji 字体，emoji 会渲染成豆腐块，统一用内联 SVG */
+var ICONS = {
+  play:    '<polygon points="4,2 14,8 4,14" fill="currentColor" stroke="none"/>',
+  stop:    '<rect x="4" y="4" width="8" height="8" fill="currentColor" stroke="none"/>',
+  pin:     '<path d="M8 1.5a4.2 4.2 0 0 0-4.2 4.2c0 3.1 4.2 8.8 4.2 8.8s4.2-5.7 4.2-8.8A4.2 4.2 0 0 0 8 1.5z"/><circle cx="8" cy="5.7" r="1.6"/>',
+  pinOff:  '<path d="M8 1.5a4.2 4.2 0 0 0-4.2 4.2c0 3.1 4.2 8.8 4.2 8.8s4.2-5.7 4.2-8.8A4.2 4.2 0 0 0 8 1.5z" stroke-dasharray="2 2"/><circle cx="8" cy="5.7" r="1.6"/>',
+  clock:   '<circle cx="8" cy="8" r="6.2"/><polyline points="8,4.4 8,8 10.6,9.6"/>',
+  down:    '<path d="M8 2v8"/><polyline points="4.4,6.6 8,10.2 11.6,6.6"/><line x1="3" y1="13" x2="13" y2="13"/>',
+  stopDown:'<rect x="4" y="4" width="8" height="8" fill="currentColor" stroke="none"/><line x1="3" y1="14" x2="13" y2="14"/>',
+  phone:   '<rect x="4.6" y="1.8" width="6.8" height="12.4" rx="1.2"/><line x1="6.8" y1="12" x2="9.2" y2="12"/>',
+  palette: '<circle cx="8" cy="8" r="6.2"/><path d="M8 1.8a6.2 6.2 0 0 0 0 12.4z" fill="currentColor" stroke="none"/>',
+  list:    '<line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><line x1="2.5" y1="8" x2="13.5" y2="8"/><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/>',
+
+  /* ---- 导航与关闭 ---- */
+  back:    '<polyline points="9.5,3 4.5,8 9.5,13"/><line x1="4.5" y1="8" x2="13.5" y2="8"/>',
+  prev:    '<polyline points="7.5,3.5 3,8 7.5,12.5"/><line x1="3" y1="8" x2="13" y2="8"/>',
+  next:    '<polyline points="8.5,3.5 13,8 8.5,12.5"/><line x1="3" y1="8" x2="13" y2="8"/>',
+  close:   '<line x1="4" y1="4" x2="12" y2="12"/><line x1="12" y1="4" x2="4" y2="12"/>',
+
+  /* ---- 字号 ---- */
+  fontDec: '<text x="0.6" y="12.4" font-size="9.2" font-weight="bold" fill="currentColor" stroke="none" font-family="system-ui,sans-serif">A</text><line x1="8.6" y1="10.6" x2="14.2" y2="10.6"/>',
+  fontInc: '<text x="0.6" y="12.4" font-size="9.2" font-weight="bold" fill="currentColor" stroke="none" font-family="system-ui,sans-serif">A</text><line x1="10.2" y1="10.6" x2="15" y2="10.6"/><line x1="12.6" y1="8.2" x2="12.6" y2="13"/>',
+
+  /* ---- 目录状态点 ---- */
+  dotOn:   '<circle cx="8" cy="8" r="3.4" fill="currentColor" stroke="none"/>',
+  dotOff:  '<circle cx="8" cy="8" r="3.1"/>',
+  dotVol:  '<line x1="4" y1="8" x2="12" y2="8"/>',
+
+  /* ---- 其他 ---- */
+  book:    '<path d="M2.6 3.2h4.1a1.3 1.3 0 0 1 1.3 1.3v8.3a1 1 0 0 0-1-1H2.6z"/><path d="M13.4 3.2H9.3A1.3 1.3 0 0 0 8 4.5v8.3a1 1 0 0 1 1-1h4.4z"/>',
+  check:   '<polyline points="3.4,8.4 6.6,11.6 12.6,4.6"/>'
+};
+
+function iconSvg(name) {
+  var d = ICONS[name] || '';
+  return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" ' +
+         'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+}
+
+/* 把页面上所有 data-ico 占位渲染成 SVG */
+function paintIcons() {
+  var els = document.querySelectorAll('.ico[data-ico]');
+  Array.prototype.forEach.call(els, function (el) {
+    var name = el.getAttribute('data-ico');
+    if (el.getAttribute('data-painted') === name) return;
+    el.innerHTML = iconSvg(name);
+    el.setAttribute('data-painted', name);
+  });
+}
+
+function setIcon(id, name) {
+  var el = document.querySelector('#' + id + ' .ico');
+  if (!el) return;
+  el.setAttribute('data-ico', name);
+  el.innerHTML = iconSvg(name);
+  el.setAttribute('data-painted', name);
+}
+
+/* ==================== 配色主题 ==================== */
+var THEMES = [
+  {id: 'eink',  name: '墨水屏', bg: '#ffffff', ink: '#000000'},
+  {id: 'paper', name: '纸白',  bg: '#fafafa', ink: '#222222'},
+  {id: 'sepia', name: '米黄',  bg: '#f5ecd8', ink: '#4a3b28'},
+  {id: 'green', name: '豆沙绿', bg: '#cce8cf', ink: '#26382c'},
+  {id: 'blue',  name: '淡蓝',  bg: '#dce9f5', ink: '#1f3247'},
+  {id: 'gray',  name: '灰白',  bg: '#ffffff', ink: '#111111'},
+  {id: 'dark',  name: '夜间',  bg: '#1c1c1c', ink: '#c8c8c8'},
+  {id: 'black', name: '纯黑',  bg: '#000000', ink: '#e0e0e0'}
+];
+var THEME = localStorage.getItem('webtheme') || 'paper';
+
+function applyTheme(id) {
+  if (!THEMES.some(function (t) { return t.id === id; })) id = 'paper';
+  THEME = id;
+  document.body.setAttribute('data-theme', id);
+  localStorage.setItem('webtheme', id);
+  // 与全局顶栏的墨水屏开关保持一致：这里选墨水屏等于全局开，
+  // 选彩色等于全局关。否则手动选的墨水屏下次进来会被打回彩色。
+  try { localStorage.setItem('einkTheme', id === 'eink' ? '1' : '0'); } catch (e) {}
+  var grid = document.getElementById('themeGrid');
+  if (grid) {
+    Array.prototype.forEach.call(grid.children, function (el) {
+      el.classList.toggle('on', el.getAttribute('data-tid') === id);
+    });
+  }
+}
+
+/* 全局 Web 顶栏的「墨水屏」开关写在 einkTheme（'1'/'0'）。
+   全局开了墨水屏，阅读器就自动套墨水屏配色，不用再手动选一次。
+   关掉全局开关后回到用户上次手动选的配色。 */
+function applyThemeOnLoad() {
+  var globalEink = (localStorage.getItem('einkTheme') === '1');
+  var id;
+  if (globalEink) {
+    id = 'eink';
+  } else {
+    id = localStorage.getItem('webtheme') || 'paper';
+    if (id === 'eink') id = 'paper';   // 全局已关，别停在上次的墨水屏
+  }
+  document.body.setAttribute('data-theme', id);
+  THEME = id;
+}
+
+function renderThemeGrid() {
+  var grid = document.getElementById('themeGrid');
+  if (!grid) return;
+  grid.innerHTML = THEMES.map(function (t) {
+    return '<button class="themeItem' + (t.id === THEME ? ' on' : '') +
+      '" data-tid="' + t.id + '" onclick="applyTheme(\'' + t.id + '\')">' +
+      '<div class="swatch" style="background:' + t.bg + ';color:' + t.ink + '">文</div>' +
+      '<div class="tname">' + t.name + '</div></button>';
+  }).join('');
+}
+
+function openTheme() {
+  renderThemeGrid();
+  document.getElementById('themeMask').classList.add('show');
+}
+function closeTheme() {
+  document.getElementById('themeMask').classList.remove('show');
+}
+
+/* ==================== 定时停止 ==================== */
+var TIMER_OPTS = [
+  {label: '5 分钟', min: 5},
+  {label: '15 分钟', min: 15},
+  {label: '30 分钟', min: 30},
+  {label: '60 分钟', min: 60},
+  {label: '本章读完', min: -1},
+  {label: '当前这段', min: -2}
+];
+var timerEndAt = 0, timerTick = null, timerMode = null;
+
+function renderTimerOpts() {
+  document.getElementById('timerOpts').innerHTML = TIMER_OPTS.map(function (o, i) {
+    var on = (timerMode === o.min) ? ' on' : '';
+    return '<button class="btn' + on + '" onclick="setTimer(' + o.min + ')">' + o.label + '</button>';
+  }).join('');
+}
+
+function openTimer() {
+  renderTimerOpts();
+  upTimerCnt();
+  document.getElementById('timerMask').classList.add('show');
+}
+function closeTimer() {
+  document.getElementById('timerMask').classList.remove('show');
+}
+
+function setTimer(min) {
+  timerMode = min;
+  if (min > 0) {
+    timerEndAt = Date.now() + min * 60000;
+  } else {
+    timerEndAt = 0;
+  }
+  if (min === -2) window.__timerStartPiece = curPiece;
+  if (timerTick) { clearInterval(timerTick); timerTick = null; }
+  timerTick = setInterval(upTimerCnt, 1000);
+  upTimerCnt();
+  renderTimerOpts();
+  updateTimerBtn();
+  if (min > 0) showHint('将在 ' + min + ' 分钟后停止朗读');
+  else if (min === -1) showHint('本章读完后停止');
+  else showHint('当前这段读完就停');
+  closeTimer();
+}
+
+function clearTimer() {
+  timerMode = null;
+  timerEndAt = 0;
+  if (timerTick) { clearInterval(timerTick); timerTick = null; }
+  updateTimerBtn();
+  upTimerCnt();
+  renderTimerOpts();
+  showHint('已取消定时');
+  closeTimer();
+}
+
+function upTimerCnt() {
+  var el = document.getElementById('timerCnt');
+  if (!el) return;
+  if (timerEndAt > 0) {
+    var left = timerEndAt - Date.now();
+    if (left <= 0) {
+      el.textContent = '已到时间，正在停止…';
+      doTimerStop();
+      return;
+    }
+    var m = Math.floor(left / 60000), sec = Math.floor((left % 60000) / 1000);
+    el.textContent = '剩余 ' + m + ' 分 ' + (sec < 10 ? '0' : '') + sec + ' 秒';
+  } else if (timerMode === -1) {
+    el.textContent = '本章读完后停止';
+  } else if (timerMode === -2) {
+    el.textContent = '当前这段读完后停止';
+  } else {
+    el.textContent = '未设定';
+  }
+}
+
+function updateTimerBtn() {
+  var btn = document.getElementById('btnTimer');
+  if (!btn) return;
+  var active = timerEndAt > 0 || timerMode === -1 || timerMode === -2;
+  btn.classList.toggle('on', active);
+  btn.textContent = active ? '定时中' : '定时';
+}
+
+function doTimerStop() {
+  if (timerTick) { clearInterval(timerTick); timerTick = null; }
+  timerEndAt = 0;
+  timerMode = null;
+  updateTimerBtn();
+  if (speaking) stopSpeak();
+  showHint('定时到，已停止朗读');
+}
+
+/* 每段播完检查一次「按段/按章」定时 */
+function timerBlockNext() {
+  if (timerMode === -2) { doTimerStop(); return true; }
+  return false;
+}
+function timerBlockNextChapter() {
+  if (timerMode === -1) { doTimerStop(); return true; }
+  return false;
+}
+
+/* ==================== 触控翻页 ==================== */
+/* ==================== 分页 ==================== */
+/* 墨水屏阅读器要「翻页」而不是「滚动」，所以必须严格按行切。
+   前提（见 CSS）：正文行高是整数 px，段落无外边距，
+   正文容器 padding 也是行高整数倍 —— 这样任意行边界都落在整数行上。
+   翻页 = 把 scrollTop 设成「行高 × 整数行数」，永远切在行与行之间。 */
+
+function lineH() {
+  var box = document.getElementById('content');
+  if (!box) return 33;
+  var v = parseFloat(getComputedStyle(box).lineHeight);
+  if (!v || isNaN(v)) v = parseFloat(getComputedStyle(box).fontSize || '17') * 1.95;
+  return Math.max(8, Math.round(v));       // 取整，保证网格稳定
+}
+
+function maxScroll() {
+  return Math.max(0, document.documentElement.scrollHeight - usableH());
+}
+
+/* 浏览器真正的滚动上限 = scrollHeight - innerHeight。
+   判断「是否滚到底」必须用它，不能用 maxScroll()：
+   maxScroll 扣的是「可用高」（手机还要再减 HUD 和底部进度条，约 37px），
+   比真实上限大，scrollY 永远到不了 —— 手机上「到底」判定会永远不成立，
+   于是点右侧 1/3 不翻章、滚到章末也不续章。 */
+function scrollLimit() {
+  return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+}
+
+/* 底部浮层（fixed 定位的导航条）会盖住正文，这里算出它占的高度。
+   它不参与布局，所以必须手动扣掉，否则最后几行被挡住。 */
+function bottomOverlayH() {
+  var nav = document.querySelector('.nav');
+  if (!nav) return 0;
+  var cs = getComputedStyle(nav);
+  if (cs.display === 'none' || cs.position !== 'fixed') return 0;
+  return nav.offsetHeight;
+}
+
+/* 正文可用高度 = 视口高 - 底部浮层高 */
+function usableH() {
+  return Math.max(1, window.innerHeight - bottomOverlayH());
+}
+
+/* 一屏能装下的完整行数 = floor(可用高 / 行高)。
+   必须用整屏，不能减一行 —— 少算一行会导致每翻一页重叠一行
+   （上一页末行在下一页顶部重复出现）。底部不足一行的部分由
+   .lineMask 遮掉，所以每页看起来都是完整行。 */
+function linesPerPage() {
+  var lh = lineH();
+  return Math.max(1, Math.floor(usableH() / lh));
+}
+
+/* 当前 scrollTop 对齐到行边界后的行号 */
+function curLine() {
+  var lh = lineH();
+  return Math.round(window.scrollY / lh);
+}
+
+function pageDown() {
+  var lh = lineH();
+  var atBottom = window.scrollY >= scrollLimit() - 2;
+  if (atBottom) { if (speaking) stopSpeak(); showHint('下一章'); go(1); return; }
+
+  var next = (curLine() + linesPerPage()) * lh;
+  if (next > maxScroll()) next = maxScroll();
+  window.scrollTo(0, next);
+  updateLineMask();
+  upPgBar();
+}
+
+function pageUp() {
+  var lh = lineH();
+  var atTop = window.scrollY <= 2;
+  if (atTop) { if (speaking) stopSpeak(); showHint('上一章'); go(-1); return; }
+
+  var prev = (curLine() - linesPerPage()) * lh;
+  if (prev < 0) prev = 0;
+  window.scrollTo(0, prev);
+  updateLineMask();
+  upPgBar();
+}
+
+/* 遮住可用区底部不足一行的部分，让每页显示的行数恒为整数。
+   底部浮层（导航条）出现时，遮罩贴到它上边缘，不会盖住按钮。 */
+function updateLineMask() {
+  var mask = document.getElementById('lineMask');
+  if (!mask) return;
+  var lh = lineH();
+  var mh = usableH() % lh;         // 不足一行的余数
+  mask.style.height = (mh > 0 ? mh : 0) + 'px';
+  mask.style.bottom = bottomOverlayH() + 'px';
+}
+
+/* 章节打开/字号变化后，把 scrollTop 吸附到行边界，避免起始就切半行 */
+function snapToLine() {
+  var lh = lineH();
+  var y = Math.round(window.scrollY / lh) * lh;
+  if (y !== window.scrollY) window.scrollTo(0, y);
+  updateLineMask();
+}
+
+function onScreenTap(x) {
+  var w = window.innerWidth;
+  if (x < w / 3) {
+    pageUp();
+  } else if (x > w * 2 / 3) {
+    pageDown();
+  } else {
+    toggleMenu();
+  }
+}
+
+(function bindMobileGestures() {
+  var contentEl = document.getElementById('content');
+  contentEl.addEventListener('click', function (e) {
+    if (!IS_MOBILE) return;
+    if (e.target.closest('a,button,.toc')) return;
+    if (tocOpen) return;
+    onScreenTap(e.clientX);
+  });
+  contentEl.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) return;
+    touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  }, { passive: true });
+  contentEl.addEventListener('touchend', function (e) {
+    if (!touchStart) return;
+    var t = e.changedTouches[0];
+    var dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
+    var dt = Date.now() - touchStart.t;
+    touchStart = null;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 600) {
+      if (speaking) stopSpeak();
+      if (dx < 0) { showHint('下一章'); go(1); } else { showHint('上一章'); go(-1); }
+    }
+  }, { passive: true });
+})();
+
+/* 键盘（桌面 / 蓝牙键盘） */
+document.addEventListener('keydown', function (e) {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+    e.preventDefault();
+    pageDown();
+  } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+    e.preventDefault();
+    pageUp();
+  } else if (e.key === 'Escape') {
+    if (document.getElementById('themeMask').classList.contains('show')) { closeTheme(); return; }
+    if (tocOpen) closeToc(); else setMenu(false);
+  }
+});
+
+/* 视口尺寸变化（旋转/浏览器栏收放）后重算行网格与遮罩 */
+window.addEventListener('resize', function () { snapToLine(); });
+
+/* 页面隐藏时保持计时，回到前台刷新显示 */
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) { upTimerCnt(); updateTimerBtn(); }
+});
+
+/* ==================== 启动 ==================== */
+paintIcons();        // 再统一绘制图标
+fontApply();
+snapToLine();
+updateSpeakBtn();
+updateCacheBtn();
+loadDetail();
+
+
+/* ============================================================
+   B + M2 v2 附加逻辑 —— 只调用原版函数，不覆盖、不重定义任何原有函数。
+   ============================================================ */
+var BM2_LHR = parseFloat(localStorage.getItem('weblhr') || '1.95');
+
+function bm2Txt(id, v) { var e = document.getElementById(id); if (e) e.textContent = v; }
+
+/* 把原 #content 搬进白卡（只移动节点，id / 内部 span / 事件引用全不变）。
+   同时把原 #toc 从 wrap 里挪到 stage 末尾，实现「目录显示在右侧栏」。 */
+function bm2Relayout() {
+  var card = document.querySelector('.bm2-card');
+  var content = document.getElementById('content');
+  if (card && content && content.parentNode !== card) card.appendChild(content);
+  var stage = document.getElementById('bm2Stage');
+  var toc = document.getElementById('toc');
+  if (stage && toc && toc.parentNode !== stage) stage.appendChild(toc);
+}
+
+/* 顶栏副标题 + 书名条 + 手机 HUD 的元信息（每次渲染后同步） */
+var bm2FlowCur = -2;
+function bm2SyncMeta() {
+  bm2FlowCur = cur;
+  var n = chapters.length, i = cur + 1;
+  var sub = i > 0 ? ('第' + i + '章 / 共' + n + '章') : '–';
+  var hdSub = document.getElementById('bm2HdSub');
+  if (hdSub) hdSub.textContent = sub;
+  bm2Txt('bm2NavBook', bookName || '阅读');
+  bm2Txt('bm2NavCh', sub);
+  bm2Txt('bm2HudName', bookName || '阅读');
+  bm2Txt('bm2HudIdx', i > 0 ? ('· 第' + i + '章') : '');
+  bm2Txt('bm2SheetCh', i > 0 ? (i + ' / ' + n + ' 章') : '–');
+  var rt = document.getElementById('bm2RailToc');
+  if (rt) rt.classList.toggle('on', tocOpen);
+  bm2Txt('bm2FS', FS + 'px');
+  bm2Txt('bm2SheetFS', FS + 'px');
+  bm2Txt('bm2LHR', BM2_LHR.toFixed(2));
+}
+
+/* 顶栏加一个副标题节点（纯追加，不动原 .hd 子节点） */
+function bm2AddHdSub() {
+  if (document.getElementById('bm2HdSub')) return;
+  var hd = document.querySelector('.hd');
+  if (!hd) return;
+  var s = document.createElement('span');
+  s.className = 'bm2-hd-sub'; s.id = 'bm2HdSub'; s.textContent = '–';
+  hd.appendChild(s);
+}
+
+/* 朗读按钮：直接调原版 toggleSpeak()，并同步抽屉状态 */
+function bm2Speak() {
+  toggleSpeak();
+  bm2SyncSpeak();
+}
+function bm2SyncSpeak() {
+  bm2Txt('bm2SheetSpeak', speaking ? '朗读中' : '未开启');
+  var r = document.getElementById('bm2SheetSpeakRow');
+  if (r) r.classList.toggle('on', speaking);
+  bm2Txt('bm2SheetCache', cacheRunning ? '缓存中' : '未缓存');
+  // 右侧竖排的朗读按钮：播放后变「停止」+ 换图标 + 高亮
+  var rb = document.getElementById('bm2RailSpeak');
+  if (rb) {
+    rb.classList.toggle('on', speaking);
+    var lbl = rb.querySelector('.bm2-rail-lbl');
+    if (lbl) lbl.textContent = speaking ? '停止' : '朗读';
+    var ico = rb.querySelector('.ico');
+    if (ico) {
+      var name = speaking ? 'stop' : 'play';
+      if (ico.getAttribute('data-painted') !== name) {
+        ico.setAttribute('data-ico', name);
+        if (typeof iconSvg === 'function') ico.innerHTML = iconSvg(name);
+        ico.setAttribute('data-painted', name);
+      }
+    }
+  }
+  // 抽屉里朗读行的图标也一起换
+  var si = document.querySelector('#bm2SheetSpeakRow .ico');
+  if (si) {
+    var sn = speaking ? 'stop' : 'play';
+    if (si.getAttribute('data-painted') !== sn) {
+      si.setAttribute('data-ico', sn);
+      if (typeof iconSvg === 'function') si.innerHTML = iconSvg(sn);
+      si.setAttribute('data-painted', sn);
+    }
+  }
+}
+
+/* 行距：调原版 fontApply() 之后补写倍率（fontApply 内部用 FS*1.95，
+   这里不覆盖它，只在调用后把 lineHeight 改成 FS*BM2_LHR 并同步 --lh） */
+function bm2Lhr(d) {
+  BM2_LHR = Math.round(Math.min(2.4, Math.max(1.5, BM2_LHR + d * 0.15)) * 100) / 100;
+  localStorage.setItem('weblhr', BM2_LHR);
+  bm2ApplyLh();
+}
+function bm2ApplyLh() {
+  var box = document.getElementById('content');
+  if (!box) return;
+  var fs = (IS_MOBILE && FS < 18) ? 18 : FS;
+  var lh = Math.round(fs * BM2_LHR);
+  box.style.fontSize = fs + 'px';
+  box.style.lineHeight = lh + 'px';
+  document.documentElement.style.setProperty('--lh', lh + 'px');
+  bm2Txt('bm2LHR', BM2_LHR.toFixed(2));
+  bm2Txt('bm2FS', FS + 'px');
+  bm2Txt('bm2SheetFS', FS + 'px');
+  snapToLine(); updateLineMask(); upPgBar();
+}
+
+/* 翻页模式：平滑滚动=章间无缝自动续章；按章滚动=单章连续滚、点按钮换章。
+   两种都是原生连续滚动，没有整屏瞬跳。 */
+function bm2SetFlip(mode) {
+  var prev = bm2FlipMode();
+  document.body.setAttribute('data-flip', mode);
+  localStorage.setItem('webflip', mode);
+  var a = document.getElementById('bm2FlipScroll'), b = document.getElementById('bm2FlipPage');
+  if (a) a.classList.toggle('on', mode === 'scroll');
+  if (b) b.classList.toggle('on', mode === 'page');
+  if (mode === prev) return;
+  if (mode === 'scroll') bm2FlowStart();
+  else bm2FlowStop();
+}
+
+/* ============================================================
+   无缝滚动流：章节首尾相接，滚到章末自动续下一章
+   - 只往白卡里追加 .bm2-chunk，不改 #content / pieces / spanRefs
+   - 用原版 api() 拉正文，esc() 转义，段落按换行切
+   - IntersectionObserver 观测末尾哨兵，进入视口即续章
+   ============================================================ */
+var bm2Flow = { on:false, first:-1, last:-1, loading:false, io:null, sentinel:null, guard:0, building:false };
+
+function bm2ChunkHtml(text, title) {
+  var paras = String(text || '').split(/\n+/)
+      .map(function (x) { return x.replace(/\s+$/, '').replace(/^[\s\u3000]+/, ''); })
+      .filter(function (x) { return x.length > 0; });
+  var body = paras.map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('');
+  return '<div class="bm2-chunk">' +
+         (title ? '<div class="ch-title">' + esc(title) + '</div>' : '') + body + '</div>';
+}
+
+function bm2FetchChapter(index, cb) {
+  if (!chapters[index] || chapters[index].isVolume) { cb(null); return; }
+  api('/getBookContent?url=' + encodeURIComponent(URL_) + '&index=' + index)
+    .then(function (res) {
+      if (res && res.errorMsg) { cb(null); return; }
+      var text = unwrap(res) || '';
+      cb(text ? { text: text, title: chapters[index].title } : null);
+    }).catch(function () { cb(null); });
+}
+
+function bm2FlowAppend(index, before) {
+  bm2FetchChapter(index, function (d) {
+    if (!d || !bm2Flow.on) return;
+    var card = document.querySelector('.bm2-card');
+    if (!card) return;
+    // 已存在同章块则不重复插（两个异步回调竞争时按 index 归位）
+    if (card.querySelector('.bm2-chunk[data-idx="' + index + '"]')) return;
+    var wrap = document.createElement('div');
+    wrap.innerHTML = bm2ChunkHtml(d.text, d.title);
+    var node = wrap.firstChild;
+    node.setAttribute('data-idx', index);
+    var sen = document.getElementById('bm2FlowSentinel');
+    if (before) {
+      var anchor = card.querySelector('.bm2-chunk');
+      var h = 0;
+      if (anchor) { card.insertBefore(node, anchor); h = node.offsetHeight; }
+      else card.insertBefore(node, sen || null);
+      if (h) window.scrollBy(0, h);   // 往前接时补偿高度，视觉不跳
+      bm2Flow.first = index;
+    } else {
+      // 按 data-idx 升序插到正确位置，避免并发回调把章序弄反
+      var placed = false, all = card.querySelectorAll('.bm2-chunk');
+      for (var i = 0; i < all.length; i++) {
+        if (parseInt(all[i].getAttribute('data-idx'), 10) > index) {
+          card.insertBefore(node, all[i]); placed = true; break;
+        }
+      }
+      if (!placed) card.insertBefore(node, sen || null);
+      if (index > bm2Flow.last) bm2Flow.last = index;
+    }
+  });
+}
+
+function bm2FlowStart() {
+  if (bm2Flow.on) return;
+  bm2Flow.building = true;
+  bm2Flow.on = true;
+  bm2Flow.first = cur;
+  bm2Flow.last = cur;
+  bm2FlowCur = cur;
+  bm2Flow.loading = false;
+  var card = document.querySelector('.bm2-card');
+  if (!card) return;
+  // 隐藏原 #content 的章节正文（保留节点，切回按章滚动时恢复），改由 chunk 铺开
+  var content = document.getElementById('content');
+  if (content) content.style.display = 'none';
+  // 当前章 + 预取下一章，铺成连续流
+  bm2FlowAppend(cur, false);
+  bm2FlowAppend(cur + 1, false);
+
+  // 末尾哨兵：滚到底自动续章
+  var sen = document.createElement('div');
+  sen.className = 'bm2-more'; sen.textContent = '继续加载下一章…';
+  sen.id = 'bm2FlowSentinel';
+  card.appendChild(sen);
+  bm2Flow.sentinel = sen;
+
+  if (window.IntersectionObserver) {
+    bm2Flow.io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (!en.isIntersecting || !bm2Flow.on || bm2Flow.loading) return;
+        if (bm2Flow.last >= chapters.length - 1) {
+          sen.textContent = '已到全书末章';
+          return;
+        }
+        bm2Flow.loading = true;
+        bm2FlowAppend(bm2Flow.last + 1, false);
+        setTimeout(function () { bm2Flow.loading = false; }, 400);
+      });
+    }, { rootMargin: '400px' });
+    bm2Flow.io.observe(sen);
+  }
+  // 哨兵永远在最后：续章后重新挂到末尾
+  var mo = new MutationObserver(function () {
+    if (bm2Flow.on && bm2Flow.sentinel && bm2Flow.sentinel.parentNode &&
+        bm2Flow.sentinel.parentNode.lastChild !== bm2Flow.sentinel) {
+      bm2Flow.sentinel.parentNode.appendChild(bm2Flow.sentinel);
+    }
+  });
+  mo.observe(card, { childList: true });
+  bm2Flow.mo = mo;
+  setTimeout(function () { bm2Flow.building = false; }, 800);
+}
+
+function bm2FlowStop() {
+  bm2Flow.on = false;
+  if (bm2Flow.io) { bm2Flow.io.disconnect(); bm2Flow.io = null; }
+  if (bm2Flow.mo) { bm2Flow.mo.disconnect(); bm2Flow.mo = null; }
+  var card = document.querySelector('.bm2-card');
+  if (card) {
+    Array.prototype.forEach.call(card.querySelectorAll('.bm2-chunk'), function (n) { n.remove(); });
+    var sen = document.getElementById('bm2FlowSentinel');
+    if (sen) sen.remove();
+  }
+  var content = document.getElementById('content');
+  if (content) content.style.display = '';
+  bm2Flow.first = bm2Flow.last = -1;
+  window.scrollTo(0, 0);
+  upPgBar();
+}
+function bm2FlipMode() { return document.body.getAttribute('data-flip') || 'page'; }
+
+/* 两种翻页都是「滚动」：滚轮一律放行浏览器原生连续滚动，
+   不再有整屏瞬跳（仿真已去掉）。键盘翻页也改成平滑滚动，见下方 bm2BindKeys。 */
+
+/* 捕获阶段先于原版 keydown：方向键/空格/PageUp/Down 都走平滑滚动，
+   不再整屏瞬跳。按章滚动模式滚到章末也不自动换章，要点底部按钮。 */
+(function bm2BindKeys() {
+  document.addEventListener('keydown', function (e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.key === 'Escape') return;   // Esc 仍交给原版收抽屉
+    var dir = 0;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') dir = 1;
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') dir = -1;
+    if (!dir) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.scrollBy({ top: dir * Math.round(window.innerHeight * 0.85), behavior: 'smooth' });
+  }, true);
+})();
+
+/* 按章滚动模式：滚到章末后继续上滑/滚轮 → 自动进下一章。
+   原来只有点右侧 1/3 或点「下一章」才翻，手机上一路滑到底会像卡住。
+   平滑滚动模式（data-flip="scroll"）自带哨兵续章，这里直接跳过，避免双触发。 */
+(function bindEndAutoNext() {
+  var cooling = false;
+  function atBottom() { return window.scrollY >= scrollLimit() - 2; }
+  function tryNext() {
+    if (cooling) return false;
+    if (bm2FlipMode() === 'scroll') return false;
+    if (!atBottom()) return false;
+    cooling = true;
+    setTimeout(function () { cooling = false; }, 800);   // 一次到底只翻一章
+    if (typeof speaking !== 'undefined' && speaking) stopSpeak();
+    showHint('下一章');
+    go(1);
+    return true;
+  }
+  // 滚轮：已经在底部还继续往下滚
+  window.addEventListener('wheel', function (e) {
+    if (e.deltaY > 0 && atBottom() && tryNext()) e.preventDefault();
+  }, { passive: false });
+  // 触摸：手指上滑但内容已经滚不动（位移≈0）→ 视为「还想往下读」
+  var startY = 0, startScroll = 0;
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) return;
+    startY = e.touches[0].clientY;
+    startScroll = window.scrollY;
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (e.changedTouches.length !== 1) return;
+    // 浮层（目录 / 设置面板 / 弹层）里的上滑不算「翻章」：它们自己滚动，不动 window.scrollY，
+    // 不加这个守卫的话，在目录里上滑到底部就被误翻到下一章。
+    if (typeof tocOpen !== 'undefined' && tocOpen) return;
+    if (typeof menuOpen !== 'undefined' && menuOpen) return;
+    var tgt = e.target;
+    if (tgt && tgt.closest && tgt.closest('.toc,.bm2-sheet,.sheet,.modal,.mask,button,input,textarea,select')) return;
+    var dy = startY - e.changedTouches[0].clientY;   // >0 = 手指上滑（想往下看）
+    if (dy > 40 && Math.abs(window.scrollY - startScroll) < 2) tryNext();
+  }, { passive: true });
+})();
+
+/* 平滑滚动模式的兜底：老 WebView 没有 IntersectionObserver 时，
+   末尾哨兵永远不会触发，滚到底也不续章。这里用滚动位置兜底（loading 标记防重复）。 */
+window.addEventListener('scroll', function () {
+  if (typeof bm2Flow === 'undefined' || !bm2Flow.on || bm2Flow.loading) return;
+  if (bm2FlipMode() !== 'scroll') return;
+  if (bm2Flow.last >= chapters.length - 1) return;
+  if (window.scrollY + window.innerHeight < document.documentElement.scrollHeight - 200) return;
+  bm2Flow.loading = true;
+  bm2FlowAppend(bm2Flow.last + 1, false);
+  setTimeout(function () { bm2Flow.loading = false; }, 400);
+}, { passive: true });
+
+/* 手机 M2：HUD(fixed) + 底部进度条不参与文档流，必须扣进可用高。
+   昨天方案的网格：640 - HUD(35) - 进度条(2) = 603 → 17 行 × 35 = 595，余 8px 由遮罩吃掉。
+   只覆盖 usableH 这一个函数；桌面和其它逻辑仍走原版实现。 */
+var bm2OrigUsableH = usableH;
+usableH = function () {
+  if (!document.body.classList.contains('bm2') || !IS_MOBILE) return bm2OrigUsableH();
+  var hud = document.getElementById('bm2Hud');
+  var hudH = (hud && getComputedStyle(hud).display !== 'none') ? hud.offsetHeight : 0;
+  var bar = document.querySelector('.pgbar');
+  var barH = (bar && getComputedStyle(bar).display !== 'none') ? bar.offsetHeight : 0;
+  return Math.max(1, window.innerHeight - hudH - barH - bottomOverlayH());
+};
+
+/* 抽屉/面板里的字号数字随 fontDelta 实时更新（原版 syncFontPanel 只管弹层里的 fontVal） */
+var bm2OrigFontDelta = fontDelta;
+fontDelta = function (d) {
+  bm2OrigFontDelta(d);
+  bm2Txt('bm2SheetFS', FS + 'px');
+  bm2Txt('bm2FS', FS + 'px');
+};
+
+/* 朗读从「当前停留页面」开始，而不是每次从头。
+   原版 renderContent() 把 curPiece 重置为 -1，startSpeak() 里
+   `if (curPiece < 0) curPiece = 0` 就永远从第一句播。
+   这里在调用原版 startSpeak 之前，把 curPiece 设成视口顶部之后
+   第一个仍可见的句子，原版就会从那里接着播。不改动任何原函数体。 */
+function bm2FirstVisiblePiece() {
+  if (!spanRefs || !spanRefs.length) return -1;
+  // 顶栏下沿：手机用 M2 的 HUD，桌面用原版 .hd
+  var head = document.querySelector('body.bm2.mobile .bm2-hud') ||
+             document.querySelector('body.bm2:not(.mobile) .hd');
+  var headBottom = 0;
+  if (head && getComputedStyle(head).display !== 'none') {
+    headBottom = head.getBoundingClientRect().bottom;
+  }
+  for (var i = 0; i < spanRefs.length; i++) {
+    var el = spanRefs[i];
+    if (!el) continue;
+    var r = el.getBoundingClientRect();
+    // 元素不可见（平滑滚动模式下 #content 被隐藏）→ 放弃，交回原版从头播
+    if (r.width === 0 && r.height === 0) return -1;
+    // 第一个「底部还在可见区里」的句子，就是当前页看到的第一句
+    if (r.bottom > headBottom + 4) return i;
+  }
+  return -1;
+}
+var bm2OrigStartSpeak = startSpeak;
+startSpeak = function () {
+  // 平滑滚动：正文在 .bm2-chunk 里，#content 被隐藏，spanRefs 测不到可见位置。
+  // 先找出屏幕上正在看的那一章，切回按章滚动并打开该章，再走「从当前页朗读」。
+  if (bm2FlipMode && bm2FlipMode() === 'scroll' && bm2Flow && bm2Flow.on) {
+    var chunks = document.querySelectorAll('.bm2-chunk');
+    var visIdx = -1, visTop = 1e9, visChunk = null;
+    for (var ci = 0; ci < chunks.length; ci++) {
+      var r = chunks[ci].getBoundingClientRect();
+      if (r.bottom > 60 && r.top < window.innerHeight) {
+        // 取最靠近视口顶部的那一块（滚到中段时就是正在看的下一章）
+        var dist = r.top < 0 ? -r.top * 0.3 : r.top;
+        if (dist < visTop) { visTop = dist; visIdx = parseInt(chunks[ci].getAttribute('data-idx'), 10); visChunk = chunks[ci]; }
+      }
+    }
+    // 估算当前看到的段落在该章里的序号，切回按章滚动后据此定位朗读起点
+    var paraOffset = 0;
+    if (visChunk) {
+      var ps = visChunk.querySelectorAll('p');
+      for (var pi = 0; pi < ps.length; pi++) {
+        if (ps[pi].getBoundingClientRect().bottom > 60) { paraOffset = pi; break; }
+      }
+    }
+    var startFn = function () {
+      var idx = bm2FirstVisiblePiece();
+      if (idx <= 0 && paraOffset > 0 && pieces.length) {
+        // 平滑滚动切回来后句子网格重建，用段落比例近似定位
+        idx = Math.min(pieces.length - 1, Math.round(paraOffset / Math.max(1, (visChunk ? visChunk.querySelectorAll('p').length : 1)) * pieces.length));
+      }
+      if (idx > 0) curPiece = idx;
+      bm2OrigStartSpeak();
+    };
+    bm2SetFlip('page');
+    if (visIdx >= 0 && visIdx !== cur) {
+      openChapter(visIdx, 0, false, startFn);
+    } else {
+      setTimeout(startFn, 120);
+    }
+    return;
+  }
+  var idx = bm2FirstVisiblePiece();
+  if (idx > 0) {
+    curPiece = idx;
+    if (typeof showHint === 'function') showHint('从当前页开始朗读');
+  }
+  bm2OrigStartSpeak();
+};
+
+/* 设置面板显隐 */
+function bm2TogglePanel() {
+  if (IS_MOBILE) { bm2OpenSheet(); return; }
+  document.body.classList.toggle('bm2-panel-open');
+}
+/* 底部抽屉 */
+function bm2OpenSheet() {
+  document.body.classList.add('bm2-sheet-open');
+  bm2SyncSpeak();
+  bm2SyncMeta();
+}
+function bm2CloseSheet() { document.body.classList.remove('bm2-sheet-open'); }
+
+/* 手机点中央：原版 onScreenTap 调 toggleMenu()（展开顶栏）。
+   M2 要求点中央开抽屉，这里拦截 content 的 click（捕获阶段），
+   只处理中间 1/3，左右仍交给原版翻页。 */
+(function bm2BindCenterTap() {
+  var content = document.getElementById('content');
+  if (!content) return;
+  content.addEventListener('click', function (e) {
+    if (!IS_MOBILE) return;
+    if (e.target.closest('a,button,.toc')) return;
+    if (tocOpen) return;
+    var x = e.clientX, w = window.innerWidth;
+    if (x >= w / 3 && x <= w * 2 / 3) {
+      e.stopPropagation();
+      e.preventDefault();
+      if (document.body.classList.contains('bm2-sheet-open')) bm2CloseSheet();
+      else bm2OpenSheet();
+    }
+  }, true);   // 捕获阶段，先于原版 bindMobileGestures
+})();
+
+/* 进度条更新时顺带刷 HUD 百分比（不覆盖 upPgBar，用 scroll 监听追加） */
+window.addEventListener('scroll', function () {
+  var n = chapters.length, i = cur + 1;
+  var h = document.documentElement.scrollHeight - window.innerHeight;
+  var pct = h > 0 ? Math.min(100, (window.scrollY / h) * 100) : 100;
+  bm2Txt('bm2HudPct', Math.round(pct) + '% · ' + (i > 0 ? i : '–') + '/' + n);
+}, { passive: true });
+
+/* 启动：挂 bm2、搬节点、补副标题、恢复翻页模式。
+   完全不碰原版启动段的 6 行。 */
+function bm2Boot() {
+  document.body.classList.add('bm2');
+  bm2Relayout();
+  bm2AddHdSub();
+  // 新增 DOM 追加在脚本标签之后，原版 paintIcons() 启动时画不到它们，这里补一次
+  if (typeof paintIcons === 'function') paintIcons();
+  var m = 'page';
+  try { m = localStorage.getItem('webflip') || 'page'; } catch (e) {}
+  bm2SetFlip(m);
+  bm2ApplyLh();
+  bm2SyncMeta();
+  bm2SyncSpeak();
+  // 每次 renderContent 之后同步元信息：用 MutationObserver 监听 #content
+  var c = document.getElementById('content');
+  if (c && window.MutationObserver) {
+    new MutationObserver(function () { bm2SyncMeta(); }).observe(c, { childList: true });
+  }
+  // 定时面板/字号面板变化后刷新（兜底轮询，轻量）
+  setInterval(function () { bm2SyncSpeak(); }, 1500);
+
+  /* 滚动流统一驱动：所有启动/重建都在这里，避免与正文加载竞态 */
+  setInterval(function () {
+    var want = (bm2FlipMode() === 'scroll');
+    if (!want) { if (bm2Flow.on) bm2FlowStop(); return; }
+    if (bm2Flow.building) return;
+    var have = document.querySelectorAll('.bm2-chunk').length;
+    if (!bm2Flow.on || have === 0 || bm2FlowCur !== cur) {
+      if (have === 0 || bm2FlowCur !== cur) {
+        bm2FlowCur = cur;
+        bm2Flow.building = true;
+        if (bm2Flow.on) bm2FlowStop();
+        bm2Flow.on = false;
+        bm2FlowStart();
+        setTimeout(function () { bm2Flow.building = false; }, 900);
+      } else if (!bm2Flow.on) {
+        bm2FlowStart();
+      }
+    }
+  }, 1000);
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bm2Boot);
+} else {
+  bm2Boot();
+}
+
+
+/* ============================================================
+   屏幕常亮（Wake Lock API）：朗读期间防止「打开网页的手机」休眠。
+   - 支持 navigator.wakeLock 的浏览器：申请 screen lock，stopSpeak 时释放
+   - 不支持的浏览器（如旧版 WebView）：静默跳过，不影响朗读
+   - 页面切到后台浏览器会自动释放；回前台且仍在朗读时重新申请
+   纯追加，不覆盖原版 startSpeak/stopSpeak，用包装方式在其前后挂钩。
+   ============================================================ */
+var bm2WakeLock = null;
+
+function bm2AcquireWakeLock() {
+  try {
+    if (!('wakeLock' in navigator) || !navigator.wakeLock.request) return;
+    if (bm2WakeLock) return;
+    navigator.wakeLock.request('screen').then(function (lock) {
+      bm2WakeLock = lock;
+      // 浏览器可能在任意时刻主动释放（切后台/电量低），清空引用
+      if (lock.addEventListener) {
+        lock.addEventListener('release', function () { bm2WakeLock = null; });
+      }
+    }).catch(function () { /* 用户拒绝或浏览器不支持：忽略 */ });
+  } catch (e) {}
+}
+
+function bm2ReleaseWakeLock() {
+  try {
+    if (bm2WakeLock) {
+      var l = bm2WakeLock; bm2WakeLock = null;
+      if (l.release) l.release();
+    }
+  } catch (e) {}
+}
+
+/* 包装原版 startSpeak：真正开始朗读后申请常亮。
+   原版 startSpeak 里有 loadTtsConfig 异步回调，speaking 在回调里才置 true，
+   这里用轮询等 speaking 变 true 再申请（最多等 3 秒）。 */
+var bm2OrigStartSpeakWL = startSpeak;
+startSpeak = function () {
+  bm2OrigStartSpeakWL();
+  var tries = 0;
+  var t = setInterval(function () {
+    if (speaking) { bm2AcquireWakeLock(); clearInterval(t); }
+    else if (++tries > 30) clearInterval(t);
+  }, 100);
+};
+
+/* 包装原版 stopSpeak：停止朗读即释放常亮 */
+var bm2OrigStopSpeakWL = stopSpeak;
+stopSpeak = function () {
+  bm2ReleaseWakeLock();
+  bm2OrigStopSpeakWL();
+};
+
+/* 页面可见性：切后台释放、回前台若仍在朗读则重申请 */
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) bm2ReleaseWakeLock();
+  else if (speaking) bm2AcquireWakeLock();
+});
+
+</script>
+
+<!-- B+M2 v2 附加层：原版 DOM 一行未动，下面是纯新增节点 -->
+<div class="bm2-hud" id="bm2Hud">
+  <b id="bm2HudName">…</b><span id="bm2HudIdx">–</span><span class="sp"></span><span id="bm2HudPct">0%</span>
+</div>
+
+<div class="bm2-stage" id="bm2Stage">
+  <div class="bm2-main">
+    <div class="bm2-card">
+      <div class="bm2-booknav"><span id="bm2NavBook">–</span><span class="sp"></span><span id="bm2NavCh">–</span></div>
+      <!-- 原 #content 由脚本搬进这张卡，id 与所有引用保持不变 -->
+    </div>
+    <div class="bm2-bottom">
+      <button class="pill" onclick="go(-1)">‹ 上一章</button>
+      <button class="pill" onclick="go(1)">下一章 ›</button>
+    </div>
+  </div>
+
+  <div class="bm2-rail">
+    <button id="bm2RailToc" onclick="toggleToc()"><span class="ico" data-ico="list"></span>目录</button>
+    <button id="bm2RailSpeak" onclick="bm2Speak()"><span class="ico" data-ico="play"></span><span class="bm2-rail-lbl">朗读</span></button>
+    <button onclick="toggleCache()"><span class="ico" data-ico="down"></span>缓存</button>
+    <button onclick="openTimer()"><span class="ico" data-ico="clock"></span>定时</button>
+    <button onclick="bm2TogglePanel()"><span class="ico" data-ico="palette"></span>设置</button>
+  </div>
+
+  <aside class="bm2-panel" id="bm2Panel">
+    <h3>阅读设置</h3>
+    <div class="row"><span>字号</span><span class="step">
+      <button onclick="fontDelta(-1)">−</button><i id="bm2FS">17px</i><button onclick="fontDelta(1)">+</button></span></div>
+    <div class="row"><span>行距</span><span class="step">
+      <button onclick="bm2Lhr(-1)">−</button><i id="bm2LHR">1.95</i><button onclick="bm2Lhr(1)">+</button></span></div>
+    <div class="row"><span>配色</span><span class="sw">
+      <i style="background:#f4f1ea" onclick="applyTheme('paper')"></i>
+      <i style="background:#ece2c8" onclick="applyTheme('sepia')"></i>
+      <i style="background:#cbdec9" onclick="applyTheme('green')"></i>
+      <i style="background:#f4e5e5" onclick="applyTheme('blue')"></i>
+      <i style="background:#e5e5e5" onclick="applyTheme('gray')"></i>
+      <i style="background:#272727" onclick="applyTheme('dark')"></i>
+      <i style="background:#fff;border-color:#000" onclick="applyTheme('eink')"></i>
+    </span></div>
+    <div class="row"><span>翻页</span><span class="step">
+      <button id="bm2FlipScroll" onclick="bm2SetFlip('scroll')" style="width:auto;padding:0 10px;font-size:12px">平滑滚动</button>
+      <button id="bm2FlipPage" onclick="bm2SetFlip('page')" style="width:auto;padding:0 10px;font-size:12px">按章滚动</button></span></div>
+    <div class="row"><span>更多配色</span><span class="step">
+      <button onclick="openTheme()" style="width:auto;padding:0 10px;font-size:12px">全部 8 套</button></span></div>
+    <div class="row"><span>手机模式</span><span class="step">
+      <button onclick="toggleMobileMode()" style="width:auto;padding:0 10px;font-size:12px">切换</button></span></div>
+  </aside>
+</div>
+
+<div class="bm2-sheet" id="bm2Sheet">
+  <div class="st"><b>菜单</b>目录 / 朗读 / 缓存 / 字号 / 配色 / 定时</div>
+  <div class="row" onclick="bm2CloseSheet();toggleToc()"><span class="ico" data-ico="list"></span>目录<span class="sp"></span><span class="v" id="bm2SheetCh">–</span></div>
+  <div class="row" id="bm2SheetSpeakRow" onclick="bm2CloseSheet();bm2Speak()"><span class="ico" data-ico="play"></span>朗读<span class="sp"></span><span class="v" id="bm2SheetSpeak">未开启</span></div>
+  <div class="row" onclick="toggleCache()"><span class="ico" data-ico="down"></span>缓存<span class="sp"></span><span class="v" id="bm2SheetCache">未缓存</span></div>
+  <div class="row"><span class="ico" data-ico="fontInc"></span>字号<span class="sp"></span><span class="v" id="bm2SheetFS">17px</span><span class="b" onclick="fontDelta(-1)">−</span><span class="b" onclick="fontDelta(1)">+</span></div>
+  <div class="row"><span class="ico" data-ico="palette"></span>配色<span class="sp"></span><span class="sw">
+      <i style="background:#f4f1ea" onclick="applyTheme('paper')"></i>
+      <i style="background:#ece2c8" onclick="applyTheme('sepia')"></i>
+      <i style="background:#cbdec9" onclick="applyTheme('green')"></i>
+      <i style="background:#272727" onclick="applyTheme('dark')"></i>
+      <i style="background:#fff;border-color:#000" onclick="applyTheme('eink')"></i>
+    </span></div>
+  <div class="row" onclick="bm2CloseSheet();openTimer()"><span class="ico" data-ico="clock"></span>定时<span class="sp"></span><span class="v" id="bm2SheetTimer">未设定</span></div>
+</div>
+
+</body>
+</html>

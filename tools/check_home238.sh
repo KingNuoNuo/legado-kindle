@@ -1,0 +1,1 @@
+echo "HOME=$HOME whoami=$(whoami)"; ls -la /home/jinyu 2>/dev/null | head -30; echo ---; ls /home 2>/dev/null

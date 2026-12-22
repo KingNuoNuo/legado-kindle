@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mockup.css"></head>
+<body>
+<div class="wb">
+  <header class="wb-head">
+    <div class="btn wb-back">‹ 返回</div>
+    <div class="wb-title">排版设置</div>
+    <div class="wb-live"><i></i>实时样张预览</div>
+  </header>
+  <main class="wb-main">
+    <section class="preview-wrap">
+      <div class="preview-label"><span>样张预览</span><span>当前参数</span></div>
+      <div class="paper">
+        <div class="paper-ch">第一章 天生风流种</div>
+        <div class="paper-rule"></div>
+        <div class="paper-body"><p>夜色如墨，山风带着松涛声掠过屋檐。少年握紧手中的旧书，书页泛黄，却记载着失传已久的剑法。他翻开第一页，只见一行小字：心静则明，剑随意动。</p>
+<p>他深吸一口气，按照书中所述调整呼吸，一股暖流自丹田升起，沿经脉缓缓流转。远处传来更鼓声，已是三更时分。窗外月光落在案前，映出纸页上一道道沉静而清晰的墨痕。</p>
+<p>“从今日起，我便不再是那个任人欺辱的少年了。”他低声说道，目光坚定如铁。</p>
+<p>次日清晨，薄雾尚未散尽，院中老槐树下已经站着一位白发老人。剑鞘古朴，纹路间隐约可见“华山”二字。</p></div>
+        <div class="paper-foot"><span>第 3 / 9 页</span><span>本章 33%</span></div>
+      </div>
+    </section>
+    <aside class="ctrl">
+      <div class="group">
+        <div class="ghead">字</div>
+        <div class="row"><span class="lbl">字号</span><span class="val">44 px</span><button class="mini">−</button><button class="mini">+</button></div>
+        <div class="row"><span class="lbl">字重</span><span class="val">+10%</span><button class="mini">−</button><button class="mini">+</button></div>
+        <div class="row"><span class="lbl">字间距</span><span class="val">0.05</span><button class="mini">−</button><button class="mini">+</button></div>
+        <div class="row"><span class="lbl">字体</span><span class="val">黑体</span><button class="mini arrow">›</button></div>
+      </div>
+      <div class="group">
+        <div class="ghead">行段</div>
+        <div class="row"><span class="lbl">行距</span><span class="val">1.64</span><button class="mini">−</button><button class="mini">+</button></div>
+        <div class="row"><span class="lbl">段距</span><span class="val">0.4 em</span><button class="mini">−</button><button class="mini">+</button></div>
+        <div class="row"><span class="lbl">首行缩进</span><span class="val">2 字</span><button class="mini arrow">›</button></div>
+        <div class="row"><span class="lbl">对齐</span><span class="val">两端对齐</span><button class="mini arrow">›</button></div>
+      </div>
+      <div class="group">
+        <div class="ghead">版心</div>
+        <div class="row"><span class="lbl">左右边距</span><span class="val">72 px</span><button class="mini">−</button><button class="mini">+</button></div>
+        <div class="row"><span class="lbl">上下边距</span><span class="val">48 px</span><button class="mini">−</button><button class="mini">+</button></div>
+      </div>
+      <div class="group">
+        <div class="ghead">细节</div>
+        <div class="row"><span class="lbl">标点挤压</span><span class="val">相邻+行尾</span><button class="mini arrow">›</button></div>
+        <div class="row"><span class="lbl">段首悬挂</span><span class="val"></span><div class="toggle on">开</div></div>
+        <div class="row"><span class="lbl">抗锯齿</span><span class="val"></span><div class="toggle on">开</div></div>
+        <div class="row"><span class="lbl">简繁转换</span><span class="val">原字</span><button class="mini arrow">›</button></div>
+      </div>
+    </aside>
+  </main>
+  <footer class="wb-foot">
+    <span class="hint">改动即时预览 · 返回阅读后当前页自动重排</span>
+    <div class="wb-actions">
+      <div class="btn" style="width:190px;height:70px;">恢复默认</div>
+      <div class="btn primary" style="width:220px;height:72px;font-size:30px;">完成</div>
+    </div>
+  </footer>
+</div>
+<script>
+window.addEventListener('load', () => {
+  const root = document.querySelector('.panel-a') || document.querySelector('.wb') || document.querySelector('.panel-c');
+  const els = [...root.querySelectorAll('*')].map(e => { const b = e.getBoundingClientRect(); return { cls: e.className || e.tagName, l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) }; });
+  const bad = els.filter(x => x.r > 1265 || x.b > 1690 || x.l < -1 || x.t < 0).slice(0, 6);
+  const scroll = document.documentElement.scrollHeight;
+  const maxB = Math.max(...els.map(x => x.b));
+  const pre = document.createElement('pre'); pre.id = 'AUDIT'; pre.textContent = JSON.stringify({ scroll, maxB, root: [Math.round(root.getBoundingClientRect().top), Math.round(root.getBoundingClientRect().bottom)], bad });
+  document.body.appendChild(pre);
+});
+</script></body></html>

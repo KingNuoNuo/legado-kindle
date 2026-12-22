@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mockup.css"></head>
+<body>
+  <div class="reader">
+    <div class="r-head"><span>第一章 天生风流种</span><span>已加书签　87%</span></div>
+    <div class="r-body">
+      <p>夜色如墨，山风带着松涛声掠过屋檐。少年握紧手中的旧书，书页泛黄，却记载着失传已久的剑法。他翻开第一页，只见一行小字：心静则明，剑随意动。</p>
+      <p>他深吸一口气，按照书中所述调整呼吸，一股暖流自丹田升起，沿经脉缓缓流转。远处传来更鼓声，已是三更时分。窗外月光落在案前，映出纸页上一道道沉静而清晰的墨痕。</p>
+      <p>“从今日起，我便不再是那个任人欺辱的少年了。”他低声说道，目光坚定如铁。</p>
+      <p>次日清晨，薄雾尚未散尽，院中老槐树下已经站着一位白发老人。剑鞘古朴，纹路间隐约可见“华山”二字。</p>
+    </div>
+    <div class="r-bar"><i></i></div>
+  </div>
+  <div class="r-foot"><span>第 3 / 9 页</span><span>本章 33%</span></div>
+<section class="panel-c">
+  <div class="pc-head">
+    <span class="pc-title">排版</span><span class="pc-sub">常用调节</span>
+    <div class="btn primary" style="width:180px;height:62px;">完成</div>
+  </div>
+  <div class="pc-steppers">
+    <div class="pc-card">
+      <div class="pc-label">字号</div>
+      <div class="pc-ctl"><button class="step">−</button><div class="pc-val">44</div><button class="step">+</button></div>
+    </div>
+    <div class="pc-card">
+      <div class="pc-label">行距</div>
+      <div class="pc-ctl"><button class="step">−</button><div class="pc-val">1.64</div><button class="step">+</button></div>
+    </div>
+    <div class="pc-card">
+      <div class="pc-label">段距</div>
+      <div class="pc-ctl"><button class="step">−</button><div class="pc-val">0.4<small>em</small></div><button class="step">+</button></div>
+    </div>
+  </div>
+  <div class="pc-chips">
+    <div class="chip"><span class="k">字体</span><span class="v">黑体</span><span class="arrow">›</span></div>
+    <div class="chip"><span class="k">缩进</span><span class="v">2 字</span><span class="arrow">›</span></div>
+    <div class="chip"><span class="k">对齐</span><span class="v">两端</span><span class="arrow">›</span></div>
+    <div class="chip" style="border-color:#000;background:#fff;"><span class="k">更多</span><span class="v">全部排版项</span><span class="arrow">›</span></div>
+  </div>
+  <div class="pc-hint">修改自动保存 · 点击正文空白处收起</div>
+</section>
+<script>
+window.addEventListener('load', () => {
+  const root = document.querySelector('.panel-a') || document.querySelector('.wb') || document.querySelector('.panel-c');
+  const els = [...root.querySelectorAll('*')].map(e => { const b = e.getBoundingClientRect(); return { cls: e.className || e.tagName, l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) }; });
+  const bad = els.filter(x => x.r > 1265 || x.b > 1690 || x.l < -1 || x.t < 0).slice(0, 6);
+  const scroll = document.documentElement.scrollHeight;
+  const maxB = Math.max(...els.map(x => x.b));
+  const pre = document.createElement('pre'); pre.id = 'AUDIT'; pre.textContent = JSON.stringify({ scroll, maxB, root: [Math.round(root.getBoundingClientRect().top), Math.round(root.getBoundingClientRect().bottom)], bad });
+  document.body.appendChild(pre);
+});
+</script></body></html>

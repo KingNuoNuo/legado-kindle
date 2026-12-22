@@ -1,0 +1,3 @@
+cd /home/jinyu/eink-emulator
+KEY="-i build/ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+timeout 8 ssh $KEY -p 2222 root@127.0.0.1 'echo blank=$(cat /sys/class/graphics/fb0/blank); echo INPUT1_NAME=$(cat /sys/class/input/input1/name); echo irq=$(cat /proc/interrupts | grep -i fts | head -3); dmesg | tail -12; ls /sys/bus/i2c/devices/2-0038/driver 2>&1 | head -2' 2>&1 | tail -22

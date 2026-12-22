@@ -1,0 +1,66 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page">
+  <header class="hdr">
+    <div class="back"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="title">编辑书源</div>
+    <div class="hdr-right">
+      <div class="btn sm" style="width:150px">调试</div>
+      <div class="btn sm primary" style="width:160px">保存</div>
+    </div>
+  </header>
+  <div class="rule"></div>
+
+  <div style="position:absolute;left:56px;top:112px;width:1160px;display:flex;gap:16px">
+    <div class="btn primary" style="width:278px;height:78px">启用 · 开</div>
+    <div class="btn primary" style="width:278px;height:78px">发现 · 开</div>
+    <div class="btn" style="width:278px;height:78px">Cookie · 关</div>
+    <div class="btn" style="width:278px;height:78px">类型：文本 ▾</div>
+  </div>
+
+  <div style="position:absolute;left:56px;top:210px;width:1160px;display:flex;gap:8px">
+    <div class="btn primary" style="flex:1;height:72px;font-size:26px">源</div>
+    <div class="btn" style="flex:1;height:72px;font-size:26px">搜索</div>
+    <div class="btn" style="flex:1;height:72px;font-size:26px">发现</div>
+    <div class="btn" style="flex:1;height:72px;font-size:26px">详情</div>
+    <div class="btn" style="flex:1;height:72px;font-size:26px">目录</div>
+    <div class="btn" style="flex:1;height:72px;font-size:26px">正文</div>
+    <div class="btn" style="flex:1;height:72px;font-size:26px">评论</div>
+  </div>
+
+  <div id="fields"></div>
+
+  <div class="card soft" style="position:absolute;left:56px;top:1446px;width:1160px;height:110px;padding:16px 24px">
+    <div style="font-size:25px;color:#000">规则字段</div>
+    <div style="font-size:21px;color:#666;margin-top:8px">搜索 / 发现 / 详情 / 目录 / 正文 / 评论规则在对应标签页编辑；支持 JSON 源码编辑、自动补全与变量插入。</div>
+  </div>
+
+  <div class="bottombar">
+    <div class="info">自动补全：开 · 未保存改动</div>
+    <div class="spacer"></div>
+    <div class="btn" style="width:190px">清 Cookie</div>
+    <div class="btn" style="width:150px">登录</div>
+    <div class="btn" style="width:200px">校验书源</div>
+    <div class="btn primary" style="width:200px">保存</div>
+  </div>
+</div>
+<script>
+const fields = [
+  ['书源 URL（bookSourceUrl）', 'https://www.zxcs.me'],
+  ['书源名称（bookSourceName）', '知轩藏书'],
+  ['书源分组（bookSourceGroup）', '精品, 正版'],
+  ['书源注释（bookSourceComment）', '需登录后搜索；仅用于示例'],
+  ['登录 URL（loginUrl）', 'https://www.zxcs.me/login'],
+  ['请求头（header）', '{"User-Agent":"Mozilla/5.0 (Kindle)"}'],
+  ['并发率（concurrentRate）', '1/1000'],
+  ['JS 库（jsLib）', 'function login(){ return cookie; }'],
+];
+const box = document.getElementById('fields');
+fields.forEach((f,i)=>{
+  const y = 304 + i*142;
+  box.innerHTML += '<div class="card" style="position:absolute;left:56px;top:'+y+'px;width:1160px;height:128px;padding:16px 24px">'+
+    '<div style="font-size:21px;color:#666">'+f[0]+'</div>'+
+    '<div style="font-size:28px;color:#000;margin-top:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+f[1]+'</div>'+
+  '</div>';
+});
+</script>
+</body></html>

@@ -1,0 +1,18 @@
+wait 500
+tap 795 1610
+wait 4000
+tap 250 180
+wait 3000
+dump /tmp/o1-sources.pgm
+tap 400 480
+wait 8000
+dump /tmp/o2-kinds.pgm
+tap 400 200
+wait 10000
+dump /tmp/o3-books.pgm
+tap 400 200
+wait 15000
+dump /tmp/o4-reader.pgm
+tap 1100 900
+wait 8000
+dump /tmp/o5-reader2.pgm

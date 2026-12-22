@@ -1,0 +1,31 @@
+# build outputs / packaging
+target/
+dist/
+*.kpkg
+*.zip
+*.tgz
+
+# scratch / history / local-only
+.mcode-work/
+.minimax/
+screenshots/
+inspect238/
+eink-emulator/
+yuedu-pro-src/
+kindle-legado-0.7.1/
+yuedu-eink-rs/
+stock-jars/
+stock-lua/
+
+# design browser profiles
+design/**/.chrome-tmp/
+
+# vendored python deps
+tools/pydeps/
+
+# python / os junk
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.pgm

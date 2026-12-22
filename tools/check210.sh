@@ -1,0 +1,1 @@
+echo host=$(hostname); ls -la /home/jinyu | head -25; ls /home/jinyu/legado-kindle-rs 2>/dev/null; ls /home/jinyu/legado-core 2>/dev/null | head

@@ -1,0 +1,2945 @@
+use crate::draw::{Canvas, FontCtx};
+use crate::fb::{SCREEN_H, SCREEN_W};
+use crate::icon::{draw as draw_icon, Icon};
+use crate::image::{self, GrayImage};
+use crate::ime::Ime;
+use crate::input::UiEvent;
+use crate::keyboard::{self, KeyboardAction, PopupKeyboard};
+use crate::model::{Book, Bookmark, Chapter, DictRule, HlRange, HlSpan, HighlightRule, ReadConfig, ReadingProgress, ReplaceRule, TxtTocRule};
+use crate::storage::{now_ts, CacheRecord, Store};
+use crate::worker::WorkerClient;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
+
+mod interact;
+mod online;
+mod reader;
+mod render;
+mod settings;
+mod sources;
+mod network;
+
+/// 应用版本号（与 KPM manifest 保持一致）
+pub const APP_VERSION: &str = "0.3.138";
+
+static APP_ICON_PRELOAD: std::sync::OnceLock<std::sync::Mutex<Option<Option<GrayImage>>>> = std::sync::OnceLock::new();
+
+/// 启动时后台解码「我的」页 app 图标（PNG 解码约 200ms，避免首次进入设置页卡顿）。
+fn start_app_icon_preload() {
+    let _ = APP_ICON_PRELOAD.get_or_init(|| std::sync::Mutex::new(None));
+    static STARTED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    STARTED.get_or_init(|| {
+        std::thread::spawn(|| {
+            let decoded = GrayImage::decode_raw(include_bytes!("../kpm/legado-kindle/assets/icon.bin"));
+            if let Some(cell) = APP_ICON_PRELOAD.get() {
+                if let Ok(mut g) = cell.lock() { *g = Some(decoded); }
+            }
+        });
+    });
+}
+
+fn take_preloaded_app_icon() -> Option<Option<GrayImage>> {
+    let cell = APP_ICON_PRELOAD.get()?;
+    let mut g = cell.lock().ok()?;
+    g.take()
+}
+use std::fs;
+use std::time::Duration;
+use legado_ipc::{
+    absolute_url, local_book::ImportedBook, BookChapterLite, BookInfo, BookSource, ExploreKind, ExploreKindType,
+    ReplaceRuleStep, SearchBook as OnlineSearchBook, WorkerRequest,
+};
+
+const HEADER_H: i32 = 96;
+const NAV_Y: i32 = 1540;
+const NAV_H: i32 = 156;
+/// 底部操作栏统一高度与距导航栏间距（书库/发现/搜索等页面共用）
+const BOTTOM_ROW_H: i32 = 80;
+const BOTTOM_ROW_GAP: i32 = 24;
+const BOTTOM_ROW_Y: i32 = NAV_Y - BOTTOM_ROW_GAP - BOTTOM_ROW_H;
+/// 无底部导航栏的全屏子页面（书签/正文搜索/规则管理/发现详情/书籍详情等）底部操作栏：距屏幕底边 24px
+const SUB_BOTTOM_Y80: i32 = SCREEN_H as i32 - 24 - 80;
+const SUB_BOTTOM_Y90: i32 = SCREEN_H as i32 - 24 - 90;
+const SUB_BOTTOM_Y100: i32 = SCREEN_H as i32 - 24 - 100;
+const NAV_LABELS: [&str; 4] = ["书架", "发现", "搜索", "我的"];
+const NAV_ICONS: [Icon; 4] = [Icon::Shelf, Icon::Discover, Icon::Search, Icon::User];
+// 书架封面网格：4 列 × 2 行，左右与版心 56px 边距对齐，行高铺满到导航栏
+const SHELF_COLS: usize = 4;
+const SHELF_ROWS: usize = 2;
+const SHELF_PER_PAGE: usize = SHELF_COLS * SHELF_ROWS;
+const SHELF_MARGIN_X: i32 = 56;
+const SHELF_GAP_X: i32 = 24;
+const SHELF_COVER_W: i32 = (SCREEN_W as i32 - 2 * SHELF_MARGIN_X - SHELF_GAP_X * (SHELF_COLS as i32 - 1)) / SHELF_COLS as i32;
+/// 卡片式书架：卡片 272×516，两行间距 28；网格从分区标题下方开始，底部留出状态行
+const SHELF_CARD_H: i32 = 516;
+const SHELF_ROW_GAP: i32 = 28;
+const SHELF_GRID_TOP: i32 = 432;
+const SHELF_ROW_H: i32 = SHELF_CARD_H + SHELF_ROW_GAP;
+const SHELF_CHIP_Y: i32 = 30;
+const SHELF_CHIP_H: i32 = 64;
+const SHELF_HERO_Y: i32 = 118;
+const SHELF_HERO_H: i32 = 224;
+const SHELF_SECTION_Y: i32 = 360;
+/// 少书时首页快捷卡片（导入书籍 / Web 传书）
+const SHELF_QUICK_X1: i32 = 56;
+const SHELF_QUICK_X2: i32 = 648;
+const SHELF_QUICK_W: i32 = 568;
+const SHELF_QUICK_H: i32 = 168;
+/// 书架列表样式：8 行/页
+const SHELF_LIST_TOP: i32 = 124;
+const SHELF_LIST_STEP: i32 = 168;
+const SHELF_LIST_ROW_H: i32 = 148;
+/// 书架右上角菜单弹层
+const SHELF_MENU_W: i32 = 604;
+const SHELF_MENU_X: i32 = SCREEN_W as i32 - 56 - SHELF_MENU_W;
+const SHELF_MENU_Y: i32 = 116;
+const SHELF_MENU_PAD: i32 = 14;
+const SHELF_MENU_ROW_H: i32 = 88;
+const SHELF_MENU_ROWS: usize = 7;
+/// 首页筛选：在读 / 书库（0 = 书库全部，1 = 在读）
+const SHELF_FILTERS: [(&str, u8); 2] = [("在读", 1), ("书库", 0)];
+/// 首页「书库」模式（样式 C：左侧分类栏 + 右侧紧凑列表）
+const SHELF_CAT_W: i32 = 300;
+const SHELF_MAIN_X: i32 = 324;
+const SHELF_MAIN_R: i32 = SCREEN_W as i32 - 56;
+const SHELF_LIB_Y0: i32 = 288;
+const SHELF_LIB_STEP: i32 = 226;
+const SHELF_LIB_ROW_H: i32 = 212;
+const SHELF_LIB_ROWS: usize = 5;
+const SHELF_SHEET_TOP: i32 = 430;
+const SHELF_SHEET_HEAD: i32 = 96;
+const SHELF_SHEET_ROW: i32 = 96;
+const SHELF_SORTS: [&str; 8] = ["最近阅读", "添加时间", "书名", "作者", "格式", "文件大小", "阅读进度", "喜爱优先"];
+const SHELF_STATUS_OPTS: [&str; 6] = ["全部", "喜爱", "收藏", "未读", "在读", "已读完"];
+const SHELF_FMT_OPTS: [&str; 7] = ["全部格式", "TXT", "EPUB", "HTML", "在线", "MOBI", "AZW3"];
+/// 书库页（/mnt/us/books）布局与筛选
+const LIB_DIR: &str = "/mnt/us/books";
+const LIB_CHIP_H: i32 = 56;
+const LIB_CHIP_GAP: i32 = 12;
+const LIB_STATUS_Y: i32 = 112;
+const LIB_FORMAT_Y: i32 = 180;
+const LIB_STATUS_FILTERS: [(&str, u8); 3] = [("全部", 0), ("已导入", 1), ("未导入", 2)];
+const LIB_FORMAT_FILTERS: [(&str, u8); 6] = [("全部", 0), ("TXT", 1), ("EPUB", 2), ("HTML", 3), ("MOBI", 4), ("AZW3", 5)];
+const LIB_LIST_TOP: i32 = 294;
+const LIB_ROW_STEP: i32 = 126;
+const LIB_ROW_H: i32 = 112;
+const LIB_ROWS: usize = 7;
+const LIB_PAGER_Y: i32 = 1190;
+const LIB_ACTION_Y: i32 = 1310;
+const LIB_ACTION_H: i32 = 88;
+// 16 级灰度安全的 UI 灰阶（17 的倍数）：用于区分页面/卡片/次级面/边框/阴影/文字层级
+const G_INK: u8 = 0;
+const G_INK2: u8 = 34;
+const G_MUTED: u8 = 102;
+const G_MUTED_SOFT: u8 = 85;
+const G_BORDER: u8 = 153;
+const G_BORDER_SOFT: u8 = 187;
+const G_SURFACE_ALT: u8 = 238;
+const G_SUNK: u8 = 221;
+const G_SHADOW: u8 = 204;
+// 统一字号层级：展示 / 页面标题 / 区块标题 / 输入 / 列表项 / 按钮 / 键盘字符 / 正文 / 辅助信息
+#[allow(dead_code)]
+const FS_DISPLAY: u32 = 56;
+const FS_H1: u32 = 44;
+const FS_H2: u32 = 36;
+const FS_ITEM: u32 = 32;
+const FS_BUTTON: u32 = 32;
+const FS_BODY: u32 = 28;
+const FS_META: u32 = 24;
+const READER_TOP: i32 = 96;
+/// 阅读页常显页眉/页脚高度（未展开导航/工具栏时）
+const PAGE_HEADER_H: i32 = 76;
+const PAGE_FOOTER_H: i32 = 64;
+/// 右上角状态区：时间 + 蓝牙 + WiFi + 电池（方案 D 原厂极简，三图标墨迹等高，电池不显示百分比）
+const STATUS_TIME_SIZE: u32 = 28;
+const STATUS_ICON_H: i32 = 24;
+const STATUS_ICON_STROKE: f32 = 2.1;
+const STATUS_BATTERY_W: i32 = 42;
+const STATUS_BATTERY_H: i32 = 24;
+const STATUS_BATTERY_RADIUS: i32 = 4;
+const STATUS_BATTERY_STROKE: f32 = 2.0;
+const STATUS_GAP: i32 = 12;
+/// 方案 A「墨线双栏」底部常驻工具栏：8px 章节进度条 + 140px 信息/工具区
+const READER_BAR_Y: i32 = 1548;
+const READER_TOOL_X0: i32 = 526;
+const READER_TOOL_Y: i32 = 1578;
+const READER_TOOL_W: i32 = 138;
+const READER_TOOL_H: i32 = 96;
+/// 阅读页「更多」菜单：2 列 2 行，垂直居中于底部面板（面板从 y=870 到底部）
+const READER_MENU_X: [i32; 2] = [60, 672];
+const READER_MENU_W: i32 = 540;
+const READER_MENU_H: i32 = 84;
+const READER_MENU_GAP: i32 = 96;
+const READER_MENU_Y0: i32 = 870 + (SCREEN_H as i32 - 870 - (READER_MENU_GAP + READER_MENU_H)) / 2;
+/// 亮度面板双行（亮度 / 暖光）布局：每行 62px，右侧共享完成按钮
+const BR_ROW1_Y: i32 = 1560;
+const BR_ROW2_Y: i32 = 1628;
+const BR_ROW_H: i32 = 62;
+const BR_BAR_X: i32 = 240;
+const BR_BAR_W: i32 = 330;
+const BR_MINUS_X: i32 = 586;
+const BR_PLUS_X: i32 = 698;
+const BR_STEP_W: i32 = 104;
+const BR_QUICK_X: i32 = 810;
+const BR_QUICK_W: i32 = 146;
+const BR_DONE_X: i32 = 976;
+const BR_DONE_W: i32 = 240;
+/// 书签页：7 行/页，卡片 142 高、行距 150，删除按钮右侧垂直居中
+const BOOKMARK_ROWS: usize = 7;
+const BOOKMARK_TOP: i32 = 130;
+const BOOKMARK_STEP: i32 = 150;
+const BOOKMARK_CARD_X: i32 = 56;
+const BOOKMARK_CARD_W: i32 = SCREEN_W as i32 - 112;
+const BOOKMARK_CARD_H: i32 = 142;
+const BOOKMARK_DEL_W: i32 = 150;
+const BOOKMARK_DEL_H: i32 = 64;
+/// 正文内搜索：6 行/页，结果卡片 150 高、行距 160
+const RSEARCH_ROWS: usize = 6;
+const RSEARCH_TOP: i32 = 208;
+const RSEARCH_STEP: i32 = 160;
+const RSEARCH_CARD_H: i32 = 150;
+/// 目录页紧凑列表：18 行/页，行高 80，顶部返回栏 + 底部翻页栏
+const TOC_TOP: i32 = 108;
+const TOC_ROW_H: i32 = 80;
+const TOC_ROWS: usize = 18;
+const TOC_RULE_Y: i32 = 1568;
+const TOC_PAGER_Y: i32 = 1590;
+const TOC_BTN_W: i32 = 192;
+const TOC_BTN_H: i32 = 80;
+// A 方案「正文排版」底部一屏抽屉（1272×1696）
+const LP_TOP: i32 = 910;
+const LP_CARD_Y: i32 = 1000;
+const LP_CARD_W: i32 = 378;
+const LP_CARD_H: i32 = 124;
+const LP_COL_STEP: i32 = 390;
+const LP_ROW_STEP: i32 = 136;
+const LP_CHIP1_Y: i32 = 1410;
+const LP_CHIP2_Y: i32 = 1504;
+const LP_CHIP_H: i32 = 82;
+/// 排版面板标题行内的页眉/页脚开关
+const LP_HEADER_TOGGLE_Y: i32 = 922;
+const LP_HEADER_TOGGLE_W: i32 = 200;
+const LP_HEADER_TOGGLE_H: i32 = 58;
+/// 字体选择弹窗（正文字体列表）
+const FONT_PICKER_X: i32 = 96;
+const FONT_PICKER_Y: i32 = 120;
+const FONT_PICKER_W: i32 = 1080;
+const FONT_PICKER_H: i32 = 1400;
+const FONT_ROW_TOP: i32 = 284;
+const FONT_ROW_STEP: i32 = 114;
+const FONT_ROW_H: i32 = 104;
+const FONT_ROWS: usize = 8;
+const FONT_PAGER_Y: i32 = 1224;
+const LP_CARDS: [&str; 9] = ["字号", "行距", "段距", "字重", "字间距", "左右页边距", "上下页边距", "页眉字号", "页脚字号"];
+const LP_PUNCT_MODES: [&str; 5] = ["关", "行尾", "相邻", "相邻+行尾", "全角"];
+const SRC_START: i32 = 276;
+const SRC_ROW_H: i32 = 146;
+const SRC_ROWS: usize = 7;
+/// 发现页（方案 B「编辑精选头条」）：顶部主推书 + 2 列 × 3 行推荐，共 7 本/页
+const DISC_HEADER_RULE_Y: i32 = 94;
+const DISC_SRC_PILL_H: i32 = 64;
+const DISC_CHIP_Y: i32 = 116;
+const DISC_CHIP_H: i32 = 64;
+const DISC_CHIP_GAP: i32 = 12;
+const DISC_CHIP_VISIBLE: usize = 6;
+const DISC_CHIP_FONT: u32 = FS_BUTTON;
+const DISC_CHIP_PAD: i32 = 28;
+const DISC_CHIP_MAX_W: i32 = 320;
+const DISC_CARD_X: i32 = 56;
+const DISC_CARD_W: i32 = 1160;
+const DISC_HERO_Y: i32 = 204;
+const DISC_HERO_H: i32 = 420;
+const DISC_HERO_COVER_X: i32 = 82;
+const DISC_HERO_COVER_Y: i32 = 230;
+const DISC_HERO_COVER_W: i32 = 232;
+const DISC_HERO_COVER_H: i32 = 332;
+const DISC_HERO_TEXT_X: i32 = 342;
+const DISC_HERO_TEXT_R: i32 = 1190;
+const DISC_HERO_BTN_Y: i32 = 518;
+const DISC_HERO_BTN_H: i32 = 80;
+const DISC_HERO_PRIMARY_W: i32 = 250;
+const DISC_HERO_SECONDARY_W: i32 = 180;
+const DISC_HERO_BTN_GAP: i32 = 12;
+const DISC_SECTION_CY: i32 = 670;
+const DISC_GRID_Y: i32 = 708;
+const DISC_GRID_CARD_W: i32 = 570;
+const DISC_GRID_CARD_H: i32 = 214;
+const DISC_GRID_GAP_X: i32 = 20;
+const DISC_GRID_STEP_Y: i32 = 230;
+const DISC_GRID_CARD_PAD: i32 = 16;
+const DISC_GRID_COVER_W: i32 = 118;
+const DISC_GRID_COVER_H: i32 = 166;
+const DISC_GRID_TEXT_OFF: i32 = 150;
+const DISC_GRID_COLS: usize = 2;
+const DISC_PER_PAGE: usize = 7;
+const DISC_PAGER_RULE_Y: i32 = 1394;
+const DISC_PAGER_Y: i32 = BOTTOM_ROW_Y;
+const DISC_PAGER_BTN_W: i32 = 184;
+const DISC_PAGER_BTN_H: i32 = BOTTOM_ROW_H;
+const DISC_PAGER_BTN_Y: i32 = DISC_PAGER_Y;
+const DISC_PAGER_BTN_GAP: i32 = 16;
+const DISC_REFRESH_HIT_X: i32 = 1000;
+
+/// 发现页分类 chips 自适应布局项（标签按内容宽度排布，最多 6 个 + 更多分类）
+struct DiscoverChipItem { idx: usize, x: i32, w: i32, label: String }
+struct DiscoverChipBar { items: Vec<DiscoverChipItem>, more: Option<(i32, i32)> }
+/// 书源/分类选择浮层（全屏列表，保留底部导航）
+const PICK_LIST_Y: i32 = 112;
+const PICK_ROW_STEP: i32 = 128;
+const PICK_ROW_H: i32 = 118;
+const PICK_ROWS: usize = 10;
+/// 离线缓存页布局（方案 A：统一卡片 + 底部四操作）
+const CACHE_BACK: (i32, i32, i32, i32) = (44, 14, 68, 68);
+const CACHE_PAD_X: i32 = 40;
+const CACHE_CARD_W: i32 = SCREEN_W as i32 - 80;
+const CACHE_RANGE_Y: i32 = 196;
+const CACHE_RANGE_H: i32 = 292;
+const CACHE_ROW_H: i32 = 64;
+const CACHE_ROW_START_Y: i32 = 216;
+const CACHE_ROW_END_Y: i32 = 296;
+const CACHE_ROW_INT_Y: i32 = 388;
+const CACHE_STEP_X: [i32; 5] = [232, 328, 416, 574, 662];
+const CACHE_STEP_W: [i32; 5] = [88, 80, 150, 80, 88];
+const CACHE_INTERVAL_OPTS: [(u64, &str); 5] = [(0, "不限"), (500, "0.5s"), (1000, "1s"), (1500, "1.5s"), (3000, "3s")];
+const CACHE_INT_X0: i32 = 232;
+const CACHE_INT_W: i32 = 150;
+const CACHE_INT_GAP: i32 = 16;
+const CACHE_PROG_Y: i32 = 544;
+const CACHE_PROG_H: i32 = 548;
+const CACHE_ACT_Y: i32 = 1564;
+const CACHE_ACT_H: i32 = 108;
+const CACHE_ACT_W: i32 = 286;
+const CACHE_ACT_GAP: i32 = 16;
+const CACHE_FAIL_SHOW: usize = 8;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings }
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum ExploreView { Kinds, Books }
+
+/// 弹出键盘当前服务的输入目标；新增输入框时在这里加变体并接入 open/submit 分支
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KeyboardTarget { Search, ReaderSearch, CacheStart, CacheEnd, ShelfSearch, ShelfNewCat, ShelfNewCol, WebDav, SourceSearch, SourceField, SourceGroup, SourceUrl, SourceDebug, SourceCookie, SourceCheckKey, NetworkInput }
+
+/// 书库（首页「书库」模式）底部弹出面板
+#[derive(Clone, PartialEq)]
+pub enum ShelfSheet {
+    Sort,
+    Filter,
+    Actions(String),
+    Collection(String),
+    Category(String),
+    Tools,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Page {
+    pub lines: Vec<String>,
+    pub start_char: usize,
+    pub justify: Vec<bool>,
+    /// 每行的高亮样式区间（与 lines 对齐；空表示该行无高亮）
+    #[serde(default)]
+    pub hl: Vec<Vec<HlSpan>>,
+}
+
+#[derive(Clone)]
+pub struct ReaderSearchHit {
+    pub chapter: usize,
+    pub char_offset: usize,
+    pub chapter_title: String,
+    pub excerpt: String,
+}
+
+pub struct StatusCache {
+    pub key: String,
+    pub x: i32,
+    pub y: i32,
+    pub w: usize,
+    pub h: usize,
+    pub buf: Vec<u8>,
+}
+
+pub struct ReaderState {
+    pub book_id: String,
+    pub title: String,
+    pub chapters: Vec<Chapter>,
+    pub chapter: usize,
+    pub pages: Vec<Page>,
+    pub page: usize,
+    pub menu: bool,
+    pub toc_page: usize,
+    pub bookmark_page: usize,
+    /// 切换导航栏时的另一套分页缓存：(章号, chrome 状态, 缓存键, 页面)
+    pub alt_pages: Option<(usize, bool, String, Vec<Page>)>,
+}
+
+pub enum DialogAction {
+    DeleteBook(String),
+    DeleteFile(String),
+    RemoveBooks(Vec<String>),
+    DeleteFiles(Vec<String>),
+    DeleteSource(usize),
+    DeleteSourceByUrl(String),
+    DeleteSourceSelected,
+    DeleteSourceGroup(String),
+    ResetNetworkSettings,
+    DeleteReplace(usize),
+    DeleteHighlight(usize),
+    DeleteDictRule(usize),
+    DeleteTxtRule(usize),
+    RestoreBackup(String),
+    RestoreWebDav(String),
+    Exit,
+}
+
+#[derive(Clone, PartialEq)]
+pub enum SourceFilter { All, Enabled, Disabled, Login, NoGroup, Explore, Group(String) }
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum SourceSheet { Sort, GroupPick, Batch, ImportMenu }
+
+#[derive(Clone)]
+pub struct SourceCheckState { pub status: u8, pub msg: String }
+
+#[derive(Clone)]
+pub struct SourceImportItem { pub value: serde_json::Value, pub state: u8, pub selected: bool }
+
+#[derive(Clone)]
+pub struct SourceEditState { pub value: serde_json::Value, pub is_new: bool, pub orig_url: String, pub tab: usize, pub page: usize }
+
+#[derive(Clone)]
+pub struct SearchHit {
+    pub source_url: String,
+    pub source_name: String,
+    pub book: OnlineSearchBook,
+}
+
+#[derive(Clone)]
+pub struct SearchSourceState {
+    pub url: String,
+    pub name: String,
+    /// 0 等待 1 搜索中 2 完成 3 失败
+    pub status: u8,
+    pub count: usize,
+}
+
+#[derive(Clone)]
+pub struct BookDetailState {
+    pub source_url: String,
+    pub source_name: String,
+    pub book_url: String,
+    pub toc_url: String,
+    pub title: String,
+    pub author: String,
+    pub intro: String,
+    pub latest: String,
+    pub book_id: Option<String>,
+    pub switching: bool,
+    pub switch_hits: Vec<SearchHit>,
+    pub switch_page: usize,
+    pub back: Screen,
+}
+
+pub struct Dialog {
+    pub text: String,
+    pub detail: String,
+    pub action: DialogAction,
+}
+
+#[derive(Clone)]
+struct SwitchSearchCtx {
+    cur_source: String,
+    cur_book: String,
+    author: String,
+}
+
+#[derive(Clone)]
+enum BundlePurpose {
+    SaveOnline { source_url: String, sb: OnlineSearchBook, open_after: bool },
+    Switch { hit: SearchHit, book_id: Option<String>, cur_title: String },
+}
+
+#[derive(Clone, Copy)]
+enum ChapterLoad {
+    Open { offset: usize },
+    Pages { page: usize },
+    At { char_offset: usize },
+    PrevLast,
+}
+
+/// 离线缓存运行态（参考 legado-eink CacheBookModel / CachePacer / CacheStats）：
+/// 单请求串行队列，按书源间隔限速，失败自动重排最多尝试 3 次，进度节流落盘。
+struct CacheState {
+    source: BookSource,
+    book_id: String,
+    book_url: String,
+    book_title: String,
+    total: usize,
+    /// 等待请求的章节序号（队首即下一章）
+    queue: Vec<usize>,
+    planned: usize,
+    success: usize,
+    fail: usize,
+    fail_indexes: Vec<usize>,
+    retrying: usize,
+    retrying_indexes: Vec<usize>,
+    attempts: HashMap<usize, u8>,
+    last_error: String,
+    current: Option<usize>,
+    interval_ms: u64,
+    next_at: std::time::Instant,
+    stopping: bool,
+    update_time: i64,
+    last_save: std::time::Instant,
+}
+
+impl CacheState {
+    fn remaining(&self) -> usize { self.queue.len() + if self.current.is_some() { 1 } else { 0 } }
+}
+
+enum PendingJob {
+    SearchAll { key: String, switch: Option<SwitchSearchCtx>, origin: Screen },
+    SearchOne { key: String, sources: Vec<serde_json::Value>, idx: usize, ok: usize, fail: usize, hits: Vec<SearchHit> },
+    ExploreKinds,
+    ExploreBooks { url_rule: String, title: String, page: i32 },
+    BookBundle { purpose: BundlePurpose, book_url: String, origin: Screen },
+    Chapter { chapter: usize, target: ChapterLoad, prev: Option<(usize, usize)> },
+    CacheAll,
+    /// 后台预取下一章（legado-engine 立即返回 queued，结果写入 prefetch 缓存文件）
+    Prefetch { book_id: String, chapter: usize },
+    /// 发现页书籍封面后台抓取（legado-engine 排队即返回，原始图片落盘后由主程序轮询解码）
+    ExploreCover { hash: String },
+    /// 旧 EPUB 懒提取封面（worker 写入 cover.bin 后刷新书架封面缓存）
+    LocalCover { book_id: String },
+    /// 书源在线导入：HttpGet 下载 JSON 后进入导入预览
+    SourceImportUrl,
+    /// 书源调试：搜索测试
+    SourceDebugSearch { url: String, keyword: String },
+    /// 书源调试：发现分类测试
+    SourceDebugExplore { url: String },
+    /// 批量校验书源：逐源搜索校验
+    SourceCheck { keyword: String, queue: Vec<String>, idx: usize, ok: usize, fail: usize },
+    /// 网络设置：测试连接
+    NetTest { started: std::time::Instant },
+}
+
+#[derive(Clone)]
+struct FontItem {
+    path: String,
+    name: String,
+    builtin: bool,
+}
+
+enum ImportMsg {
+    Progress { index: usize, total: usize, name: String, path: String },
+    Item(Book),
+    Failed { name: String, err: String },
+    Finished,
+}
+
+struct ImportJob {
+    rx: Receiver<ImportMsg>,
+    total: usize,
+    current_index: usize,
+    current_name: String,
+    current_path: String,
+    silent: bool,
+    imported: usize,
+    failed: Vec<String>,
+}
+
+/// 后台准备打开的书：旧版 chapters.json 迁移 / 旧 EPUB 懒升级重导入在独立线程完成。
+struct OpenReady {
+    book: Book,
+    upgraded: bool,
+    chapters: Vec<Chapter>,
+}
+
+struct OpenJob {
+    rx: Receiver<Result<OpenReady, String>>,
+    book_id: String,
+}
+
+pub struct App {
+    pub store: Store,
+    pub config: ReadConfig,
+    pub font: FontCtx,
+    pub ui_font: FontCtx,
+    pub cover_font: Option<FontCtx>,
+    pub cover_font_path: String,
+    pub books: Vec<Book>,
+    pub sources: Vec<serde_json::Value>,
+    pub screen: Screen,
+    pub reader: Option<ReaderState>,
+    pub shelf_page: usize,
+    /// 书库页返回目标（来自书库菜单则回书架，来自设置则回设置）
+    library_back: Screen,
+    pub shelf_filter: u8,
+    /// 书架右上角快捷菜单是否展开
+    pub shelf_menu: bool,
+    pub source_page: usize,
+    pub src_filter: SourceFilter,
+    pub src_search: String,
+    pub src_sort: u8,
+    pub src_sort_asc: bool,
+    pub src_page: usize,
+    pub src_select: HashSet<String>,
+    pub src_sheet: Option<SourceSheet>,
+    pub src_more: Option<String>,
+    pub src_check: HashMap<String, SourceCheckState>,
+    pub src_check_keyword: String,
+    pub src_extra_groups: Vec<String>,
+    pub src_group_page: usize,
+    pub src_group_ctx: u8,
+    pub src_group_old: String,
+    pub src_edit: Option<SourceEditState>,
+    pub src_edit_path: String,
+    pub src_import_items: Vec<SourceImportItem>,
+    pub src_import_keep_name: bool,
+    pub src_import_keep_group: bool,
+    pub src_import_keep_enable: bool,
+    pub src_import_page: usize,
+    pub src_debug_url: String,
+    pub src_debug_keyword: String,
+    pub src_debug_logs: Vec<String>,
+    pub src_login_url: String,
+    pub src_login_cookie: String,
+    pub src_login_back: Screen,
+    pub search_scope_url: Option<String>,
+    pub net_input_field: u8,
+    pub net_test_result: String,
+    pub net_test_ok: bool,
+    pub lib_status: u8,
+    pub lib_format: u8,
+    pub lib_page: usize,
+    pub lib_manage: bool,
+    pub lib_selected: HashSet<String>,
+    /// 书库目录扫描缓存：进入书库/Web 上传/删除文件后刷新，避免每次交互重复扫 vfat
+    lib_files: Option<Vec<std::path::PathBuf>>,
+    /// 首页「书库」模式：搜索、排序、筛选、侧栏分类选择与底部面板
+    pub shelf_search: String,
+    pub shelf_sort: u8,
+    pub shelf_status: u8,
+    pub shelf_fmt: u8,
+    pub shelf_cat_kind: u8,
+    pub shelf_cat_name: String,
+    pub shelf_sheet: Option<ShelfSheet>,
+    /// 我的页弹出面板：1 备份与恢复 2 关于
+    pub settings_panel: Option<u8>,
+    /// 从备份恢复列表的页码
+    backup_page: usize,
+    /// WebDAV 上的备份列表（name, size），打开恢复列表时刷新
+    webdav_backups: Vec<(String, u64)>,
+    /// WebDAV 设置正在编辑的字段（0 地址 1 账号 2 密码 3 目录 4 设备名）
+    webdav_field: u8,
+    webdav_ime: Ime,
+    /// 我的页左上角 app 图标（懒加载，None 未加载，Some(None) 解码失败）
+    app_icon: Option<Option<GrayImage>>,
+    /// 键盘新建分类/收藏夹的后续动作：0 无 1 给书设分类 2 给书设收藏夹 3 全局新建分类 4 全局新建收藏夹
+    shelf_new_kind: u8,
+    shelf_new_book: String,
+    import_job: Option<ImportJob>,
+    open_job: Option<OpenJob>,
+    /// 最近一次预取请求 (book_id, chapter, 请求时间)，避免失败后每帧重试
+    prefetch_last: Option<(String, usize, std::time::Instant)>,
+    pub message: String,
+    pub flash: bool,
+    /// 下一次局部刷新不等待墨水屏完成（亮度/暖光连续调节时保持跟手）
+    pub skip_wait_once: bool,
+    /// 正文排版面板（A 方案底部抽屉）是否展开；排版设置仅在阅读正文中出现
+    pub layout_panel: bool,
+    /// 正文字体选择弹窗
+    font_picker: bool,
+    font_items: Vec<FontItem>,
+    font_page: usize,
+    /// 蓝牙状态短时缓存（LIPC 查询较慢，避免每帧 fork）
+    bt_on: Option<bool>,
+    bt_checked: Option<std::time::Instant>,
+    /// WiFi / 电量状态短时缓存（避免每帧 fork LIPC 或读 sysfs）
+    wifi_on_cached: Option<bool>,
+    wifi_conn_cached: Option<bool>,
+    wifi_checked: Option<std::time::Instant>,
+    wifi_link_cached: Option<bool>,
+    wifi_link_checked: Option<std::time::Instant>,
+    batt_percent_cached: Option<Option<u32>>,
+    batt_charging_cached: Option<bool>,
+    batt_checked: Option<std::time::Instant>,
+    /// 右上角状态簇（时间+蓝牙+WiFi+电量）缓存位图
+    status_cache: Option<StatusCache>,
+    /// 页眉章名高亮结果缓存：(key, 截断后的标题, 高亮区间)
+    title_hl_cache: Option<(String, String, Vec<HlSpan>)>,
+    /// 正文底部工具栏的亮度调节模式（替换说明文字与 5 个工具按钮）
+    pub bright_toolbar: bool,
+    /// 阅读正文顶部导航栏/底部工具栏是否显示（默认沉浸隐藏，点击屏幕中央切换）
+    pub reader_chrome: bool,
+    /// 切换导航栏前记录的页首字符锚点，避免反复切换导致阅读位置漂移
+    chrome_anchor: Option<usize>,
+    pub quit: bool,
+    /// 翻页后进度延迟落盘（参考 KOReader 定时保存/休眠保存），避免每翻一页都写 library.json
+    progress_dirty: bool,
+    progress_dirty_turns: u32,
+    pub dialog: Option<Dialog>,
+    pub client: Option<WorkerClient>,
+    pending: Option<PendingJob>,
+    /// 离线缓存任务（等待间隔或请求中）；与 pending 分开，间隔期间不阻塞页面请求
+    cache: Option<CacheState>,
+    /// 每本书最近一次缓存进度记录（cache_stats.json）
+    cache_records: HashMap<String, CacheRecord>,
+    /// 离线缓存界面选择范围（0-based 闭区间）
+    cache_start: usize,
+    cache_end: usize,
+    pub explore_source_url: String,
+    pub explore_source_name: String,
+    pub explore_kinds: Vec<ExploreKind>,
+    pub explore_books: Vec<OnlineSearchBook>,
+    pub explore_view: ExploreView,
+    pub explore_kind_title: String,
+    pub explore_kind_url: String,
+    pub explore_kind_page: usize,
+    pub explore_book_page: usize,
+    pub explore_page: i32,
+    /// 发现页：书源选择浮层 / 分类选择浮层
+    discover_source_picker: bool,
+    discover_kind_picker: bool,
+    discover_src_page: usize,
+    discover_cat_page: usize,
+    /// 旧 EPUB 懒提取封面已尝试集合（避免渲染循环重复请求）
+    local_cover_tried: HashSet<String>,
+    /// 发现页封面内存缓存与已尝试抓取集合（失败不反复请求）
+    explore_covers: HashMap<String, Option<GrayImage>>,
+    explore_cover_tried: HashSet<String>,
+    /// 正在后台抓取的发现页封面 (hash, 请求时间)
+    explore_cover_inflight: Option<(String, std::time::Instant)>,
+    /// 发现页自动选源/加载因后台忙被推迟，空闲时重试
+    discover_need_load: bool,
+    pub ime: Ime,
+    /// 数字输入键盘的独立缓冲（起始/结束章节号），不污染搜索关键词
+    cache_ime: Ime,
+    /// 可复用弹出键盘（默认收起）；其他页面可调用 open_keyboard 复用
+    pub keyboard: PopupKeyboard,
+    pub keyboard_target: KeyboardTarget,
+    pub search_hits: Vec<SearchHit>,
+    pub search_keyword: String,
+    pub search_page: usize,
+    /// 合并后的搜索页状态：左侧书源进度、筛选书源、取消标记
+    pub search_source_states: Vec<SearchSourceState>,
+    pub search_filter_url: Option<String>,
+    pub search_src_page: usize,
+    pub search_done: usize,
+    pub search_total: usize,
+    pub search_ok: usize,
+    pub search_fail: usize,
+    pub search_searching: bool,
+    pub search_current: String,
+    search_started: Option<std::time::Instant>,
+    search_cancel: bool,
+    pub detail: Option<BookDetailState>,
+    pub replace_rules: Vec<ReplaceRule>,
+    pub replace_page: usize,
+    /// 原版高亮规则（与 replace 规则共用「替换净化」页的标签切换）
+    pub highlight_rules: Vec<HighlightRule>,
+    pub highlight_page: usize,
+    /// 字典规则 / TXT 目录规则
+    pub dict_rules: Vec<DictRule>,
+    pub dict_page: usize,
+    pub txt_toc_rules: Vec<TxtTocRule>,
+    pub txt_toc_page: usize,
+    /// 统一规则管理页当前分类：0 替换净化 1 高亮规则 2 字典规则 3 TXT目录
+    pub replace_tab: u8,
+    /// 「替换净化/高亮规则」页返回目标（从设置进入回设置，从正文更多进入回正文）
+    replace_back: Screen,
+    /// 屏幕前置灯亮度 0..brightness_max（真机 0..24）
+    pub brightness: i32,
+    pub brightness_max: i32,
+    /// 暖光档位 0..amber_max（0 最冷，越大越暖）
+    pub amber: i32,
+    pub amber_max: i32,
+    /// 本机固件是否提供 currentAmberLevel（冷暖光灯）
+    pub warm_available: bool,
+    /// 快关前的亮度/暖光档位，供“开启”一键恢复
+    last_brightness: i32,
+    last_amber: i32,
+    /// 是否已从系统 LIPC 延迟同步过亮度/暖光
+    frontlight_loaded: bool,
+    /// 阅读页正文静态缓存：(布局/内容指纹, 正文物理缓冲)；菜单/页眉/状态栏变化时复用
+    reader_body_cache: Option<(String, Vec<u8>)>,
+    /// 替换规则处理结果缓存：(正文+规则指纹, 处理后正文)，避免每次重新分页重复执行 JS 规则
+    replace_cache: Option<(String, String)>,
+    /// 正文内搜索：关键词、结果、页码、是否已搜索
+    pub reader_search_keyword: String,
+    pub reader_search_results: Vec<ReaderSearchHit>,
+    pub reader_search_page: usize,
+    pub reader_search_ran: bool,
+    /// 模拟追读设置面板是否展开
+    pub sim_panel: bool,
+    /// 书架封面缓存：book_id -> 解码后的灰度封面（None 表示已确认无封面）
+    covers: HashMap<String, Option<GrayImage>>,
+    cover_order: VecDeque<String>,
+    /// 已缩放+圆角裁切后的封面位图缓存（key: book_id:宽x高:圆角）
+    cover_blits: HashMap<String, Vec<u8>>,
+    cover_blit_order: VecDeque<String>,
+    /// 正文图片缓存：book_id/hash -> 解码后的灰度图
+    chapter_images: HashMap<String, Option<GrayImage>>,
+    /// 正文图片缩放缓存：book_id/hash/宽x高 -> 已缩放到页面尺寸的灰度图
+    scaled_images: HashMap<String, GrayImage>,
+    /// 内置 Web 服务句柄（主循环通过自管道接收数据变更通知）
+    pub web: Option<crate::web::WebHandle>,
+}
+
+fn book_type_label(book: &Book) -> String {
+    let raw = if book.is_online || book.format.eq_ignore_ascii_case("online") {
+        "online".to_string()
+    } else {
+        book.format.trim().to_lowercase()
+    };
+    let label = if raw.is_empty() { "book".to_string() } else { raw };
+    label.chars().take(8).collect()
+}
+
+fn truncate(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars { s.to_string() } else { let t: String = s.chars().take(max_chars.saturating_sub(1)).collect(); format!("{}…", t) }
+}
+
+/// 浮起的白色卡片：底部柔和投影 + 浅灰描边，和页面白底拉开层次
+fn draw_ui_card(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, border: u8, thickness: f32) {
+    let r = Canvas::ui_radius(w, h);
+    canvas.fill_round_rect(x, y + 4, w, h, r, G_SHADOW);
+    canvas.fill_round_rect(x, y, w, h, r, 255);
+    canvas.stroke_round_rect(x, y, w, h, r, thickness, border);
+}
+
+/// 把书名排成最多两行：拉丁文本按单词换行，中文按字符换行；超宽时末尾用省略号截断。
+fn wrap_title_2(font: &mut FontCtx, text: &str, size: u32, max_w: i32) -> Vec<String> {
+    let max = max_w.max(1) as usize;
+    let mut units: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let flush_word = |word: &mut String, units: &mut Vec<String>, font: &mut FontCtx| {
+        if word.is_empty() { return; }
+        let w = std::mem::take(word);
+        if font.text_width(&w, size) <= max {
+            units.push(w);
+        } else {
+            for ch in w.chars() { units.push(ch.to_string()); }
+        }
+    };
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '\'' | '’' | '-' | '_') {
+            word.push(ch);
+        } else {
+            flush_word(&mut word, &mut units, font);
+            units.push(ch.to_string());
+        }
+    }
+    flush_word(&mut word, &mut units, font);
+
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut truncated = false;
+    for unit in units {
+        if unit == " " {
+            if !cur.is_empty() { cur.push(' '); }
+            continue;
+        }
+        let cand = format!("{}{}", cur, unit);
+        if font.text_width(cand.trim_end(), size) <= max {
+            cur = cand;
+        } else {
+            let pushed = cur.trim_end().to_string();
+            if !pushed.is_empty() {
+                lines.push(pushed);
+                if lines.len() == 2 { truncated = true; cur.clear(); break; }
+            }
+            cur = unit;
+        }
+    }
+    if !truncated && !cur.trim().is_empty() {
+        if lines.len() < 2 { lines.push(cur.trim_end().to_string()); }
+        else { truncated = true; }
+    }
+    if lines.is_empty() { lines.push(String::new()); }
+    if truncated {
+        if let Some(last) = lines.last_mut() {
+            while last.ends_with(' ') { last.pop(); }
+            while !last.is_empty() && font.text_width(&format!("{}…", last), size) > max { last.pop(); }
+            last.push('…');
+        }
+    }
+    lines
+}
+
+fn fit_text(font: &mut FontCtx, text: &str, size: u32, max_w: i32) -> String {
+    if max_w <= 0 { return String::new(); }
+    if font.text_width(text, size) <= max_w as usize { return text.to_string(); }
+    let chars: Vec<char> = text.chars().collect();
+    let mut n = chars.len();
+    while n > 0 {
+        n -= 1;
+        let mut s: String = chars[..n].iter().collect();
+        s.push('…');
+        if n == 0 || font.text_width(&s, size) <= max_w as usize { return s; }
+    }
+    String::new()
+}
+
+fn font_family_name(fam: u8) -> &'static str {
+    match fam { 1 => "粗黑", 2 => "宋体", 3 => "粗宋", _ => "黑体" }
+}
+
+fn font_path_for(fam: u8) -> String {
+    let list = [
+        "/usr/java/lib/fonts/STHeitiMedium.ttf",
+        "/usr/java/lib/fonts/STHeitiBold.ttf",
+        "/usr/java/lib/fonts/STSongMedium.ttf",
+        "/usr/java/lib/fonts/STSongBold.ttf",
+    ];
+    let idx = (fam as usize).min(list.len() - 1);
+    if std::path::Path::new(list[idx]).is_file() { return list[idx].to_string(); }
+    for p in list.iter() {
+        if std::path::Path::new(p).is_file() { return p.to_string(); }
+    }
+    list[idx].to_string()
+}
+
+fn battery_percent() -> Option<u32> {
+    let s = fs::read_to_string("/sys/class/power_supply/bd71827_bat/capacity").ok()?;
+    s.trim().parse::<u32>().ok().map(|v| v.min(100))
+}
+
+/// 是否处于充电/已插电状态：优先读电池 sysfs status，失败回退 powerd LIPC isCharging
+fn battery_charging() -> bool {
+    // 测试/预览用环境变量覆盖（与 LEGADO_WFM 等调试开关一致）
+    if let Ok(v) = std::env::var("LEGADO_FORCE_CHARGING") {
+        if v == "1" { return true; }
+        if v == "0" { return false; }
+    }
+    if let Ok(s) = fs::read_to_string("/sys/class/power_supply/bd71827_bat/status") {
+        let s = s.trim();
+        if s.eq_ignore_ascii_case("Charging") || s.eq_ignore_ascii_case("Full") { return true; }
+        if s.eq_ignore_ascii_case("Discharging") || s.eq_ignore_ascii_case("Not charging") { return false; }
+    }
+    crate::frontlight::lipc_get_int("com.lab126.powerd", "isCharging").map(|v| v != 0).unwrap_or(false)
+}
+
+/// 本地日期（年, 月, 日），遵循系统时区。
+fn local_today() -> (i32, u32, u32) {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as libc::time_t).unwrap_or(0);
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
+    if ok { (tm.tm_year + 1900, (tm.tm_mon + 1) as u32, tm.tm_mday as u32) } else { (1970, 1, 1) }
+}
+
+fn local_today_iso() -> String {
+    let (y, m, d) = local_today();
+    format!("{:04}-{:02}-{:02}", y, m, d)
+}
+
+fn parse_iso_date(s: &str) -> Option<(i32, u32, u32)> {
+    let p: Vec<&str> = s.trim().split('-').collect();
+    if p.len() != 3 { return None; }
+    let y: i32 = p[0].parse().ok()?;
+    let m: u32 = p[1].parse().ok()?;
+    let d: u32 = p[2].parse().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) { return None; }
+    Some((y, m, d))
+}
+
+/// 公历日期转自 1970-01-01 起的天数（Howard Hinnant 算法）。
+fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y = (if m <= 2 { y - 1 } else { y }) as i64;
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m as i64 + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+/// 模拟追读推算的“当前应读到第几章”（与 legado-eink simulatedTotalChapterNum 一致）。
+fn simulated_chapters(book: &Book) -> usize {
+    if !book.read_simulating { return book.chapter_count; }
+    let today = local_today();
+    let start = parse_iso_date(&book.sim_start_date).unwrap_or(today);
+    let days = (days_from_civil(today.0, today.1, today.2) - days_from_civil(start.0, start.1, start.2)).max(0) + 1;
+    let base = book.sim_start_chapter.unwrap_or(0) as i64;
+    let unlocked = base + days * book.sim_daily_chapters as i64;
+    unlocked.clamp(0, book.chapter_count as i64) as usize
+}
+
+fn is_sentence_end_char(c: char) -> bool {
+    matches!(c, '。' | '！' | '？' | '!' | '?' | '…' | '”' | '’' | '」' | '』')
+}
+
+/// 简化版重新分段：合并被错误换行拆开的句子，并在超长段落按句末拆段。
+fn resegment_text(text: &str) -> String {
+    let normalized = text.replace("&quot;", "“");
+    let mut paras: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for raw in normalized.lines() {
+        let line = raw.trim().trim_matches('\u{3000}').trim();
+        if line.is_empty() { continue; }
+        if cur.is_empty() { cur.push_str(line); continue; }
+        let last = cur.chars().last().unwrap_or(' ');
+        if is_sentence_end_char(last) {
+            paras.push(std::mem::take(&mut cur));
+            cur.push_str(line);
+        } else {
+            let a = last.is_ascii_alphanumeric();
+            let b = line.chars().next().map(|c| c.is_ascii_alphanumeric()).unwrap_or(false);
+            if a && b { cur.push(' '); }
+            cur.push_str(line);
+        }
+    }
+    if !cur.is_empty() { paras.push(cur); }
+    let mut out: Vec<String> = Vec::new();
+    for p in paras {
+        let chars: Vec<char> = p.chars().collect();
+        if chars.len() <= 140 { out.push(p); continue; }
+        let mut start = 0usize;
+        let mut i = 0usize;
+        while i < chars.len() {
+            if matches!(chars[i], '。' | '！' | '？' | '!' | '?') && i + 1 - start >= 60 {
+                let end = i + 1;
+                let seg: String = chars[start..end].iter().collect();
+                let seg = seg.trim().to_string();
+                if !seg.is_empty() { out.push(seg); }
+                start = end;
+                i = end;
+                continue;
+            }
+            i += 1;
+        }
+        if start < chars.len() {
+            let seg: String = chars[start..].iter().collect();
+            let seg = seg.trim().to_string();
+            if !seg.is_empty() { out.push(seg); }
+        }
+    }
+    out.retain(|s| !s.is_empty());
+    out.join("\n")
+}
+
+/// 系统本地时间 HH:MM（遵循 /etc/localtime 时区）
+fn system_time_hm() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as libc::time_t)
+        .unwrap_or(0);
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
+    if ok { format!("{:02}:{:02}", tm.tm_hour, tm.tm_min) } else { "--:--".to_string() }
+}
+
+/// 本地时间 MM-dd HH:mm（缓存进度记录时间）
+fn format_mmdd_hhmm(ts: i64) -> String {
+    if ts <= 0 { return String::new(); }
+    let secs = ts as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
+    if ok { format!("{:02}-{:02} {:02}:{:02}", tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min) } else { String::new() }
+}
+
+/// WiFi 状态：wlan0（或其它 wlan* 接口）是否处于 up / 有载波
+fn wifi_enabled() -> bool {
+    let mut names: Vec<String> = vec!["wlan0".to_string()];
+    if let Ok(rd) = fs::read_dir("/sys/class/net") {
+        for ent in rd.flatten() {
+            let n = ent.file_name().to_string_lossy().to_string();
+            if (n.starts_with("wlan") || n.starts_with("wlp")) && !names.contains(&n) { names.push(n); }
+        }
+    }
+    for n in names {
+        let base = format!("/sys/class/net/{}", n);
+        if let Ok(s) = fs::read_to_string(format!("{}/operstate", base)) {
+            if s.trim() == "up" { return true; }
+        }
+        if let Ok(s) = fs::read_to_string(format!("{}/carrier", base)) {
+            if s.trim() == "1" { return true; }
+        }
+    }
+    false
+}
+
+/// 蓝牙兜底检测：rfkill / sysfs（无 LIPC 时使用）
+fn rfkill_or_sysfs_bluetooth() -> bool {
+    if let Ok(rd) = fs::read_dir("/sys/class/rfkill") {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            let ty = fs::read_to_string(p.join("type")).unwrap_or_default().to_lowercase();
+            let name = fs::read_to_string(p.join("name")).unwrap_or_default().to_lowercase();
+            if ty.contains("bluetooth") || ty == "2" || name.contains("blue") || name.contains("hci") || name.contains("bt") {
+                return fs::read_to_string(p.join("state")).map(|s| s.trim() == "1").unwrap_or(false);
+            }
+        }
+    }
+    fs::read_dir("/sys/class/bluetooth").map(|rd| rd.flatten().next().is_some()).unwrap_or(false)
+}
+
+fn refresh_mode_name(mode: u8) -> &'static str {
+    match mode { 1 => "均衡", 2 => "极速", 3 => "全刷", _ => "清晰" }
+}
+
+fn human_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 { format!("{:.1} MB", bytes as f64 / 1048576.0) } else { format!("{} KB", (bytes / 1024).max(1)) }
+}
+
+fn reader_metrics(cfg: &ReadConfig, chrome: bool) -> (u32, i32, i32, usize) {
+    let size = cfg.font_size.round().max(16.0) as u32;
+    let line_h = (cfg.font_size * cfg.line_height).round().max(1.0) as i32;
+    let margin_v = cfg.margin_v as i32;
+    // 展开导航/工具栏时用原 chrome 区域；沉浸阅读时按页眉/页脚开关预留上下边带
+    let header_h = if chrome { READER_TOP } else if cfg.show_header { PAGE_HEADER_H } else { 0 };
+    let footer_h = if chrome { SCREEN_H as i32 - READER_BAR_Y } else if cfg.show_footer { PAGE_FOOTER_H } else { 0 };
+    let area_top = header_h + margin_v;
+    let area_bottom = SCREEN_H as i32 - footer_h - margin_v;
+    let avail = (area_bottom - area_top).max(line_h);
+    let lines = (avail / line_h.max(1)).max(1) as usize;
+    let used = lines as i32 * line_h;
+    let top = area_top + (avail - used) / 2;
+    (size, line_h, top, lines)
+}
+
+#[cfg(test)]
+fn paginate(font: &mut FontCtx, text: &str, cfg: &ReadConfig) -> Vec<Page> {
+    paginate_with_chrome(font, text, cfg, true, &[])
+}
+
+fn build_page_hl(lines: &[String], meta: &[(usize, u16)], ranges: &[HlRange]) -> Vec<Vec<HlSpan>> {
+    if ranges.is_empty() { return Vec::new(); }
+    lines.iter().enumerate().map(|(i, line)| {
+        if line.is_empty() || image::parse_marker(line).is_some() { return Vec::new(); }
+        let (start, indent) = meta.get(i).copied().unwrap_or((0, 0));
+        crate::highlight::line_spans(line, start, indent, ranges)
+    }).collect()
+}
+
+fn build_page(lines: Vec<String>, justify: Vec<bool>, meta: &[(usize, u16)], ranges: &[HlRange], start_char: usize) -> Page {
+    let hl = build_page_hl(&lines, meta, ranges);
+    Page { lines, start_char, justify, hl }
+}
+
+fn paginate_with_chrome(font: &mut FontCtx, text: &str, cfg: &ReadConfig, chrome: bool, ranges: &[HlRange]) -> Vec<Page> {
+    use crate::draw::{compress_adjacent_class, punct_class};
+    let (size, line_h, _top, lines_per_page) = reader_metrics(cfg, chrome);
+    let margin_h = cfg.margin_h as i32;
+    let max_w = (SCREEN_W as i32 - 2 * margin_h).max(100) as f32;
+    let indent_n = cfg.effective_indent_chars();
+    let indent_w = if indent_n > 0 { font.advance('\u{3000}', size) * indent_n as f32 } else { 0.0 };
+    let space_w = font.advance(' ', size);
+    let spacing = cfg.letter_spacing * size as f32;
+    let punct_mode = cfg.punct_mode();
+    let para_gap = (size as f32 * cfg.paragraph_spacing.max(0.0)).round().max(0.0);
+
+    #[derive(Clone)]
+    struct Unit { s: String, w: f32, idx: usize, space: bool, no_start: bool, no_end: bool }
+    fn is_word_char(c: char) -> bool { c.is_ascii_alphanumeric() || matches!(c, '\'' | '’' | '-' | '_' | '@' | '#') }
+    fn is_no_start(c: char) -> bool {
+        matches!(c, '，' | '。' | '、' | '；' | '：' | '！' | '？' | '）' | '》' | '」' | '』' | '】' | '〉' | '〕' | '〗' | '｝' | '”' | '’' | '…' | '—' | '～' | '·' | '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '%')
+    }
+    fn is_no_end(c: char) -> bool {
+        matches!(c, '（' | '《' | '「' | '『' | '【' | '〈' | '〔' | '〖' | '｛' | '“' | '‘' | '(' | '[' | '{' | '￥' | '$')
+    }
+
+    let all: Vec<char> = text.chars().collect();
+    let avail_for_layout = lines_per_page.max(1) as f32 * line_h as f32;
+    // (文本, 是否换行行/非段落末行, 行首字符原始下标, 图片占用的额外行数, 行首缩进字符数)
+    let mut lines: Vec<(String, bool, usize, usize, u16)> = Vec::new();
+    let mut idx = 0usize;
+    while idx < all.len() {
+        let mut end = idx;
+        while end < all.len() && all[end] != '\n' && all[end] != '\r' { end += 1; }
+        let mut a = idx;
+        let mut b = end;
+        while a < b && all[a].is_whitespace() { a += 1; }
+        while b > a && all[b - 1].is_whitespace() { b -= 1; }
+        if a < b {
+            // 图片标记段落：整段只放一张图，按比例预留行数，后续用空行占位避免拆图
+            let raw_para: String = all[a..b].iter().collect();
+            if let Some(mi) = image::parse_marker(&raw_para) {
+                let (_dw, _dh, slots) = image::image_layout(mi.w, mi.h, max_w as i32, avail_for_layout, line_h);
+                lines.push((raw_para.trim().to_string(), false, a, slots.saturating_sub(1), 0));
+                idx = if end < all.len() { end + 1 } else { all.len() };
+                continue;
+            }
+            // 标点挤压：相邻/全部模式在量宽时先裁掉标点字框内的空白（移植 Legado PunctuationCompressor）
+            let mut trims = vec![0f32; b - a];
+            if punct_mode == 2 || punct_mode == 3 || punct_mode == 4 {
+                let classes: Vec<u8> = all[a..b].iter().map(|&c| punct_class(c)).collect();
+                for i in 0..classes.len() {
+                    let cur = classes[i];
+                    if cur == 0 { continue; }
+                    let mut prev = 0u8;
+                    let mut j = i;
+                    while j > 0 {
+                        j -= 1;
+                        if all[a + j].is_whitespace() { continue; }
+                        prev = classes[j];
+                        break;
+                    }
+                    let mut next = 0u8;
+                    let mut k = i + 1;
+                    while k < classes.len() {
+                        if all[a + k].is_whitespace() { k += 1; continue; }
+                        next = classes[k];
+                        break;
+                    }
+                    let hit = punct_mode == 4 || compress_adjacent_class(cur, prev, next);
+                    if hit {
+                        if let Some((trim, _)) = font.punct_trim(all[a + i], size) {
+                            trims[i] = trim;
+                        }
+                    }
+                }
+            }
+            // 拆分单元：连续 ASCII 单词/数字整体为一个单元；其余每个字符一个单元
+            let mut units: Vec<Unit> = Vec::new();
+            let mut p = a;
+            while p < b {
+                let ch = all[p];
+                if ch == ' ' || ch == '\u{3000}' || ch == '\t' {
+                    units.push(Unit { s: " ".to_string(), w: space_w, idx: p, space: true, no_start: false, no_end: false });
+                    p += 1;
+                } else if is_word_char(ch) {
+                    let mut q = p;
+                    let mut wsum = 0f32;
+                    while q < b && is_word_char(all[q]) { wsum += font.advance(all[q], size) + spacing; q += 1; }
+                    if wsum + indent_w > max_w && q - p > 1 {
+                        for k in p..q {
+                            let w = (font.advance(all[k], size) + spacing).max(0.0);
+                            units.push(Unit { s: all[k].to_string(), w, idx: k, space: false, no_start: false, no_end: false });
+                        }
+                    } else {
+                        let s: String = all[p..q].iter().collect();
+                        units.push(Unit { s, w: wsum.max(0.0), idx: p, space: false, no_start: false, no_end: false });
+                    }
+                    p = q;
+                } else {
+                    let w = (font.advance(ch, size) + spacing - trims[p - a]).max(0.0);
+                    units.push(Unit { s: ch.to_string(), w, idx: p, space: false, no_start: is_no_start(ch), no_end: is_no_end(ch) });
+                    p += 1;
+                }
+            }
+            // 贪心装行 + 禁则 + 标点挤压/悬挂
+            let mut pos = 0usize;
+            let mut first_line = true;
+            while pos < units.len() {
+                while pos < units.len() && units[pos].space { pos += 1; }
+                if pos >= units.len() { break; }
+                let mut end_u = pos;
+                let mut w = if indent_n > 0 && first_line { indent_w } else { 0.0 };
+                while end_u < units.len() {
+                    let u = &units[end_u];
+                    if u.space {
+                        w += u.w;
+                        end_u += 1;
+                        continue;
+                    }
+                    if end_u > pos && w + u.w > max_w + 0.01 {
+                        if u.no_start {
+                            if cfg.hanging_punctuation {
+                                // 段首标点悬挂：允许略微超出并收在行尾
+                                end_u += 1;
+                            } else {
+                                // 不悬挂：把前一个非空白单元一起带到下一行，保证标点不落行首
+                                let mut cut = end_u;
+                                while cut > pos + 1 && units[cut - 1].space { cut -= 1; }
+                                if cut > pos + 1 { end_u = cut - 1; }
+                            }
+                        }
+                        break;
+                    }
+                    w += u.w;
+                    end_u += 1;
+                }
+                let mut line_end = end_u;
+                while line_end > pos + 1 && units[line_end - 1].space { line_end -= 1; }
+                let mut final_end = line_end;
+                let is_para_last = line_end >= units.len();
+                if !is_para_last {
+                    let mut back = line_end;
+                    while back > pos + 1 && units[back - 1].no_end { back -= 1; }
+                    if back != line_end { final_end = back; }
+                }
+                if final_end <= pos { final_end = pos + 1; }
+                let mut line_text = String::new();
+                if indent_n > 0 && first_line {
+                    for _ in 0..indent_n { line_text.push('\u{3000}'); }
+                }
+                for k in pos..final_end {
+                    line_text.push_str(&units[k].s);
+                }
+                let is_last_line = final_end >= units.len();
+                let line_indent = if indent_n > 0 && first_line { indent_n as u16 } else { 0 };
+                lines.push((line_text, !is_last_line, units[pos].idx, 0, line_indent));
+                first_line = false;
+                pos = final_end;
+            }
+        }
+        idx = if end < all.len() { end + 1 } else { all.len() };
+    }
+    if lines.is_empty() {
+        return vec![Page { lines: Vec::new(), start_char: 0, justify: Vec::new(), hl: Vec::new() }];
+    }
+    // 按实际高度（含段距）分页；Page.justify 记录“换行行”（末行为 false），渲染时再结合对齐配置
+    let avail_h = lines_per_page.max(1) as f32 * line_h as f32;
+    let mut pages = Vec::new();
+    let mut cur_lines: Vec<String> = Vec::new();
+    let mut cur_justify: Vec<bool> = Vec::new();
+    let mut cur_meta: Vec<(usize, u16)> = Vec::new();
+    let mut cur_start = 0usize;
+    let mut cur_h = 0f32;
+    for (text_line, wrapped, start_idx, extra, indent_chars) in lines.into_iter() {
+        let group_h = (1 + extra) as f32 * line_h as f32 + if !wrapped { para_gap } else { 0.0 };
+        if !cur_lines.is_empty() && cur_h + group_h > avail_h + 0.5 {
+            pages.push(build_page(std::mem::take(&mut cur_lines), std::mem::take(&mut cur_justify), &cur_meta, ranges, cur_start));
+            cur_meta.clear();
+            cur_h = 0.0;
+        }
+        if cur_lines.is_empty() { cur_start = start_idx; }
+        cur_lines.push(text_line);
+        cur_justify.push(wrapped);
+        cur_meta.push((start_idx, indent_chars));
+        for _ in 0..extra {
+            cur_lines.push(String::new());
+            cur_justify.push(false);
+            cur_meta.push((0, 0));
+        }
+        cur_h += group_h;
+    }
+    if !cur_lines.is_empty() || pages.is_empty() {
+        pages.push(build_page(cur_lines, cur_justify, &cur_meta, ranges, cur_start));
+    }
+    pages
+}
+
+const COVER_CACHE_CAP: usize = 32;
+const COVER_BLIT_CAP: usize = 48;
+
+impl App {
+    pub fn new(store: Store, config: ReadConfig, font: FontCtx, ui_font: FontCtx, cover_font_path: String) -> Self {
+        // 启动即后台预读前置灯状态，首次打开亮度面板/设置页不再同步等待 LIPC
+        crate::frontlight::start_preload();
+        start_app_icon_preload();
+        let bt0 = std::time::Instant::now();
+        store.purge_system_books();
+        let books = store.load_library();
+        store.ensure_sources();
+        let sources = store.load_sources();
+        let store_replace_rules = store.load_replace_rules();
+        let store_highlight_rules = store.load_highlight_rules();
+        let store_dict_rules = store.load_dict_rules();
+        let store_txt_toc_rules = store.load_txt_toc_rules();
+        // 内置 Web 服务：默认开启，可用 LEGADO_WEB=0 或配置 web_enabled=false 关闭；启动阶段只绑定端口，不阻塞首帧
+        let web_enabled = std::env::var("LEGADO_WEB").map(|v| v != "0" && !v.eq_ignore_ascii_case("false")).unwrap_or(config.web_enabled);
+        let web_port = std::env::var("LEGADO_WEB_PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(config.web_port);
+        let web = if web_enabled { crate::web::start(&store, web_port) } else { None };
+        let bt_data = bt0.elapsed().as_millis();
+        let client = match WorkerClient::new(&store.root) {
+            Ok(c) => Some(c),
+            Err(e) => { eprintln!("worker client init failed: {}", e); None }
+        };
+        let bt_client = bt0.elapsed().as_millis();
+        // 亮度/暖光延后到打开亮度面板或设置页时再通过 LIPC 同步，避免启动时 fork 三个外部命令。
+        let brightness_max = 24i32;
+        let brightness = crate::frontlight::clamp_level(config.brightness, brightness_max);
+        let amber_max = brightness_max.max(1);
+        let amber = crate::frontlight::clamp_level(config.amber, amber_max);
+        let warm_available = false;
+        let cache_records = store.load_cache_records();
+        let saved_discover_source = config.discover_source_url.clone();
+        let bt_fl = bt0.elapsed().as_millis();
+        let last_brightness = if brightness > 0 { brightness } else { (brightness_max / 2).max(1) };
+        let last_amber = if amber > 0 { amber } else { (amber_max / 2).max(1) };
+        let mut app = App {
+            store, config, font, ui_font, cover_font: None, cover_font_path, books, sources,
+            screen: Screen::Shelf, reader: None, shelf_page: 0, library_back: Screen::Shelf, shelf_filter: 1, shelf_menu: false, source_page: 0,
+            src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false,
+            lib_status: 0, lib_format: 0, lib_page: 0, lib_manage: false, lib_selected: HashSet::new(), lib_files: None,
+            shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_sheet: None, settings_panel: None, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), app_icon: None, shelf_new_kind: 0, shelf_new_book: String::new(),
+            import_job: None, open_job: None, prefetch_last: None,
+            message: String::new(), flash: true, skip_wait_once: false, layout_panel: false, font_picker: false, font_items: Vec::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, chrome_anchor: None, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None,
+            client,
+            pending: None,
+            cache: None,
+            cache_records,
+            cache_start: 0,
+            cache_end: 0,
+            explore_source_url: saved_discover_source,
+            explore_source_name: String::new(),
+            explore_kinds: Vec::new(),
+            explore_books: Vec::new(),
+            explore_view: ExploreView::Kinds,
+            explore_kind_title: String::new(),
+            explore_kind_url: String::new(),
+            explore_kind_page: 0,
+            explore_book_page: 0,
+            explore_page: 1,
+            discover_source_picker: false,
+            discover_kind_picker: false,
+            discover_src_page: 0,
+            discover_cat_page: 0,
+            local_cover_tried: HashSet::new(),
+            explore_covers: HashMap::new(),
+            explore_cover_tried: HashSet::new(),
+            explore_cover_inflight: None,
+            discover_need_load: false,
+            ime: Ime::new(),
+            cache_ime: Ime::new(),
+            keyboard: PopupKeyboard::new(),
+            keyboard_target: KeyboardTarget::Search,
+            search_hits: Vec::new(),
+            search_keyword: String::new(),
+            search_page: 0,
+            search_source_states: Vec::new(),
+            search_filter_url: None,
+            search_src_page: 0,
+            search_done: 0,
+            search_total: 0,
+            search_ok: 0,
+            search_fail: 0,
+            search_searching: false,
+            search_current: String::new(),
+            search_started: None,
+            search_cancel: false,
+            detail: None,
+            replace_rules: store_replace_rules,
+            replace_page: 0,
+            highlight_rules: store_highlight_rules,
+            highlight_page: 0,
+            dict_rules: store_dict_rules,
+            dict_page: 0,
+            txt_toc_rules: store_txt_toc_rules,
+            txt_toc_page: 0,
+            replace_tab: 0,
+            replace_back: Screen::Settings,
+            brightness,
+            brightness_max,
+            amber,
+            amber_max,
+            warm_available,
+            last_brightness,
+            last_amber,
+            frontlight_loaded: false,
+            reader_body_cache: None,
+            replace_cache: None,
+            reader_search_keyword: String::new(),
+            reader_search_results: Vec::new(),
+            reader_search_page: 0,
+            reader_search_ran: false,
+            sim_panel: false,
+            covers: HashMap::new(),
+            cover_order: VecDeque::new(),
+            cover_blits: HashMap::new(),
+            cover_blit_order: VecDeque::new(),
+            chapter_images: HashMap::new(),
+            scaled_images: HashMap::new(),
+            web,
+        };
+        app.write_network_config();
+        app.scan_import_async(true, false);
+        eprintln!("boot: app parts data={}ms client={}ms fl={}ms scan=queued total={}ms", bt_data, bt_client, bt_fl, bt0.elapsed().as_millis());
+        app
+    }
+
+
+    fn cover_cache_put(&mut self, id: String, img: Option<GrayImage>) {
+        while self.covers.len() >= COVER_CACHE_CAP {
+            let Some(old) = self.cover_order.pop_front() else { break; };
+            self.covers.remove(&old);
+        }
+        self.covers.insert(id.clone(), img);
+        self.cover_order.push_back(id);
+    }
+
+    fn cover_cache_touch(&mut self, id: &str) {
+        if let Some(pos) = self.cover_order.iter().position(|k| k == id) {
+            if let Some(k) = self.cover_order.remove(pos) { self.cover_order.push_back(k); }
+        }
+    }
+
+    fn cover_cache_remove(&mut self, id: &str) {
+        self.covers.remove(id);
+        self.cover_order.retain(|k| k != id);
+        let prefix = format!("{}:", id);
+        self.cover_blits.retain(|k, _| !k.starts_with(&prefix));
+        self.cover_blit_order.retain(|k| !k.starts_with(&prefix));
+    }
+
+    fn cover_cache_clear(&mut self) {
+        self.covers.clear();
+        self.cover_order.clear();
+        self.cover_blits.clear();
+        self.cover_blit_order.clear();
+    }
+
+    fn cover_blit_put(&mut self, key: String, buf: Vec<u8>) {
+        while self.cover_blits.len() >= COVER_BLIT_CAP {
+            let Some(old) = self.cover_blit_order.pop_front() else { break; };
+            self.cover_blits.remove(&old);
+        }
+        self.cover_blits.insert(key.clone(), buf);
+        self.cover_blit_order.push_back(key);
+    }
+
+    fn cover_blit_touch(&mut self, key: &str) {
+        if let Some(pos) = self.cover_blit_order.iter().position(|k| k == key) {
+            if let Some(k) = self.cover_blit_order.remove(pos) { self.cover_blit_order.push_back(k); }
+        }
+    }
+
+    fn book_percent(&self, b: &Book) -> i32 {
+        if b.chapter_count == 0 { return 0; }
+        (((b.progress.chapter + 1) as f32 / b.chapter_count as f32) * 100.0).round().clamp(0.0, 100.0) as i32
+    }
+
+    /// 首次打开亮度/设置时同步系统前置灯亮度与暖光，避免阻塞启动路径
+    fn refresh_frontlight(&mut self) {
+        if self.frontlight_loaded { return; }
+        self.frontlight_loaded = true;
+        // 优先使用启动时后台预读的 LIPC 值；仅在极早打开面板时回退同步读取
+        let pre = crate::frontlight::take_preload();
+        let (max, intensity, amber) = match pre {
+            Some(p) => (p.max, p.intensity, p.amber),
+            None => (crate::frontlight::read_max_intensity(), crate::frontlight::read_intensity(), crate::frontlight::read_amber_level()),
+        };
+        if let Some(m) = max {
+            self.brightness_max = m.max(1);
+            self.amber_max = self.brightness_max;
+        }
+        if let Some(cur) = intensity {
+            let v = crate::frontlight::clamp_level(cur, self.brightness_max);
+            self.brightness = v;
+            if v > 0 { self.last_brightness = v; }
+            if self.config.brightness != v {
+                self.config.brightness = v;
+                self.store.save_config(&self.config);
+            }
+        }
+        if let Some(cur) = amber {
+            let v = crate::frontlight::clamp_level(cur, self.amber_max.max(1));
+            self.warm_available = true;
+            self.amber = v;
+            if v > 0 { self.last_amber = v; }
+            if self.config.amber != v {
+                self.config.amber = v;
+                self.store.save_config(&self.config);
+            }
+        } else {
+            self.warm_available = false;
+        }
+        if self.last_brightness <= 0 { self.last_brightness = (self.brightness_max / 2).max(1); }
+        if self.last_amber <= 0 { self.last_amber = (self.amber_max / 2).max(1); }
+    }
+
+    /// 调节屏幕前置灯亮度（步进 1，范围 0..brightness_max）；通过 LIPC 写入系统并持久化
+    fn adjust_brightness(&mut self, delta: i32) {
+        let maxv = self.brightness_max.max(1);
+        let old = self.brightness;
+        let newv = crate::frontlight::clamp_level(old + delta, maxv);
+        if newv == old {
+            self.message = format!("屏幕亮度 {} / {}", newv, maxv);
+            self.flash = false;
+            return;
+        }
+        match crate::frontlight::set_intensity_async(newv) {
+            Ok(()) => {
+                self.brightness = newv;
+                self.config.brightness = newv;
+                self.store.save_config(&self.config);
+                if newv > 0 { self.last_brightness = newv; }
+                self.message = format!("屏幕亮度 {} / {}", newv, maxv);
+                self.skip_wait_once = true;
+            }
+            Err(e) => {
+                self.message = format!("亮度调节不可用: {}", truncate(&e, 18));
+            }
+        }
+        self.flash = false;
+    }
+
+    /// 调节暖光档位（0 最冷，越大越暖，步进 1）；通过 LIPC 写入 powerd 并持久化
+    fn adjust_amber(&mut self, delta: i32) {
+        if !self.warm_available {
+            self.message = "本机不支持暖光调节".to_string();
+            self.flash = false;
+            return;
+        }
+        let maxv = self.amber_max.max(1);
+        let old = self.amber;
+        let newv = crate::frontlight::clamp_level(old + delta, maxv);
+        if newv == old {
+            self.message = format!("暖光 {} / {}", newv, maxv);
+            self.flash = false;
+            return;
+        }
+        match crate::frontlight::set_amber_level_async(newv) {
+            Ok(()) => {
+                self.amber = newv;
+                self.config.amber = newv;
+                self.store.save_config(&self.config);
+                if newv > 0 { self.last_amber = newv; }
+                self.message = format!("暖光 {} / {}", newv, maxv);
+                self.skip_wait_once = true;
+            }
+            Err(e) => {
+                self.message = format!("暖光调节不可用: {}", truncate(&e, 18));
+            }
+        }
+        self.flash = false;
+    }
+
+    /// 一键关闭亮度；关闭后再点恢复到关闭前档位
+    fn toggle_brightness_quick(&mut self) {
+        let maxv = self.brightness_max.max(1);
+        let target = if self.brightness > 0 {
+            self.last_brightness = self.brightness;
+            0
+        } else {
+            self.last_brightness.clamp(1, maxv)
+        };
+        if target == self.brightness { return; }
+        match crate::frontlight::set_intensity_async(target) {
+            Ok(()) => {
+                self.brightness = target;
+                self.config.brightness = target;
+                self.store.save_config(&self.config);
+                if target > 0 { self.last_brightness = target; }
+                self.message = if target == 0 { "亮度已关闭".to_string() } else { format!("亮度 {} / {}", target, maxv) };
+                self.skip_wait_once = true;
+            }
+            Err(e) => { self.message = format!("亮度调节不可用: {}", truncate(&e, 18)); }
+        }
+        self.flash = false;
+    }
+
+    /// 一键关闭暖光；关闭后再点恢复到关闭前档位（无历史时取中档）
+    fn toggle_amber_quick(&mut self) {
+        if !self.warm_available {
+            self.message = "本机不支持暖光调节".to_string();
+            self.flash = false;
+            return;
+        }
+        let maxv = self.amber_max.max(1);
+        let target = if self.amber > 0 {
+            self.last_amber = self.amber;
+            0
+        } else {
+            self.last_amber.clamp(1, maxv)
+        };
+        if target == self.amber { return; }
+        match crate::frontlight::set_amber_level_async(target) {
+            Ok(()) => {
+                self.amber = target;
+                self.config.amber = target;
+                self.store.save_config(&self.config);
+                if target > 0 { self.last_amber = target; }
+                self.message = if target == 0 { "暖光已关闭".to_string() } else { format!("暖光 {} / {}", target, maxv) };
+                self.skip_wait_once = true;
+            }
+            Err(e) => { self.message = format!("暖光调节不可用: {}", truncate(&e, 18)); }
+        }
+        self.flash = false;
+    }
+
+    fn shelf_books(&self) -> Vec<Book> {
+        let mut v = self.books.clone();
+        match self.shelf_filter {
+            1 => v.retain(|b| self.book_percent(b) < 100),
+            _ => {}
+        }
+        v.sort_by(|a, b| b.last_read.cmp(&a.last_read));
+        v
+    }
+
+    fn book_file_size(book: &Book) -> u64 {
+        if book.source_path.is_empty() { return 0; }
+        std::fs::metadata(&book.source_path).map(|m| m.len()).unwrap_or(0)
+    }
+
+    fn book_fmt_code(book: &Book) -> u8 {
+        if book.is_online || book.format.eq_ignore_ascii_case("online") { return 4; }
+        match book.format.trim().to_lowercase().as_str() {
+            "txt" => 1, "epub" => 2, "html" | "htm" | "xhtml" => 3,
+            "mobi" | "azw" | "prc" => 5, "azw3" => 6, _ => 0,
+        }
+    }
+
+    /// 书库模式基础集合：应用搜索 + 状态筛选 + 格式筛选（不应用侧栏分类与排序）
+    fn shelf_lib_base(&self) -> Vec<Book> {
+        let q = self.shelf_search.trim().to_lowercase();
+        self.books.iter().filter(|b| {
+            let pct = self.book_percent(b);
+            let st_ok = match self.shelf_status {
+                1 => b.favorite,
+                2 => !b.collection.trim().is_empty(),
+                3 => pct == 0,
+                4 => pct > 0 && pct < 100,
+                5 => pct >= 100,
+                _ => true,
+            };
+            let fmt_ok = self.shelf_fmt == 0 || Self::book_fmt_code(b) == self.shelf_fmt;
+            let q_ok = if q.is_empty() { true } else {
+                let fname = std::path::Path::new(&b.source_path).file_name().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                b.title.to_lowercase().contains(&q) || b.author.to_lowercase().contains(&q) || fname.contains(&q)
+            };
+            st_ok && fmt_ok && q_ok
+        }).cloned().collect()
+    }
+
+    /// 书库模式最终列表：在基础集合上应用侧栏分类过滤与排序
+    fn shelf_lib_books(&self) -> Vec<Book> {
+        let mut v = self.shelf_lib_base();
+        match self.shelf_cat_kind {
+            1 => v.retain(|b| b.favorite),
+            2 => v.retain(|b| !b.collection.trim().is_empty()),
+            3 => { let n = self.shelf_cat_name.clone(); v.retain(|b| b.category == n); }
+            4 => v.retain(|b| b.category.trim().is_empty()),
+            _ => {}
+        }
+        let sort = self.shelf_sort;
+        v.sort_by(|a, b| match sort {
+            1 => b.added_at.cmp(&a.added_at),
+            2 => a.title.cmp(&b.title),
+            3 => a.author.cmp(&b.author),
+            4 => a.format.cmp(&b.format),
+            5 => Self::book_file_size(b).cmp(&Self::book_file_size(a)),
+            6 => self.book_percent(b).cmp(&self.book_percent(a)),
+            7 => b.favorite.cmp(&a.favorite).then(a.title.cmp(&b.title)),
+            _ => b.last_read.cmp(&a.last_read),
+        });
+        v
+    }
+
+    fn shelf_lib_page_count(&self) -> usize {
+        let n = self.shelf_lib_books().len();
+        ((n + SHELF_LIB_ROWS - 1) / SHELF_LIB_ROWS).max(1)
+    }
+
+    fn shelf_lib_row_at(&self, x: i32, y: i32) -> Option<usize> {
+        if x < SHELF_MAIN_X || x > SHELF_MAIN_R || y < SHELF_LIB_Y0 { return None; }
+        let row = ((y - SHELF_LIB_Y0) / SHELF_LIB_STEP) as usize;
+        if row >= SHELF_LIB_ROWS { return None; }
+        let top = SHELF_LIB_Y0 + row as i32 * SHELF_LIB_STEP;
+        if y > top + SHELF_LIB_ROW_H { return None; }
+        Some(row)
+    }
+
+    /// 侧栏条目：(y, h, kind, name, label, count)；kind 0 全部 1 喜爱 2 收藏夹 3 分类 4 未分类 5 管理分类 254 分组标题 255 分隔线
+    fn shelf_sidebar_items(&self, base: &[Book]) -> Vec<(i32, i32, u8, String, String, usize)> {
+        let mut out: Vec<(i32, i32, u8, String, String, usize)> = Vec::new();
+        let mut y = 124i32;
+        out.push((y, 82, 0, String::new(), "全部".to_string(), base.len())); y += 82;
+        out.push((y, 82, 1, String::new(), "喜爱".to_string(), base.iter().filter(|b| b.favorite).count())); y += 82;
+        out.push((y, 82, 2, String::new(), "收藏夹".to_string(), base.iter().filter(|b| !b.collection.trim().is_empty()).count())); y += 82;
+        out.push((y, 26, 255, String::new(), String::new(), 0)); y += 26;
+        out.push((y, 44, 254, String::new(), "分类".to_string(), 0)); y += 44;
+        let reserved = 82i32;
+        let cats: Vec<String> = self.config.lib_categories.iter().filter(|c| !c.trim().is_empty()).cloned().collect();
+        for c in cats {
+            if y + 82 > NAV_Y - 24 - reserved { break; }
+            let n = base.iter().filter(|b| b.category == c).count();
+            out.push((y, 82, 3, c.clone(), c, n)); y += 82;
+        }
+        if y + 82 <= NAV_Y - 24 - reserved {
+            let n = base.iter().filter(|b| b.category.trim().is_empty()).count();
+            out.push((y, 82, 4, String::new(), "未分类".to_string(), n)); y += 82;
+        }
+        if y + 82 <= NAV_Y - 24 {
+            out.push((y, 82, 5, String::new(), "管理分类…".to_string(), 0));
+        }
+        out
+    }
+
+    fn update_book<F: FnOnce(&mut Book)>(&mut self, id: &str, f: F) {
+        let mut lib = self.store.load_library();
+        if let Some(b) = lib.iter_mut().find(|b| b.id == id) { f(b); }
+        self.store.save_library(&lib);
+        self.books = lib;
+    }
+
+    fn toggle_favorite(&mut self, id: &str) {
+        self.update_book(id, |b| b.favorite = !b.favorite);
+        self.flash = true;
+    }
+
+    fn ensure_category(&mut self, name: &str, collection: bool) {
+        let name = name.trim();
+        if name.is_empty() { return; }
+        let changed = {
+            let list = if collection { &mut self.config.lib_collections } else { &mut self.config.lib_categories };
+            if list.iter().any(|x| x == name) { false } else { list.push(name.to_string()); true }
+        };
+        if changed { self.store.save_config(&self.config); }
+    }
+
+    fn assign_collection(&mut self, id: &str, name: &str) {
+        let n = name.trim().to_string();
+        if !n.is_empty() { self.ensure_category(&n, true); }
+        let n2 = n.clone();
+        self.update_book(id, |b| b.collection = n2);
+        self.flash = true;
+    }
+
+    fn assign_category(&mut self, id: &str, name: &str) {
+        let n = name.trim().to_string();
+        if !n.is_empty() { self.ensure_category(&n, false); }
+        let n2 = n.clone();
+        self.update_book(id, |b| b.category = n2);
+        self.flash = true;
+    }
+
+    fn submit_shelf_search(&mut self) {
+        if !self.ime.pinyin.is_empty() {
+            self.message = "请先选择候选字".to_string();
+            self.flash = true;
+            return;
+        }
+        self.shelf_search = self.ime.keyword();
+        self.ime.clear();
+        self.shelf_page = 0;
+        self.keyboard.close();
+        self.message.clear();
+        self.flash = true;
+    }
+
+    fn submit_shelf_new_name(&mut self, is_cat: bool) {
+        if !self.ime.pinyin.is_empty() {
+            self.message = "请先选择候选字".to_string();
+            self.flash = true;
+            return;
+        }
+        let name = self.ime.keyword().trim().to_string();
+        if name.is_empty() {
+            self.message = if is_cat { "请输入分类名称".to_string() } else { "请输入收藏夹名称".to_string() };
+            self.flash = true;
+            return;
+        }
+        self.ime.clear();
+        self.keyboard.close();
+        self.ensure_category(&name, !is_cat);
+        let kind = self.shelf_new_kind;
+        let bid = self.shelf_new_book.clone();
+        self.shelf_new_kind = 0;
+        self.shelf_new_book.clear();
+        match kind {
+            1 => self.assign_category(&bid, &name),
+            2 => self.assign_collection(&bid, &name),
+            _ => { self.flash = true; }
+        }
+    }
+
+    pub(super) fn shelf_quick_y(&self, n: usize) -> i32 {
+        if n == 0 { 560 }
+        else if self.config.shelf_style == 1 { SHELF_LIST_TOP + n as i32 * SHELF_LIST_STEP + 24 }
+        else if n == 1 { 536 }
+        else { 1000 }
+    }
+
+    fn shelf_change_page(&mut self, delta: i32) {
+        if self.shelf_filter == 0 {
+            let n = self.shelf_lib_books().len();
+            let pages = if n == 0 { 1 } else { (n + SHELF_LIB_ROWS - 1) / SHELF_LIB_ROWS };
+            let cur = self.shelf_page as i32 + delta;
+            self.shelf_page = cur.clamp(0, pages.saturating_sub(1) as i32) as usize;
+            self.flash = true;
+            return;
+        }
+        let n = if self.config.shelf_style == 1 { self.shelf_books().len() } else { self.shelf_books().len().saturating_sub(1) };
+        let pages = if n == 0 { 1 } else { (n + SHELF_PER_PAGE - 1) / SHELF_PER_PAGE };
+        let cur = self.shelf_page as i32 + delta;
+        self.shelf_page = cur.clamp(0, pages.saturating_sub(1) as i32) as usize;
+        self.flash = true;
+    }
+
+    fn open_library(&mut self) {
+        self.shelf_menu = false;
+        self.library_back = if self.screen == Screen::Settings { Screen::Settings } else { Screen::Shelf };
+        self.lib_files = Some(self.store.scan_books_dir());
+        self.screen = Screen::Library;
+        self.lib_page = 0;
+        self.lib_manage = false;
+        self.lib_selected.clear();
+        self.message.clear();
+        self.flash = true;
+    }
+
+    pub fn import_active(&self) -> bool { self.import_job.is_some() || self.open_job.is_some() }
+
+    pub fn import_label(&self) -> Option<String> {
+        let j = self.import_job.as_ref()?;
+        if j.current_name.is_empty() { return Some("正在准备导入…".to_string()); }
+        Some(format!("正在导入 {}/{}：{}", j.current_index + 1, j.total, truncate(&j.current_name, 18)))
+    }
+
+    pub fn import_current_path(&self) -> String {
+        self.import_job.as_ref().map(|j| j.current_path.clone()).unwrap_or_default()
+    }
+
+    /// 后台导入：线程只做解析与章节/封面写入，主线程逐本登记到 library.json，避免阻塞界面。
+    fn start_import_paths(&mut self, paths: Vec<std::path::PathBuf>, silent: bool) {
+        if self.import_job.is_some() {
+            if !silent { self.message = "正在导入中，请稍候…".to_string(); self.flash = true; }
+            return;
+        }
+        if paths.is_empty() {
+            if !silent { self.message = "没有待导入的新文件".to_string(); self.flash = true; }
+            return;
+        }
+        let total = paths.len();
+        let first_name = paths[0].file_name().and_then(|s| s.to_str()).unwrap_or("?").to_string();
+        let first_path = paths[0].display().to_string();
+        let (tx, rx) = mpsc::channel::<ImportMsg>();
+        let store = Store::new(self.store.root.clone());
+        thread::spawn(move || {
+            // 整批导入复用同一个 worker 进程，避免每本书都 fork/启动一次 QuickJS 引擎
+            let mut client = WorkerClient::new(&store.root).ok();
+            for (i, p) in paths.into_iter().enumerate() {
+                let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("?").to_string();
+                let path_s = p.display().to_string();
+                if tx.send(ImportMsg::Progress { index: i, total, name: name.clone(), path: path_s }).is_err() { break; }
+                let res = match client.as_mut() {
+                    Some(c) => store.prepare_import_with(c, &p),
+                    None => store.prepare_import(&p),
+                };
+                match res {
+                    Ok(book) => { if tx.send(ImportMsg::Item(book)).is_err() { break; } }
+                    Err(e) => { if tx.send(ImportMsg::Failed { name, err: e }).is_err() { break; } }
+                }
+            }
+            let _ = tx.send(ImportMsg::Finished);
+        });
+        self.import_job = Some(ImportJob { rx, total, current_index: 0, current_name: first_name, current_path: first_path, silent, imported: 0, failed: Vec::new() });
+        self.message.clear();
+    }
+
+    fn scan_import_async(&mut self, silent: bool, books_only: bool) {
+        if self.import_job.is_some() {
+            if !silent { self.message = "正在导入中，请稍候…".to_string(); self.flash = true; }
+            return;
+        }
+        let files = if books_only { self.store.scan_books_dir() } else { self.store.scan_files() };
+        let pending: Vec<std::path::PathBuf> = files.into_iter().filter(|p| {
+            let ps = p.display().to_string();
+            !self.books.iter().any(|b| b.source_path == ps)
+        }).collect();
+        if pending.is_empty() {
+            if !silent { self.message = "没有新文件需要导入".to_string(); self.flash = true; }
+            return;
+        }
+        self.start_import_paths(pending, silent);
+    }
+
+    /// 主循环轮询后台导入消息；返回 true 表示界面数据有更新需要重绘。
+    pub fn poll_import(&mut self) -> bool {
+        if self.poll_open_job() { return true; }
+        let mut msgs: Vec<ImportMsg> = Vec::new();
+        let mut disconnected = false;
+        if let Some(job) = self.import_job.as_ref() {
+            loop {
+                match job.rx.try_recv() {
+                    Ok(m) => msgs.push(m),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => { disconnected = true; break; }
+                }
+            }
+        } else {
+            return false;
+        }
+        if msgs.is_empty() && !disconnected { return false; }
+        let mut changed = false;
+        let mut finished = false;
+        for msg in msgs {
+            match msg {
+                ImportMsg::Progress { index, total, name, path } => {
+                    if let Some(job) = self.import_job.as_mut() {
+                        job.current_index = index;
+                        job.total = total;
+                        job.current_name = name;
+                        job.current_path = path;
+                    }
+                    changed = true;
+                }
+                ImportMsg::Item(book) => {
+                    let id = book.id.clone();
+                    let _ = self.store.upsert_imported(book);
+                    self.cover_cache_remove(&id);
+                    self.books = self.store.load_library();
+                    if let Some(job) = self.import_job.as_mut() { job.imported += 1; }
+                    changed = true;
+                }
+                ImportMsg::Failed { name, err } => {
+                    if let Some(job) = self.import_job.as_mut() {
+                        job.failed.push(format!("{}: {}", truncate(&name, 14), truncate(&err, 30)));
+                    }
+                    changed = true;
+                }
+                ImportMsg::Finished => { finished = true; }
+            }
+        }
+        if finished || disconnected {
+            if let Some(job) = self.import_job.take() {
+                if job.imported > 0 || (!job.silent && !job.failed.is_empty()) {
+                    self.message = if job.failed.is_empty() {
+                        format!("已导入 {} 本书", job.imported)
+                    } else {
+                        format!("导入 {} 本，失败 {} 个：{}", job.imported, job.failed.len(), job.failed[0])
+                    };
+                } else if !job.silent || disconnected {
+                    self.message = if disconnected { "后台导入意外中断".to_string() } else { "没有新文件需要导入".to_string() };
+                }
+            }
+            let pages = self.lib_page_count();
+            if self.lib_page >= pages { self.lib_page = pages.saturating_sub(1); }
+            changed = true;
+        }
+        changed
+    }
+
+    /// 对已扫描到的书库文件应用格式/状态筛选，避免同一次渲染重复扫目录。
+    fn lib_filter_files(&self, files: &[std::path::PathBuf]) -> Vec<(std::path::PathBuf, bool)> {
+        let mut out = Vec::new();
+        for p in files {
+            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            let fmt_ok = match self.lib_format {
+                1 => ext == "txt",
+                2 => ext == "epub",
+                3 => matches!(ext.as_str(), "html" | "htm" | "xhtml"),
+                4 => matches!(ext.as_str(), "mobi" | "azw" | "prc"),
+                5 => ext == "azw3",
+                _ => true,
+            };
+            if !fmt_ok { continue; }
+            let ps = p.display().to_string();
+            let done = self.books.iter().any(|b| b.source_path == ps);
+            if self.lib_status == 1 && !done { continue; }
+            if self.lib_status == 2 && done { continue; }
+            out.push((p.clone(), done));
+        }
+        out
+    }
+
+    /// 取书库目录列表缓存；未进入书库时首次调用会扫描一次。
+    fn lib_files_cached(&mut self) -> Vec<std::path::PathBuf> {
+        if self.lib_files.is_none() {
+            self.lib_files = Some(self.store.scan_books_dir());
+        }
+        self.lib_files.clone().unwrap_or_default()
+    }
+
+    /// 书库页文件条目：（路径, 是否已导入），按状态/格式筛选
+    fn lib_entries(&self) -> Vec<(std::path::PathBuf, bool)> {
+        match &self.lib_files {
+            Some(files) => self.lib_filter_files(files),
+            None => self.lib_filter_files(&self.store.scan_books_dir()),
+        }
+    }
+
+    fn lib_page_count(&self) -> usize {
+        let n = self.lib_entries().len();
+        ((n + LIB_ROWS - 1) / LIB_ROWS).max(1)
+    }
+
+    fn open_book(&mut self, id: &str) {
+        self.shelf_menu = false;
+        if self.open_job.is_some() {
+            self.message = "正在准备书籍，请稍候…".to_string();
+            self.flash = true;
+            return;
+        }
+        let book = match self.books.iter().find(|b| b.id == id) { Some(b) => b.clone(), None => return };
+        // 重活放后台线程：旧版 chapters.json 迁移、旧 EPUB 缺正文图片缓存时的懒升级重导入
+        let need_upgrade = !book.is_online && book.format.eq_ignore_ascii_case("epub") && !book.source_path.is_empty()
+            && (!self.store.images_dir(&book.id).exists() || !self.store.images_are_current(&book.id));
+        let need_migration = !book.is_online && self.store.needs_chapter_migration(&book.id);
+        if need_upgrade || need_migration {
+            let (tx, rx) = mpsc::channel::<Result<OpenReady, String>>();
+            let store = Store::new(self.store.root.clone());
+            let book_t = book.clone();
+            thread::spawn(move || {
+                let mut result_book = book_t.clone();
+                let mut upgraded = false;
+                if need_upgrade {
+                    let src = std::path::Path::new(&book_t.source_path);
+                    if src.is_file() {
+                        let req = WorkerRequest::UpgradeLocalBook {
+                            path: src.display().to_string(),
+                            book_id: book_t.id.clone(),
+                        };
+                        let out = crate::worker::pooled_request(&store.root, req, Duration::from_secs(240));
+                        match out {
+                            Ok(v) => {
+                                if v.get("upgraded").and_then(|x| x.as_bool()).unwrap_or(false) {
+                                    match v.get("book").cloned().map(serde_json::from_value::<ImportedBook>) {
+                                        Some(Ok(imported)) => { result_book = imported.into(); upgraded = true; }
+                                        _ => { let _ = tx.send(Err("升级书籍结果格式错误".to_string())); return; }
+                                    }
+                                }
+                            }
+                            Err(e) => { let _ = tx.send(Err(format!("升级书籍失败: {}", e))); return; }
+                        }
+                    }
+                }
+                let loaded = if result_book.is_online { store.load_chapters(&result_book.id) } else { store.load_chapters_lazy(&result_book.id) };
+                match loaded {
+                    Ok(c) if !c.is_empty() => { let _ = tx.send(Ok(OpenReady { book: result_book, upgraded, chapters: c })); }
+                    Ok(_) => { let _ = tx.send(Err("书籍内容为空".to_string())); }
+                    Err(e) => { let _ = tx.send(Err(format!("读取失败: {}", e))); }
+                }
+            });
+            self.open_job = Some(OpenJob { rx, book_id: book.id.clone() });
+            self.message = "正在整理旧版书籍…".to_string();
+            self.flash = true;
+            return;
+        }
+        // 快速路径：目录已就绪，只读 toc.json（本地书按章懒加载）
+        let loaded = if book.is_online { self.store.load_chapters(&book.id) } else { self.store.load_chapters_lazy(&book.id) };
+        let chapters = match loaded { Ok(c) if !c.is_empty() => c, Ok(_) => { self.message = "书籍内容为空".to_string(); return; }, Err(e) => { self.message = format!("读取失败: {}", e); return; } };
+        self.finish_open_book(book, chapters);
+    }
+
+    fn finish_open_book(&mut self, book: Book, chapters: Vec<Chapter>) {
+        let chapter = book.progress.chapter.min(chapters.len().saturating_sub(1));
+        let offset = book.progress.char_offset;
+        self.reader = Some(ReaderState { book_id: book.id.clone(), title: book.title.clone(), chapters, chapter, pages: Vec::new(), page: 0, menu: false, toc_page: 0, bookmark_page: 0, alt_pages: None });
+        self.scaled_images.clear();
+        self.layout_panel = false;
+        self.bright_toolbar = false;
+        self.reader_chrome = false;
+        self.chrome_anchor = None;
+        self.screen = Screen::Reader;
+        self.message.clear();
+        self.ensure_chapter(chapter, ChapterLoad::Open { offset });
+        self.flash = true;
+    }
+
+    fn poll_open_job(&mut self) -> bool {
+        let res = match self.open_job.as_ref() {
+            Some(j) => match j.rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some(Err("打开书籍失败：后台线程中断".to_string())),
+            },
+            None => return false,
+        };
+        let res = match res { Some(r) => r, None => return false };
+        let job = self.open_job.take().unwrap();
+        match res {
+            Ok(ready) => {
+                let book = if ready.upgraded {
+                    let nb = self.store.upsert_imported(ready.book);
+                    self.books = self.store.load_library();
+                    self.cover_cache_clear();
+                    self.chapter_images.clear();
+                    self.scaled_images.clear();
+                    eprintln!("epub lazy upgrade (bg): {} ({})", nb.title, nb.chapter_count);
+                    nb
+                } else {
+                    ready.book
+                };
+                self.finish_open_book(book, ready.chapters);
+            }
+            Err(e) => {
+                eprintln!("open book bg failed {}: {}", job.book_id, e);
+                self.message = e;
+                self.flash = true;
+            }
+        }
+        true
+    }
+
+    fn layout_keep_offset(&mut self, keep_char: Option<usize>) {
+        self.layout_keep_offset_with(keep_char, None);
+    }
+
+    /// 重新分页并保持字符位置；prev_chrome 为切换前的导航栏状态时，会保留旧页面供切回时复用。
+    fn layout_keep_offset_with(&mut self, keep_char: Option<usize>, prev_chrome: Option<bool>) {
+        self.chrome_anchor = None;
+        let (chapter, text, offset, old_pages) = match &mut self.reader {
+            Some(r) => {
+                let chapter = r.chapter;
+                let text = r.chapters.get(chapter).map(|c| c.text.clone()).unwrap_or_default();
+                let offset = keep_char.unwrap_or_else(|| r.pages.get(r.page).map(|p| p.start_char).unwrap_or(0));
+                (chapter, text, offset, std::mem::take(&mut r.pages))
+            }
+            None => return,
+        };
+        let target_chrome = self.reader_chrome;
+        let target_key = self.layout_cache_key(&text);
+        let mut reused: Option<Vec<Page>> = None;
+        if let Some(r) = self.reader.as_mut() {
+            if let Some((ch, c, k, pages)) = r.alt_pages.take() {
+                if ch == chapter && c == target_chrome && k == target_key {
+                    reused = Some(pages);
+                }
+            }
+        }
+        if let Some(prev) = prev_chrome {
+            if !old_pages.is_empty() {
+                let old_key = self.layout_cache_key_for(&text, prev);
+                if let Some(r) = self.reader.as_mut() {
+                    r.alt_pages = Some((chapter, prev, old_key, old_pages));
+                }
+            }
+        }
+        let pages = match reused {
+            Some(p) => p,
+            None => self.paginate_display_cached(chapter, &text),
+        };
+        let mut page = 0usize;
+        for (i, p) in pages.iter().enumerate() { if p.start_char <= offset { page = i; } else { break; } }
+        if let Some(r) = self.reader.as_mut() { r.chapter = chapter; r.pages = pages; r.page = page; }
+    }
+
+    fn save_progress(&mut self) {
+        self.progress_dirty = false;
+        self.progress_dirty_turns = 0;
+        if let Some(r) = &self.reader {
+            let offset = r.pages.get(r.page).map(|p| p.start_char).unwrap_or(0);
+            if let Some(updated) = self.store.update_progress(&r.book_id, ReadingProgress { chapter: r.chapter, char_offset: offset }) {
+                if let Some(b) = self.books.iter_mut().find(|b| b.id == updated.id) { *b = updated; }
+            }
+        }
+    }
+
+    /// 翻页时只记脏标记：每 12 页、切章、返回书架、休眠或退出时再落盘，
+    /// 把每页一次的 read+parse+pretty-write 降为约 1/12，减少闪存写入与耗电。
+    fn mark_progress_dirty(&mut self) {
+        self.progress_dirty = true;
+        self.progress_dirty_turns = self.progress_dirty_turns.saturating_add(1);
+        if self.progress_dirty_turns >= 12 { self.save_progress(); }
+    }
+
+    /// 唤醒后恢复前置灯所需的 App 状态：已从硬件/用户操作同步过则返回 Some，
+    /// 否则返回 None 让恢复线程读取当前硬件值，避免默认 0 把灯关掉。
+    pub fn frontlight_resume_state(&self) -> (Option<i32>, Option<i32>) {
+        if self.frontlight_loaded {
+            (Some(self.brightness), Some(self.amber))
+        } else {
+            (None, None)
+        }
+    }
+
+    /// 休眠前落盘当前阅读进度（由 powerd goingToScreenSaver 事件触发）。
+    pub fn on_suspend(&mut self) {
+        self.save_progress();
+        self.store.save_config_now(&self.config);
+    }
+
+    fn load_chapter_pages(&mut self, chapter: usize, page: usize) {
+        self.ensure_chapter(chapter, ChapterLoad::Pages { page });
+    }
+
+    fn load_chapter_at(&mut self, chapter: usize, char_offset: usize) {
+        self.ensure_chapter(chapter, ChapterLoad::At { char_offset });
+    }
+
+    fn next_page(&mut self) {
+        self.message.clear();
+        self.chrome_anchor = None;
+        let need_next_chapter = match &mut self.reader {
+            Some(r) => {
+                if r.page + 1 < r.pages.len() { r.page += 1; false } else { true }
+            }
+            None => return,
+        };
+        if need_next_chapter {
+            let (ch, cnt) = match &self.reader { Some(r) => (r.chapter, r.chapters.len()), None => return };
+            if ch + 1 < cnt { self.load_chapter_pages(ch + 1, 0); }
+        } else { self.mark_progress_dirty(); self.flash = false; }
+    }
+
+    fn prev_page(&mut self) {
+        self.message.clear();
+        self.chrome_anchor = None;
+        let need_prev_chapter = match &mut self.reader {
+            Some(r) => {
+                if r.page > 0 { r.page -= 1; false } else { true }
+            }
+            None => return,
+        };
+        if need_prev_chapter {
+            let ch = match &self.reader { Some(r) => r.chapter, None => return };
+            if ch > 0 {
+                self.ensure_chapter(ch - 1, ChapterLoad::PrevLast);
+            }
+        } else { self.mark_progress_dirty(); self.flash = false; }
+    }
+
+    fn is_page_bookmarked(&self) -> bool {
+        let r = match &self.reader { Some(r) => r, None => return false };
+        let offset = r.pages.get(r.page).map(|p| p.start_char).unwrap_or(0);
+        self.books.iter().find(|b| b.id == r.book_id)
+            .map(|b| b.bookmarks.iter().any(|m| m.chapter == r.chapter && m.char_offset == offset))
+            .unwrap_or(false)
+    }
+
+    fn toggle_bookmark(&mut self) {
+        let (book_id, chapter, offset, excerpt) = match &self.reader {
+            Some(r) => {
+                let offset = r.pages.get(r.page).map(|p| p.start_char).unwrap_or(0);
+                let excerpt = r.pages.get(r.page).and_then(|p| p.lines.first()).cloned().unwrap_or_default();
+                (r.book_id.clone(), r.chapter, offset, excerpt)
+            }
+            None => return,
+        };
+        let mut books = self.books.clone();
+        let msg: String;
+        if let Some(b) = books.iter_mut().find(|b| b.id == book_id) {
+            if let Some(pos) = b.bookmarks.iter().position(|m| m.chapter == chapter && m.char_offset == offset) {
+                b.bookmarks.remove(pos);
+                msg = "已移除书签".to_string();
+            } else {
+                b.bookmarks.push(Bookmark { chapter, char_offset: offset, excerpt: truncate(&excerpt, 26), created_at: now_ts() });
+                b.bookmarks.sort_by(|a, c| (a.chapter, a.char_offset).cmp(&(c.chapter, c.char_offset)));
+                msg = "已添加书签".to_string();
+            }
+            self.books = books;
+            self.store.save_library(&self.books);
+            self.message = msg;
+            self.flash = true;
+        }
+    }
+
+
+    fn fnv_id(text: &str) -> String {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in text.as_bytes() { h ^= *b as u64; h = h.wrapping_mul(0x100000001b3); }
+        format!("{:016x}", h)
+    }
+
+    fn source_from_json(&self, url: &str) -> Option<BookSource> {
+        let v = self.sources.iter().find(|s| s.get("bookSourceUrl").and_then(|x| x.as_str()) == Some(url))?.clone();
+        serde_json::from_value::<BookSource>(v).ok()
+    }
+
+    fn paginate_display(&mut self, text: &str) -> Vec<Page> {
+        let book_id = self.reader.as_ref().map(|r| r.book_id.clone()).unwrap_or_default();
+        let reseg = self.books.iter().find(|b| b.id == book_id).map(|b| b.re_segment).unwrap_or(false);
+        let mut cleaned = if reseg { resegment_text(text) } else { text.to_string() };
+        cleaned = self.apply_replace_rules(&cleaned);
+        if self.config.chinese_convert { cleaned = crate::chinese::to_simplified(&cleaned); }
+        let ranges = crate::highlight::compute_ranges(&cleaned, &self.highlight_rules);
+        paginate_with_chrome(&mut self.font, &cleaned, &self.config, self.reader_chrome, &ranges)
+    }
+
+    fn fnv_str(text: &str) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in text.as_bytes() { h ^= *b as u64; h = h.wrapping_mul(0x100000001b3); }
+        h
+    }
+
+    /// 分页缓存键：排版参数、页眉页脚状态、替换/高亮规则与原始正文任一变化都会得到新键。
+    fn layout_cache_key(&self, text: &str) -> String {
+        self.layout_cache_key_for(text, self.reader_chrome)
+    }
+
+    fn layout_cache_key_for(&self, text: &str, chrome: bool) -> String {
+        let c = &self.config;
+        let book_id = self.reader.as_ref().map(|r| r.book_id.clone()).unwrap_or_default();
+        let reseg = self.books.iter().find(|b| b.id == book_id).map(|b| b.re_segment as u8).unwrap_or(0);
+        let mut s = format!(
+            "{}x{}|chrome={}|rs={}|fs={:.3}|lh={:.3}|mh={}|mv={}|fp={}|ff={}|ind={}:{}|ps={:.3}|ls={:.3}|tw={}|hp={}|pc={}|cc={}|",
+            SCREEN_W, SCREEN_H, chrome, reseg, c.font_size, c.line_height, c.margin_h, c.margin_v,
+            c.font_path, c.font_family, c.indent, c.indent_chars, c.paragraph_spacing, c.letter_spacing,
+            c.text_weight, c.hanging_punctuation, c.punct_compress, c.chinese_convert,
+        );
+        let mut rules: Vec<&ReplaceRule> = self.replace_rules.iter().filter(|r| r.is_enabled && !r.pattern.is_empty()).collect();
+        rules.sort_by_key(|r| r.order);
+        for r in rules {
+            s.push_str(&format!("r{}:{}:{}:{}|", r.order, r.is_regex as u8, r.pattern, r.replacement));
+        }
+        let mut hl: Vec<&HighlightRule> = self.highlight_rules.iter().filter(|r| r.is_enabled && !r.pattern.is_empty()).collect();
+        hl.sort_by_key(|r| r.order);
+        for r in hl {
+            s.push_str(&format!("h{}:{}:{}:{}:{}:{}|", r.order, r.is_regex as u8, r.apply_to_body as u8, r.apply_to_title as u8, r.pattern, r.style));
+        }
+        // 前缀区分导航栏状态，保存缓存时只清理同一状态下的旧文件，切回时可命中磁盘缓存
+        format!("c{}{:016x}", chrome as u8, Self::fnv_str(&s) ^ Self::fnv_str(text).rotate_left(17))
+    }
+
+    /// 分页带磁盘缓存（参考 KOReader cr3cache / kindle-legado 预分页缓存）：
+    /// 再次打开同一本书或返回已读章节时直接读缓存，不再重跑整章排版。
+    fn paginate_display_cached(&mut self, chapter: usize, text: &str) -> Vec<Page> {
+        let book_id = self.reader.as_ref().map(|r| r.book_id.clone()).unwrap_or_default();
+        if book_id.is_empty() { return self.paginate_display(text); }
+        let key = self.layout_cache_key(text);
+        if let Some(pages) = self.store.load_chapter_pages(&book_id, chapter, &key) {
+            if !pages.is_empty() { return pages; }
+        }
+        let pages = self.paginate_display(text);
+        if !pages.is_empty() { self.store.save_chapter_pages(&book_id, chapter, &key, &pages); }
+        pages
+    }
+
+    fn escape_js_replacement_literal(s: &str) -> String {
+        s.replace('$', "$$")
+    }
+
+    /// 无 JS 规则时的本地路径（以及 worker 失败时的降级路径）。
+    fn apply_replace_local(text: &str, rules: &[ReplaceRule]) -> String {
+        let mut out = text.to_string();
+        for r in rules {
+            if r.replacement.starts_with("@js:") {
+                eprintln!("replace js rule {} skipped: worker unavailable", r.name);
+                continue;
+            }
+            if r.is_regex {
+                match regex::Regex::new(&r.pattern) {
+                    Ok(re) => out = re.replace_all(&out, r.replacement.as_str()).into_owned(),
+                    Err(e) => eprintln!("replace regex rule {} invalid: {}", r.name, e),
+                }
+            } else {
+                out = out.replace(&r.pattern, &r.replacement);
+            }
+        }
+        out
+    }
+
+    fn apply_replace_rules(&mut self, text: &str) -> String {
+        if self.replace_rules.is_empty() { return text.to_string(); }
+        let mut rules: Vec<ReplaceRule> = self.replace_rules.iter().filter(|r| r.is_enabled && !r.pattern.is_empty()).cloned().collect();
+        rules.sort_by_key(|r| r.order);
+        if rules.is_empty() { return text.to_string(); }
+        let rules_sig = rules.iter().map(|r| format!("{}|{}|{}|{}", r.pattern, r.replacement, r.is_regex, r.order)).collect::<Vec<_>>().join("\u{1f}");
+        let cache_key = format!("{}:{}", Self::fnv_id(text), Self::fnv_id(&rules_sig));
+        if let Some((key, cached)) = &self.replace_cache {
+            if key == &cache_key { return cached.clone(); }
+        }
+        let has_script = rules.iter().any(|r| r.replacement.starts_with("@js:"));
+        let out = if has_script {
+            // 整条规则链一次交给 worker：普通/正则规则与 @js: 规则保持原有先后顺序，
+            // 同时避免每条 JS 规则一次 IPC、每次重排都重复执行。
+            let steps: Vec<ReplaceRuleStep> = rules.iter().map(|r| {
+                if let Some(code) = r.replacement.strip_prefix("@js:") {
+                    ReplaceRuleStep { pattern: r.pattern.clone(), flags: "gm".to_string(), replacement: code.to_string(), is_script: true }
+                } else if r.is_regex {
+                    ReplaceRuleStep { pattern: r.pattern.clone(), flags: "gm".to_string(), replacement: r.replacement.clone(), is_script: false }
+                } else {
+                    ReplaceRuleStep {
+                        pattern: regex::escape(&r.pattern),
+                        flags: "g".to_string(),
+                        replacement: Self::escape_js_replacement_literal(&r.replacement),
+                        is_script: false,
+                    }
+                }
+            }).collect();
+            let req = WorkerRequest::ApplyReplaceJs { text: text.to_string(), steps };
+            match crate::worker::pooled_request(&self.store.root, req, Duration::from_secs(15)) {
+                Ok(v) => v.as_str().map(str::to_string).unwrap_or_else(|| text.to_string()),
+                Err(e) => {
+                    eprintln!("replace rules worker failed: {}", e);
+                    Self::apply_replace_local(text, &rules)
+                }
+            }
+        } else {
+            Self::apply_replace_local(text, &rules)
+        };
+        self.replace_cache = Some((cache_key, out.clone()));
+        out
+    }
+
+    pub fn has_pending(&self) -> bool { self.pending.is_some() }
+
+    pub fn web_fd(&self) -> i32 {
+        self.web.as_ref().map(|w| w.fd()).unwrap_or(-1)
+    }
+
+    /// Web 接口修改了书架/书源/规则后，由主循环收到自管道通知时调用：重新加载磁盘数据。
+    pub fn on_web_change(&mut self) {
+        let Some(w) = self.web.as_ref() else { return; };
+        if !w.take_dirty() { return; }
+        self.books = self.store.load_library();
+        self.sources = self.store.load_sources();
+        self.replace_rules = self.store.load_replace_rules();
+        self.highlight_rules = self.store.load_highlight_rules();
+        self.dict_rules = self.store.load_dict_rules();
+        self.txt_toc_rules = self.store.load_txt_toc_rules();
+        self.lib_files = None;
+        self.cover_cache_clear();
+        self.chapter_images.clear();
+        self.scaled_images.clear();
+        if self.screen != Screen::Reader {
+            self.flash = true;
+        }
+    }
+
+    /// 需要整屏 GC16 的界面状态：仅切屏与夜间模式切换强制全刷；菜单/弹窗/选择浮层走非闪刷新。
+    pub fn clean_key(&self) -> (Screen, bool, bool) {
+        (self.screen, false, self.config.dark_mode)
+    }
+
+    /// 当前是否处于菜单/弹窗/面板/选择列表等浮层（用于非闪刷新与关闭时整屏非闪恢复）。
+    pub fn overlay_open(&self) -> bool {
+        self.reader_chrome || self.reader_menu_open() || self.shelf_menu || self.shelf_sheet.is_some() || self.settings_panel.is_some() || self.dialog.is_some()
+            || (self.screen == Screen::Discover && (self.discover_source_picker || self.discover_kind_picker))
+    }
+
+    /// 阅读页底部菜单/排版面板是否展开（展开只做局部刷新，关闭时整页恢复）
+    pub fn reader_menu_open(&self) -> bool {
+        self.screen == Screen::Reader && (self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.sim_panel)
+    }
+
+    /// 阅读翻页/换章签名：用于按页计数触发周期全刷，而不是每次翻页都全刷
+    pub fn page_key(&self) -> Option<(String, usize, usize)> {
+        self.reader.as_ref().map(|r| (r.book_id.clone(), r.chapter, r.page))
+    }
+
+    fn send_job(&mut self, pending: PendingJob, req: WorkerRequest, timeout: Duration) -> bool {
+        if self.pending.is_some() {
+            self.message = "正在处理中，请稍候...".to_string();
+            self.flash = true;
+            return false;
+        }
+        let client = match self.client.as_mut() {
+            Some(c) => c,
+            None => { self.message = "网络模块未初始化".to_string(); self.flash = true; return false; }
+        };
+        match client.start_async(req, timeout) {
+            Ok(()) => { self.pending = Some(pending); true }
+            Err(e) => { self.message = format!("后台任务启动失败: {}", e); self.flash = true; false }
+        }
+    }
+
+    /// 渲染时发现旧 EPUB 缺封面：异步请求 worker 提取，完成后刷新封面缓存。
+    fn maybe_request_local_cover(&mut self, book: &Book) {
+        if self.local_cover_tried.contains(&book.id) { return; }
+        if self.pending.is_some() || self.client.is_none() || book.source_path.trim().is_empty() { return; }
+        self.local_cover_tried.insert(book.id.clone());
+        let req = WorkerRequest::ExtractEpubCover { path: book.source_path.clone(), book_id: book.id.clone() };
+        if !self.send_job(PendingJob::LocalCover { book_id: book.id.clone() }, req, Duration::from_secs(30)) {
+            self.local_cover_tried.remove(&book.id);
+        }
+    }
+
+    fn source_value(&self, source: &BookSource) -> serde_json::Value {
+        serde_json::to_value(source).unwrap_or(serde_json::Value::Null)
+    }
+
+    /// 在线书源正文规则可能返回 HTML（如 `#content@html`）；阅读器按纯文本排版，
+    /// 收到正文时统一转成纯文本，避免把 <p>/<br> 等标签原样显示。
+    fn sanitize_online_text(raw: &str) -> String {
+        let s = raw.trim();
+        if s.contains('<') && s.contains('>')
+            && (s.contains("<br") || s.contains("<p") || s.contains("</") || s.contains("<div") || s.contains("<span") || s.contains("<img"))
+        {
+            legado_ipc::html::html_to_text(s)
+        } else {
+            raw.to_string()
+        }
+    }
+
+    fn ensure_chapter(&mut self, chapter: usize, target: ChapterLoad) {
+        self.chrome_anchor = None;
+        let idx = match &self.reader { Some(r) => chapter.min(r.chapters.len().saturating_sub(1)), None => return };
+        let (book_id, book_title, ch_title, ch_url, cached) = match &self.reader {
+            Some(r) => {
+                let ch = &r.chapters[idx];
+                (r.book_id.clone(), r.title.clone(), ch.title.clone(), ch.url.clone(), ch.text.clone())
+            }
+            None => return,
+        };
+        if !cached.trim().is_empty() {
+            self.finish_chapter_load(idx, &cached, target);
+            return;
+        }
+        let book = match self.books.iter().find(|b| b.id == book_id) {
+            Some(b) => b.clone(),
+            None => { self.message = "书籍不存在".to_string(); self.flash = true; return; }
+        };
+        if !book.is_online {
+            // 按章从 chapters.txt 读取正文；只保留当前章正文在内存，避免整本常驻
+            if let Some(text) = self.store.load_chapter_text(&book_id, idx) {
+                if let Some(r) = self.reader.as_mut() {
+                    for (i, c) in r.chapters.iter_mut().enumerate() {
+                        if i == idx { c.text = text.clone(); } else { c.text.clear(); }
+                    }
+                }
+                self.finish_chapter_load(idx, &text, target);
+            } else {
+                self.finish_chapter_load(idx, &cached, target);
+            }
+            return;
+        }
+        // 在线书：优先使用 legado-engine 后台预取的下一章缓存，命中后直接显示，无需等待网络
+        if let Some(text) = self.store.load_prefetch(&book_id, idx, &ch_url) {
+            let text = Self::sanitize_online_text(&text);
+            if let Some(r) = self.reader.as_mut() {
+                if idx < r.chapters.len() { r.chapters[idx].text = text.clone(); }
+            }
+            if let Some(r) = &self.reader { let _ = self.store.save_chapters(&r.book_id, &r.chapters); }
+            self.store.clear_prefetch(&book_id, idx);
+            eprintln!("prefetch hit book={} chapter={}", book_id, idx);
+            self.finish_chapter_load(idx, &text, target);
+            return;
+        }
+        if self.pending.is_some() {
+            self.message = "正在处理中，请稍候...".to_string();
+            self.flash = true;
+            if let Some(r) = self.reader.as_mut() {
+                if r.pages.is_empty() {
+                    r.pages = vec![Page { lines: vec!["（正在处理中…）".to_string()], start_char: 0, justify: vec![false], hl: Vec::new() }];
+                    r.page = 0;
+                }
+            }
+            return;
+        }
+        let source = match self.source_from_json(&book.source_url) {
+            Some(s) => s,
+            None => { self.message = "未找到对应书源".to_string(); self.flash = true; return; }
+        };
+        let req = WorkerRequest::Content {
+            source: self.source_value(&source),
+            chapter_url: ch_url,
+            book_url: book.book_url,
+            book_name: book_title,
+            chapter_title: ch_title,
+            chapter_index: idx as i32,
+        };
+        let prev = self.reader.as_ref().map(|r| (r.chapter, r.page));
+        let started = self.send_job(PendingJob::Chapter { chapter: idx, target, prev }, req, Duration::from_secs(35));
+        if started {
+            self.message = "正在加载正文...".to_string();
+            self.flash = true;
+            if let Some(r) = self.reader.as_mut() {
+                r.chapter = idx;
+                r.pages = vec![Page { lines: vec!["（正在加载正文…）".to_string()], start_char: 0, justify: vec![false], hl: Vec::new() }];
+                r.page = 0;
+                r.menu = false;
+            }
+        }
+    }
+
+    /// 在线书阅读时，空闲期让 legado-engine 后台抓取下一章写入 prefetch 缓存。
+    pub fn maybe_request_prefetch(&mut self) {
+        if self.pending.is_some() || self.client.is_none() { return; }
+        let (book_id, next, next_title, next_url, book_title, book_url, source_url) = match &self.reader {
+            Some(r) => {
+                let next = r.chapter + 1;
+                if next >= r.chapters.len() { return; }
+                let ch = &r.chapters[next];
+                if !ch.text.trim().is_empty() || ch.url.trim().is_empty() { return; }
+                let book = match self.books.iter().find(|b| b.id == r.book_id) { Some(b) => b, None => return };
+                if !book.is_online { return; }
+                (r.book_id.clone(), next, ch.title.clone(), ch.url.clone(), r.title.clone(), book.book_url.clone(), book.source_url.clone())
+            }
+            None => return,
+        };
+        if self.store.load_prefetch(&book_id, next, &next_url).is_some() { return; }
+        if self.store.prefetch_exists(&book_id, next) { self.store.clear_prefetch(&book_id, next); }
+        if let Some((lb, lc, t)) = &self.prefetch_last {
+            if *lb == book_id && *lc == next && t.elapsed() < Duration::from_secs(60) { return; }
+        }
+        let source = match self.source_from_json(&source_url) { Some(s) => s, None => return };
+        let req = WorkerRequest::PrefetchContent {
+            source: self.source_value(&source),
+            chapter_url: next_url,
+            book_url,
+            book_name: book_title,
+            chapter_title: next_title,
+            chapter_index: next as i32,
+            book_id: book_id.clone(),
+        };
+        if let Some(client) = self.client.as_mut() {
+            if client.start_async(req, Duration::from_secs(8)).is_ok() {
+                eprintln!("prefetch request book={} chapter={}", book_id, next);
+                self.prefetch_last = Some((book_id.clone(), next, std::time::Instant::now()));
+                self.pending = Some(PendingJob::Prefetch { book_id, chapter: next });
+            }
+        }
+    }
+
+    /// 发现页封面：轮询 legado-engine 后台线程落盘的原始图片，解码缩放后写入 .bin 缓存；
+    /// 空闲时按需发起下一张封面抓取（非阻塞，不占用 worker 主请求通道）。
+    pub fn maybe_request_explore_cover(&mut self) {
+        if self.screen != Screen::Discover { return; }
+        if self.discover_source_picker || self.discover_kind_picker { return; }
+        if self.discover_need_load && self.pending.is_none() && self.client.is_some() {
+            self.discover_need_load = false;
+            self.ensure_discover_source();
+        }
+        if self.explore_books.is_empty() { return; }
+        let page_start = self.explore_book_page * DISC_PER_PAGE;
+        let mut urls: Vec<(String, String)> = Vec::new();
+        for sb in self.explore_books.iter().skip(page_start).take(DISC_PER_PAGE) {
+            if let Some(cu) = sb.cover_url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+                let url = absolute_url(&self.explore_source_url, cu);
+                let hash = Self::fnv_id(&url);
+                urls.push((hash, url));
+            }
+        }
+        if urls.is_empty() { return; }
+        let mut changed = false;
+        for (hash, _) in &urls {
+            if self.explore_covers.contains_key(hash) { continue; }
+            if self.store.explore_cover_failed(hash) {
+                self.explore_cover_tried.insert(hash.clone());
+                if self.explore_cover_inflight.as_ref().map(|(h, _)| h == hash).unwrap_or(false) {
+                    self.explore_cover_inflight = None;
+                }
+                continue;
+            }
+            // 已发起过抓取的封面也要继续轮询落盘文件，否则后台线程写完后永远不回填显示
+            if let Some(img) = self.store.load_explore_cover(hash) {
+                if self.explore_covers.len() >= 24 {
+                    self.explore_covers.clear();
+                    self.explore_cover_tried.clear();
+                }
+                self.explore_covers.insert(hash.clone(), Some(img));
+                self.explore_cover_tried.remove(hash);
+                if self.explore_cover_inflight.as_ref().map(|(h, _)| h == hash).unwrap_or(false) {
+                    self.explore_cover_inflight = None;
+                }
+                changed = true;
+            }
+        }
+        if changed { self.flash = true; }
+        if self.discover_source_picker || self.discover_kind_picker { return; }
+        if self.pending.is_some() || self.client.is_none() { return; }
+        if let Some((_, t)) = &self.explore_cover_inflight {
+            if t.elapsed() < Duration::from_secs(7) { return; }
+            self.explore_cover_inflight = None;
+        }
+        let mut target: Option<(String, String)> = None;
+        for (hash, url) in &urls {
+            if self.explore_covers.contains_key(hash) || self.explore_cover_tried.contains(hash) { continue; }
+            target = Some((hash.clone(), url.clone()));
+            break;
+        }
+        let Some((hash, url)) = target else { return; };
+        let req = WorkerRequest::FetchImageCache {
+            url,
+            referer: self.explore_source_url.clone(),
+            timeout: 6,
+            hash: hash.clone(),
+        };
+        if let Some(client) = self.client.as_mut() {
+            match client.start_async(req, Duration::from_secs(10)) {
+                Ok(()) => {
+                    self.pending = Some(PendingJob::ExploreCover { hash: hash.clone() });
+                    self.explore_cover_tried.insert(hash.clone());
+                    self.explore_cover_inflight = Some((hash, std::time::Instant::now()));
+                }
+                Err(e) => eprintln!("explore cover start failed: {}", e),
+            }
+        }
+    }
+
+    /// 主循环是否需要为发现页封面轮询而短时唤醒。
+    pub fn cover_poll_needed(&self) -> bool {
+        self.screen == Screen::Discover && (self.explore_cover_inflight.is_some() || self.discover_need_load)
+    }
+
+    fn finish_chapter_load(&mut self, chapter: usize, text: &str, target: ChapterLoad) {
+        let pages = self.paginate_display_cached(chapter, text);
+        let mut page = 0usize;
+        match target {
+            ChapterLoad::Open { offset } | ChapterLoad::At { char_offset: offset } => {
+                for (i, p) in pages.iter().enumerate() {
+                    if p.start_char <= offset { page = i; } else { break; }
+                }
+            }
+            ChapterLoad::Pages { page: wanted } => {
+                page = wanted.min(pages.len().saturating_sub(1));
+            }
+            ChapterLoad::PrevLast => {
+                page = pages.len().saturating_sub(1);
+            }
+        }
+        let count = pages.len();
+        if let Some(r) = self.reader.as_mut() {
+            r.chapter = chapter;
+            r.pages = pages;
+            r.alt_pages = None;
+            r.page = page.min(count.saturating_sub(1));
+            if !matches!(target, ChapterLoad::Open { .. }) { r.menu = false; }
+            if matches!(target, ChapterLoad::At { .. }) { r.toc_page = 0; r.bookmark_page = 0; }
+        }
+        if !matches!(target, ChapterLoad::Open { .. }) { self.save_progress(); }
+        self.flash = true;
+    }
+
+
+
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_font() -> FontCtx {
+        let p = std::env::var("LEGADO_TEST_FONT").unwrap_or_else(|_| "/usr/java/lib/fonts/STHeitiMedium.ttf".to_string());
+        FontCtx::load(&p).expect("load test font")
+    }
+
+    #[test]
+    fn status_clock_format_valid() {
+        let s = system_time_hm();
+        assert_eq!(s.len(), 5, "HH:MM expected, got {}", s);
+        assert_eq!(&s[2..3], ":");
+        assert!(s[..2].chars().all(|c| c.is_ascii_digit()));
+        assert!(s[3..].chars().all(|c| c.is_ascii_digit()));
+    }
+
+    #[test]
+    fn reader_metrics_respects_header_footer_toggles() {
+        let on = ReadConfig::default();
+        assert!(on.show_header && on.show_footer);
+        let (_, _, top_on, lines_on) = reader_metrics(&on, false);
+        let mut off = on.clone();
+        off.show_header = false;
+        off.show_footer = false;
+        let (_, _, top_off, lines_off) = reader_metrics(&off, false);
+        assert!(top_off < top_on, "关闭页眉后正文应上移");
+        assert!(lines_off > lines_on, "关闭页眉页脚后每页行数应增加");
+        // 展开导航/工具栏时布局由 chrome 决定，不受页眉页脚开关影响
+        let (s1, l1, t1, n1) = reader_metrics(&on, true);
+        let (s2, l2, t2, n2) = reader_metrics(&off, true);
+        assert_eq!((s1, l1, t1, n1), (s2, l2, t2, n2));
+    }
+
+    #[test]
+    fn paginate_no_forbidden_line_start_or_end() {
+        let mut font = test_font();
+        let text = "林深见鹿，海蓝见鲸。深夜的图书馆里，只有一束昏黄的灯光落在旧书页上。“你在找什么？”她问。他没有回答，只是把手里那本《海洋与文明》翻到第一百二十三页。\n".repeat(20);
+        let pages = paginate(&mut font, &text, &ReadConfig::default());
+        assert!(!pages.is_empty());
+        let no_start: Vec<char> = "，。、；：！？）》」』】〉〕〗｝”’…—～·.,;:!?)]}%".chars().collect();
+        let no_end: Vec<char> = "（《「『【〈〔〖｛“‘([{￥$".chars().collect();
+        let mut total = 0;
+        for page in &pages {
+            for line in &page.lines {
+                let s = line.trim_start_matches('\u{3000}');
+                let chars: Vec<char> = s.chars().collect();
+                assert!(!chars.is_empty());
+                assert!(!no_start.contains(&chars[0]), "行首禁则标点: {}", line);
+                if chars.len() > 1 {
+                    assert!(!no_end.contains(chars.last().unwrap()), "行尾开标点: {}", line);
+                }
+                total += 1;
+            }
+        }
+        assert!(total > 10, "只排版出 {} 行", total);
+    }
+
+    #[test]
+    fn paginate_keeps_english_words_whole() {
+        let mut font = test_font();
+        let words = ["internationalization", "extraordinary", "unforgettable", "antidisestablishmentarianism", "Supercalifragilisticexpialidocious"];
+        let mut text = String::new();
+        for i in 0..30 {
+            text.push_str(&format!("这是第 {} 段中文，夹杂 English words {} and {} continue here. ", i, words[i % words.len()], words[(i + 2) % words.len()]));
+        }
+        let pages = paginate(&mut font, &text, &ReadConfig::default());
+        let all_lines: Vec<String> = pages.iter().flat_map(|p| p.lines.iter().cloned()).collect();
+        let joined = all_lines.join(" ");
+        for w in words { assert!(joined.contains(w), "单词被拆行: {}", w); }
+        // 行内出现的每个 ASCII 字母数字片段都必须是完整单词，不能是被行尾截断的前缀/后缀
+        let mut allowed: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        for x in ["and", "continue", "here", "English", "words", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"].iter() { allowed.push(x.to_string()); }
+        for line in &all_lines {
+            let mut cur = String::new();
+            for ch in line.chars().chain(std::iter::once(' ')) {
+                if ch.is_ascii_alphanumeric() {
+                    cur.push(ch);
+                } else if !cur.is_empty() {
+                    // 纯数字段（段落序号）也允许
+                    let ok = allowed.iter().any(|w| w == &cur) || cur.chars().all(|c| c.is_ascii_digit());
+                    assert!(ok, "英文单词被断行: {:?} in {:?}", cur, line);
+                    cur.clear();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn paginate_justify_flags() {
+        let mut font = test_font();
+        let text = "林深见鹿，海蓝见鲸。".repeat(20);
+        let pages = paginate(&mut font, &text, &ReadConfig::default());
+        let lines: Vec<&String> = pages.iter().flat_map(|p| p.lines.iter()).collect();
+        let flags: Vec<bool> = pages.iter().flat_map(|p| p.justify.iter().copied()).collect();
+        assert!(lines.len() >= 3, "lines={}", lines.len());
+        assert_eq!(lines.len(), flags.len());
+        for i in 0..lines.len() {
+            if i + 1 == lines.len() {
+                assert!(!flags[i], "段落末行不应拉伸: {}", lines[i]);
+            } else {
+                assert!(flags[i], "换行行应两端对齐: {}", lines[i]);
+            }
+        }
+        // 后续每页都从上一页行首字符映射延续，start_char 单调不减
+        for win in pages.windows(2) {
+            assert!(win[1].start_char >= win[0].start_char);
+        }
+    }
+
+    #[test]
+    fn paragraph_spacing_and_indent_conf() {
+        let mut font = test_font();
+        let mut text = String::new();
+        for i in 0..14 {
+            text.push_str(&format!("第{}段用来测试段距对分页的影响，这里放足够多的中文字让每段占两行左右的内容以便计算页数变化。\n", i));
+        }
+        let mut cfg = ReadConfig::default();
+        cfg.paragraph_spacing = 0.0;
+        let compact = paginate(&mut font, &text, &cfg);
+        cfg.paragraph_spacing = 1.5;
+        let spaced = paginate(&mut font, &text, &cfg);
+        let compact_lines: usize = compact.iter().map(|p| p.lines.len()).sum();
+        let spaced_lines: usize = spaced.iter().map(|p| p.lines.len()).sum();
+        assert_eq!(compact_lines, spaced_lines);
+        assert!(spaced.len() > compact.len(), "spaced={} compact={}", spaced.len(), compact.len());
+
+        cfg.paragraph_spacing = 0.0;
+        cfg.indent = true;
+        cfg.indent_chars = 1;
+        let p1 = paginate(&mut font, "首段内容。\n第二段内容。\n", &cfg);
+        assert!(p1[0].lines[0].starts_with('\u{3000}'));
+        assert!(!p1[0].lines[0].starts_with("\u{3000}\u{3000}"));
+        cfg.indent = false;
+        let p0 = paginate(&mut font, "首段内容。\n", &cfg);
+        assert!(!p0[0].lines[0].starts_with('\u{3000}'));
+    }
+
+    #[test]
+    fn hanging_punctuation_off_keeps_kinsoku() {
+        let mut font = test_font();
+        let text = "林深见鹿，海蓝见鲸。深夜的图书馆里，只有一束昏黄的灯光落在旧书页上。“你在找什么？”她问。他没有回答，只是把手里那本《海洋与文明》翻到第一百二十三页。\n".repeat(20);
+        let mut cfg = ReadConfig::default();
+        cfg.hanging_punctuation = false;
+        let pages = paginate(&mut font, &text, &cfg);
+        let no_start: Vec<char> = "，。、；：！？）》」』】〉〕〗｝”’…—～·.,;:!?)]}%".chars().collect();
+        for page in &pages {
+            for line in &page.lines {
+                let s = line.trim_start_matches('\u{3000}');
+                if let Some(c) = s.chars().next() {
+                    assert!(!no_start.contains(&c), "不悬挂时行首出现闭标点: {}", line);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn punctuation_compress_modes_run_and_clamp_config() {
+        let mut font = test_font();
+        let text = "他说：“你好。”她答：“再见！”于是众人齐声道：‘好……’\n".repeat(25);
+        let mut cfg = ReadConfig::default();
+        for mode in 0..=4u8 {
+            cfg.punct_compress = mode;
+            let pages = paginate(&mut font, &text, &cfg);
+            assert!(!pages.is_empty());
+            let joined: String = pages.iter().flat_map(|p| p.lines.iter().cloned()).collect();
+            assert!(joined.contains("“你好。”"));
+        }
+        cfg.header_font_size = 999;
+        cfg.footer_font_size = 1;
+        assert_eq!(cfg.header_size(), 40);
+        assert_eq!(cfg.footer_size(), 16);
+        cfg.text_justify = false;
+        let pages = paginate(&mut font, &text, &cfg);
+        assert!(!pages.is_empty());
+    }
+}

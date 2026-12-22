@@ -1,0 +1,10 @@
+wait 500
+tap 1113 1620
+wait 700
+dump /mnt/us/y027/set17.pgm
+tap 1000 686
+wait 900
+dump /mnt/us/y027/src17.pgm
+tap 477 1620
+wait 900
+dump /mnt/us/y027/disc17.pgm

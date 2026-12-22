@@ -1,0 +1,1 @@
+ls -l /proc/3405/exe 2>/dev/null; echo; cat /proc/3405/cmdline 2>/dev/null | tr '\0' ' '; echo; echo "=== etc ==="; ls /etc | grep -i -E "awes|ligl|eink|winmgr"; echo "=== awesome dirs ==="; find /etc /usr/share /usr/local -maxdepth 3 -iname "*awes*" 2>/dev/null | head -20

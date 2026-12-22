@@ -1,0 +1,8 @@
+wait 400
+tap 1150 62
+wait 500
+tap 880 174
+wait 600
+tap 300 900
+wait 600
+dump /mnt/us/y028/list3.pgm

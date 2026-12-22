@@ -1,0 +1,299 @@
+//! 本地电子书导入/解析：由 legado-engine 承担 TXT/EPUB/HTML/MOBI 解析、
+//! 章节/图片/封面缓存落盘，主程序只接收 ImportedBook 元数据。
+use anyhow::Context;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+use legado_ipc::local_book::{analyze_name_author, clean_book_title, Chapter, ImportedBook};
+use legado_parse::image::{decode_bytes, GrayImage};
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn now_ts() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn fnv1a(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.as_bytes() { h ^= *b as u64; h = h.wrapping_mul(0x100000001b3); }
+    h
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() { fs::create_dir_all(parent)?; }
+    }
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("tmp");
+    let tmp = path.with_file_name(format!(".{}.{}.{}.tmp", name, std::process::id(), seq));
+    if let Err(e) = fs::write(&tmp, bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn valid_book_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn books_dir(data_dir: &Path) -> PathBuf { data_dir.join("books") }
+
+#[derive(Serialize, Deserialize)]
+struct TocEntry {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    off: u64,
+    #[serde(default)]
+    len: u64,
+}
+
+fn save_chapters(data_dir: &Path, id: &str, chapters: &[Chapter]) -> anyhow::Result<()> {
+    let d = books_dir(data_dir).join(id);
+    fs::create_dir_all(&d).with_context(|| format!("创建书籍目录失败: {}", d.display()))?;
+    let mut body: Vec<u8> = Vec::new();
+    let mut toc: Vec<TocEntry> = Vec::with_capacity(chapters.len());
+    for c in chapters {
+        let off = body.len() as u64;
+        body.extend_from_slice(c.text.as_bytes());
+        toc.push(TocEntry { title: c.title.clone(), url: c.url.clone(), off, len: c.text.len() as u64 });
+    }
+    let toc_json = serde_json::to_string(&toc)?;
+    write_atomic(&d.join("chapters.txt"), &body)?;
+    write_atomic(&d.join("toc.json"), toc_json.as_bytes())?;
+    let _ = fs::remove_file(d.join("chapters.json"));
+    Ok(())
+}
+
+fn save_chapter_images(data_dir: &Path, id: &str, images: &[(String, Vec<u8>)]) -> anyhow::Result<()> {
+    let dir = books_dir(data_dir).join(id).join("images");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir)?;
+    for (hash, raw) in images {
+        if hash.is_empty() || hash.contains('/') || hash.contains('\\') { continue; }
+        write_atomic(&dir.join(format!("{}.bin", hash)), raw)?;
+    }
+    write_atomic(&dir.join(".v2"), b"2")?;
+    Ok(())
+}
+
+fn mark_images_current(data_dir: &Path, id: &str) -> anyhow::Result<()> {
+    if !valid_book_id(id) { anyhow::bail!("invalid book_id"); }
+    let dir = books_dir(data_dir).join(id).join("images");
+    fs::create_dir_all(&dir)?;
+    write_atomic(&dir.join(".v2"), b"2")?;
+    Ok(())
+}
+
+pub fn save_cover_bytes(data_dir: &Path, id: &str, bytes: &[u8]) -> bool {
+    if !valid_book_id(id) { return false; }
+    let Some(img) = decode_bytes(bytes) else { return false; };
+    let img: GrayImage = img.resize_fit(600, 900);
+    let book_dir = books_dir(data_dir).join(id);
+    let ok = write_atomic(&book_dir.join("cover.bin"), &img.encode_raw()).is_ok();
+    if ok { let _ = write_atomic(&book_dir.join("cover.v2"), b"2"); }
+    ok
+}
+
+fn sidecar_cover(path: &Path) -> Option<Vec<u8>> {
+    let stem = path.file_stem()?.to_str()?;
+    let dir = path.parent()?;
+    for ext in ["jpg", "jpeg", "png", "webp", "gif", "bmp"] {
+        for name in [format!("{}.{}", stem, ext), format!("{}.cover.{}", stem, ext)] {
+            let p = dir.join(&name);
+            if p != path && p.is_file() {
+                if let Ok(bytes) = fs::read(&p) {
+                    if decode_bytes(&bytes).is_some() { return Some(bytes); }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 解析本地书籍并写入章节/图片/封面缓存，返回元数据（不修改 library.json）。
+pub fn import_book(data_dir: &Path, path: &Path, txt_rules: &[String]) -> anyhow::Result<ImportedBook> {
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+    let mut ep_images: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut ep_cover: Option<Vec<u8>> = None;
+    let (title, author, chapters, format) = match ext.as_str() {
+        "txt" => {
+            let bytes = fs::read(path).with_context(|| format!("读取失败: {}", path.display()))?;
+            let chapters = legado_parse::txt::parse_txt_with_rules(&bytes, txt_rules);
+            let (t, a) = analyze_name_author(path);
+            (t, a, chapters, "txt")
+        }
+        "epub" => {
+            let parsed = legado_parse::epub::parse_epub(path).map_err(|e| anyhow::anyhow!(e))?;
+            let mut a = parsed.author;
+            if a.trim().is_empty() { a = analyze_name_author(path).1; }
+            ep_images = parsed.images;
+            ep_cover = parsed.cover;
+            (parsed.title, a, parsed.chapters, "epub")
+        }
+        "html" | "htm" | "xhtml" => {
+            let bytes = fs::read(path).map_err(|e| anyhow::anyhow!("读取失败: {}", e))?;
+            let html = legado_parse::txt::decode_text(&bytes);
+            let (heading, body) = legado_parse::epub::html_to_text_with_title(&html);
+            let mut chapters = legado_parse::txt::parse_text(&body);
+            if chapters.len() == 1 && chapters[0].title == "正文" {
+                if let Some(h) = heading { chapters[0].title = h; }
+            }
+            let (t, a) = analyze_name_author(path);
+            (t, a, chapters, "html")
+        }
+        "mobi" | "azw" | "prc" | "azw3" => {
+            let parsed = legado_parse::mobi::parse_mobi(path).map_err(|e| anyhow::anyhow!(e))?;
+            let (mut t, mut a) = analyze_name_author(path);
+            if !parsed.title.trim().is_empty() { t = parsed.title; }
+            if !parsed.author.trim().is_empty() { a = parsed.author; }
+            ep_cover = parsed.cover;
+            let fmt = if ext == "azw3" { "azw3" } else { "mobi" };
+            (t, a, parsed.chapters, fmt)
+        }
+        _ => anyhow::bail!("不支持的文件类型: {}", ext),
+    };
+    let title = clean_book_title(&title);
+    let id = format!("{:016x}", fnv1a(&format!("{}|{}|{}", path.display(), title, format)));
+    save_chapters(data_dir, &id, &chapters)?;
+    if format == "epub" {
+        save_chapter_images(data_dir, &id, &ep_images)?;
+    }
+    let cover_bytes = ep_cover.or_else(|| sidecar_cover(path));
+    let cover_saved = cover_bytes.map(|bytes| save_cover_bytes(data_dir, &id, &bytes)).unwrap_or(false);
+    let now = now_ts();
+    let cover_url = if cover_saved {
+        books_dir(data_dir).join(&id).join("cover.bin").display().to_string()
+    } else { String::new() };
+    Ok(ImportedBook {
+        id,
+        title,
+        author,
+        format: format.to_string(),
+        source_path: path.display().to_string(),
+        chapter_count: chapters.len(),
+        cover_url,
+        added_at: now,
+        last_read: now,
+    })
+}
+
+/// 旧 EPUB 懒升级：有正文图片则重新导入；否则只写 images/.v2 标记完成升级。
+pub fn upgrade_local_book(data_dir: &Path, path: &Path, book_id: &str) -> anyhow::Result<Value> {
+    if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
+    if legado_parse::epub::has_content_images(path) {
+        let book = import_book(data_dir, path, &[])?;
+        Ok(json!({ "upgraded": true, "book": book }))
+    } else {
+        mark_images_current(data_dir, book_id)?;
+        Ok(json!({ "upgraded": false, "book": Value::Null }))
+    }
+}
+
+/// 发现页封面：解码并缩到 320×460 内，写入 explore-covers/<hash>.bin；
+/// 解码失败时写 .bad 标记，避免主程序反复重试同一张坏图。
+pub fn ingest_explore_cover(data_dir: &Path, hash: &str, bytes: &[u8]) -> bool {
+    if hash.is_empty() || hash.len() > 64 || !hash.bytes().all(|b| b.is_ascii_alphanumeric()) { return false; }
+    let dir = data_dir.join("explore-covers");
+    let bad = dir.join(format!("{}.bad", hash));
+    let Some(img) = decode_bytes(bytes) else {
+        let _ = write_atomic(&bad, b"1");
+        return false;
+    };
+    let img = img.resize_fit(320, 460);
+    let ok = write_atomic(&dir.join(format!("{}.bin", hash)), &img.encode_raw()).is_ok();
+    if ok { let _ = fs::remove_file(&bad); }
+    ok
+}
+
+/// 标记发现页封面抓取/解码失败（网络失败、空响应等）。
+pub fn mark_explore_cover_failed(data_dir: &Path, hash: &str) {
+    if hash.is_empty() || hash.len() > 64 || !hash.bytes().all(|b| b.is_ascii_alphanumeric()) { return; }
+    let _ = write_atomic(&data_dir.join("explore-covers").join(format!("{}.bad", hash)), b"1");
+}
+
+/// 读取灰度 raw 缓存（YDR1）并编码为 PNG。
+pub fn encode_png_file(path: &Path) -> anyhow::Result<Vec<u8>> {
+    let data = fs::read(path).with_context(|| format!("读取图片缓存失败: {}", path.display()))?;
+    let img = GrayImage::decode_raw(&data).ok_or_else(|| anyhow::anyhow!("不是灰度 raw 图片缓存"))?;
+    legado_parse::image::encode_png(&img).ok_or_else(|| anyhow::anyhow!("PNG 编码失败"))
+}
+
+/// 旧 EPUB 懒提取封面：解出封面字节并解码缩放写入 cover.bin / cover.v2。
+pub fn extract_epub_cover(data_dir: &Path, path: &Path, book_id: &str) -> anyhow::Result<bool> {
+    if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
+    let Some(bytes) = legado_parse::epub::extract_cover_file(path) else { return Ok(false); };
+    Ok(save_cover_bytes(data_dir, book_id, &bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine as _;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("legado-localbook-{}-{}", tag, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn import_txt_writes_chapters_and_sidecar_cover() {
+        let root = temp_dir("txt");
+        let data_dir = root.join("data");
+        let book_path = root.join("测试书.txt");
+        fs::write(&book_path, "第一章 开始\n正文一\n第二章 继续\n正文二\n").unwrap();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAGCAAAAADBUmCpAAAAEUlEQVR4nGNsYGBgYGLAQQAAD1IAjIUL/0cAAAAASUVORK5CYII=")
+            .unwrap();
+        fs::write(root.join("测试书.png"), png).unwrap();
+        let book = import_book(&data_dir, &book_path, &[]).unwrap();
+        assert_eq!(book.title, "测试书");
+        assert_eq!(book.format, "txt");
+        assert!(book.chapter_count >= 2, "chapters={}", book.chapter_count);
+        assert!(!book.cover_url.is_empty());
+        let book_dir = data_dir.join("books").join(&book.id);
+        assert!(book_dir.join("toc.json").is_file());
+        assert!(book_dir.join("chapters.txt").is_file());
+        assert!(!book_dir.join("chapters.json").exists());
+        let cover = fs::read(book_dir.join("cover.bin")).unwrap();
+        assert!(cover.starts_with(b"YDR1"));
+        assert!(book_dir.join("cover.v2").is_file());
+        let toc: Vec<Value> = serde_json::from_str(&fs::read_to_string(book_dir.join("toc.json")).unwrap()).unwrap();
+        assert_eq!(toc.len(), book.chapter_count);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn upgrade_non_epub_marks_images_current() {
+        let root = temp_dir("upgrade");
+        let data_dir = root.join("data");
+        let book_path = root.join("普通书.txt");
+        fs::write(&book_path, "第一章\n内容").unwrap();
+        let out = upgrade_local_book(&data_dir, &book_path, "0123456789abcdef").unwrap();
+        assert_eq!(out["upgraded"], false);
+        assert!(data_dir.join("books").join("0123456789abcdef").join("images").join(".v2").is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn invalid_book_id_is_rejected() {
+        let root = temp_dir("badid");
+        let path = root.join("x.txt");
+        fs::write(&path, "x").unwrap();
+        assert!(extract_epub_cover(&root.join("data"), &path, "../evil").is_err());
+        assert!(upgrade_local_book(&root.join("data"), &path, "").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+}

@@ -1,0 +1,10 @@
+wait 600
+tap 1150 62
+wait 600
+dump /mnt/us/y028/menu2.pgm
+tap 880 174
+wait 700
+dump /mnt/us/y028/listmenu2.pgm
+tap 300 900
+wait 600
+dump /mnt/us/y028/list2.pgm

@@ -1,0 +1,81 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page">
+  <header class="hdr">
+    <div class="back"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="title">书源管理</div>
+    <div class="hdr-right"><span>12 启用 / 18 个</span></div>
+  </header>
+  <div class="rule"></div>
+
+  <div style="position:absolute;left:56px;top:112px;width:1160px;display:flex;gap:16px">
+    <div class="card soft" style="width:272px;height:124px;padding:18px 22px"><div style="font-size:22px;color:#666">书源总数</div><div style="font-size:42px;margin-top:6px">18</div></div>
+    <div class="card soft" style="width:272px;height:124px;padding:18px 22px"><div style="font-size:22px;color:#666">已启用</div><div style="font-size:42px;margin-top:6px">12</div></div>
+    <div class="card soft" style="width:272px;height:124px;padding:18px 22px"><div style="font-size:22px;color:#666">可发现</div><div style="font-size:42px;margin-top:6px">15</div></div>
+    <div class="card soft" style="width:272px;height:124px;padding:18px 22px"><div style="font-size:22px;color:#666">需登录</div><div style="font-size:42px;margin-top:6px">3</div></div>
+  </div>
+
+  <div class="search" style="left:56px;top:252px;width:920px;height:76px;font-size:28px">
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+    <span>搜索书源名称 / 网址 / 分组</span>
+    <span class="clear">清除</span>
+  </div>
+  <div class="btn primary" style="position:absolute;left:996px;top:252px;width:220px;height:76px">＋ 新建书源</div>
+
+  <div style="position:absolute;left:56px;top:344px;width:1160px;display:flex;align-items:center;gap:10px">
+    <div class="chip on" style="height:60px;font-size:23px;padding:0 18px">全部 18</div>
+    <div class="chip" style="height:60px;font-size:23px;padding:0 18px">启用 12</div>
+    <div class="chip" style="height:60px;font-size:23px;padding:0 18px">禁用 6</div>
+    <div class="chip" style="height:60px;font-size:23px;padding:0 18px">需登录 3</div>
+    <div class="chip" style="height:60px;font-size:23px;padding:0 18px">未分组 4</div>
+    <div style="margin-left:auto;display:flex;gap:10px">
+      <div class="chip" style="height:60px;font-size:23px;padding:0 18px">分组 ▾</div>
+      <div class="chip" style="height:60px;font-size:23px;padding:0 18px">排序：手动 ↑</div>
+    </div>
+  </div>
+
+  <div id="rows"></div>
+
+  <div class="bottombar">
+    <div class="info">第 1 / 3 页 · 共 18 个</div>
+    <div class="spacer"></div>
+    <div class="btn" style="width:170px">全选</div>
+    <div class="btn" style="width:220px">导入书源 ▾</div>
+    <div class="btn" style="width:220px">分组管理</div>
+    <div class="btn" style="width:200px">批量操作</div>
+  </div>
+</div>
+<script>
+const data = [
+  {name:'知轩藏书', group:'精品', tags:['发现 开','需登录'], url:'https://www.zxcs.me', dbg:'校验成功 · 1.2s', on:true},
+  {name:'笔趣阁', group:'免费', tags:['发现 开'], url:'https://www.biquge.com', dbg:'校验成功 · 0.8s', on:true},
+  {name:'起点中文网', group:'正版', tags:['需登录'], url:'https://www.qidian.com', dbg:'校验失败：登录失效', on:true},
+  {name:'番茄小说', group:'免费', tags:['发现 关'], url:'https://fanqienovel.com', dbg:'更新中…', on:true},
+  {name:'晋江文学城', group:'正版', tags:['需登录'], url:'https://www.jjwxc.net', dbg:'校验成功 · 1.6s', on:false},
+  {name:'微信读书', group:'正版', tags:['发现 开'], url:'https://weread.qq.com', dbg:'响应超时', on:true},
+];
+const rows = document.getElementById('rows');
+data.forEach((d,i)=>{
+  const y = 428 + i*188;
+  const tags = d.tags.map(t=>{
+    if(t==='发现 开') return '<span class="tag dark"><span class="pill-dot" style="background:#fff"></span>发现 开</span>';
+    if(t==='发现 关') return '<span class="tag gray"><span class="pill-dot off"></span>发现 关</span>';
+    return '<span class="tag">'+t+'</span>';
+  }).join('');
+  const grp = d.group==='未分组' ? '<span class="tag gray">未分组</span>' : '<span class="tag">'+d.group+'</span>';
+  const dbg = d.dbg ? '<div class="dbg">'+d.dbg+'</div>' : '';
+  rows.innerHTML += '<div class="row card" style="top:'+y+'px;height:176px">'+
+    '<div style="position:absolute;left:0;top:22px;width:6px;height:132px;border-radius:0 3px 3px 0;background:'+(d.on?'#000':'#ccc')+'"></div>'+
+    '<div class="cb"></div>'+
+    '<div class="main">'+
+      '<div class="name"><span class="nm">'+d.name+'</span>'+grp+'</div>'+
+      '<div class="meta">'+d.url+' '+tags+'</div>'+dbg+
+    '</div>'+
+    '<div class="actions">'+
+      '<div class="switch '+(d.on?'':'off')+'"></div>'+
+      '<div class="iconbtn"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></div>'+
+      '<div class="iconbtn"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></div>'+
+    '</div>'+
+  '</div>';
+});
+</script>
+</body></html>

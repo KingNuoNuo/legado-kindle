@@ -1,0 +1,16 @@
+wait 1500
+dump /mnt/us/legado-kindle/v0323-shelf.pgm
+tap 1150 62
+wait 900
+dump /mnt/us/legado-kindle/v0323-menu.pgm
+tap 300 900
+wait 900
+tap 220 62
+wait 900
+tap 1150 62
+wait 900
+tap 900 702
+wait 900
+dump /mnt/us/legado-kindle/v0323-exitdlg.pgm
+tap 900 1040
+wait 400

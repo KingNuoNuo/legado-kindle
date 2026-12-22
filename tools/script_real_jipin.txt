@@ -1,0 +1,13 @@
+wait 600
+dump /mnt/us/legado-kindle/jr1-shelf.pgm
+tap 192 600
+wait 2000
+dump /mnt/us/legado-kindle/jr2-reader.pgm
+tap 1100 800
+wait 1000
+dump /mnt/us/legado-kindle/jr3-page2.pgm
+tap 636 800
+wait 700
+tap 300 1030
+wait 1200
+dump /mnt/us/legado-kindle/jr4-toc.pgm

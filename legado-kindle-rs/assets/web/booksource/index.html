@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/>
+<title>书源管理</title>
+    <link rel="stylesheet" href="../shared.css"/>
+<link rel="stylesheet" href="../eink.css?v=20261208i"/>
+    <style>
+        h1 { font-size:21px; margin:0; }
+        .sub { font-size:12.5px; color:var(--ink2); margin:4px 0 16px; }
+        .panel { background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow);
+                 padding:16px; margin-bottom:14px; }
+        .panel h2 { font-size:15px; font-weight:700; margin:0 0 12px; color:var(--ink); }
+        .row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; align-items:center; }
+        .btn.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+        label.fld { display:block; font-size:12px; color:var(--ink2); margin:10px 0 4px; font-weight:600; }
+        .grid2 { display:flex; gap:8px; }
+        .grid2 > div { flex:1; min-width:0; }
+        .chk { font-size:12.5px; margin-right:12px; }
+        .item { border-top:1px solid var(--line); padding:11px 2px; }
+        .item:first-of-type { border-top:0; }
+        .item .nm { font-size:14px; font-weight:700; word-break:break-all; }
+        .item .meta { font-size:11px; color:var(--ink3); word-break:break-all; margin-top:3px; }
+        .item .ops { margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; }
+        .res { border:1px solid var(--line); border-radius:10px; padding:10px; margin-top:10px; font-size:13px; background:#fbfcfe; }
+        .res .bk { border-top:1px solid var(--line); padding:6px 0; }
+        .res .bk:first-child { border-top:0; }
+        .hint { font-size:12px; color:var(--ink3); font-weight:400; margin-left:6px; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="topbar"><a class="back ico" href="../index.html" data-ico="back"></a><h1>书源管理</h1>
+    <span id="einkToggle" role="button" tabindex="0" class="einkBtn" style="display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:5px !important;flex:0 0 auto !important;white-space:nowrap !important;line-height:1 !important;font-family:inherit !important;font-size:12px !important;font-weight:700 !important;cursor:pointer !important;padding:7px 12px !important;border:1px solid #4361ee !important;border-radius:999px !important;background:#4361ee !important;background-color:#4361ee !important;color:#ffffff !important;box-shadow:0 2px 6px rgba(67,97,238,.28) !important;text-decoration:none !important;-webkit-appearance:none !important;appearance:none !important;" onclick="Eink.toggle()"><span class="ico" data-ico="einkOff" style="color:#ffffff !important"></span><span class="lbl" style="color:#ffffff !important">彩色</span></span>
+    
+    </div>
+    <div class="sub">导入 / 导出 / 测试 / 编辑，改动直接写入 App 书架书源</div>
+    <hr class="rule"/>
+
+    <!-- 导入 -->
+    <div class="panel">
+        <h2>导入书源</h2>
+        <textarea id="importText" rows="5" placeholder="粘贴书源 JSON：单个对象 {...} 或数组 [...]"></textarea>
+        <div class="row" style="margin-top:8px">
+            <label class="btn sm" style="display:inline-block">选择 JSON 文件
+                <input type="file" id="importFile" accept=".json,.txt" style="display:none"/>
+            </label>
+            <button class="btn sm" id="btnImport">导入</button>
+        </div>
+        <label class="fld">或粘贴书源链接（http/https，返回 JSON 对象或数组）</label>
+        <div class="row">
+            <input type="text" id="importUrl" placeholder="https://example.com/bookSources.json" style="flex:1"/>
+            <button class="btn sm" id="btnImportUrl">从链接导入</button>
+        </div>
+        <div class="msg" id="importMsg"></div>
+    </div>
+
+    <!-- 列表 -->
+    <div class="panel">
+        <h2>书源列表<span class="hint" id="count"></span></h2>
+        <div class="row">
+            <input type="text" id="filter" placeholder="按名称 / 分组 / 地址筛选" style="flex:1"/>
+            <button class="btn sm" id="btnReload">刷新</button>
+            <button class="btn sm" id="btnNew">新建</button>
+            <button class="btn sm" id="btnExportAll">导出全部</button>
+            <button class="btn sm" id="btnCopyAll">复制全部</button>
+        </div>
+        <div class="res" id="testRes" style="display:none"></div>
+        <div id="list"><div class="empty">读取中…</div></div>
+    </div>
+
+    <!-- 编辑 -->
+    <div class="panel" id="editor" style="display:none">
+        <h2 id="editorTitle">编辑书源</h2>
+        <div class="row">
+            <button class="btn sm on" id="tabForm">表单</button>
+            <button class="btn sm" id="tabRaw">原始 JSON</button>
+            <span class="hint" id="rawHint" style="display:none">直接改整个 JSON，保存即覆盖</span>
+        </div>
+
+        <div id="formBox">
+            <label class="fld">名称</label>
+            <input type="text" id="fName" placeholder="书源名称"/>
+            <label class="fld">地址（唯一标识）</label>
+            <input type="text" id="fUrl" placeholder="https://example.com"/>
+            <div class="grid2">
+                <div>
+                    <label class="fld">分组</label>
+                    <input type="text" id="fGroup" placeholder="分组，可留空"/>
+                </div>
+                <div>
+                    <label class="fld">类型</label>
+                    <select id="fType">
+                        <option value="0">文本</option>
+                        <option value="1">音频</option>
+                        <option value="2">图片</option>
+                        <option value="3">文件</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row" style="margin-top:10px">
+                <label class="chk"><input type="checkbox" id="fEnabled" checked="checked"/> 启用</label>
+                <label class="chk"><input type="checkbox" id="fExplore" checked="checked"/> 启用发现</label>
+            </div>
+            <label class="fld">搜索地址</label>
+            <input type="text" id="fSearchUrl" placeholder="可含 {{key}} {{page}}"/>
+            <label class="fld">发现地址</label>
+            <input type="text" id="fExploreUrl" placeholder="JSON 或 URL"/>
+            <label class="fld">请求头 header</label>
+            <textarea id="fHeader" rows="2" placeholder='{"User-Agent":"..."}'></textarea>
+            <label class="fld">登录地址</label>
+            <input type="text" id="fLoginUrl" placeholder="可留空"/>
+            <label class="fld">注释</label>
+            <input type="text" id="fComment" placeholder="可留空"/>
+
+            <label class="fld">搜索规则 ruleSearch（JSON）</label>
+            <textarea id="fRuleSearch" rows="4" placeholder='{"bookList":"...","name":"...","author":"...","bookUrl":"..."}'></textarea>
+            <label class="fld">发现规则 ruleExplore（JSON）</label>
+            <textarea id="fRuleExplore" rows="3"></textarea>
+            <label class="fld">详情规则 ruleBookInfo（JSON）</label>
+            <textarea id="fRuleBookInfo" rows="3"></textarea>
+            <label class="fld">目录规则 ruleToc（JSON）</label>
+            <textarea id="fRuleToc" rows="3"></textarea>
+            <label class="fld">正文规则 ruleContent（JSON）</label>
+            <textarea id="fRuleContent" rows="3"></textarea>
+        </div>
+
+        <div id="rawBox" style="display:none">
+            <textarea id="fRaw" rows="16" spellcheck="false"></textarea>
+        </div>
+
+        <div class="row" style="margin-top:12px">
+            <button class="btn sm" id="btnSave">保存</button>
+            <button class="btn sm" id="btnTestInEditor">保存并测试</button>
+            <button class="btn sm" id="btnCancel">取消</button>
+        </div>
+        <div class="msg" id="editorMsg"></div>
+    </div>
+</div>
+
+<script>
+(function () {
+    var sources = [];
+    var editing = null;       // 正在编辑的源对象（新建时为 {}）
+    var rawMode = false;
+
+    var elList = document.getElementById('list');
+    var elCount = document.getElementById('count');
+    var elFilter = document.getElementById('filter');
+    var elEditor = document.getElementById('editor');
+    var elEditorTitle = document.getElementById('editorTitle');
+    var elTestRes = document.getElementById('testRes');
+    var elImportMsg = document.getElementById('importMsg');
+    var elEditorMsg = document.getElementById('editorMsg');
+
+    var F = {
+        name: document.getElementById('fName'),
+        url: document.getElementById('fUrl'),
+        group: document.getElementById('fGroup'),
+        type: document.getElementById('fType'),
+        enabled: document.getElementById('fEnabled'),
+        explore: document.getElementById('fExplore'),
+        searchUrl: document.getElementById('fSearchUrl'),
+        exploreUrl: document.getElementById('fExploreUrl'),
+        header: document.getElementById('fHeader'),
+        loginUrl: document.getElementById('fLoginUrl'),
+        comment: document.getElementById('fComment'),
+        ruleSearch: document.getElementById('fRuleSearch'),
+        ruleExplore: document.getElementById('fRuleExplore'),
+        ruleBookInfo: document.getElementById('fRuleBookInfo'),
+        ruleToc: document.getElementById('fRuleToc'),
+        ruleContent: document.getElementById('fRuleContent'),
+        raw: document.getElementById('fRaw')
+    };
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function get(url, cb) {
+        var x = new XMLHttpRequest();
+        x.open('GET', url);
+        x.onreadystatechange = function () {
+            if (x.readyState !== 4) return;
+            var r = null;
+            try { r = JSON.parse(x.responseText); } catch (e) { r = null; }
+            cb(r);
+        };
+        x.send();
+    }
+
+    // 服务端约定：JSON 原文放 body（Content-Type: text/plain）
+    function postJson(url, obj, cb) {
+        var x = new XMLHttpRequest();
+        x.open('POST', url);
+        x.setRequestHeader('Content-Type', 'text/plain');
+        x.onreadystatechange = function () {
+            if (x.readyState !== 4) return;
+            var r = null;
+            try { r = JSON.parse(x.responseText); } catch (e) { r = null; }
+            cb(r, x.status);
+        };
+        x.send(typeof obj === 'string' ? obj : JSON.stringify(obj));
+    }
+
+    function postForm(url, form, cb) {
+        var fd = new FormData();
+        for (var k in form) fd.append(k, form[k]);
+        var x = new XMLHttpRequest();
+        x.open('POST', url);
+        x.onreadystatechange = function () {
+            if (x.readyState !== 4) return;
+            var r = null;
+            try { r = JSON.parse(x.responseText); } catch (e) { r = null; }
+            cb(r);
+        };
+        x.send(fd);
+    }
+
+    function download(name, text) {
+        var blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+
+    function render() {
+        var kw = (elFilter.value || '').trim().toLowerCase();
+        var shown = sources.filter(function (s) {
+            if (!kw) return true;
+            return ((s.bookSourceName || '') + ' ' + (s.bookSourceGroup || '') + ' ' +
+                (s.bookSourceUrl || '')).toLowerCase().indexOf(kw) >= 0;
+        });
+        elCount.textContent = '共 ' + sources.length + ' 个' +
+            (kw ? ('，匹配 ' + shown.length + ' 个') : '');
+
+        if (shown.length === 0) {
+            elList.innerHTML = '<div class="empty">' +
+                (sources.length === 0 ? '还没有书源，可从上面的「导入书源」粘贴 JSON 导入' : '没有匹配的书源') +
+                '</div>';
+            return;
+        }
+
+        elList.innerHTML = '';
+        shown.forEach(function (s) {
+            var d = document.createElement('div');
+            d.className = 'item';
+            d.innerHTML =
+                '<div class="nm">' + esc(s.bookSourceName || '(未命名)') +
+                (s.enabled === false ? '　<span style="font-size:11px;border:1px solid #000;padding:0 3px">停用</span>' : '') +
+                '</div>' +
+                '<div class="meta">' + esc(s.bookSourceGroup || '未分组') + ' · ' +
+                esc(s.bookSourceUrl) + '</div>';
+            var ops = document.createElement('div');
+            ops.className = 'ops';
+
+            function mk(text, fn) {
+                var b = document.createElement('button');
+                b.className = 'btn sm';
+                b.textContent = text;
+                b.onclick = fn;
+                ops.appendChild(b);
+                return b;
+            }
+
+            mk('编辑', function () { openEditor(s); });
+            mk('测试', function () { testSource(s); });
+            mk('导出', function () { download((s.bookSourceName || 'booksource') + '.json', JSON.stringify(s, null, 2)); });
+            mk('删除', function () {
+                if (!confirm('删除书源「' + (s.bookSourceName || '') + '」？')) return;
+                postJson('../deleteBookSources', [s], function (res) {
+                    showTest(res && res.isSuccess ? '已删除' : ('删除失败：' + ((res && res.errorMsg) || '')));
+                    loadList();
+                });
+            });
+            d.appendChild(ops);
+            elList.appendChild(d);
+        });
+    }
+
+    function showTest(text) {
+        elTestRes.style.display = 'block';
+        elTestRes.innerHTML = text;
+    }
+
+    function loadList() {
+        get('../getBookSources', function (res) {
+            if (res && res.isSuccess && res.data) {
+                sources = res.data;
+            } else {
+                sources = [];
+            }
+            render();
+            // 支持 ?edit=书源地址 直接打开某个源
+            var m = /[?&]edit=([^&]+)/.exec(location.search);
+            if (m && !editing) {
+                var url = decodeURIComponent(m[1]);
+                var hit = sources.filter(function (s) { return s.bookSourceUrl === url; })[0];
+                if (hit) openEditor(hit);
+            }
+        });
+    }
+
+    function testSource(s) {
+        var key = prompt('用关键字测试搜索（书源：' + (s.bookSourceName || '') + '）', '我的');
+        if (key === null) return;
+        showTest('正在搜索「' + esc(key) + '」…');
+        postForm('../booksource/test', { url: s.bookSourceUrl, key: key }, function (res) {
+            if (!res) { showTest('测试请求失败'); return; }
+            if (!res.isSuccess) { showTest('✗ ' + esc(res.errorMsg)); return; }
+            var d = res.data || {};
+            var html = '✓ 「' + esc(d.key) + '」用时 ' + d.cost + ' ms，命中 ' + d.count + ' 条';
+            (d.books || []).forEach(function (b) {
+                html += '<div class="bk"><b>' + esc(b.name) + '</b> · ' + esc(b.author || '') +
+                    (b.latest ? '<br/><span style="color:#666">最新：' + esc(b.latest) + '</span>' : '') +
+                    '</div>';
+            });
+            if (!d.count) html += '<div class="bk" style="color:#666">没有解析到结果，检查搜索地址与「书籍列表」规则</div>';
+            showTest(html);
+        });
+    }
+
+    function openEditor(s) {
+        editing = s ? JSON.parse(JSON.stringify(s)) : {};
+        elEditor.style.display = 'block';
+        elEditorTitle.textContent = s ? ('编辑书源：' + (s.bookSourceName || '')) : '新建书源';
+        elEditorMsg.textContent = '';
+        setRawMode(false);
+        fillForm(editing);
+        elEditor.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function fillForm(o) {
+        F.name.value = o.bookSourceName || '';
+        F.url.value = o.bookSourceUrl || '';
+        F.group.value = o.bookSourceGroup || '';
+        F.type.value = String(o.bookSourceType || 0);
+        F.enabled.checked = o.enabled !== false;
+        F.explore.checked = o.enabledExplore !== false;
+        F.searchUrl.value = o.searchUrl || '';
+        F.exploreUrl.value = o.exploreUrl || '';
+        F.header.value = o.header || '';
+        F.loginUrl.value = o.loginUrl || '';
+        F.comment.value = o.bookSourceComment || '';
+        F.ruleSearch.value = o.ruleSearch ? JSON.stringify(o.ruleSearch, null, 2) : '';
+        F.ruleExplore.value = o.ruleExplore ? JSON.stringify(o.ruleExplore, null, 2) : '';
+        F.ruleBookInfo.value = o.ruleBookInfo ? JSON.stringify(o.ruleBookInfo, null, 2) : '';
+        F.ruleToc.value = o.ruleToc ? JSON.stringify(o.ruleToc, null, 2) : '';
+        F.ruleContent.value = o.ruleContent ? JSON.stringify(o.ruleContent, null, 2) : '';
+        F.raw.value = JSON.stringify(o, null, 2);
+    }
+
+    function setRawMode(on) {
+        rawMode = on;
+        document.getElementById('formBox').style.display = on ? 'none' : 'block';
+        document.getElementById('rawBox').style.display = on ? 'block' : 'none';
+        document.getElementById('rawHint').style.display = on ? 'inline' : 'none';
+        document.getElementById('tabForm').className = 'btn sm' + (on ? '' : ' on');
+        document.getElementById('tabRaw').className = 'btn sm' + (on ? ' on' : '');
+        if (on) F.raw.value = JSON.stringify(collect(false), null, 2);
+    }
+
+    function parseRule(text, label) {
+        var t = (text || '').trim();
+        if (!t) return null;
+        try {
+            return JSON.parse(t);
+        } catch (e) {
+            throw new Error(label + ' 不是合法 JSON：' + e.message);
+        }
+    }
+
+    function collect(rawFirst) {
+        if (rawFirst && rawMode) {
+            return JSON.parse(F.raw.value);
+        }
+        var o = JSON.parse(JSON.stringify(editing || {}));
+        o.bookSourceName = F.name.value.trim();
+        o.bookSourceUrl = F.url.value.trim();
+        o.bookSourceGroup = F.group.value.trim() || null;
+        o.bookSourceType = parseInt(F.type.value, 10) || 0;
+        o.enabled = F.enabled.checked;
+        o.enabledExplore = F.explore.checked;
+        o.searchUrl = F.searchUrl.value.trim() || null;
+        o.exploreUrl = F.exploreUrl.value.trim() || null;
+        o.header = F.header.value.trim() || null;
+        o.loginUrl = F.loginUrl.value.trim() || null;
+        o.bookSourceComment = F.comment.value.trim() || null;
+        o.ruleSearch = parseRule(F.ruleSearch.value, '搜索规则');
+        o.ruleExplore = parseRule(F.ruleExplore.value, '发现规则');
+        o.ruleBookInfo = parseRule(F.ruleBookInfo.value, '详情规则');
+        o.ruleToc = parseRule(F.ruleToc.value, '目录规则');
+        o.ruleContent = parseRule(F.ruleContent.value, '正文规则');
+        return o;
+    }
+
+    function save(thenTest) {
+        var obj;
+        try {
+            obj = collect(true);
+        } catch (e) {
+            elEditorMsg.textContent = '✗ ' + e.message;
+            return;
+        }
+        if (!obj.bookSourceName || !obj.bookSourceUrl) {
+            elEditorMsg.textContent = '✗ 名称和地址不能为空';
+            return;
+        }
+        elEditorMsg.textContent = '保存中…';
+        postJson('../saveBookSource', obj, function (res) {
+            if (res && res.isSuccess) {
+                elEditorMsg.textContent = '✓ 已保存';
+                loadList();
+                if (thenTest) testSource(obj);
+            } else {
+                elEditorMsg.textContent = '✗ 保存失败：' + ((res && res.errorMsg) || '未知');
+            }
+        });
+    }
+
+    // ---- 事件 ----
+    elFilter.oninput = render;
+    document.getElementById('btnReload').onclick = loadList;
+    document.getElementById('btnNew').onclick = function () { openEditor(null); };
+    document.getElementById('btnExportAll').onclick = function () {
+        if (!sources.length) { showTest('没有可导出的书源'); return; }
+        download('bookSources.json', JSON.stringify(sources, null, 2));
+    };
+    document.getElementById('btnCopyAll').onclick = function () {
+        var text = JSON.stringify(sources, null, 2);
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        ta.remove();
+        showTest(ok ? '✓ 已复制全部书源 JSON 到剪贴板' : '复制失败，请在「导出全部」后从下载文件里取');
+    };
+
+    document.getElementById('btnImport').onclick = function () {
+        var text = (document.getElementById('importText').value || '').trim();
+        if (!text) { elImportMsg.textContent = '请先粘贴 JSON'; return; }
+        var payload;
+        try {
+            var parsed = JSON.parse(text);
+            payload = Array.isArray(parsed) ? parsed : [parsed];
+        } catch (e) {
+            elImportMsg.textContent = '✗ JSON 解析失败：' + e.message;
+            return;
+        }
+        elImportMsg.textContent = '导入中…';
+        postJson('../saveBookSources', payload, function (res) {
+            if (res && res.isSuccess) {
+                elImportMsg.textContent = '✓ 已导入 ' + ((res.data && res.data.length) || payload.length) + ' 个书源';
+                document.getElementById('importText').value = '';
+                loadList();
+            } else {
+                elImportMsg.textContent = '✗ 导入失败：' + ((res && res.errorMsg) || '未知');
+            }
+        });
+    };
+
+    document.getElementById('importFile').onchange = function () {
+        var f = this.files && this.files[0];
+        if (!f) return;
+        var reader = new FileReader();
+        reader.onload = function (e) {
+            document.getElementById('importText').value = e.target.result;
+            elImportMsg.textContent = '已读入 ' + f.name + '，点「导入」写入';
+        };
+        reader.readAsText(f, 'utf-8');
+    };
+
+    // 从链接导入：由 App 端下载（浏览器直连第三方会被 CORS 拦）
+    document.getElementById('btnImportUrl').onclick = function () {
+        var url = (document.getElementById('importUrl').value || '').trim();
+        if (!url) { elImportMsg.textContent = '请先填写书源链接'; return; }
+        if (!/^https?:\/\//i.test(url)) {
+            elImportMsg.textContent = '✗ 链接需以 http:// 或 https:// 开头';
+            return;
+        }
+        elImportMsg.textContent = '正在从链接导入…';
+        var x = new XMLHttpRequest();
+        x.open('POST', '../importBookSourcesFromUrl?url=' + encodeURIComponent(url));
+        x.setRequestHeader('Content-Type', 'text/plain');
+        x.onreadystatechange = function () {
+            if (x.readyState !== 4) return;
+            var r = null;
+            try { r = JSON.parse(x.responseText); } catch (e) { r = null; }
+            if (r && r.isSuccess) {
+                var n = (r.data && r.data.length) || 0;
+                elImportMsg.textContent = '✓ 已从链接导入 ' + n + ' 个书源';
+                document.getElementById('importUrl').value = '';
+                loadList();
+            } else {
+                elImportMsg.textContent = '✗ 导入失败：' + ((r && r.errorMsg) || '请求异常');
+            }
+        };
+        x.send('');
+    };
+
+    document.getElementById('tabForm').onclick = function () {
+        if (!rawMode) return;
+        try { editing = JSON.parse(F.raw.value); } catch (e) { elEditorMsg.textContent = '✗ 原始 JSON 不合法：' + e.message; return; }
+        setRawMode(false);
+        fillForm(editing);
+    };
+    document.getElementById('tabRaw').onclick = function () { setRawMode(true); };
+    document.getElementById('btnSave').onclick = function () { save(false); };
+    document.getElementById('btnTestInEditor').onclick = function () { save(true); };
+    document.getElementById('btnCancel').onclick = function () {
+        elEditor.style.display = 'none';
+        editing = null;
+    };
+
+    loadList();
+})();
+</script>
+<script src="../eink.js?v=20261208i"></script>
+</body>
+</html>

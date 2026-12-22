@@ -1,0 +1,22 @@
+wait 900
+tap 180 600
+wait 3000
+tap 636 848
+wait 1000
+tap 1009 1626
+wait 1000
+dump /mnt/us/legado-kindle/rb1-bright.pgm
+tap 812 1659
+wait 1200
+dump /mnt/us/legado-kindle/rb2-warmplus.pgm
+tap 708 1659
+wait 1000
+dump /mnt/us/legado-kindle/rb3-warmminus.pgm
+tap 708 1591
+wait 1000
+dump /mnt/us/legado-kindle/rb4-brightminus.pgm
+tap 812 1591
+wait 1000
+tap 1048 1620
+wait 1000
+dump /mnt/us/legado-kindle/rb5-after.pgm

@@ -1,0 +1,1 @@
+sed -n '1,240p' /home/jinyu/fbink-src/eink/mtk-kindle.h 2>/dev/null | head -220; echo "=== usages ==="; grep -rn "mxcfb_update_data_mtk\|MXCFB_SEND_UPDATE_MTK\|WF_MODE_DU\|waveform_mode" /home/jinyu/fbink-src --include=*.c --include=*.h | head -40

@@ -1,0 +1,29 @@
+wait 1500
+tap 250 62
+wait 800
+tap 116 62
+wait 800
+tap 1194 62
+wait 800
+tap 900 526
+wait 1100
+tap 350 476
+wait 2500
+dump /mnt/us/legado-kindle/v0326-reader0.pgm
+tap 1100 800
+wait 900
+tap 1100 800
+wait 900
+tap 1100 800
+wait 900
+tap 1100 800
+wait 900
+dump /mnt/us/legado-kindle/v0326-reader4.pgm
+tap 1100 800
+wait 900
+tap 1100 800
+wait 900
+tap 1100 800
+wait 900
+tap 1100 800
+wait 900

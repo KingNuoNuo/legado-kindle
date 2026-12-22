@@ -1,0 +1,11 @@
+[
+  {
+    "name": "源二净化",
+    "group": "测试",
+    "pattern": "源二",
+    "replacement": "已净化",
+    "isRegex": false,
+    "isEnabled": true,
+    "order": 1
+  }
+]

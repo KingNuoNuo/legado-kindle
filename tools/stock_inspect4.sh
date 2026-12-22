@@ -1,0 +1,1 @@
+ls -lh /usr/lib/liblab126IGL.so.1.0 /usr/lib/libIGLdisplay.sa.1.0 /usr/lib/libeinkViewer.so.1.0; echo "=== booklet ==="; ls -lh /opt/amazon/ebook/booklet 2>/dev/null | head -40; echo "=== lib jars ==="; ls /usr/lib /app/lib /opt/amazon/ebook/lib | grep -i -E "IGL|lab126|juno|eink" | head -40

@@ -1,0 +1,3 @@
+cd /home/jinyu/eink-emulator
+KEY="-i build/ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+timeout 10 ssh $KEY -p 2222 root@127.0.0.1 'PID=$(pidof Xorg || ps | awk "/Xorg/ && !/awk/ {print \$1}" | head -1); echo Xorg=$PID; ls -l /proc/$PID/fd 2>&1 | grep -E "input|event|fb" | head; echo ALLFD:; ls -l /proc/$PID/fd 2>&1 | head -15; echo FTS_DMESG:; dmesg | grep -i -E "fts|fts_ts" | head -25' 2>&1 | tail -40

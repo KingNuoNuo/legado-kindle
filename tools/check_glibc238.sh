@@ -1,0 +1,3 @@
+cd /home/jinyu/eink-emulator
+KEY="-i build/ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o NoHostAuthenticationForLocalhost=yes"
+timeout 20 ssh $KEY -p 2222 root@127.0.0.1 'echo VER=$(cat /etc/version.txt 2>/dev/null); echo ---LIBC---; ls -l /lib/libc.so.6 /lib/libc-*.so 2>/dev/null; /lib/libc.so.6 2>&1 | head -2; echo ---GLIBC_SYMS---; strings /lib/libc.so.6 2>/dev/null | grep -E "^GLIBC_2\.[0-9]+$" | sort -V | tail -8; echo ---PID1---; strings /lib/libc.so.6 2>/dev/null | grep -m1 -E "GNU C Library"' 2>&1 | head -30
