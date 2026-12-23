@@ -1,0 +1,7 @@
+target/
+data/
+logs/
+config.json
+*.tmp-installer
+.DS_Store
+Thumbs.db

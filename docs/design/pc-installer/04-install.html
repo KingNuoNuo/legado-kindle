@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>04 安装</title><link rel="stylesheet" href="mock.css"></head><body><div class="win"><div class="titlebar"><div class="dot">K</div>legado-kindle 安装器<span class="tb-ctl"><span>—</span><span>□</span><span>×</span></span></div><div class="body"><aside class="side"><div class="brand">legado-kindle 安装器<small>Kindle 原生阅读器 · 桌面安装向导</small></div><ol class="steps"><li class=""><span class="idx">1</span><div><b>安装包</b><small>legado-kindle 0.3.138</small></div></li><li class=""><span class="idx">2</span><div><b>连接设备</b><small>KPW6 · 5.19.2 · MTP</small></div></li><li class=""><span class="idx">3</span><div><b>越狱方式</b><small>Véra（hdnext）</small></div></li><li class=""><span class="idx">4</span><div><b>安装</b><small>写入并校验</small></div></li><li class=""><span class="idx">5</span><div><b>完成</b><small>安全弹出</small></div></li></ol><div class="side-foot">规则库 2026-12-22<br>安装器 v0.1.0 · Windows</div></aside><main class="main"><div class="page-head"><div><h1>正在安装</h1><p>文件写入完成后，只需在 Kindle 上点一次确认，安装器会自动校验并收尾。</p></div></div>
+  <div class="content">
+    <div class="sumstrip">
+      <div><small>安装包</small><b>legado-kindle 0.3.138</b></div>
+      <div><small>设备</small><b>Kindle Paperwhite 6 · 5.19.2</b></div>
+      <div><small>通道</small><b>USB · MTP</b></div>
+    </div>
+    <div class="progline"><div class="prog"><i></i></div><small>4 / 6 步 · 写入 4.8 MB / 7.2 MB</small></div>
+    <div class="instgrid">
+      <div>
+        <div class="card log">
+          <div class="row ok"><span class="ic">✓</span><div>检查设备可用空间<small>13.8 GB 可用，满足 7.2 MB × 2 + 20 MB 要求</small></div><span class="t">0.1s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div>校验安装包完整性<small>SHA-256 9f3c…a71e 一致 · 平台 kindlehf / kindlepw2</small></div><span class="t">0.2s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div>解包到 /mnt/us/legado-kindle/import/<small>12 个文件 · 含 manifest.json 与钩子脚本</small></div><span class="t">1.4s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div>写入安装脚本 /mnt/us/documents/legado-kindle-install.sh<small>书库中显示为《legado-kindle 安装》</small></div><span class="t">0.1s</span></div>
+          <div class="row cur"><span class="ic">●</span><div class="txt">等待在 Kindle 上确认<small>设备端会优先走 KPM 安装，没有 KPM 时直接部署</small></div><span class="t">进行中</span></div>
+          <div class="row todo"><span class="ic">○</span><div>校验安装结果<small>读取 install-result.txt 并比对版本</small></div><span class="t">待办</span></div>
+        </div>
+        <div class="actcard">
+          <div class="txt"><b>最后一步在 Kindle 上完成</b>在书库中找到《legado-kindle 安装》，点击一次。安装器会自动完成剩余步骤并校验结果。</div>
+          <button class="btn">我已在设备上点击，继续校验</button>
+        </div>
+      </div>
+      <div class="card sidecard">
+        <h3>将写入 /mnt/us</h3>
+        <div class="paths"><b>legado-kindle/import/</b><br>legado-kindle/<br>legado-kindle_0.3.138_kindlehf-kindlepw2.kpkg<br><br><b>documents/</b><br>legado-kindle-install.sh</div>
+        <div class="hint" style="margin-top:10px;align-items:flex-start"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:none;margin-top:3px"><path d="M12 3 4 6v6c0 5 3.5 7.5 8 9 4.5-1.5 8-4 8-9V6z"/></svg>不触碰系统分区，不要求管理员权限。</div>
+      </div>
+    </div>
+  </div></main></div><div class="bar"><button class="btn ghost">取消安装</button><div class="spacer"></div><span style="font-size:12px;color:var(--muted)">安装过程中请保持 USB 连接</span></div></div></body></html>

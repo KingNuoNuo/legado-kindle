@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "updated": "2026-12-22",
+  "source": "内置规则，固件区间实现前需按 KindleModding 官方文档核对",
+  "methods": [
+    {
+      "id": "vera",
+      "name": "Véra（hdnext）",
+      "firmware": { "min": "5.17.1", "max": "5.19.2" },
+      "models": ["*"],
+      "exclude_models": [],
+      "requires": { "registered": true, "ads": false, "wifi": true },
+      "bundles_kpm": true,
+      "risk": "medium",
+      "eta_minutes": 10,
+      "description": "新路线越狱，自带 KPM；无需 KUAL。完成后可直接安装 KPM 软件包。",
+      "doc_url": "https://kindlemodding.org/jailbreaking/",
+      "on_device_steps": [
+        { "title": "打开飞行模式", "detail": "越狱完成前不要连接 WiFi，避免固件自动升级。" },
+        { "title": "按官方文档在设备上触发越狱", "detail": "Véra（hdnext）通过设备端操作完成，安装器只负责暂存所需文件。" },
+        { "title": "确认设备已出现 KPM", "detail": "在搜索栏输入 ;kpm 或打开 kTerm 执行 kpm --version 验证。" }
+      ],
+      "assets": []
+    },
+    {
+      "id": "winterbreak",
+      "name": "WinterBreak",
+      "firmware": { "min": "5.16.3", "max": "5.18.0.2" },
+      "models": ["*"],
+      "exclude_models": [],
+      "requires": { "registered": true, "ads": false, "wifi": true },
+      "bundles_kpm": true,
+      "risk": "medium",
+      "eta_minutes": 10,
+      "description": "新路线越狱，完成后带 KPM；适合 5.16.3 至 5.18.0.2 的固件。",
+      "doc_url": "https://kindlemodding.org/jailbreaking/WinterBreak/",
+      "on_device_steps": [
+        { "title": "打开飞行模式", "detail": "越狱完成前不要连接 WiFi，避免固件自动升级。" },
+        { "title": "按官方文档在设备上触发越狱", "detail": "WinterBreak 通过设备端操作完成，安装器只负责暂存所需文件。" },
+        { "title": "确认设备已出现 KPM", "detail": "在搜索栏输入 ;kpm 验证 KPM 是否可用。" }
+      ],
+      "assets": []
+    },
+    {
+      "id": "adbreak",
+      "name": "AdBreak",
+      "firmware": { "min": "5.18.1", "max": "5.18.5.0.1" },
+      "models": ["*"],
+      "exclude_models": ["kindle_scribe", "kindle_colorsoft"],
+      "requires": { "registered": true, "ads": true, "wifi": true },
+      "bundles_kpm": true,
+      "risk": "medium",
+      "eta_minutes": 10,
+      "description": "通过广告位触发，仅适用于带广告的已注册设备；Scribe 与 Colorsoft 不适用。",
+      "doc_url": "https://kindlemodding.org/jailbreaking/AdBreak/",
+      "on_device_steps": [
+        { "title": "确认设备已注册且带广告", "detail": "无广告设备可在亚马逊账户页临时开启 Special Offers。" },
+        { "title": "按官方文档在设备上触发越狱", "detail": "AdBreak 通过广告界面完成触发，安装器只负责暂存所需文件。" },
+        { "title": "确认设备已出现 KPM", "detail": "在搜索栏输入 ;kpm 验证 KPM 是否可用。" }
+      ],
+      "assets": []
+    },
+    {
+      "id": "languagebreak",
+      "name": "LanguageBreak",
+      "firmware": { "min": "5.10.0", "max": "5.16.2.1.1" },
+      "models": ["*"],
+      "exclude_models": [],
+      "requires": { "registered": false, "ads": false, "wifi": true },
+      "bundles_kpm": false,
+      "risk": "medium",
+      "eta_minutes": 15,
+      "description": "旧路线越狱，通过语言切换流程触发；不预装 KPM，安装后需另装 KPM 或走直接部署。",
+      "doc_url": "https://kindlemodding.org/jailbreaking/LanguageBreak/",
+      "on_device_steps": [
+        { "title": "打开飞行模式", "detail": "越狱完成前不要连接 WiFi，避免固件自动升级。" },
+        { "title": "按官方文档在设备上触发越狱", "detail": "LanguageBreak 通过语言切换流程触发。" }
+      ],
+      "assets": []
+    }
+  ]
+}
