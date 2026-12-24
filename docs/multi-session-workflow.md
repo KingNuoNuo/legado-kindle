@@ -204,7 +204,10 @@ python tools/wt.py rm notes-ui       # 删工作树 + 远端目录 (--keep-remot
 
 ---
 
-## 6. L4：文件所有权表（写进 AGENTS.md）
+## 6. L4：文件所有权表（已写进仓库根 AGENTS.md，自动加载）
+
+> 已落地：所有权表与并行期约束已写入仓库根 `AGENTS.md`，新会话进入本工作区会自动加载，
+> **无需再手工粘贴第 8 节的开场模板**（第 8 节保留作参考与兜底）。
 
 ### 6.1 划分原则
 
@@ -267,7 +270,7 @@ python tools/wt.py test <slug>
 
 ---
 
-## 8. 每个并行会话的开场约束（可直接粘进新会话首条消息）
+## 8. 每个并行会话的开场约束（备用：已由根 AGENTS.md 自动加载）
 
 ```
 【工作区】D:/deepseek/legado-kindle-wt/<slug>，分支 feat/<slug>。不要改动该目录外的任何文件。

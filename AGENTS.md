@@ -1,0 +1,95 @@
+# AGENTS.md — legado-kindle
+
+本文件约定**多会话并行开发**时的边界。放在仓库根目录，新会话进入本工作区会自动加载，
+不必每次粘贴约束模板。完整方案见 `docs/multi-session-workflow.md`。
+
+> 一句话：**一个会话 = 一个工作树 = 一个分支。只改自己名下的文件，不碰公共总线。**
+
+## 多会话并行约束（必须遵守）
+
+### 1. 工作区与分支
+
+- 在 `D:/deepseek/legado-kindle-wt/<slug>` 下工作，分支为 `feat/<slug>`。
+  不要修改该工作树之外（含主工作区 `D:/deepseek/legado-kindle`）的任何文件。
+- 不要在当前会话里切换工作树（运行位置不可改）。要换工作树就新建会话，
+  并在输入框下方的分支选择器里选已有工作树与分支。
+- 只推自己的分支 `feat/<slug>`，**永远不要直接推 main**。合并由主线会话统一做。
+
+### 2. 文件所有权（只改自己名下的）
+
+| 归属 | 允许修改的路径 |
+|---|---|
+| A 底层 | `legado-parse/` |
+| B 核心 | `legado-core/` |
+| C UI | `legado-kindle-rs/src/ui/<单个模块>.rs`（按文件再切） |
+| D 平台层 | `legado-kindle-rs/src/{fb,draw,input,keyboard,device,power,web,storage,model}.rs` |
+| E 应用壳 | `legado-kindle-rs/src/{main,ui,worker,ime}.rs`、`legado-kindle-rs/Cargo.toml` |
+| F 服务端 | `book-site/`（需自备 Go 工具链；本机未装 Go） |
+| G 安装器 | `pc-installer/`（Tauri 2，独立 target） |
+| H 反馈 | `feedback-server/` |
+| I 设计 | `design/`（与代码解耦） |
+| J 脚本 | `tools/`（改动前确认不影响其他会话的脚本） |
+
+**主线独占、并行会话禁止修改：**
+
+- `legado-ipc/` —— 被 `legado-core` 与 `legado-kindle-rs` 共用的公共总线
+- 任何 `Cargo.lock` —— 仓库有 4 个被跟踪（`legado-core`、`legado-engine`、
+  `legado-kindle-rs`、`pc-installer/src-tauri`），双方都改依赖必然冲突
+
+### 3. 冲突热点
+
+`legado-kindle-rs/src/ui/render.rs`（264KB）几乎必然被多人碰到。遇到时二选一并声明：
+
+- 本次迭代**禁改 render.rs**（推荐）：UI 任务只改自己的 ui 模块；
+- 或改 render.rs 的会话**先做先合**，其余会话在合入后 rebase。
+
+同类大文件：`ui.rs`(159KB)、`web.rs`(102KB)、`ui/sources.rs`(108KB)、`ui/online.rs`(86KB)、`ui/interact.rs`(81KB)。
+
+### 4. 构建与验收（远端，不在本机）
+
+ARM 交叉编译**不在本机跑**：本机只有 Windows/gnu target、无 armv7 交叉链接器、无 Go。
+远端构建机 `10.0.0.210`（用户 `jinyu`）。
+
+用 `wt.py` 全链路，**不要用存量的 `tools/sync210.py` / `test_unit210.sh`** ——
+它们硬编码 `/home/jinyu/legado-*` 共享目录，并发时会互相覆盖：
+```powershell
+python tools/wt.py sync <slug>     # 打到远端 /home/jinyu/wt/<slug>/ (独立目录)
+python tools/wt.py build <slug>    # 交叉编译, 默认 armv7-unknown-linux-gnueabihf
+python tools/wt.py pull <slug>     # 拉回 <worktree>/dist/
+python tools/wt.py test <slug>     # 单测: legado-parse + legado-kindle-rs
+python tools/wt.py rm <slug>       # 删本地工作树 + 远端目录
+```
+
+- 交叉目标：**默认 `armv7-unknown-linux-gnueabihf`**。
+  远端 `~/.cargo/config.toml` 只为该目标配了 `arm-linux-gnueabihf-gcc` 链接器；
+  `musleabihf` 无对应 linker，直接编译会退化成用本机 x86 `cc` 链接 ARM 目标而失败。
+- `~/.cargo` registry（342M）**共享**，不要每个 worktree 各备一份；`target/` 独立。
+- 验收：`wt.py test <slug>`，跑通后再合并。
+
+### 5. 真机
+
+- 真机 **10.0.0.147**（SSH 2222、用户 root、Web 1122）。**不是** 10.0.0.238（那是另一台机器，当前不通）。
+- `10.0.0.238` 与真机验证无关，不要当成目标。
+- 部署用 `python tools/wt.py deploy <slug>`：上传到 **`bin/`**（不是数据根目录）→ 核 md5 →
+  备份旧版为 `.bak` → `mv` 覆盖 → 再核 md5。
+- `run.sh` 实际在 `<数据目录>/bin/run.sh`，启动时把 `bin/legado-kindle` 复制到
+  `/tmp/legado-kindle-run` 再跑。**验证部署是否生效要对比 `/tmp/legado-kindle-run` 的 md5**，
+  只比 `bin/` 下的文件不够。
+- 启动：`python tools/wt.py krun`；在真机执行命令：`python tools/wt.py kexec "<命令>"`。
+- **同一时刻只允许一个会话推真机**（`/mnt/us` 只有一套，后写的覆盖前一个，书架数据会互相污染）。
+- 测完把 `preventScreenSaver` 改回 `0`。真机验证完成后不需要装回原发布 APK。
+
+### 6. 合并
+
+- 提交信息：`feat(<模块>): <一句话>`，正文写清改了哪些文件、为什么。
+- 合并前先看：`git diff main...feat/<slug> --stat` 确认没越界；让独立会话跑一遍 Code Review。
+- 冲突处理顺序：rebase 到最新 main → 重跑构建与验收 → 再合。
+- `wt.py rm` 对未合并分支会保留并提示，不要强删丢弃他人提交。
+
+### 7. 常用环境事实
+
+- 主工作区：`D:/deepseek/legado-kindle`（main）；并行工作树根：`D:/deepseek/legado-kindle-wt/`
+- 远端：`10.0.0.210`（jinyu），工作树根 `/home/jinyu/wt/`，模拟器 `ssh -p 2222 root@127.0.0.1`
+- `tools/wt.py list` 可看全部工作树与脏状态
+- `.gitignore` 已忽略：`target/`、`dist/`、`.mcode-work/`、`book-site/.venv`、
+  `book-site/data`、`book-site/.secrets`（新工作树是干净检出，这些都不会带过去）
