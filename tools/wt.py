@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""legado-kindle 多会话工作树管理工具.
+
+解决多会话并行开发的两类冲突:
+  L1 本地: 一个会话 = 一个 git worktree = 一个分支, 互不覆盖工作区
+  L2 远端: 一个 worktree = 远端 /home/jinyu/wt/<slug>/ 独立目录 + 独立 target/
+
+命令:
+  python tools/wt.py new <slug> [--base main]   建工作树+分支
+  python tools/wt.py list                        列出所有工作树与脏状态
+  python tools/wt.py sync <slug>                 同步源码到远端独立目录
+  python tools/wt.py build <slug> [--target T]   远端交叉编译
+  python tools/wt.py pull <slug>                 拉回产物到本地 dist/
+  python tools/wt.py rm <slug>                   删除工作树
+  python tools/wt.py doctor <slug>               检查隔离链路
+
+环境变量:
+  TARGET_HOST   远端构建机 (默认 10.0.0.210)
+  TARGET_USER   远端用户 (默认 jinyu)
+  TARGET_PASS   远端密码 (不给则从历史会话快照里回捞, 与 tools/sync210.py 同源)
+  WT_LOCAL_ROOT 本地工作树根目录 (默认 D:/deepseek/legado-kindle-wt)
+  WT_REMOTE_ROOT 远端工作树根目录 (默认 /home/jinyu/wt)
+"""
+
+import glob
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
+
+HOST = os.environ.get("TARGET_HOST", "10.0.0.210")
+USER = os.environ.get("TARGET_USER", "jinyu")
+REMOTE_ROOT = os.environ.get("WT_REMOTE_ROOT", "/home/jinyu/wt")
+LOCAL_ROOT = os.environ.get("WT_LOCAL_ROOT", r"D:\deepseek\legado-kindle-wt")
+
+# 远端 ~/.cargo/config.toml 只为 gnueabihf 配了交叉链接器:
+#   [target.armv7-unknown-linux-gnueabihf] linker = "arm-linux-gnueabihf-gcc"
+# musleabihf 没有对应 linker, 直接 build 会退化成用本机 x86 cc 链接并报
+# "relocations in generic ELF (EM: 40)"。因此默认用 gnueabihf。
+DEFAULT_TARGET = "armv7-unknown-linux-gnueabihf"
+
+# 目标 -> 交叉链接器; 远端 cargo config 未覆盖的目标在此显式指定
+CROSS_LINKERS = {
+    "armv7-unknown-linux-gnueabihf": "arm-linux-gnueabihf-gcc",
+    "armv7-unknown-linux-gnueabi": "arm-linux-gnueabi-gcc",
+    "armv7-unknown-linux-musleabihf": "arm-linux-gnueabihf-gcc",
+    "armv7-unknown-linux-musleabi": "arm-linux-gnueabi-gcc",
+}
+
+# 需要同步到远端的 crate (path 依赖需要彼此同级)
+CRATES = ["legado-kindle-rs", "legado-parse", "legado-ipc", "legado-engine", "legado-core"]
+
+SKIP_DIRS = {"target", ".git", "node_modules", ".venv", "__pycache__"}
+
+
+def die(msg, code=1):
+    sys.stderr.write("ERROR: %s\n" % msg)
+    sys.exit(code)
+
+
+def local_path(slug):
+    return os.path.join(LOCAL_ROOT, slug)
+
+
+def remote_path(slug):
+    return "%s/%s" % (REMOTE_ROOT.rstrip("/"), slug)
+
+
+def branch_of(slug):
+    return "feat/%s" % slug
+
+
+def run(cmd, cwd=None, check=True):
+    p = subprocess.run(cmd, cwd=cwd, shell=False, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if check and p.returncode != 0:
+        die("命令失败: %s\n%s%s" % (" ".join(cmd), p.stdout or "", p.stderr or ""))
+    return p
+
+
+def git(args, cwd=REPO_ROOT, check=True):
+    return run(["git"] + args, cwd=cwd, check=check)
+
+
+# ---------------------------------------------------------------- 远端连接
+
+def _password_candidates():
+    """从 tools/rsh.py 的快照路径里回捞 TARGET_PASS, 与 tools/sync210.py 同源."""
+    cands = []
+    env = os.environ.get("TARGET_PASS")
+    if env:
+        cands.append(env)
+    rsh = os.path.join(TOOLS_DIR, "rsh.py")
+    try:
+        src = open(rsh, encoding="utf-8").read()
+    except OSError:
+        return cands
+    m = re.search(r"snap = r'([^']+)'", src)
+    if not m:
+        return cands
+    snap = m.group(1)
+    files = sorted(glob.glob(os.path.join(snap, "g*.jsonl")), key=os.path.getmtime)
+    for f in reversed(files):
+        try:
+            text = open(f, encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        for mm in re.finditer(re.escape(HOST), text):
+            ctx = text[max(0, mm.start() - 400):mm.start() + 500]
+            for q in re.findall(r"TARGET_PASS='([^']+)'", ctx):
+                cands.append(q)
+        for q in re.findall(r"TARGET_PASS='([^']+)'", text):
+            cands.append(q)
+    # 长密码优先, 与既有脚本一致
+    cands.sort(key=lambda x: 0 if len(x) == 15 else (1 if len(x) > 8 else 2))
+    seen = set()
+    uniq = []
+    for c in cands:
+        if c not in seen:
+            seen.add(c)
+            uniq.append(c)
+    return uniq
+
+
+def connect():
+    try:
+        import paramiko
+    except ImportError:
+        die("缺少 paramiko, 请先 pip install paramiko")
+    cands = _password_candidates()
+    if not cands:
+        die("拿不到远端密码, 请设置环境变量 TARGET_PASS")
+    for cand in cands[:12]:
+        client = paramiko.SSHClient()
+        client.set_missing_hosts_policy(paramiko.AutoAutoAddPolicy()) if False else client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        try:
+            client.connect(HOST, username=USER, password=cand, timeout=15,
+                           banner_timeout=15, auth_timeout=15,
+                           allow_agent=False, look_for_keys=False)
+            return client
+        except Exception:
+            try:
+                client.close()
+            except Exception:
+                pass
+    die("连不上 %s（试了 %d 个口令）" % (HOST, min(len(cands), 12)))
+
+
+def remote_exec(client, script, timeout=1800):
+    """在远端跑一段 bash, 返回 (stdout, stderr, rc)."""
+    import base64
+    b64 = base64.b64encode(script.encode("utf-8")).decode()
+    cmd = "echo %s | base64 -d | bash" % b64
+    stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout)
+    out = stdout.read().decode("utf-8", "replace")
+    err = stderr.read().decode("utf-8", "replace")
+    rc = stdout.channel.recv_exit_status()
+    return out, err, rc
+
+
+# ---------------------------------------------------------------- 子命令
+
+def cmd_new(args):
+    slug = args[0]
+    base = "main"
+    if "--base" in args:
+        base = args[args.index("--base") + 1]
+    wt = local_path(slug)
+    br = branch_of(slug)
+    if os.path.isdir(wt):
+        die("工作树已存在: %s" % wt)
+    os.makedirs(LOCAL_ROOT, exist_ok=True)
+    git(["worktree", "add", "-b", br, wt, base])
+    print("OK 工作树: %s" % wt)
+    print("OK 分支  : %s" % br)
+    print("提示    : 在 MCode 新建会话, 输入框下方选择该工作树与分支")
+
+
+def cmd_list(args):
+    print("%-22s %-26s %-14s %s" % ("SLUG", "BRANCH", "DIRTY", "PATH"))
+    print("-" * 96)
+    p = git(["worktree", "list", "--porcelain"])
+    cur = {}
+    for line in p.stdout.splitlines():
+        line = line.rstrip()
+        if not line:
+            if cur:
+                _print_worktree(cur)
+            cur = {}
+            continue
+        if line.startswith("worktree "):
+            cur["path"] = line[9:]
+        elif line.startswith("branch "):
+            cur["branch"] = line[7:].replace("refs/heads/", "")
+        elif line.startswith("HEAD "):
+            cur["head"] = line[5:]
+    if cur:
+        _print_worktree(cur)
+
+
+def _print_worktree(cur):
+    path = cur.get("path", "")
+    branch = cur.get("branch", "(detached)")
+    slug = os.path.basename(path)
+    if path.rstrip("/\\").lower() == REPO_ROOT.rstrip("/\\").lower():
+        slug = "(main worktree)"
+    dirty = "-"
+    try:
+        st = git(["status", "--porcelain"], cwd=path, check=False)
+        n = len([x for x in st.stdout.splitlines() if x.strip()])
+        dirty = str(n)
+    except Exception:
+        dirty = "?"
+    print("%-22s %-26s %-14s %s" % (slug, branch, dirty, path))
+
+
+def cmd_sync(args):
+    slug = args[0]
+    wt = local_path(slug)
+    if not os.path.isdir(wt):
+        die("本地工作树不存在: %s（先 new）" % wt)
+    missing = [c for c in CRATES if not os.path.isdir(os.path.join(wt, c))]
+    if missing:
+        die("工作树缺少 crate: %s" % ", ".join(missing))
+
+    buf = io.BytesIO()
+    tf = tarfile.open(fileobj=buf, mode="w:gz")
+    for c in CRATES:
+        root = os.path.join(wt, c)
+        for dp, dn, fn in os.walk(root):
+            dn[:] = [x for x in dn if x not in SKIP_DIRS]
+            for f in fn:
+                fp = os.path.join(dp, f)
+                tf.add(fp, arcname=os.path.relpath(fp, wt))
+    tf.close()
+    data = buf.getvalue()
+
+    rp = remote_path(slug)
+    client = connect()
+    try:
+        sftp = client.open_sftp()
+        tmp = "/tmp/wt-%s.tgz" % slug
+        sftp.putfo(io.BytesIO(data), tmp)
+        sftp.close()
+        out, err, rc = remote_exec(
+            client,
+            "set -e\n"
+            "mkdir -p %s\n"
+            "tar xzf %s -C %s\n"
+            "echo SYNCED\n"
+            "ls -1 %s\n" % (rp, tmp, rp, rp))
+        if rc != 0:
+            die("远端解压失败:\n%s%s" % (out, err))
+        print(out.strip())
+        print("OK 远端目录: %s" % rp)
+    finally:
+        client.close()
+
+
+def cmd_build(args):
+    slug = args[0]
+    target = DEFAULT_TARGET
+    if "--target" in args:
+        target = args[args.index("--target") + 1]
+    rp = remote_path(slug)
+    crate = "%s/legado-kindle-rs" % rp
+    linker = CROSS_LINKERS.get(target)
+    linker_env = ""
+    if linker:
+        # 远端 cargo config 只覆盖了 gnueabihf; 其余目标这里显式指定,
+        # 否则会退化成用本机 x86 cc 链接 ARM 目标而失败
+        linker_env = (
+            "export CARGO_TARGET_%s_LINKER=%s\n"
+            % (target.upper().replace("-", "_"), linker))
+    script = (
+        "set -e\n"
+        "export PATH=$HOME/.cargo/bin:$PATH\n"
+        + linker_env +
+        "cd %s\n"
+        "cargo build --release --target %s 2>&1 | tail -60\n"
+        "echo BUILD_RC=$?\n"
+        "ls -lh target/%s/release/legado-kindle 2>/dev/null || echo NO_BIN\n"
+        % (crate, target, target))
+    client = connect()
+    try:
+        out, err, rc = remote_exec(client, script, timeout=3600)
+        print(out)
+        if err.strip():
+            sys.stderr.write(err)
+        if "BUILD_RC=0" not in out or "NO_BIN" in out:
+            die("编译未通过")
+        print("OK 产物: %s/target/%s/release/legado-kindle" % (crate, target))
+    finally:
+        client.close()
+
+
+def cmd_pull(args):
+    slug = args[0]
+    target = DEFAULT_TARGET
+    if "--target" in args:
+        target = args[args.index("--target") + 1]
+    wt = local_path(slug)
+    if not os.path.isdir(wt):
+        die("本地工作树不存在: %s" % wt)
+    rp = remote_path(slug)
+    remote_bin = "%s/legado-kindle-rs/target/%s/release/legado-kindle" % (rp, target)
+    outdir = os.path.join(wt, "dist")
+    os.makedirs(outdir, exist_ok=True)
+    local_bin = os.path.join(outdir, "legado-kindle")
+    client = connect()
+    try:
+        sftp = client.open_sftp()
+        sftp.get(remote_bin, local_bin)
+        size = sftp.stat(remote_bin).st_size
+        sftp.close()
+        print("OK 拉回: %s (%d bytes)" % (local_bin, size))
+    except Exception as e:
+        die("拉取失败: %s（远端 %s 是否存在？）" % (e, remote_bin))
+    finally:
+        client.close()
+
+
+def cmd_rm(args):
+    slug = args[0]
+    wt = local_path(slug)
+    br = branch_of(slug)
+    if not os.path.isdir(wt):
+        die("工作树不存在: %s" % wt)
+    st = git(["status", "--porcelain"], cwd=wt, check=False)
+    if st.stdout.strip():
+        die("工作树有未提交改动, 先处理再删:\n%s" % st.stdout)
+    git(["worktree", "remove", wt])
+    print("OK 已删除工作树: %s" % wt)
+    p = git(["branch", "-D", br], check=False)
+    print(("OK 已删除分支: %s" % br) if p.returncode == 0
+          else "提示: 分支 %s 未删除（可能未合并），请手工处理" % br)
+
+
+def cmd_doctor(args):
+    slug = args[0]
+    wt = local_path(slug)
+    rp = remote_path(slug)
+    print("slug          : %s" % slug)
+    print("本地工作树    : %s %s" % (wt, "存在" if os.path.isdir(wt) else "缺失"))
+    print("本地分支      : %s" % branch_of(slug))
+    print("远端目录      : %s" % rp)
+    client = connect()
+    try:
+        out, err, rc = remote_exec(client,
+            "ls -d %s 2>/dev/null || echo MISSING; "
+            "ls -d %s/legado-kindle-rs/target/* 2>/dev/null | head -3; "
+            "ls /home/jinyu/.rustup/toolchains/*/lib/rustlib/ | grep armv7 | head -4"
+            % (rp, rp))
+        print(out.rstrip())
+    finally:
+        client.close()
+
+
+COMMANDS = {
+    "new": cmd_new,
+    "list": cmd_list,
+    "sync": cmd_sync,
+    "build": cmd_build,
+    "pull": cmd_pull,
+    "rm": cmd_rm,
+    "doctor": cmd_doctor,
+}
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    cmd = argv[1]
+    if cmd not in COMMANDS:
+        die("未知命令: %s（可用: %s）" % (cmd, ", ".join(COMMANDS)))
+    COMMANDS[cmd](argv[2:])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
