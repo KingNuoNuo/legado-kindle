@@ -68,6 +68,9 @@ KINDLE_HOST = os.environ.get("KINDLE_HOST", "10.0.0.147")
 KINDLE_PORT = int(os.environ.get("KINDLE_PORT", "2222"))
 KINDLE_USER = os.environ.get("KINDLE_USER", "root")
 KINDLE_DATA = os.environ.get("KINDLE_DATA", "/mnt/us/legado-kindle")
+# run.sh 实际从 <bin>/legado-kindle 启动 (APP_DIR=bin), 并在启动时把它复制到
+# /tmp/legado-kindle-run; 部署必须写到 bin/ 下, 写到数据根目录是不会生效的.
+KINDLE_BIN_DIR = os.environ.get("KINDLE_BIN_DIR", KINDLE_DATA + "/bin")
 
 # 需要同步到远端的 crate (path 依赖需要彼此同级)
 CRATES = ["legado-kindle-rs", "legado-parse", "legado-ipc", "legado-engine", "legado-core"]
@@ -440,7 +443,8 @@ def cmd_deploy(args):
     local_bin = os.path.join(wt, "dist", "legado-kindle")
     if not os.path.isfile(local_bin):
         die("产物不存在: %s（先跑 wt.py pull %s）" % (local_bin, slug))
-    remote_new = "%s/legado-kindle.new" % KINDLE_DATA
+    # run.sh 从 bin/legado-kindle 启动 (APP_DIR=bin), 部署到数据根目录不生效
+    remote_new = "%s/legado-kindle.new" % KINDLE_BIN_DIR
 
     import hashlib
     local_md5 = hashlib.md5(open(local_bin, "rb").read()).hexdigest()
@@ -450,10 +454,12 @@ def cmd_deploy(args):
         die("上传失败:\n%s%s" % (proc.stdout, proc.stderr))
     sys.stdout.write(proc.stdout)
 
+    # 覆盖前把旧版备份为 legado-kindle.bak, 便于回滚
     cmd = ("cd %s && chmod 755 legado-kindle.new && "
            "md5sum legado-kindle.new | awk '{print $1}' && "
+           "if [ -f legado-kindle ]; then cp -f legado-kindle legado-kindle.bak; fi && "
            "mv legado-kindle.new legado-kindle && "
-           "md5sum legado-kindle | awk '{print $1}'" % KINDLE_DATA)
+           "md5sum legado-kindle | awk '{print $1}'" % KINDLE_BIN_DIR)
     proc = _run_kindle_script("kindle_exec.py", ["-"], stdin_text=cmd)
     if proc.returncode != 0:
         die("真机部署失败:\n%s%s" % (proc.stdout, proc.stderr))
@@ -472,7 +478,7 @@ def cmd_deploy(args):
 
 def cmd_kindle_run(args):
     """在真机上 setsid 启动 (脱离 SSH 会话, 避免被 appmgrd 卸载)."""
-    cmd = "cd /mnt/us && setsid sh %s/run.sh >/dev/null 2>&1 & sleep 1; echo STARTED" % KINDLE_DATA
+    cmd = "cd /mnt/us && setsid sh %s/bin/run.sh >/dev/null 2>&1 & sleep 1; echo STARTED" % KINDLE_DATA
     proc = _run_kindle_script("kindle_exec.py", ["-"], stdin_text=cmd)
     sys.stdout.write(proc.stdout or "STARTED")
     raise SystemExit(proc.returncode)

@@ -184,8 +184,15 @@ python tools/wt.py kexec "uname -a"  # 真机执行命令
 5. 真机验证完成后**不需要**装回原发布 APK。
 
 > 真机 10.0.0.147 已验证在线（SSH 2222 / Web 1122 均可连），可直接用于部署与验收。
-> 部署统一走 `wt.py deploy <slug>`：上传 `.new` → 校验 md5 → `mv` 覆盖 → 再校验 md5，
-> 任一步不一致即中止。`krun` 负责 `setsid` 启动（脱离 SSH 会话，避免被 appmgrd 卸载）。
+> 部署统一走 `wt.py deploy <slug>`：上传 `.new` 到 **`bin/`** → 校验 md5 → 备份旧版为 `.bak` →
+> `mv` 覆盖 → 再校验 md5，任一步不一致即中止。`krun` 负责 `setsid` 启动（脱离 SSH 会话，避免被 appmgrd 卸载）。
+>
+> **踩过的两个路径坑（极易误判成“部署生效了”）**：
+> 1. `run.sh` 实际在 `<数据目录>/bin/run.sh`，不在数据根目录；启动器是 `APP_DIR=bin`，
+>    所以二进制必须部署到 **`<数据目录>/bin/legado-kindle`**。写到数据根目录不会生效。
+> 2. `run.sh` 启动时会把 `bin/legado-kindle` 复制到 `/tmp/legado-kindle-run` 再运行
+>    （避免 vfat noexec / 升级时文件被占用）。**验证部署是否生效，要对比
+>    `/tmp/legado-kindle-run` 的 md5 与本地产物是否一致**，只比对 `bin/` 下的文件不够。
 >
 > 实现注意：`tools/kindle_exec.py` 的输出末尾会附带一行 `[rc=N]`，解析必须用正则抓
 > 32 位十六进制 md5，**不能直接取最后一行**（否则拿 `[rc=0]` 当 md5，误报“md5 不一致”）。
