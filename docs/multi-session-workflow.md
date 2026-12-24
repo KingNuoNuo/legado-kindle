@@ -43,7 +43,9 @@
 - 源码靠 `tools/sync210.py` 打 tar 上传并**解压覆盖** `/home/jinyu/`
 - 模拟器：`/home/jinyu/eink-emulator`，`ssh -p 2222 root@127.0.0.1`
 - 磁盘：94G 总，49G 已用，**42G 可用**（worktree 副本需按此规划）
-- 真机 `10.0.0.238:22` **当前不可达**（编写时探测为 False），真机验证前需先恢复
+- 真机为 **10.0.0.147**：SSH **2222**（用户 root，另有 2223）、Legado Web 服务 **1122**（HTTP 200 已验证）。
+  仓库内 `tools/kindle_*.py` 一整套已默认指向它（`KINDLE_HOST`/`KINDLE_PORT`/`KINDLE_PASS`）
+- 另一台 `10.0.0.238`（用户 jinyu）**当前不可达**，非本次真机目标
 
 ### 1.3 crate 依赖拓扑
 
@@ -129,9 +131,13 @@ D:/deepseek/legado-kindle-wt/<slug>/dist/ ← 该会话专属产物（dist/ 已 
 命令：
 
 ```powershell
+python tools/wt.py new notes-ui      # 建工作树 + 分支
 python tools/wt.py sync notes-ui     # 只打包该 worktree 的 5 个 crate → 远端独立目录
 python tools/wt.py build notes-ui    # 远端 cargo build --release --target <triple>
 python tools/wt.py pull notes-ui     # 产物拉回该 worktree 的 dist/
+python tools/wt.py deploy notes-ui   # 推真机(147:2222): 上传 .new → 核 md5 → mv 覆盖
+python tools/wt.py krun              # 真机 setsid 启动
+python tools/wt.py kexec "uname -a"  # 真机执行命令
 ```
 
 ### 4.2.1 实测验证记录（2026-12-24）
@@ -177,7 +183,15 @@ python tools/wt.py pull notes-ui     # 产物拉回该 worktree 的 dist/
 4. 测完把 `preventScreenSaver` 改回 0。
 5. 真机验证完成后**不需要**装回原发布 APK。
 
-> 当前 `10.0.0.238:22` 不可达，真机环节需先恢复连通。
+> 真机 10.0.0.147 已验证在线（SSH 2222 / Web 1122 均可连），可直接用于部署与验收。
+> 部署统一走 `wt.py deploy <slug>`：上传 `.new` → 校验 md5 → `mv` 覆盖 → 再校验 md5，
+> 任一步不一致即中止。`krun` 负责 `setsid` 启动（脱离 SSH 会话，避免被 appmgrd 卸载）。
+>
+> 实现注意：`tools/kindle_exec.py` 的输出末尾会附带一行 `[rc=N]`，解析必须用正则抓
+> 32 位十六进制 md5，**不能直接取最后一行**（否则拿 `[rc=0]` 当 md5，误报“md5 不一致”）。
+>
+> 另注：仓库里的 `10.0.0.238` 是另一台机器（用户 jinyu，当前不通），**不要误当成真机**。
+> 真机一律用 `tools/kindle_*.py` 这套（默认 `KINDLE_HOST=10.0.0.147`、`KINDLE_PORT=2222`、用户 root）。
 
 ---
 
@@ -309,7 +323,7 @@ git config --global --unset-all credential.http://10.0.0.5:53004.provider
 | 症状 | 成因 | 处理 |
 |---|---|---|
 | 拉回来的二进制行为和代码对不上 | 远端共享目录被覆盖 | 停用 sync210.py，改用 wt.py sync/build/pull 全链路 |
-| 真机界面错乱 / 书架数据丢失 | 多会话并发部署 | 清空 /mnt/us/legado-kindle/ 下 library.json/config.json/sources.json 后重跑 |
+| 真机界面错乱 / 书架数据丢失 | 多会话并发部署 | 清空 /mnt/us/legado-kindle/ 下 library.json/config.json/sources.json 后重跑（真机 10.0.0.147:2222） |
 | merge 冲突集中在 Cargo.lock | 双方都改了依赖 | 统一由主线重跑 cargo update 生成，其余会话 rebase |
 | 合并后编译不过 | 跨所有权的改动 | git diff main...feat/<slug> --stat 定位越界文件 |
 | 会话改了工作区外的文件 | 未设工作区 | 新建会话并显式选工作树；已产生的越界改动手工还原 |
@@ -323,7 +337,8 @@ git config --global --unset-all credential.http://10.0.0.5:53004.provider
    并行开发期间直接走 `wt.py` 全链路即可绕开；长期需统一存量脚本的目标与链接器。
 2. `tools/test_unit210.sh` 写死远端路径 —— 需参数化到 <slug>
 3. 本机无 Go、无 armv7 target —— 若要把 book-site / ARM 编译下放到本机，需装 Go + `rustup target add armv7-unknown-linux-musleabihf` + 交叉链接器
-4. 真机 10.0.0.238 SSH 不通 —— 真机验证前需恢复
+4. ~~真机 10.0.0.238 SSH 不通~~ —— **已澄清：真机是 10.0.0.147**（SSH 2222 / Web 1122，在线可连）。
+   238 是另一台机器，当前不通，与本仓库真机验证无关
 5. `ui/render.rs` 拆分 —— 长期看是消除 UI 并行冲突的根本手段，但不应在并行期做
 
 ---

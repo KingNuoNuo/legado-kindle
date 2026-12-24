@@ -5,6 +5,7 @@
 解决多会话并行开发的两类冲突:
   L1 本地: 一个会话 = 一个 git worktree = 一个分支, 互不覆盖工作区
   L2 远端: 一个 worktree = 远端 /home/jinyu/wt/<slug>/ 独立目录 + 独立 target/
+  L3 真机: 部署走 .new -> 核 md5 -> mv 覆盖, 且同一时刻只有一个会话部署
 
 命令:
   python tools/wt.py new <slug> [--base main]   建工作树+分支
@@ -14,20 +15,28 @@
   python tools/wt.py pull <slug>                 拉回产物到本地 dist/
   python tools/wt.py rm <slug>                   删除工作树
   python tools/wt.py doctor <slug>               检查隔离链路
+  python tools/wt.py deploy <slug>               部署产物到真机并核 md5
+  python tools/wt.py krun                        在真机 setsid 启动
+  python tools/wt.py kexec "<命令>"              在真机执行命令
+  python tools/wt.py kput <本地> <远端>           上传文件到真机
+  python tools/wt.py kget <远端> <本地>           从真机下载文件
 
 环境变量:
-  TARGET_HOST   远端构建机 (默认 10.0.0.210)
-  TARGET_USER   远端用户 (默认 jinyu)
-  TARGET_PASS   远端密码 (不给则从历史会话快照里回捞, 与 tools/sync210.py 同源)
-  WT_LOCAL_ROOT 本地工作树根目录 (默认 D:/deepseek/legado-kindle-wt)
-  WT_REMOTE_ROOT 远端工作树根目录 (默认 /home/jinyu/wt)
+  TARGET_HOST     远端构建机 (默认 10.0.0.210)
+  TARGET_USER     远端用户 (默认 jinyu)
+  TARGET_PASS     远端密码 (不给则从历史会话快照里回捞, 与 tools/sync210.py 同源)
+  WT_LOCAL_ROOT   本地工作树根目录 (默认 D:/deepseek/legado-kindle-wt)
+  WT_REMOTE_ROOT  远端工作树根目录 (默认 /home/jinyu/wt)
+  KINDLE_HOST     真机地址 (默认 10.0.0.147)
+  KINDLE_PORT     真机 SSH 端口 (默认 2222)
+  KINDLE_USER     真机用户 (默认 root)
+  KINDLE_DATA     真机数据目录 (默认 /mnt/us/legado-kindle)
 """
 
 import glob
 import io
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -43,7 +52,7 @@ LOCAL_ROOT = os.environ.get("WT_LOCAL_ROOT", r"D:\deepseek\legado-kindle-wt")
 # 远端 ~/.cargo/config.toml 只为 gnueabihf 配了交叉链接器:
 #   [target.armv7-unknown-linux-gnueabihf] linker = "arm-linux-gnueabihf-gcc"
 # musleabihf 没有对应 linker, 直接 build 会退化成用本机 x86 cc 链接并报
-# "relocations in generic ELF (EM: 40)"。因此默认用 gnueabihf。
+# "relocations in generic ELF (EM: 40)". 因此默认用 gnueabihf.
 DEFAULT_TARGET = "armv7-unknown-linux-gnueabihf"
 
 # 目标 -> 交叉链接器; 远端 cargo config 未覆盖的目标在此显式指定
@@ -53,6 +62,12 @@ CROSS_LINKERS = {
     "armv7-unknown-linux-musleabihf": "arm-linux-gnueabihf-gcc",
     "armv7-unknown-linux-musleabi": "arm-linux-gnueabi-gcc",
 }
+
+# 真机 (Kindle): SSH 2222, Web 1122, 用户 root
+KINDLE_HOST = os.environ.get("KINDLE_HOST", "10.0.0.147")
+KINDLE_PORT = int(os.environ.get("KINDLE_PORT", "2222"))
+KINDLE_USER = os.environ.get("KINDLE_USER", "root")
+KINDLE_DATA = os.environ.get("KINDLE_DATA", "/mnt/us/legado-kindle")
 
 # 需要同步到远端的 crate (path 依赖需要彼此同级)
 CRATES = ["legado-kindle-rs", "legado-parse", "legado-ipc", "legado-engine", "legado-core"]
@@ -89,10 +104,14 @@ def git(args, cwd=REPO_ROOT, check=True):
     return run(["git"] + args, cwd=cwd, check=check)
 
 
-# ---------------------------------------------------------------- 远端连接
+# ---------------------------------------------------------------- 远端构建机
 
 def _password_candidates():
-    """从 tools/rsh.py 的快照路径里回捞 TARGET_PASS, 与 tools/sync210.py 同源."""
+    """从 tools/rsh.py 记录的快照路径里回捞 TARGET_PASS, 与 tools/sync210.py 同源.
+
+    快照路径本身不写在本文件里, 而是从 tools/rsh.py 读取, 避免在此处固化
+    本机运行时的内部目录.
+    """
     cands = []
     env = os.environ.get("TARGET_PASS")
     if env:
@@ -118,7 +137,6 @@ def _password_candidates():
                 cands.append(q)
         for q in re.findall(r"TARGET_PASS='([^']+)'", text):
             cands.append(q)
-    # 长密码优先, 与既有脚本一致
     cands.sort(key=lambda x: 0 if len(x) == 15 else (1 if len(x) > 8 else 2))
     seen = set()
     uniq = []
@@ -139,7 +157,7 @@ def connect():
         die("拿不到远端密码, 请设置环境变量 TARGET_PASS")
     for cand in cands[:12]:
         client = paramiko.SSHClient()
-        client.set_missing_hosts_policy(paramiko.AutoAutoAddPolicy()) if False else client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         try:
             client.connect(HOST, username=USER, password=cand, timeout=15,
                            banner_timeout=15, auth_timeout=15,
@@ -165,7 +183,7 @@ def remote_exec(client, script, timeout=1800):
     return out, err, rc
 
 
-# ---------------------------------------------------------------- 子命令
+# ---------------------------------------------------------------- 本地工作树
 
 def cmd_new(args):
     slug = args[0]
@@ -214,8 +232,7 @@ def _print_worktree(cur):
     dirty = "-"
     try:
         st = git(["status", "--porcelain"], cwd=path, check=False)
-        n = len([x for x in st.stdout.splitlines() if x.strip()])
-        dirty = str(n)
+        dirty = str(len([x for x in st.stdout.splitlines() if x.strip()]))
     except Exception:
         dirty = "?"
     print("%-22s %-26s %-14s %s" % (slug, branch, dirty, path))
@@ -276,9 +293,8 @@ def cmd_build(args):
     if linker:
         # 远端 cargo config 只覆盖了 gnueabihf; 其余目标这里显式指定,
         # 否则会退化成用本机 x86 cc 链接 ARM 目标而失败
-        linker_env = (
-            "export CARGO_TARGET_%s_LINKER=%s\n"
-            % (target.upper().replace("-", "_"), linker))
+        linker_env = ("export CARGO_TARGET_%s_LINKER=%s\n"
+                      % (target.upper().replace("-", "_"), linker))
     script = (
         "set -e\n"
         "export PATH=$HOME/.cargo/bin:$PATH\n"
@@ -351,6 +367,7 @@ def cmd_doctor(args):
     print("本地工作树    : %s %s" % (wt, "存在" if os.path.isdir(wt) else "缺失"))
     print("本地分支      : %s" % branch_of(slug))
     print("远端目录      : %s" % rp)
+    print("真机          : %s:%d" % (KINDLE_HOST, KINDLE_PORT))
     client = connect()
     try:
         out, err, rc = remote_exec(client,
@@ -363,6 +380,104 @@ def cmd_doctor(args):
         client.close()
 
 
+# ---------------------------------------------------------------- 真机 (Kindle)
+# 复用仓库既有 tools/kindle_*.py 完成凭据回捞与连接, 不在本文件里另存一份
+
+def _run_kindle_script(script, argv, stdin_text=None, timeout=180):
+    """调用既有 tools/kindle_*.py, 继承它的凭据回捞逻辑."""
+    path = os.path.join(TOOLS_DIR, script)
+    if not os.path.isfile(path):
+        die("缺少脚本: %s" % path)
+    cmd = [sys.executable, path] + argv
+    proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=timeout,
+                          input=stdin_text)
+    return proc
+
+
+def cmd_kindle_exec(args):
+    """在真机上执行一条命令并回显输出 (走 tools/kindle_exec.py)."""
+    if not args:
+        die('用法: wt.py kexec "<命令>"')
+    proc = _run_kindle_script("kindle_exec.py", ["-"], stdin_text=args[0])
+    if proc.stdout:
+        sys.stdout.write(proc.stdout)
+    if proc.stderr.strip():
+        sys.stderr.write(proc.stderr)
+    raise SystemExit(proc.returncode)
+
+
+def cmd_kindle_put(args):
+    """上传文件到真机 (走 tools/kindle_sftp.py)."""
+    if len(args) < 2:
+        die("用法: wt.py kput <本地路径> <远端路径>")
+    proc = _run_kindle_script("kindle_sftp.py", ["put", args[0], args[1]])
+    if proc.stdout:
+        sys.stdout.write(proc.stdout)
+    if proc.stderr.strip():
+        sys.stderr.write(proc.stderr)
+    raise SystemExit(proc.returncode)
+
+
+def cmd_kindle_get(args):
+    """从真机下载文件 (走 tools/kindle_sftp.py)."""
+    if len(args) < 2:
+        die("用法: wt.py kget <远端路径> <本地路径>")
+    proc = _run_kindle_script("kindle_sftp.py", ["get", args[0], args[1]])
+    if proc.stdout:
+        sys.stdout.write(proc.stdout)
+    if proc.stderr.strip():
+        sys.stderr.write(proc.stderr)
+    raise SystemExit(proc.returncode)
+
+
+def cmd_deploy(args):
+    """把本会话产物推到真机: 上传 .new -> 核 md5 -> mv 覆盖."""
+    slug = args[0]
+    wt = local_path(slug)
+    if not os.path.isdir(wt):
+        die("本地工作树不存在: %s" % wt)
+    local_bin = os.path.join(wt, "dist", "legado-kindle")
+    if not os.path.isfile(local_bin):
+        die("产物不存在: %s（先跑 wt.py pull %s）" % (local_bin, slug))
+    remote_new = "%s/legado-kindle.new" % KINDLE_DATA
+
+    import hashlib
+    local_md5 = hashlib.md5(open(local_bin, "rb").read()).hexdigest()
+
+    proc = _run_kindle_script("kindle_sftp.py", ["put", local_bin, remote_new])
+    if proc.returncode != 0:
+        die("上传失败:\n%s%s" % (proc.stdout, proc.stderr))
+    sys.stdout.write(proc.stdout)
+
+    cmd = ("cd %s && chmod 755 legado-kindle.new && "
+           "md5sum legado-kindle.new | awk '{print $1}' && "
+           "mv legado-kindle.new legado-kindle && "
+           "md5sum legado-kindle | awk '{print $1}'" % KINDLE_DATA)
+    proc = _run_kindle_script("kindle_exec.py", ["-"], stdin_text=cmd)
+    if proc.returncode != 0:
+        die("真机部署失败:\n%s%s" % (proc.stdout, proc.stderr))
+    # kindle_exec.py 的输出末尾会附带一行 "[rc=N]", 不能直接取最后一行;
+    # 用正则只抓 32 位十六进制 md5, 并取最后两个 (上传后校验 / 覆盖后校验)
+    md5s = re.findall(r"\b[0-9a-f]{32}\b", proc.stdout)
+    if len(md5s) < 2:
+        die("解析 md5 失败, 输出如下:\n%s%s" % (proc.stdout, proc.stderr))
+    new_md5, final_md5 = md5s[-2], md5s[-1]
+    if new_md5 != local_md5:
+        die("上传后 md5 不一致: 本地 %s / 真机 .new %s" % (local_md5, new_md5))
+    if final_md5 != local_md5:
+        die("覆盖后 md5 不一致: 本地 %s / 真机 %s" % (local_md5, final_md5))
+    print("OK 已部署并校验 md5: %s" % final_md5)
+
+
+def cmd_kindle_run(args):
+    """在真机上 setsid 启动 (脱离 SSH 会话, 避免被 appmgrd 卸载)."""
+    cmd = "cd /mnt/us && setsid sh %s/run.sh >/dev/null 2>&1 & sleep 1; echo STARTED" % KINDLE_DATA
+    proc = _run_kindle_script("kindle_exec.py", ["-"], stdin_text=cmd)
+    sys.stdout.write(proc.stdout or "STARTED")
+    raise SystemExit(proc.returncode)
+
+
 COMMANDS = {
     "new": cmd_new,
     "list": cmd_list,
@@ -371,6 +486,11 @@ COMMANDS = {
     "pull": cmd_pull,
     "rm": cmd_rm,
     "doctor": cmd_doctor,
+    "deploy": cmd_deploy,
+    "krun": cmd_kindle_run,
+    "kexec": cmd_kindle_exec,
+    "kput": cmd_kindle_put,
+    "kget": cmd_kindle_get,
 }
 
 
