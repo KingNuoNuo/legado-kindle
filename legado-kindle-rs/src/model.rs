@@ -68,6 +68,27 @@ pub struct Book {
 
 fn default_sim_daily() -> u32 { 2 }
 
+/// 阅读会话记录（reading_history.json）：一次连续阅读的墙钟区间与新增字符数
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReadSession {
+    #[serde(default)]
+    pub start: i64,
+    #[serde(default)]
+    pub end: i64,
+    #[serde(default)]
+    pub book_id: String,
+    #[serde(default)]
+    pub book_title: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub chapter: usize,
+    #[serde(default)]
+    pub chapter_title: String,
+    #[serde(default)]
+    pub chars: u32,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ReadingProgress {
     #[serde(default)]
@@ -179,9 +200,6 @@ pub struct ReadConfig {
     /// 自动翻页间隔（秒）
     #[serde(default = "default_auto_page_interval")]
     pub auto_page_interval: u32,
-    /// 蓝牙翻页器支持（监听蓝牙 HID 键盘/遥控设备；不影响内置实体翻页键）
-    #[serde(default = "default_true")]
-    pub bt_page_turner: bool,
     /// 配置迁移标记：旧版默认开启的误差扩散抖动已禁用（避免污染白底）
     #[serde(default)]
     pub dither_v2: bool,
@@ -199,6 +217,9 @@ pub struct ReadConfig {
     /// 可选 Web 访问密码；为空时不鉴权
     #[serde(default)]
     pub web_password: String,
+    /// 反馈服务端地址（多 APP 综合反馈入口），设备端 /bug 提交经 worker 转发到此地址
+    #[serde(default = "default_feedback_server_url")]
+    pub feedback_server_url: String,
     /// 书架样式：0 网格封面，1 列表
     #[serde(default)]
     pub shelf_style: u8,
@@ -253,6 +274,128 @@ pub struct ReadConfig {
     /// 书源校验超时（秒）
     #[serde(default = "default_source_check_timeout")]
     pub source_check_timeout_secs: u64,
+    /// 书源搜索并发线程数（1..=8，默认 2）
+    #[serde(default = "default_search_threads")]
+    pub search_threads: u8,
+    /// 网络章节预下载范围：0 关闭，1/3/5 表示当前章前后 N 章（默认 3）
+    #[serde(default = "default_prefetch_chapters")]
+    pub prefetch_chapters: u8,
+    /// 四边页边距（0 表示沿用旧版 margin_h/margin_v）
+    #[serde(default)]
+    pub margin_top: u32,
+    #[serde(default)]
+    pub margin_bottom: u32,
+    #[serde(default)]
+    pub margin_left: u32,
+    #[serde(default)]
+    pub margin_right: u32,
+    /// 全局下划线：0 关 1 实线 2 虚线 3 点线 4 双线 5 波浪线 6 双虚线
+    #[serde(default)]
+    pub underline_mode: u8,
+    #[serde(default = "default_underline_width")]
+    pub underline_width: f32,
+    #[serde(default = "default_underline_distance")]
+    pub underline_distance: f32,
+    #[serde(default = "default_true")]
+    pub underline_body_enabled: bool,
+    #[serde(default = "default_true")]
+    pub underline_title_enabled: bool,
+    /// 章节标题：位置 0 居左 1 居中 2 隐藏；字号 0 跟随正文
+    #[serde(default)]
+    pub title_mode: u8,
+    #[serde(default)]
+    pub title_size: u32,
+    #[serde(default)]
+    pub title_line_spacing: f32,
+    #[serde(default)]
+    pub title_top_spacing: u32,
+    #[serde(default)]
+    pub title_bottom_spacing: u32,
+    /// 标题字重：-1 自动 / 0 正常 / 1 加粗
+    #[serde(default = "default_title_weight")]
+    pub title_weight: i8,
+    #[serde(default)]
+    pub title_font: String,
+    #[serde(default = "default_true")]
+    pub title_underline: bool,
+    /// 页眉 / 页脚左中右内容（0 无 1 书名 2 章节名 3 时间 4 电量 5 电量% 6 页码 7 进度 8 页码/总数 9 时间+电量）
+    #[serde(default = "default_tip_header_left")]
+    pub tip_header_left: u8,
+    #[serde(default)]
+    pub tip_header_middle: u8,
+    #[serde(default = "default_tip_header_right")]
+    pub tip_header_right: u8,
+    #[serde(default = "default_tip_footer_left")]
+    pub tip_footer_left: u8,
+    #[serde(default)]
+    pub tip_footer_middle: u8,
+    #[serde(default = "default_tip_footer_right")]
+    pub tip_footer_right: u8,
+    #[serde(default)]
+    pub show_header_line: bool,
+    #[serde(default = "default_true")]
+    pub show_footer_line: bool,
+    /// 压缩空行
+    #[serde(default)]
+    pub compress_empty_lines: bool,
+    /// 文字加深：0 标准 1 加深 2 极黑
+    #[serde(default)]
+    pub text_darken: u8,
+    /// 屏幕方向：0 跟随系统 1 竖屏 2 横屏 3 自动旋转 4 反向竖屏
+    #[serde(default)]
+    pub screen_orientation: u8,
+    /// 横屏分页：0 单页 1 双页
+    #[serde(default)]
+    pub landscape_page_mode: u8,
+    /// 排版模板（最多 4 个）
+    #[serde(default)]
+    pub layout_templates: Vec<LayoutTemplate>,
+}
+
+/// 全局下划线样式（墨水屏统一黑色）
+#[derive(Clone, Copy)]
+pub struct GlobalUnderline {
+    pub mode: u8,
+    pub width: f32,
+    pub distance: f32,
+}
+
+/// 排版模板：保存一组常用排版参数，点按即可切换
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayoutTemplate {
+    pub font_size: f32,
+    pub line_height: f32,
+    pub paragraph_spacing: f32,
+    pub text_weight: i32,
+    pub letter_spacing: f32,
+    pub margin_top: u32,
+    pub margin_bottom: u32,
+    pub margin_left: u32,
+    pub margin_right: u32,
+    pub font_path: String,
+    pub font_family: u8,
+    pub indent: bool,
+    pub indent_chars: u8,
+    pub text_justify: bool,
+    pub chinese_convert: bool,
+    pub punct_compress: u8,
+    pub hanging_punctuation: bool,
+    pub underline_mode: u8,
+    pub underline_width: f32,
+    pub underline_distance: f32,
+    pub underline_body_enabled: bool,
+    pub underline_title_enabled: bool,
+    pub title_mode: u8,
+    pub title_size: u32,
+    pub title_line_spacing: f32,
+    pub title_top_spacing: u32,
+    pub title_bottom_spacing: u32,
+    pub title_weight: i8,
+    pub title_font: String,
+    pub title_underline: bool,
+    pub compress_empty_lines: bool,
+    pub text_darken: u8,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -270,6 +413,36 @@ pub struct ReplaceRule {
     pub order: i32,
 }
 
+/// 用户笔记/划线记录（保存在 notes.json）
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct BookNote {
+    pub book_id: String,
+    pub book_title: String,
+    pub chapter: usize,
+    pub chapter_title: String,
+    pub char_offset: usize,
+    pub len: usize,
+    pub quote: String,
+    /// 0 反白 1 下划线 2 波浪线
+    pub style: u8,
+    pub note: String,
+    pub created_at: i64,
+}
+
+/// 查词记录（保存在 dict_history.json）
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct DictRecord {
+    pub word: String,
+    pub meaning: String,
+    pub book_id: String,
+    pub book_title: String,
+    pub chapter: usize,
+    pub chapter_title: String,
+    pub created_at: i64,
+}
+
 /// 原版 Legado 字典规则（字段与原版 dictRules.json 兼容）。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -279,12 +452,41 @@ pub struct DictRule {
     pub show_rule: String,
     pub enabled: bool,
     pub sort_number: i32,
+    /// 本地词典文件路径（非空表示本地词典，否则为网络词典）
+    #[serde(default)]
+    pub local_path: String,
+}
+
+impl DictRule {
+    pub fn is_local(&self) -> bool { !self.local_path.trim().is_empty() }
 }
 
 impl Default for DictRule {
     fn default() -> Self {
-        Self { name: String::new(), url_rule: String::new(), show_rule: String::new(), enabled: true, sort_number: 0 }
+        Self { name: String::new(), url_rule: String::new(), show_rule: String::new(), enabled: true, sort_number: 0, local_path: String::new() }
     }
+}
+
+/// 内置字典规则：默认海词中文与海词英文网络词典
+pub fn default_dict_rules() -> Vec<DictRule> {
+    vec![
+        DictRule {
+            name: "海词中文".to_string(),
+            url_rule: "https://hanyu.dict.cn/{{key}}".to_string(),
+            show_rule: "tag.body@all".to_string(),
+            enabled: true,
+            sort_number: 0,
+            local_path: String::new(),
+        },
+        DictRule {
+            name: "海词英文".to_string(),
+            url_rule: "https://apii.dict.cn/mini.php?q={{key}}".to_string(),
+            show_rule: "tag.body@all".to_string(),
+            enabled: true,
+            sort_number: 1,
+            local_path: String::new(),
+        },
+    ]
 }
 
 /// 原版 Legado TXT 目录规则（字段与原版 txtTocRule.json 兼容）。
@@ -433,6 +635,24 @@ impl ReadConfig {
     pub fn header_size(&self) -> u32 { self.header_font_size.clamp(20, 40) }
     pub fn footer_size(&self) -> u32 { self.footer_font_size.clamp(16, 40) }
     pub fn punct_mode(&self) -> u8 { self.punct_compress.min(4) }
+    pub fn pad_top(&self) -> u32 { if self.margin_top > 0 { self.margin_top } else { self.margin_v } }
+    pub fn pad_bottom(&self) -> u32 { if self.margin_bottom > 0 { self.margin_bottom } else { self.margin_v } }
+    pub fn pad_left(&self) -> u32 { if self.margin_left > 0 { self.margin_left } else { self.margin_h } }
+    pub fn pad_right(&self) -> u32 { if self.margin_right > 0 { self.margin_right } else { self.margin_h } }
+    pub fn underline_mode(&self) -> u8 { self.underline_mode.min(6) }
+    pub fn underline_width(&self) -> f32 { self.underline_width.clamp(0.5, 4.0) }
+    pub fn underline_distance(&self) -> f32 { self.underline_distance.clamp(0.0, 12.0) }
+    pub fn title_mode(&self) -> u8 { self.title_mode.min(2) }
+    pub fn title_weight(&self) -> i8 { self.title_weight.clamp(-1, 1) }
+    pub fn title_size_px(&self, body: u32) -> u32 { if self.title_size > 0 { self.title_size.clamp(20, 72) } else { body } }
+    pub fn body_underline(&self) -> Option<GlobalUnderline> {
+        if self.underline_mode() == 0 || !self.underline_body_enabled { return None; }
+        Some(GlobalUnderline { mode: self.underline_mode(), width: self.underline_width(), distance: self.underline_distance() })
+    }
+    pub fn title_underline_deco(&self) -> Option<GlobalUnderline> {
+        if self.underline_mode() == 0 || !self.title_underline || !self.underline_title_enabled { return None; }
+        Some(GlobalUnderline { mode: self.underline_mode(), width: self.underline_width(), distance: self.underline_distance() })
+    }
 }
 
 fn default_font_size() -> f32 { 44.0 }
@@ -451,7 +671,17 @@ fn default_show_header() -> bool { true }
 fn default_show_footer() -> bool { true }
 fn default_web_enabled() -> bool { true }
 fn default_source_check_timeout() -> u64 { 25 }
+fn default_search_threads() -> u8 { 2 }
+fn default_prefetch_chapters() -> u8 { 3 }
+fn default_underline_width() -> f32 { 1.5 }
+fn default_underline_distance() -> f32 { 2.0 }
+fn default_title_weight() -> i8 { -1 }
+fn default_tip_header_left() -> u8 { 3 }
+fn default_tip_header_right() -> u8 { 4 }
+fn default_tip_footer_left() -> u8 { 2 }
+fn default_tip_footer_right() -> u8 { 8 }
 fn default_web_port() -> u16 { 1122 }
+fn default_feedback_server_url() -> String { "http://40.233.123.183:28633".to_string() }
 fn default_cache_interval_ms() -> u64 { 1500 }
 fn default_auto_page_interval() -> u32 { 15 }
 fn default_true() -> bool { true }
@@ -486,13 +716,13 @@ impl Default for ReadConfig {
             page_anim: true,
             auto_page_turn: false,
             auto_page_interval: 15,
-            bt_page_turner: true,
             dither_v2: true,
             brightness: 0,
             amber: 0,
             web_enabled: true,
             web_port: 1122,
             web_password: String::new(),
+            feedback_server_url: default_feedback_server_url(),
             shelf_style: 0,
             cache_interval_ms: 1500,
             lib_categories: Vec::new(),
@@ -513,6 +743,38 @@ impl Default for ReadConfig {
             network_proxy: String::new(),
             network_user_agent: String::new(),
             source_check_timeout_secs: 25,
+            search_threads: 2,
+            prefetch_chapters: 3,
+            margin_top: 0,
+            margin_bottom: 0,
+            margin_left: 0,
+            margin_right: 0,
+            underline_mode: 0,
+            underline_width: 1.5,
+            underline_distance: 2.0,
+            underline_body_enabled: true,
+            underline_title_enabled: true,
+            title_mode: 0,
+            title_size: 0,
+            title_line_spacing: 0.0,
+            title_top_spacing: 0,
+            title_bottom_spacing: 0,
+            title_weight: -1,
+            title_font: String::new(),
+            title_underline: true,
+            tip_header_left: 3,
+            tip_header_middle: 0,
+            tip_header_right: 4,
+            tip_footer_left: 2,
+            tip_footer_middle: 0,
+            tip_footer_right: 8,
+            show_header_line: false,
+            show_footer_line: true,
+            compress_empty_lines: false,
+            text_darken: 0,
+            screen_orientation: 0,
+            landscape_page_mode: 0,
+            layout_templates: Vec::new(),
         }
     }
 }

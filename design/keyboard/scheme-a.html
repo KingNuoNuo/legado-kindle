@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page scheme-a">
+  <header class="hdr">
+    <div class="title">书库</div>
+    <div class="right">管理</div>
+  </header>
+  <div class="rule"></div>
+  <div class="shelf-side">
+    <div class="side-item">全部</div>
+    <div class="side-item">喜爱</div>
+    <div class="side-item">收藏夹</div>
+    <div class="side-label">分类</div>
+    <div class="side-item on">武侠</div>
+    <div class="side-item">科幻</div>
+    <div class="side-item">未分类</div>
+    <div class="side-item muted">管理分类…</div>
+  </div>
+  <div class="shelf-main">
+    <div class="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>搜索书名 / 作者 / 文件名</div>
+    <div class="shelf-tools"><span class="tool">排序 · 最近阅读</span><span class="tool">筛选 · 全部</span><span class="tool right">管理</span></div>
+    <div class="bookrow"><div class="cover">武</div><div class="tx"><div class="nm">射雕英雄传</div><div class="mt">金庸 · 武侠 · EPUB · 40 章</div></div></div>
+    <div class="bookrow"><div class="cover">雪</div><div class="tx"><div class="nm">雪中悍刀行</div><div class="mt">烽火戏诸侯 · 武侠 · TXT · 1180 章</div></div></div>
+    <div class="bookrow"><div class="cover">剑</div><div class="tx"><div class="nm">剑来</div><div class="mt">烽火戏诸侯 · 武侠 · TXT · 1200 章</div></div></div>
+    <div class="bookrow"><div class="cover">神</div><div class="tx"><div class="nm">神雕侠侣</div><div class="mt">金庸 · 武侠 · EPUB · 40 章</div></div></div>
+  </div>
+
+  <div class="sheet-top"></div>
+  <div class="sheet"></div>
+  <div class="inputcard">
+    <div class="ib-label">新建分类</div>
+    <div class="ib-close">收起</div>
+    <div class="ib-value">武侠小<span class="comp">shuo</span><span class="cursor"></span></div>
+  </div>
+  <div id="cands"></div>
+  <div id="keys"></div>
+</div>
+<script>
+const CFG = {
+  "rowY": [
+    1150,
+    1282,
+    1414,
+    1546
+  ],
+  "keyH": 124,
+  "candY": 1078,
+  "candH": 60,
+  "hints": true,
+  "hintsRow1": true,
+  "hintsRow2": true,
+  "hintsRow3": true,
+  "upper": true,
+  "enOn": false,
+  "candMode": "chips",
+  "candHint": "",
+  "primary": "确定"
+};
+const SHIFT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 4l7 8h-4v7H9v-7H5z"/></svg>';
+const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 5h11v14H9l-6-7z"/><path d="M12 9l5 6M17 9l-5 6"/></svg>';
+const R1 = [['1','Q'],['2','W'],['3','E'],['4','R'],['5','T'],['6','Y'],['7','U'],['8','I'],['9','O'],['0','P']];
+const R2 = [['-','A'],['/','S'],[':','D'],[';','F'],['(','G'],[')','H'],['~','J'],['“','K'],['”','L']];
+const R3 = [['@','Z'],['.','X'],['#','C'],['`','V'],['?','B'],['!','N'],['…','M']];
+const rowY = CFG.rowY, kh = CFG.keyH;
+let keys = '';
+function key(x, y, w, h, inner, cls) {
+  keys += '<div class="key ' + (cls || '') + '" style="left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px">' + inner + '</div>';
+}
+function letter(x, y, w, h, hint, ch) {
+  const showHint = CFG.hints && hint !== '';
+  const c = CFG.upper ? ch : ch.toLowerCase();
+  const inner = (showHint ? '<div class="hint">' + hint + '</div>' : '') + '<div class="ch">' + c + '</div>';
+  key(x, y, w, h, inner, showHint ? 'has-hint' : '');
+}
+R1.forEach((p, i) => letter(20 + i * 124, rowY[0], 116, kh, CFG.hintsRow1 ? p[0] : '', p[1]));
+R2.forEach((p, i) => letter(82 + i * 124, rowY[1], 116, kh, CFG.hintsRow2 ? p[0] : '', p[1]));
+key(20, rowY[2], 180, kh, SHIFT, 'fn');
+R3.forEach((p, i) => letter(216 + i * 124, rowY[2], 116, kh, CFG.hintsRow3 ? p[0] : '', p[1]));
+key(1092, rowY[2], 160, kh, BACK, 'fn');
+const y4 = rowY[3];
+key(20, y4, 160, kh, '<div class="lbl">符号</div>', 'fn');
+key(192, y4, 150, kh, '<span class="zh">中</span><span class="slash">/</span><span class="en">英</span>', 'lang fn' + (CFG.enOn ? ' en-on' : ''));
+letter(354, y4, 100, kh, '', '，');
+key(466, y4, 380, kh, '<div class="lbl">空格</div>', 'space');
+letter(858, y4, 100, kh, '', '。');
+key(970, y4, 120, kh, '<div class="lbl">123</div>', 'fn');
+key(1102, y4, 150, kh, '<div class="lbl">' + CFG.primary + '</div>', 'primary');
+document.getElementById('keys').innerHTML = keys;
+
+let cands = '';
+const chars = ['说','硕','烁','朔','铄','搠','槊','蒴','妁'];
+if (CFG.candMode === 'chips') {
+  chars.forEach((ch, i) => {
+    cands += '<div class="cand" style="position:absolute;left:' + (20 + i * 124) + 'px;top:' + CFG.candY + 'px">' + ch + '</div>';
+  });
+  cands += '<div class="cand more" style="position:absolute;left:1140px;top:' + CFG.candY + 'px">更</div>';
+} else if (CFG.candMode === 'flat') {
+  cands = '<div class="candbar"><span class="c">' + chars.join('</span><span class="c">') + '</span><span class="more">更 ›</span></div>';
+} else {
+  cands = '<div style="position:absolute;left:20px;top:' + CFG.candY + 'px;width:1232px;height:' + CFG.candH + 'px;display:flex;align-items:center;justify-content:center;font-size:24px;color:#555">' + CFG.candHint + '</div>';
+}
+document.getElementById('cands').innerHTML = cands;
+</script>
+</body></html>

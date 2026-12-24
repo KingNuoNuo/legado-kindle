@@ -2,6 +2,10 @@ use crate::fb::{SCREEN_H, SCREEN_W};
 use fontdue::{Font, FontSettings, Metrics};
 use std::collections::HashMap;
 
+/// 全局文字加深档位：0 标准 1 加深 2 极黑
+static TEXT_DARKEN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub fn set_text_darken(level: u8) { TEXT_DARKEN.store(level.min(2), std::sync::atomic::Ordering::Relaxed); }
+
 pub struct Canvas {
     /// 逻辑设计尺寸（UI 布局按 1272×1696 计算）
     pub width: usize,
@@ -13,6 +17,14 @@ pub struct Canvas {
     pub ox: f32,
     pub oy: f32,
     pub buf: Vec<u8>,
+    /// 竖屏基准参数（横屏切换时用于还原）
+    base_w: usize,
+    base_h: usize,
+    base_pw: usize,
+    base_ph: usize,
+    base_scale: f32,
+    base_ox: f32,
+    base_oy: f32,
 }
 
 impl Canvas {
@@ -22,6 +34,9 @@ impl Canvas {
             phys_w: SCREEN_W, phys_h: SCREEN_H,
             scale: 1.0, ox: 0.0, oy: 0.0,
             buf: vec![255u8; SCREEN_W * SCREEN_H],
+            base_w: SCREEN_W, base_h: SCREEN_H,
+            base_pw: SCREEN_W, base_ph: SCREEN_H,
+            base_scale: 1.0, base_ox: 0.0, base_oy: 0.0,
         }
     }
 
@@ -29,12 +44,33 @@ impl Canvas {
     pub fn from_view(v: crate::fb::ViewTransform) -> Self {
         let pw = (v.phys_w.max(1.0).round() as usize).max(1);
         let ph = (v.phys_h.max(1.0).round() as usize).max(1);
+        let sc = if v.scale > 0.0001 { v.scale } else { 1.0 };
         Canvas {
             width: SCREEN_W, height: SCREEN_H,
             phys_w: pw, phys_h: ph,
-            scale: if v.scale > 0.0001 { v.scale } else { 1.0 },
+            scale: sc,
             ox: v.off_x, oy: v.off_y,
             buf: vec![255u8; pw * ph],
+            base_w: SCREEN_W, base_h: SCREEN_H,
+            base_pw: pw, base_ph: ph,
+            base_scale: sc, base_ox: v.off_x, base_oy: v.off_y,
+        }
+    }
+
+    /// 阅读页横屏切换：逻辑画布 1696×1272，按 1:1 栅格化，提交时由帧缓冲旋转 90°。
+    pub fn set_landscape(&mut self, on: bool) {
+        if on {
+            self.width = SCREEN_H; self.height = SCREEN_W;
+            self.phys_w = SCREEN_H; self.phys_h = SCREEN_W;
+            self.scale = 1.0; self.ox = 0.0; self.oy = 0.0;
+            let n = SCREEN_H * SCREEN_W;
+            if self.buf.len() != n { self.buf.resize(n, 255); }
+        } else {
+            self.width = self.base_w; self.height = self.base_h;
+            self.phys_w = self.base_pw; self.phys_h = self.base_ph;
+            self.scale = self.base_scale; self.ox = self.base_ox; self.oy = self.base_oy;
+            let n = self.base_pw * self.base_ph;
+            if self.buf.len() != n { self.buf.resize(n, 255); }
         }
     }
 
@@ -48,6 +84,22 @@ impl Canvas {
             phys_w: pw, phys_h: ph,
             scale: s, ox: 0.0, oy: 0.0,
             buf: vec![255u8; pw * ph],
+            base_w: w.max(1), base_h: h.max(1),
+            base_pw: pw, base_ph: ph,
+            base_scale: s, base_ox: 0.0, base_oy: 0.0,
+        }
+    }
+
+    /// 与当前画布同尺寸/同变换的空白临时画布
+    pub fn blank_like(&self) -> Self {
+        Canvas {
+            width: self.width, height: self.height,
+            phys_w: self.phys_w, phys_h: self.phys_h,
+            scale: self.scale, ox: self.ox, oy: self.oy,
+            buf: vec![255u8; self.phys_w * self.phys_h],
+            base_w: self.base_w, base_h: self.base_h,
+            base_pw: self.base_pw, base_ph: self.base_ph,
+            base_scale: self.base_scale, base_ox: self.base_ox, base_oy: self.base_oy,
         }
     }
 
@@ -466,6 +518,31 @@ pub struct FontCtx {
     pub scale: f32,
 }
 
+/// 单行输入框裁剪后的可视文本窗口（供绘制与点击定位光标共用）。
+pub struct CursorWindow {
+    pub shown: String,
+    /// 光标在 shown 中的字符下标（右端省略号之前）
+    pub caret_chars: usize,
+    pub start: usize,
+    pub end: usize,
+    pub left_mark: bool,
+    pub right_mark: bool,
+    pub total: usize,
+}
+
+impl CursorWindow {
+    /// 把 shown 中的字符边界映射回原始文本的字符下标。
+    pub fn orig_index(&self, boundary: usize) -> usize {
+        let shown_len = self.shown.chars().count();
+        let b = boundary.min(shown_len);
+        if self.left_mark && b == 0 { return 0; }
+        if self.right_mark && b >= shown_len { return self.total; }
+        let lead = if self.left_mark { 1 } else { 0 };
+        let in_text = b.saturating_sub(lead).min(self.end.saturating_sub(self.start));
+        (self.start + in_text).min(self.total)
+    }
+}
+
 impl FontCtx {
     pub fn load(path: &str) -> Result<Self, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("read font {}: {}", path, e))?;
@@ -537,6 +614,47 @@ impl FontCtx {
     pub fn text_width(&mut self, text: &str, size_px: u32) -> usize {
         let sz = self.eff(size_px);
         self.text_width_raw(text, sz)
+    }
+
+    /// 单行输入框的可视窗口：围绕光标裁剪超长文本，两端以「…」提示被省略的部分。
+    pub fn cursor_window(&mut self, text: &str, cursor_chars: usize, size_px: u32, max_w: i32) -> CursorWindow {
+        let chars: Vec<char> = text.chars().collect();
+        let total = chars.len();
+        let cursor = cursor_chars.min(total);
+        if max_w <= 0 {
+            return CursorWindow { shown: String::new(), caret_chars: 0, start: cursor, end: cursor, left_mark: false, right_mark: false, total };
+        }
+        let build = |start: usize, end: usize| -> String {
+            let mut s = String::new();
+            if start > 0 { s.push('…'); }
+            s.extend(chars[start..end].iter());
+            if end < total { s.push('…'); }
+            s
+        };
+        let mut start = 0usize;
+        let mut end = total;
+        if self.text_width(&build(start, end), size_px) > max_w as usize {
+            while start < end {
+                let mid = (start + end) / 2;
+                let can_left = start < cursor;
+                let can_right = end > cursor;
+                if !can_left && !can_right { break; }
+                if cursor > mid && can_left {
+                    start += 1;
+                } else if can_right {
+                    end -= 1;
+                } else if can_left {
+                    start += 1;
+                } else {
+                    break;
+                }
+                if self.text_width(&build(start, end), size_px) <= max_w as usize { break; }
+            }
+        }
+        let shown = build(start, end);
+        let lead = if start > 0 { 1 } else { 0 };
+        let caret_chars = lead + cursor.saturating_sub(start).min(end.saturating_sub(start));
+        CursorWindow { shown, caret_chars, start, end, left_mark: start > 0, right_mark: end < total, total }
     }
 
     pub fn draw_text(&mut self, canvas: &mut Canvas, x: i32, line_top: i32, text: &str, size_px: u32, color: u8) {
@@ -697,9 +815,12 @@ impl FontCtx {
             let base = yy as usize * canvas.phys_w + cx0 as usize;
             let src = &bitmap[row_off..row_off + cols];
             let dst = &mut canvas.buf[base..base + cols];
+            let dark = TEXT_DARKEN.load(std::sync::atomic::Ordering::Relaxed);
             for i in 0..cols {
-                let cov = src[i] as i32;
+                let mut cov = src[i] as i32;
                 if cov == 0 { continue; }
+                if dark == 1 { cov = (cov * 5 / 4 + 14).min(255); }
+                else if dark == 2 { cov = (cov * 3 / 2 + 30).min(255); }
                 let old = dst[i] as i32;
                 if color_i == 0 && old == 255 {
                     dst[i] = (255 - cov) as u8;
@@ -718,7 +839,7 @@ impl FontCtx {
 
     /// 正文行绘制：支持字间距、仿粗体字重、移植自开源阅读的标点挤压、中文避头尾两端对齐。
     #[allow(clippy::too_many_arguments)]
-    pub fn draw_reading_line(&mut self, canvas: &mut Canvas, x: i32, line_top: i32, text: &str, size_px: u32, color: u8, target_w: i32, justify: bool, allow_line_end: bool, spacing_px: f32, weight: i32, punct_mode: u8, hl: &[crate::model::HlSpan]) {
+    pub fn draw_reading_line(&mut self, canvas: &mut Canvas, x: i32, line_top: i32, text: &str, size_px: u32, color: u8, target_w: i32, justify: bool, allow_line_end: bool, spacing_px: f32, weight: i32, punct_mode: u8, hl: &[crate::model::HlSpan], global_ul: Option<crate::model::GlobalUnderline>) {
         let mut chars = std::mem::take(&mut self.scratch_chars);
         chars.clear();
         chars.extend(text.chars().filter(|&c| c != '\n' && c != '\r'));
@@ -920,6 +1041,83 @@ impl FontCtx {
                     let cx = xs[col] + ws[col] / 2;
                     let r = ((size_px as f32 * 0.035).round() as i32).clamp(1, 3);
                     canvas.fill_rect(cx - r, ey, r * 2, r * 2, gray);
+                }
+            }
+        }
+        // 全局下划线：整行连续绘制，高亮规则自带下划线的区间让位（高亮优先）
+        if let Some(gu) = global_ul {
+            let mut skip = vec![false; n];
+            if !hl.is_empty() {
+                for col in 0..n {
+                    if let Some(idx) = styles[col] {
+                        if hl[idx].style.underline.is_some() { skip[col] = true; }
+                    }
+                }
+            }
+            let width = ((gu.width * size_px as f32 / 22.0).round() as i32).clamp(1, 6);
+            let dist = ((gu.distance * size_px as f32 / 22.0).round() as i32).max(2);
+            let y = baseline + dist;
+            let mut i = 0usize;
+            while i < n {
+                if skip[i] { i += 1; continue; }
+                let s = i;
+                while i < n && !skip[i] { i += 1; }
+                let e = i;
+                let x0 = xs[s];
+                let x1 = xs[e - 1] + ws[e - 1];
+                if x1 <= x0 { continue; }
+                match gu.mode {
+                    2 => {
+                        let dash = (size_px as f32 * 0.22).round().max(4.0) as i32;
+                        let gap = (size_px as f32 * 0.14).round().max(3.0) as i32;
+                        let mut xx = x0;
+                        while xx < x1 {
+                            let w = dash.min(x1 - xx);
+                            canvas.fill_rect(xx, y, w, width, color);
+                            xx += dash + gap;
+                        }
+                    }
+                    3 => {
+                        let step = (size_px as f32 * 0.18).round().max(5.0) as i32;
+                        let dot = width.max(2);
+                        let mut xx = x0;
+                        while xx < x1 {
+                            let w = dot.min(x1 - xx);
+                            canvas.fill_rect(xx, y, w, width, color);
+                            xx += step;
+                        }
+                    }
+                    4 => {
+                        let sep = width + 2;
+                        canvas.fill_rect(x0, y - sep / 2, x1 - x0, width, color);
+                        canvas.fill_rect(x0, y + (sep - sep / 2), x1 - x0, width, color);
+                    }
+                    5 => {
+                        let amp = ((size_px as f32 * 0.045).round() as i32).clamp(1, 3);
+                        let mut xx = x0;
+                        let mut k = 0;
+                        while xx < x1 {
+                            let dy = match k % 4 { 0 => 0, 1 => amp, 2 => 0, _ => -amp };
+                            let w = 3.min(x1 - xx);
+                            canvas.fill_rect(xx, y + dy, w, width, color);
+                            xx += 3;
+                            k += 1;
+                        }
+                    }
+                    6 => {
+                        let dash = (size_px as f32 * 0.22).round().max(4.0) as i32;
+                        let gap = (size_px as f32 * 0.14).round().max(3.0) as i32;
+                        let sep = width + 2;
+                        for yy in [y - sep / 2, y + (sep - sep / 2)] {
+                            let mut xx = x0;
+                            while xx < x1 {
+                                let w = dash.min(x1 - xx);
+                                canvas.fill_rect(xx, yy, w, width, color);
+                                xx += dash + gap;
+                            }
+                        }
+                    }
+                    _ => { canvas.fill_rect(x0, y, x1 - x0, width, color); }
                 }
             }
         }

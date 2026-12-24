@@ -368,7 +368,7 @@ else
 fi
 echo "=== $(date) start touch=$TOUCH app=$APP_DIR data=$DATA mode=$MODE user=$(id) ===" >> "$LOG" 2>&1
 # LEGADO_EXTRA_ARGS 可附加 --script /tmp/xxx 等参数（用于自动化测试）
-"$RUNBIN" --data "$ROOT" --font /usr/java/lib/fonts/STHeitiMedium.ttf --input "$TOUCH" $LEGADO_EXTRA_ARGS >> "$LOG" 2>&1 &
+"$RUNBIN" --data "$ROOT" --input "$TOUCH" $LEGADO_EXTRA_ARGS >> "$LOG" 2>&1 &
 APP_PID=$!
 echo "$APP_PID" > "$MARKER_APP_PID" 2>/dev/null || true
 wait "$APP_PID"

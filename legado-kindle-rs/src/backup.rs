@@ -10,6 +10,7 @@ use legado_ipc::WorkerRequest;
 pub const BACKUP_FILES: &[&str] = &[
     "library.json", "config.json", "sources.json", "replace_rules.json",
     "highlight_rules.json", "dict_rules.json", "txt_toc_rules.json", "http_tts.json", "cache_stats.json",
+    "reading_history.json",
 ];
 
 pub fn backup_dir(store: &Store) -> PathBuf { store.root.join("backup") }
@@ -103,6 +104,16 @@ fn merge_config(cur: &ReadConfig, mut bak: ReadConfig, ignore: &RestoreIgnore) -
         bak.text_justify = cur.text_justify; bak.hanging_punctuation = cur.hanging_punctuation; bak.punct_compress = cur.punct_compress;
         bak.chinese_convert = cur.chinese_convert; bak.header_font_size = cur.header_font_size; bak.footer_font_size = cur.footer_font_size;
         bak.show_header = cur.show_header; bak.show_footer = cur.show_footer; bak.dither_v2 = cur.dither_v2;
+        bak.margin_top = cur.margin_top; bak.margin_bottom = cur.margin_bottom; bak.margin_left = cur.margin_left; bak.margin_right = cur.margin_right;
+        bak.underline_mode = cur.underline_mode; bak.underline_width = cur.underline_width; bak.underline_distance = cur.underline_distance;
+        bak.underline_body_enabled = cur.underline_body_enabled; bak.underline_title_enabled = cur.underline_title_enabled;
+        bak.title_mode = cur.title_mode; bak.title_size = cur.title_size; bak.title_line_spacing = cur.title_line_spacing;
+        bak.title_top_spacing = cur.title_top_spacing; bak.title_bottom_spacing = cur.title_bottom_spacing;
+        bak.title_weight = cur.title_weight; bak.title_font = cur.title_font.clone(); bak.title_underline = cur.title_underline;
+        bak.compress_empty_lines = cur.compress_empty_lines; bak.text_darken = cur.text_darken; bak.layout_templates = cur.layout_templates.clone();
+        bak.tip_header_left = cur.tip_header_left; bak.tip_header_middle = cur.tip_header_middle; bak.tip_header_right = cur.tip_header_right;
+        bak.tip_footer_left = cur.tip_footer_left; bak.tip_footer_middle = cur.tip_footer_middle; bak.tip_footer_right = cur.tip_footer_right;
+        bak.show_header_line = cur.show_header_line; bak.show_footer_line = cur.show_footer_line;
     }
     if ignore.shelf {
         bak.shelf_style = cur.shelf_style; bak.lib_categories = cur.lib_categories.clone(); bak.lib_collections = cur.lib_collections.clone();

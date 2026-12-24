@@ -52,8 +52,13 @@ fn area_taps_range(s0: f32, s1: f32, limit: usize) -> Vec<(usize, f32)> {
     taps
 }
 
-/// 与 blit_fill 相同，但可按 contrast 增强封面明暗对比（1.0 为原图，围绕中灰 128 线性拉伸）；
-/// 源图大于目标时按目标像素覆盖区域做面积平均，避免点采样造成的锯齿与细节丢失。
+/// 封面绘制：等比铺满圆角矩形（居中裁切），并做墨水屏专用增强：
+/// 1. 缩小按线性光面积平均，避免暗部发闷、细笔画变浅；
+/// 2. 按目标图直方图自动色阶（两端各裁 0.5% 极值）+ 轻微 S 曲线，近白收敛到纯白；
+/// 3. 3×3 十字 USM 锐化，弥补缩到小尺寸后的边缘发虚；
+/// 4. 量化到硬件 16 级（17 的倍数）并用 Floyd–Steinberg 误差扩散抖动，只作用于封面区域。
+/// contrast 为 1.0 时完全走自动色阶，其它值在自动色阶后再按中灰线性拉伸。
+/// 圆角外的像素按同一圆角轮廓裁掉，invert 用于夜间模式。
 pub fn blit_fill_contrast(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32, dw: i32, dh: i32, radius: i32, invert: bool, contrast: f32) {
     if dw <= 0 || dh <= 0 || img.w == 0 || img.h == 0 { return; }
     if img.px.len() < img.w * img.h { return; }
@@ -61,49 +66,73 @@ pub fn blit_fill_contrast(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32
     if pw <= 0 || ph <= 0 { return; }
     let (sw, sh) = cover_source_size(img.w, img.h, pw, ph);
     let ox = (img.w as f32 - sw) * 0.5; let oy = (img.h as f32 - sh) * 0.5;
-    let r = ((radius.max(0) as f32) * canvas.scale).round().max(0.0).min((pw.min(ph) / 2) as f32);
-    let (xf, yf, wf, hf) = (px0 as f32, py0 as f32, pw as f32, ph as f32);
-    let mut xs: Vec<(usize, usize, u32)> = Vec::with_capacity(pw as usize);
-    for xx in 0..pw {
-        let sx = (ox + (xx as f32 + 0.5) * sw / pw as f32 - 0.5).clamp(0.0, (img.w - 1) as f32);
-        let x0 = sx.floor() as usize;
-        let x1 = (x0 + 1).min(img.w - 1);
-        let wx = ((sx - x0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
-        xs.push((x0, x1, wx));
-    }
     let iw = img.w;
-    let cw = canvas.phys_w as i32;
-    let chh = canvas.phys_h as i32;
     let shrink = sw > pw as f32 * 1.02 || sh > ph as f32 * 1.02;
-    let x_taps: Vec<Vec<(usize, f32)>> = if shrink {
-        (0..pw).map(|xx| {
+    let mut vals = vec![255u8; (pw * ph) as usize];
+    if shrink {
+        let x_taps: Vec<Vec<(usize, f32)>> = (0..pw).map(|xx| {
             let s0 = ox + xx as f32 * sw / pw as f32;
             let s1 = ox + (xx + 1) as f32 * sw / pw as f32;
             area_taps_range(s0, s1, img.w)
-        }).collect()
-    } else { Vec::new() };
-    let y_taps: Vec<Vec<(usize, f32)>> = if shrink {
-        (0..ph).map(|yy| {
+        }).collect();
+        let y_taps: Vec<Vec<(usize, f32)>> = (0..ph).map(|yy| {
             let s0 = oy + yy as f32 * sh / ph as f32;
             let s1 = oy + (yy + 1) as f32 * sh / ph as f32;
             area_taps_range(s0, s1, img.h)
-        }).collect()
-    } else { Vec::new() };
-    let mut lut = [0u8; 256];
-    for (i, v) in lut.iter_mut().enumerate() {
-        *v = (128.0 + (i as f32 - 128.0) * contrast).round().clamp(0.0, 255.0) as u8;
+        }).collect();
+        let lin = legado_ipc::image::srgb_linear_lut();
+        for yy in 0..ph {
+            let yt = &y_taps[yy as usize];
+            for xx in 0..pw {
+                let xt = &x_taps[xx as usize];
+                let mut acc = 0f32;
+                for &(syi, wyf) in yt {
+                    let row = syi * iw;
+                    for &(sxi, wxf) in xt {
+                        acc += lin[img.px[row + sxi] as usize] * wxf * wyf;
+                    }
+                }
+                vals[(yy * pw + xx) as usize] = legado_ipc::image::linear_to_srgb(acc);
+            }
+        }
+    } else {
+        let mut xs: Vec<(usize, usize, u32)> = Vec::with_capacity(pw as usize);
+        for xx in 0..pw {
+            let sx = (ox + (xx as f32 + 0.5) * sw / pw as f32 - 0.5).clamp(0.0, (img.w - 1) as f32);
+            let x0 = sx.floor() as usize;
+            let x1 = (x0 + 1).min(img.w - 1);
+            let wx = ((sx - x0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
+            xs.push((x0, x1, wx));
+        }
+        for yy in 0..ph {
+            let sy = (oy + (yy as f32 + 0.5) * sh / ph as f32 - 0.5).clamp(0.0, (img.h - 1) as f32);
+            let y0 = sy.floor() as usize;
+            let y1 = (y0 + 1).min(img.h - 1);
+            let wy = ((sy - y0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
+            let wy0 = 256 - wy;
+            let r0 = y0 * iw; let r1 = y1 * iw;
+            for xx in 0..pw {
+                let (x0, x1, wx) = xs[xx as usize];
+                let wx0 = 256 - wx;
+                let p00 = img.px[r0 + x0] as u32; let p10 = img.px[r0 + x1] as u32;
+                let p01 = img.px[r1 + x0] as u32; let p11 = img.px[r1 + x1] as u32;
+                let top = (p00 * wx0 + p10 * wx + 128) >> 8;
+                let bot = (p01 * wx0 + p11 * wx + 128) >> 8;
+                vals[(yy * pw + xx) as usize] = ((top * wy0 + bot * wy + 128) >> 8) as u8;
+            }
+        }
     }
+    enhance_cover(&mut vals, pw as usize, ph as usize, contrast);
+    let r = ((radius.max(0) as f32) * canvas.scale).round().max(0.0).min((pw.min(ph) / 2) as f32);
+    let (xf, yf, wf, hf) = (px0 as f32, py0 as f32, pw as f32, ph as f32);
+    let cw = canvas.phys_w as i32;
+    let chh = canvas.phys_h as i32;
+    let w = pw as usize;
     for yy in 0..ph {
         let py = py0 + yy;
         if py < 0 || py >= chh { continue; }
-        let sy = (oy + (yy as f32 + 0.5) * sh / ph as f32 - 0.5).clamp(0.0, (img.h - 1) as f32);
-        let y0 = sy.floor() as usize;
-        let y1 = (y0 + 1).min(img.h - 1);
-        let wy = ((sy - y0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
-        let wy0 = 256 - wy;
-        let r0 = y0 * iw; let r1 = y1 * iw;
         let pyc = py as f32 + 0.5;
-        let in_y_band = pyc >= yf + r && pyc <= yf + hf - r;
+        let in_y_band = r <= 0.0 || (pyc >= yf + r && pyc <= yf + hf - r);
         for xx in 0..pw {
             let px = px0 + xx;
             if px < 0 || px >= cw { continue; }
@@ -116,27 +145,8 @@ pub fn blit_fill_contrast(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32
                 (0.5 - sdf).clamp(0.0, 1.0)
             };
             if cov <= 0.0 { continue; }
-            let raw_v = if shrink {
-                let mut acc = 0f32;
-                let xt = &x_taps[xx as usize];
-                for &(syi, wyf) in &y_taps[yy as usize] {
-                    let row = syi * iw;
-                    for &(sxi, wxf) in xt {
-                        acc += img.px[row + sxi] as f32 * wxf * wyf;
-                    }
-                }
-                acc.round().clamp(0.0, 255.0) as u8
-            } else {
-                let (x0, x1, wx) = xs[xx as usize];
-                let wx0 = 256 - wx;
-                let p00 = img.px[r0 + x0] as u32; let p10 = img.px[r0 + x1] as u32;
-                let p01 = img.px[r1 + x0] as u32; let p11 = img.px[r1 + x1] as u32;
-                let top = (p00 * wx0 + p10 * wx + 128) >> 8;
-                let bot = (p01 * wx0 + p11 * wx + 128) >> 8;
-                ((top * wy0 + bot * wy + 128) >> 8) as u8
-            };
-            let tuned = lut[raw_v as usize];
-            let v = if invert { 255 - tuned } else { tuned };
+            let q = vals[yy as usize * w + xx as usize];
+            let v = if invert { 255 - q } else { q };
             if cov >= 0.999 {
                 canvas.buf[py as usize * canvas.phys_w + px as usize] = v;
             } else {
@@ -144,6 +154,75 @@ pub fn blit_fill_contrast(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32
             }
         }
     }
+}
+
+/// 对目标尺寸的封面灰度缓冲做自动色阶、锐化与 16 级误差扩散抖动（见 blit_fill_contrast）。
+fn enhance_cover(vals: &mut [u8], pw: usize, ph: usize, contrast: f32) {
+    if pw == 0 || ph == 0 || vals.len() < pw * ph { return; }
+    let n = pw * ph;
+    // 自动色阶：两端各裁 0.5% 极值，把有效动态范围拉到 0–255
+    let mut hist = [0u32; 256];
+    for &v in vals.iter().take(n) { hist[v as usize] += 1; }
+    let total = n as u32;
+    let clip = ((total as f32 * 0.005).round() as u32).max(1);
+    let mut lo = 0usize; let mut acc = 0u32;
+    while lo < 255 { acc += hist[lo]; if acc > clip { break; } lo += 1; }
+    let mut hi = 255usize; let mut acc_hi = 0u32;
+    while hi > 0 { acc_hi += hist[hi]; if acc_hi > clip { break; } hi -= 1; }
+    if hi > lo + 8 {
+        let range = (hi - lo) as f32;
+        let mut lut = [0u8; 256];
+        for (i, slot) in lut.iter_mut().enumerate() {
+            let t = ((i as f32 - lo as f32) / range).clamp(0.0, 1.0);
+            let s = t * t * (3.0 - 2.0 * t);
+            let mut u = 0.80 * t + 0.20 * s;
+            if (contrast - 1.0).abs() > 0.001 { u = ((u - 0.5) * contrast + 0.5).clamp(0.0, 1.0); }
+            let mut v = (u * 255.0).round() as i32;
+            if v >= 248 { v = 255; }
+            if v <= 8 { v = 0; }
+            *slot = v as u8;
+        }
+        for v in vals.iter_mut().take(n) { *v = lut[*v as usize]; }
+    }
+    // 3×3 十字 USM 锐化：缩到 70–100px 宽后补回边缘清晰度
+    let src: Vec<u8> = vals.iter().take(n).copied().collect();
+    let amount = 0.65f32;
+    for yy in 0..ph {
+        let y0 = yy.saturating_sub(1); let y1 = (yy + 1).min(ph - 1);
+        for xx in 0..pw {
+            let x0 = xx.saturating_sub(1); let x1 = (xx + 1).min(pw - 1);
+            let c = src[yy * pw + xx] as f32;
+            let avg = (src[yy * pw + x0] as f32 + src[yy * pw + x1] as f32
+                + src[y0 * pw + xx] as f32 + src[y1 * pw + xx] as f32) * 0.25;
+            let v = c + amount * (c - avg);
+            vals[yy * pw + xx] = v.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    // Floyd–Steinberg 误差扩散量化到硬件 16 级（17 的倍数），蛇形扫描减轻方向性纹理
+    let mut buf: Vec<i32> = vals.iter().take(n).map(|&v| v as i32).collect();
+    for yy in 0..ph {
+        let rev = yy % 2 == 1;
+        for xi in 0..pw {
+            let xx = if rev { pw - 1 - xi } else { xi };
+            let idx = yy * pw + xx;
+            let old = buf[idx].clamp(0, 255);
+            let q = ((old + 8) / 17).clamp(0, 15) * 17;
+            let err = old - q;
+            buf[idx] = q;
+            let dir: i32 = if rev { -1 } else { 1 };
+            let nx = xx as i32 + dir;
+            if nx >= 0 && nx < pw as i32 { buf[yy * pw + nx as usize] += err * 7 / 16; }
+            if yy + 1 < ph {
+                let ny = (yy + 1) * pw;
+                let lx = xx as i32 - dir;
+                if lx >= 0 && lx < pw as i32 { buf[ny + lx as usize] += err * 3 / 16; }
+                buf[ny + xx] += err * 5 / 16;
+                let rx = xx as i32 + dir;
+                if rx >= 0 && rx < pw as i32 { buf[ny + rx as usize] += err * 1 / 16; }
+            }
+        }
+    }
+    for (i, v) in vals.iter_mut().take(n).enumerate() { *v = buf[i].clamp(0, 255) as u8; }
 }
 
 /// 将图片按给定宽高拉伸铺到画布（整数双线性采样）。
@@ -294,5 +373,29 @@ mod tests {
         // 宽图限制在版心宽度
         let (lw, _lh, _) = image_layout(1600, 800, 1000, 2000.0, 72);
         assert_eq!(lw, 1000);
+    }
+
+    #[test]
+    fn cover_enhance_stretches_levels_and_quantizes_16() {
+        // 低对比渐变 40..120：自动色阶后应拉开到接近全动态范围，且全部落在 16 级网格上
+        let (pw, ph) = (64usize, 64usize);
+        let mut v = vec![0u8; pw * ph];
+        for y in 0..ph {
+            for x in 0..pw {
+                v[y * pw + x] = (40.0 + x as f32 / pw as f32 * 80.0) as u8;
+            }
+        }
+        enhance_cover(&mut v, pw, ph, 1.0);
+        let mn = *v.iter().min().unwrap();
+        let mx = *v.iter().max().unwrap();
+        assert!(mn <= 17 && mx >= 238, "mn={} mx={}", mn, mx);
+        assert!(v.iter().all(|&x| x % 17 == 0), "cover pixels must stay on the 16-level grid");
+    }
+
+    #[test]
+    fn cover_enhance_keeps_white_clean() {
+        let mut v = vec![255u8; 64 * 64];
+        enhance_cover(&mut v, 64, 64, 1.0);
+        assert!(v.iter().all(|&x| x == 255));
     }
 }

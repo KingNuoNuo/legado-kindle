@@ -1,4 +1,4 @@
-use crate::model::{Book, Chapter, DictRule, HighlightRule, ReadConfig, ReadingProgress, ReplaceRule, TxtTocRule};
+use crate::model::{Book, Chapter, DictRule, HighlightRule, ReadConfig, ReadSession, ReadingProgress, ReplaceRule, TxtTocRule};
 use serde::{Deserialize, Serialize};
 use legado_ipc::local_book::{clean_book_title, ImportedBook};
 use legado_ipc::WorkerRequest;
@@ -118,6 +118,19 @@ impl Store {
     pub fn library_path(&self) -> PathBuf { self.dir.join("library.json") }
     pub fn config_path(&self) -> PathBuf { self.dir.join("config.json") }
     pub fn sources_path(&self) -> PathBuf { self.dir.join("sources.json") }
+    pub fn reading_history_path(&self) -> PathBuf { self.dir.join("reading_history.json") }
+
+    pub fn load_read_sessions(&self) -> Vec<ReadSession> {
+        fs::read_to_string(self.reading_history_path()).ok().and_then(|s| serde_json::from_str::<Vec<ReadSession>>(&s).ok()).unwrap_or_default()
+    }
+
+    /// 保存阅读会话：裁剪到最近 8000 条且不超过 3 年，避免文件无限增长
+    pub fn save_read_sessions(&self, sessions: &[ReadSession]) {
+        let cutoff = now_ts() - 3 * 365 * 86400;
+        let mut list: Vec<&ReadSession> = sessions.iter().filter(|s| s.end >= cutoff).collect();
+        if list.len() > 8000 { list = list.split_off(list.len() - 8000); }
+        if let Ok(s) = serde_json::to_string(&list) { let _ = crate::fsutil::write_atomic_str(&self.reading_history_path(), &s); }
+    }
 
     pub fn load_library(&self) -> Vec<Book> {
         let mut books: Vec<Book> = fs::read_to_string(self.library_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
@@ -228,10 +241,46 @@ impl Store {
 
     pub fn dict_rules_path(&self) -> PathBuf { self.dir.join("dict_rules.json") }
 
+    /// 本地词典文件存储目录
+    pub fn dicts_dir(&self) -> PathBuf { self.dir.join("dicts") }
+
     pub fn load_dict_rules(&self) -> Vec<DictRule> {
-        fs::read_to_string(self.dict_rules_path()).ok()
+        let path = self.dict_rules_path();
+        let existed = path.exists();
+        let mut rules: Vec<DictRule> = fs::read_to_string(&path).ok()
+            .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
+            .unwrap_or_default();
+        let before = rules.len();
+        // 保留全部自定义/本地/网络词典规则；仅在首次使用或规则为空时补回默认海词网络词典
+        if !existed || rules.is_empty() {
+            for d in crate::model::default_dict_rules() {
+                if !rules.iter().any(|r| r.name == d.name) { rules.push(d); }
+            }
+        }
+        rules.sort_by_key(|r| r.sort_number);
+        if rules.len() != before || !existed {
+            self.save_dict_rules(&rules);
+        }
+        rules
+    }
+
+    pub fn notes_path(&self) -> PathBuf { self.dir.join("notes.json") }
+    pub fn load_notes(&self) -> Vec<crate::model::BookNote> {
+        fs::read_to_string(self.notes_path()).ok()
             .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default()
+    }
+    pub fn save_notes(&self, notes: &[crate::model::BookNote]) {
+        if let Ok(s) = serde_json::to_string_pretty(notes) { let _ = crate::fsutil::write_atomic_str(&self.notes_path(), &s); }
+    }
+    pub fn dict_history_path(&self) -> PathBuf { self.dir.join("dict_history.json") }
+    pub fn load_dict_history(&self) -> Vec<crate::model::DictRecord> {
+        fs::read_to_string(self.dict_history_path()).ok()
+            .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
+            .unwrap_or_default()
+    }
+    pub fn save_dict_history(&self, items: &[crate::model::DictRecord]) {
+        if let Ok(s) = serde_json::to_string_pretty(items) { let _ = crate::fsutil::write_atomic_str(&self.dict_history_path(), &s); }
     }
 
     pub fn save_dict_rules(&self, rules: &[DictRule]) {

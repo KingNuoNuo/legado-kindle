@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page">
+  <header class="hdr">
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="title">移动到…</div>
+    <div class="hdr-right">
+      <div class="btn sm" style="width:110px;height:56px;font-size:22px">取消</div>
+    </div>
+  </header>
+  <div class="rule"></div>
+
+  <div class="pathbar" style="top:108px;height:60px">
+    <div class="up" style="font-size:23px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>上级</div>
+    <div class="pathtext" style="font-size:25px">/mnt/us</div>
+    <div class="pathbtn" style="font-size:22px">刷新</div>
+  </div>
+
+  <div style="position:absolute;left:56px;right:56px;top:190px;display:flex;align-items:center">
+    <div style="font-size:24px;color:#333">已选 3 项 · 70.1 MB · 目标目录 <span style="font-weight:600">/mnt/us</span></div>
+    <div style="margin-left:auto;font-size:21px;color:#777">点文件夹进入，底部「移到此处」确认</div>
+  </div>
+
+  <div class="list" id="list" style="left:56px;right:56px;top:248px"></div>
+
+  <div class="pager-rule"></div>
+  <div class="bottombar">
+    <div class="info">目标：/mnt/us · 将移动 3 项</div>
+    <div class="spacer"></div>
+    <div class="btn" style="width:160px">取消</div>
+    <div class="btn primary" style="width:240px">移到此处</div>
+  </div>
+</div>
+<script>
+const FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
+const dirs = [
+  ['books', '书库', '12 项 · 186 MB', ''],
+  ['documents', '文档', '8 项 · 24.6 MB', ''],
+  ['fonts', '字体', '4 项 · 28 MB', ''],
+  ['legado-kindle', '应用数据', '5 项 · 2.0 GB', ''],
+  ['downloads', '下载', '2 项 · 6.8 MB', ''],
+  ['images', '图片', '3 项 · 1.2 MB', ''],
+  ['audible', '有声书', '1 项 · 3.4 MB', ''],
+  ['music', '音乐', '0 项', ''],
+  ['screenshots', '截图', '4 项 · 2.1 MB', ''],
+  ['system', '系统目录', '只读 · 不可修改', 'ro']
+];
+document.getElementById('list').innerHTML = dirs.map(([p, label, meta, mode]) => {
+  const ro = mode === 'ro';
+  return '<div class="row" style="height:120px;margin-bottom:10px;' + (ro ? 'opacity:.55' : '') + '">' +
+    '<div class="ic folder">' + FOLDER + '</div>' +
+    '<div class="tx"><div class="nm">' + p + (label ? ' <span style="font-size:21px;color:#777;font-weight:400;margin-left:8px">' + label + '</span>' : '') + '</div>' +
+    '<div class="meta">' + meta + '</div></div>' +
+    '<div class="rt">' + (ro ? '<span class="tag">只读</span>' : '<span class="chev">' + CHEV + '</span>') + '</div></div>';
+}).join('');
+</script>
+</body></html>

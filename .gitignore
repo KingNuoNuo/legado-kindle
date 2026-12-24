@@ -29,3 +29,18 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *.pgm
+
+# book-site secrets / venv / toolchains / runtime data
+book-site/.secrets/
+book-site/.venv/
+book-site/.tools/
+book-site/data/
+book-site/__pycache__/
+
+# book-site binaries / artifacts
+book-site/bookd*.exe
+book-site/deploy/
+book-site/seed/raw/
+book-site/screenshots/
+book-site/vendor_py/
+book-site/*.bin

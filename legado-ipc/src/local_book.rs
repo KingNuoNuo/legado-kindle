@@ -55,12 +55,9 @@ pub fn author_from_stem(path: &Path) -> String {
     String::new()
 }
 
-/// 书名只保留「：」或「（」之前的主标题（含半角冒号/括号），避免副标题和版本备注挤占书架。
+/// 书名清洗：只去除首尾空白，保留「：」「（」后的副标题与备注（完整书名）。
 pub fn clean_book_title(title: &str) -> String {
-    let t = title.trim();
-    let cut = ["：", ":", "（", "("].iter().filter_map(|p| t.find(p)).min().unwrap_or(t.len());
-    let name = t[..cut].trim();
-    if name.is_empty() { t.to_string() } else { name.to_string() }
+    title.trim().to_string()
 }
 
 /// 参考 Legado LocalBook.analyzeNameAuthor：从常见文件名格式提取书名（与作者）
@@ -99,9 +96,9 @@ pub fn analyze_name_author(path: &Path) -> (String, String) {
             }
         }
     }
-    // 3) 默认：去掉书名后的括号备注/来源标记，作者从括号里取
+    // 3) 默认：去掉书名后的括号备注/来源标记，作者从括号里取（保留冒号后的副标题）
     let stem = stem.trim_end_matches(".txt").trim_end_matches(".epub");
-    let cut = [" (", "(", "（", " [", "【", "：", ":"].iter().filter_map(|p| stem.find(p)).min().unwrap_or(stem.len());
+    let cut = [" (", "（", " [", "【"].iter().filter_map(|p| stem.find(p)).min().unwrap_or(stem.len());
     let name = stem[..cut].trim();
     let title = if name.is_empty() { stem.to_string() } else { name.to_string() };
     (title, author_from_stem(path))
@@ -124,16 +121,16 @@ mod tests {
         assert_eq!(analyze_name_author(Path::new("极品公子 by 烽火戏诸侯.epub")), ("极品公子".to_string(), "烽火戏诸侯".to_string()));
         assert_eq!(analyze_name_author(Path::new("极品公子 (烽火戏诸侯) (z-library.sk, 1lib.sk, z-lib.sk).epub")), ("极品公子".to_string(), "烽火戏诸侯".to_string()));
         assert_eq!(analyze_name_author(Path::new("sample.txt")), ("sample".to_string(), "".to_string()));
-        assert_eq!(analyze_name_author(Path::new("三体：黑暗森林.txt")), ("三体".to_string(), "".to_string()));
-        assert_eq!(analyze_name_author(Path::new("Book Title: Subtitle (Author).epub")), ("Book Title".to_string(), "Author".to_string()));
+        assert_eq!(analyze_name_author(Path::new("三体：黑暗森林.txt")), ("三体：黑暗森林".to_string(), "".to_string()));
+        assert_eq!(analyze_name_author(Path::new("Book Title: Subtitle (Author).epub")), ("Book Title: Subtitle".to_string(), "Author".to_string()));
     }
 
     #[test]
-    fn clean_title_cuts_at_colon_or_paren() {
-        assert_eq!(clean_book_title("三体：黑暗森林"), "三体");
-        assert_eq!(clean_book_title("活着（余华）"), "活着");
-        assert_eq!(clean_book_title("Dune: Messiah"), "Dune");
-        assert_eq!(clean_book_title("Pride and Prejudice"), "Pride and Prejudice");
+    fn clean_title_keeps_full_name() {
+        assert_eq!(clean_book_title("三体：黑暗森林"), "三体：黑暗森林");
+        assert_eq!(clean_book_title("活着（余华）"), "活着（余华）");
+        assert_eq!(clean_book_title("Dune: Messiah"), "Dune: Messiah");
+        assert_eq!(clean_book_title("  三体：黑暗森林（精校版）  "), "三体：黑暗森林（精校版）");
         assert_eq!(clean_book_title("（测试）"), "（测试）");
     }
 }

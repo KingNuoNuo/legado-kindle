@@ -1,0 +1,44 @@
+{{define "content"}}
+<div class="reader" data-book="{{.Book.ID}}" data-idx="{{.Chapter.Idx}}" data-total="{{.Total}}">
+  <header class="reader-top">
+    <div class="reader-top-left">
+      <button class="icon-btn" id="tocToggle" aria-label="打开目录">☰</button>
+      <a class="reader-book" href="/book/{{.Book.ID}}">{{.Book.Title}}</a>
+      <span class="reader-sep">·</span>
+      <span class="reader-chapter-name">{{.Chapter.Title}}</span>
+    </div>
+    <div class="reader-top-right">
+      <span class="reader-progress-text">{{add .Chapter.Idx 1}} / {{.Total}}</span>
+      <button class="icon-btn" id="markBtn" title="加入书签" aria-label="加入书签">☆</button>
+      <button class="icon-btn" id="fontToggle" title="阅读设置" aria-label="阅读设置">Aa</button>
+    </div>
+  </header>
+  <div class="reader-progress-bar"><i id="progressFill" style="width:{{pct (add .Chapter.Idx 1) .Total}}%"></i></div>
+
+  <aside class="reader-toc" id="tocDrawer">
+    <div class="toc-drawer-head"><b>目录</b><span>共 {{.Total}} 章</span><button class="icon-btn" id="tocClose" aria-label="关闭目录">✕</button></div>
+    <div class="toc-drawer-list">
+      {{range .Metas}}<a class="toc-link{{if eq .Idx $.Chapter.Idx}} active{{end}}" href="/read/{{$.Book.ID}}/{{.Idx}}">{{.Title}}</a>{{end}}
+    </div>
+  </aside>
+  <div class="reader-overlay" id="tocOverlay"></div>
+
+  <article class="reader-article">
+    <h1 class="chapter-title">{{.Chapter.Title}}</h1>
+    <div id="content" class="chapter-content">{{.ChapterHTML}}</div>
+    <div class="reader-end">— 本章完 —</div>
+    <nav class="reader-nav">
+      {{if ge .Prev 0}}<a class="reader-nav-btn prev" href="/read/{{.Book.ID}}/{{.Prev}}">← 上一章</a>{{else}}<span class="reader-nav-btn disabled">← 已是第一章</span>{{end}}
+      <a class="reader-nav-btn toc" href="/book/{{.Book.ID}}">目录</a>
+      {{if ge .Next 0}}<a class="reader-nav-btn next" href="/read/{{.Book.ID}}/{{.Next}}">下一章 →</a>{{else}}<span class="reader-nav-btn disabled">已是最后一章 →</span>{{end}}
+    </nav>
+  </article>
+
+  <div class="reader-settings" id="settingsPanel">
+    <div class="setting-row"><span>字号</span><div class="seg"><button data-font="-">A−</button><b id="fontSizeLabel">18</b><button data-font="+">A+</button></div></div>
+    <div class="setting-row"><span>字体</span><div class="seg"><button data-ff="serif">宋体</button><button data-ff="sans">黑体</button></div></div>
+    <div class="setting-row"><span>行距</span><div class="seg"><button data-lh="1.7">紧凑</button><button data-lh="1.95">适中</button><button data-lh="2.25">宽松</button></div></div>
+    <div class="setting-row"><span>主题</span><div class="seg seg-themes"><button data-rtheme="paper">纸白</button><button data-rtheme="sepia">米黄</button><button data-rtheme="green">护眼</button><button data-rtheme="night">夜间</button></div></div>
+  </div>
+</div>
+{{end}}

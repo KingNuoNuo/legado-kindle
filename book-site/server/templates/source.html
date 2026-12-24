@@ -1,0 +1,49 @@
+{{define "content"}}
+<div class="container page-source">
+  <header class="list-head">
+    <div>
+      <span class="eyebrow">legado 书源</span>
+      <h1>书源测试</h1>
+      <p>本站页面结构稳定，可直接作为 legado-kindle 的书源，测试搜索、详情、目录与正文抓取。</p>
+    </div>
+  </header>
+
+  <div class="source-grid">
+    <section class="source-card">
+      <h2>导入方式</h2>
+      <ol class="steps">
+        <li>在 legado-kindle 中打开「书源管理 → 导入书源」。</li>
+        <li>选择「网络导入」，填入：<code>{{.BaseURL}}/source.json</code>；或复制下方 JSON 使用「本地导入」。</li>
+        <li>导入后到「发现」或「搜索」里搜索任意书名，如 <em>红楼梦</em>、<em>论语</em>、<em>Sherlock</em>。</li>
+        <li>搜索页、书籍详情、目录与正文分别对应 <code>/search</code>、<code>/book/{id}</code>、<code>/read/{id}/{idx}</code>。</li>
+      </ol>
+      <div class="source-actions">
+        <a class="btn btn-primary" href="/source.json" target="_blank">打开书源 JSON</a>
+        <button class="btn btn-ghost" id="copySourceBtn">复制书源 JSON</button>
+      </div>
+    </section>
+
+    <section class="source-card">
+      <h2>规则对应关系</h2>
+      <table class="rule-table">
+        <tr><th>字段</th><th>选择器</th><th>说明</th></tr>
+        <tr><td>搜索列表</td><td><code>class.book-item</code></td><td>搜索结果每本书的容器</td></tr>
+        <tr><td>书名</td><td><code>class.book-title@text</code></td><td>搜索页与详情页通用</td></tr>
+        <tr><td>作者</td><td><code>class.book-author@text</code></td><td>—</td></tr>
+        <tr><td>分类</td><td><code>class.book-kind@text</code></td><td>—</td></tr>
+        <tr><td>简介</td><td><code>class.book-intro@text</code></td><td>—</td></tr>
+        <tr><td>封面</td><td><code>class.book-cover@data-cover</code></td><td>JPG 封面地址</td></tr>
+        <tr><td>目录</td><td><code>class.chapter-item</code></td><td>书籍详情页内的全部章节</td></tr>
+        <tr><td>章节名</td><td><code>class.chapter-name@text</code></td><td>—</td></tr>
+        <tr><td>章节链接</td><td><code>href</code></td><td>/read/{id}/{idx}</td></tr>
+        <tr><td>正文</td><td><code>id.content@html</code></td><td>阅读页正文容器</td></tr>
+      </table>
+    </section>
+  </div>
+
+  <section class="source-card source-json-card">
+    <div class="source-json-head"><h2>书源 JSON</h2><button class="btn btn-sm btn-ghost" id="copySourceBtn2">复制</button></div>
+    <pre class="source-json" id="sourceJson">{{.SourceJSON}}</pre>
+  </section>
+</div>
+{{end}}

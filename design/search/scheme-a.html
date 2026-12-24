@@ -1,0 +1,66 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="../library-import/mock.css"><style>
+.search-input { position:absolute; left:40px; top:104px; width:904px; height:84px; border:2px solid #c8c8c8; border-radius:12px; display:flex; align-items:center; padding:0 28px; font-size:32px; color:#111; background:#fff; }
+.search-input .clr { margin-left:auto; font-size:22px; color:#666; }
+.search-btn { position:absolute; left:976px; top:104px; width:256px; height:84px; background:#000; color:#fff; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:28px; }
+.sidebar { position:absolute; left:0; top:0; width:320px; height:1540px; }
+.sidebg { position:absolute; left:0; top:200px; width:320px; height:1340px; background:#f4f4f4; border-right:2px solid #ddd; }
+.src-all { position:absolute; left:12px; top:210px; width:296px; height:88px; border-radius:12px; background:#000; color:#fff; display:flex; align-items:center; padding:0 20px; font-size:26px; }
+.src-all .cnt { margin-left:auto; font-size:20px; color:#ddd; }
+.src-row { position:absolute; left:12px; width:296px; height:96px; border-radius:12px; border:2px solid #cfcfcf; background:#fff; padding:15px 20px; }
+.src-name { font-size:24px; color:#111; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.src-status { font-size:19px; color:#666; margin-top:10px; }
+.src-count { position:absolute; right:20px; top:15px; font-size:20px; color:#666; }
+.progress-card { position:absolute; left:344px; top:200px; width:888px; height:96px; border:2px solid #cfcfcf; border-radius:12px; background:#fff; }
+.progress-card .left { position:absolute; left:24px; top:20px; font-size:24px; color:#111; }
+.progress-card .right { position:absolute; right:24px; top:24px; font-size:20px; color:#666; }
+.progress-bar { position:absolute; left:24px; top:64px; width:840px; height:10px; background:#ddd; border-radius:5px; overflow:hidden; }
+.progress-bar > div { height:100%; background:#000; }
+.result-row { position:absolute; left:344px; width:888px; border:2px solid #cfcfcf; border-radius:12px; background:#fff; padding:18px 24px; }
+.result-row .nm { font-size:30px; color:#111; padding-right:150px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.result-row .pill { position:absolute; right:24px; top:18px; height:36px; padding:0 14px; border:2px solid #dedede; border-radius:18px; font-size:18px; color:#666; display:flex; align-items:center; background:#fff; }
+.result-row .sub { font-size:22px; color:#666; margin-top:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.result-row .last { font-size:20px; color:#888; margin-top:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pbtn { position:absolute; display:flex; align-items:center; justify-content:center; border:2px solid #c4c4c4; border-radius:12px; background:#fff; color:#111; font-size:24px; }
+.pbtn.primary { background:#000; border-color:#000; color:#fff; }
+.pbtn.off { color:#bbb; border-color:#e0e0e0; background:#fafafa; }
+.pbtn.sq { border-radius:12px; }
+.pbtn svg { width:26px; height:26px; }
+.vline { position:absolute; width:2px; background:#e0e0e0; }
+.hint-line { position:absolute; font-size:22px; color:#777; white-space:nowrap; }
+.page-label { position:absolute; font-size:22px; color:#666; white-space:nowrap; }
+</style></head><body><div class="page">
+<header class="hdr"><div class="title">搜索</div><div class="meta">14 个启用书源</div></header><div class="rule"></div><div class="search-input"><span>诡秘之主</span><span class="clr">清除</span></div><div class="search-btn">搜索</div>
+<div class="sidebar">
+  <div class="sidebg"></div>
+  <div class="src-all">全部书源<span class="cnt">23</span></div>
+  <div class="src-row" style="top:312px"><div class="src-name">起点中文网</div><div class="src-status">完成 6 条</div><div class="src-count">6</div></div>
+<div class="src-row" style="top:422px"><div class="src-name">笔趣阁</div><div class="src-status">完成 4 条</div><div class="src-count">4</div></div>
+<div class="src-row" style="top:532px"><div class="src-name">书海阁</div><div class="src-status">完成 3 条</div><div class="src-count">3</div></div>
+<div class="src-row" style="top:642px"><div class="src-name">铅笔小说</div><div class="src-status">完成 2 条</div><div class="src-count">2</div></div>
+<div class="src-row" style="top:752px"><div class="src-name">天天看小说</div><div class="src-status">完成 2 条</div><div class="src-count">2</div></div>
+<div class="src-row" style="top:862px"><div class="src-name">速读谷</div><div class="src-status">完成 1 条</div><div class="src-count">1</div></div>
+<div class="src-row" style="top:972px"><div class="src-name">得奇小说网</div><div class="src-status">完成 1 条</div><div class="src-count">1</div></div>
+<div class="src-row" style="top:1082px"><div class="src-name">就爱文学</div><div class="src-status">失败</div></div>
+<div class="src-row" style="top:1192px"><div class="src-name">快书网</div><div class="src-status">完成 4 条</div><div class="src-count">4</div></div>
+  <div style="position:absolute;left:16px;right:16px;top:1408px;height:2px;background:#ddd"></div>
+  <div class="pbtn sq off" style="left:16px;top:1444px;width:64px;height:64px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+  <div class="pbtn sq" style="left:240px;top:1444px;width:64px;height:64px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></div>
+  <div style="position:absolute;left:80px;top:1468px;width:160px;text-align:center;font-size:23px;color:#444">书源 1 / 2</div>
+</div>
+<div class="progress-card"><div class="left">14 书源 · 成功 13 · 失败 1</div><div class="right">已找到 23 条</div><div class="progress-bar"><div style="width:100%"></div></div></div>
+<div class="result-row" style="top:312px;height:196px"><div class="nm">诡秘之主</div><div class="pill">起点中文网</div><div class="sub">爱潜水的乌贼 · 起点中文网</div><div class="last">最新章节：第一千四百零八章 故事的结尾</div></div>
+<div class="result-row" style="top:522px;height:196px"><div class="nm">诡秘之主（精校全本）</div><div class="pill">笔趣阁</div><div class="sub">爱潜水的乌贼 · 笔趣阁</div><div class="last">最新章节：第一千四百零八章 故事的结尾</div></div>
+<div class="result-row" style="top:732px;height:196px"><div class="nm">诡秘之主 同人合集</div><div class="pill">书海阁</div><div class="sub">爱潜水的乌贼 · 书海阁</div><div class="last">最新章节：番外·克莱恩的日常</div></div>
+<div class="result-row" style="top:942px;height:196px"><div class="nm">诡秘之主 续篇</div><div class="pill">铅笔小说</div><div class="sub">爱潜水的乌贼 · 铅笔小说</div><div class="last">最新章节：第八十二章 新的一天</div></div>
+<div class="result-row" style="top:1152px;height:196px"><div class="nm">诡秘之主 番外篇</div><div class="pill">天天看小说</div><div class="sub">爱潜水的乌贼 · 天天看小说</div><div class="last">最新章节：番外·塔罗会小记</div></div>
+<div class="hint-line" style="left:344px;top:1464px">点击结果查看书籍详情</div>
+<div class="pbtn" style="left:624px;top:1436px;width:160px;height:80px">上一页</div>
+<div class="page-label" style="left:798px;top:1462px;width:260px;text-align:center;font-size:22px;color:#555">第 1 / 5 页 · 共 23 条</div>
+<div class="pbtn" style="left:1072px;top:1436px;width:160px;height:80px">下一页</div>
+<div class="nav"><div class="items">
+<div class="item"><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h4v14H4z"/><path d="M10 5h4v14h-4z"/><path d="M16 5h4v14h-4z"/></svg></div><div>书架</div></div>
+<div class="item"><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M15 9l-2 4-4 2 2-4z"/></svg></div><div>发现</div></div>
+<div class="item on"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></div><div>搜索</div></div>
+<div class="item"><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.5-4 4.5-6 7-6s5.5 2 7 6"/></svg></div><div>我的</div></div>
+</div></div>
+</div></body></html>

@@ -24,7 +24,7 @@ for cand in cands[:12]:
 if client is None: print('CONNECT_FAIL'); sys.exit(2)
 sftp=client.open_sftp()
 pairs=[('/home/jinyu/legado-kindle-rs/target/armv7-unknown-linux-musleabihf/release/legado-kindle', r'D:\deepseek\legado-kindle\dist\legado-kindle'),
-       ('/home/jinyu/legado-titan/target/armv7-unknown-linux-musleabihf/release/legado-engine', r'D:\deepseek\legado-kindle\dist\legado-engine')]
+       ('/home/jinyu/legado-engine/target/armv7-unknown-linux-musleabihf/release/legado-engine', r'D:\deepseek\legado-kindle\dist\legado-engine')]
 for rem, loc in pairs:
     sftp.get(rem, loc)
     print('pulled', loc, os.path.getsize(loc))

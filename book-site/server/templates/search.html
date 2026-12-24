@@ -1,0 +1,40 @@
+{{define "content"}}
+<div class="container page-list">
+  <header class="list-head">
+    <div>
+      <span class="eyebrow">全站搜索</span>
+      <h1>{{if .Q}}“{{.Q}}” 的搜索结果{{else}}搜索图书{{end}}</h1>
+      <p>{{if .Q}}共找到 {{len .Hits}} 本相关图书（书名、作者、简介与正文全文匹配）{{else}}输入书名、作者或正文关键词开始搜索{{end}}</p>
+    </div>
+  </header>
+
+  <form class="search-big" action="/search" method="get">
+    <input type="search" name="q" value="{{.Q}}" placeholder="搜索书名、作者或正文，如：红楼梦、论语、Sherlock…" aria-label="搜索">
+    <button class="btn btn-primary" type="submit">搜索</button>
+  </form>
+
+  {{if .Q}}
+    {{if .Hits}}
+    <div class="book-list">
+      {{range .Hits}}{{template "bookitem" .}}{{end}}
+    </div>
+    {{else}}
+    <div class="empty-state">
+      <b>没有找到与“{{.Q}}”相关的图书</b>
+      <p>换个关键词试试，或看看这些：</p>
+      <div class="quick-links">
+        <a href="/search?q=红楼梦">红楼梦</a><a href="/search?q=论语">论语</a><a href="/search?q=西游记">西游记</a><a href="/search?q=鲁迅">鲁迅</a><a href="/search?q=Sherlock">Sherlock</a>
+      </div>
+    </div>
+    {{end}}
+  {{else}}
+    <div class="empty-state">
+      <b>想读点什么？</b>
+      <p>可以试试搜索：</p>
+      <div class="quick-links">
+        <a href="/search?q=红楼梦">红楼梦</a><a href="/search?q=论语">论语</a><a href="/search?q=西游记">西游记</a><a href="/search?q=鲁迅">鲁迅</a><a href="/search?q=Dracula">Dracula</a>
+      </div>
+    </div>
+  {{end}}
+</div>
+{{end}}

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page">
+  <header class="hdr">
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="title">选择文件</div>
+    <div class="hdr-right">
+      <div class="btn primary" style="width:120px;height:56px;font-size:23px;border-radius:10px">完成</div>
+    </div>
+  </header>
+  <div class="rule"></div>
+
+  <div class="pathbar" style="top:108px;height:60px">
+    <div class="up" style="font-size:23px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>上级</div>
+    <div class="pathtext" style="font-size:25px"><span style="color:#777">/mnt/us</span><span style="color:#aaa;padding:0 6px">/</span>books</div>
+    <div class="pathbtn" style="font-size:22px">刷新</div>
+  </div>
+
+  <div class="chips" style="top:180px;height:60px">
+    <div class="chip on">书库</div>
+    <div class="chip">字体</div>
+    <div class="chip">应用数据</div>
+    <div class="chip">导入</div>
+    <div class="chip">备份</div>
+    <div class="chip">缓存</div>
+    <div class="chip">根目录</div>
+  </div>
+
+  <div style="position:absolute;left:56px;right:56px;top:252px;height:52px;display:flex;align-items:center">
+    <div style="font-size:26px;font-weight:600">已选 3 项 · 70.1 MB</div>
+    <div style="margin-left:auto;display:flex;gap:12px">
+      <div class="btn xs" style="width:120px">清空</div>
+      <div class="btn xs" style="width:170px">全选本页</div>
+    </div>
+  </div>
+
+  <div class="list" id="list" style="left:56px;right:56px;top:316px"></div>
+
+  <div class="pager-rule"></div>
+  <div class="bottombar">
+    <div class="info">第 1 / 2 页 · 共 16 项</div>
+    <div class="spacer"></div>
+    <div class="btn" style="width:170px">移动</div>
+    <div class="btn" style="width:170px">复制</div>
+    <div class="btn off" style="width:170px">重命名</div>
+    <div class="btn primary" style="width:220px">删除 (3)</div>
+  </div>
+
+  <!-- 二次确认弹窗 -->
+  <div style="position:absolute;left:196px;top:520px;width:880px;height:560px;background:#dcdcdc;border-radius:16px"></div>
+  <div style="position:absolute;left:184px;top:508px;width:880px;height:560px;background:#fff;border:3px solid #000;border-radius:16px;padding:36px 40px">
+    <div style="font-size:38px;font-weight:600">删除 3 个文件？</div>
+    <div style="font-size:22px;color:#666;margin-top:10px">共 70.1 MB · 删除后无法恢复</div>
+    <div style="margin-top:24px;border-top:2px solid #e6e6e6;padding-top:20px">
+      <div style="font-size:24px;line-height:1.5">诡秘之主 1-8 部合集.epub</div>
+      <div style="font-size:24px;line-height:1.5">剑来（第一千二百章更新）.txt</div>
+      <div style="font-size:24px;line-height:1.5">庆余年.epub</div>
+    </div>
+    <div style="font-size:21px;color:#666;line-height:1.55;margin-top:18px;border-top:2px solid #e6e6e6;padding-top:16px">已导入书架的书仍保留在书架，仅移除原文件。<br/>若需连书架一起移除，请先在书库页「移出书架」。</div>
+    <div style="position:absolute;right:40px;bottom:34px;display:flex;gap:16px">
+      <div class="btn" style="width:220px;height:76px">取消</div>
+      <div class="btn primary" style="width:220px;height:76px">删除</div>
+    </div>
+  </div>
+</div>
+<script>
+const ICON = {
+  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
+  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>'
+};
+const rows = [
+  {t:'folder', name:'完结精选', meta:'文件夹 · 6 项 · 12/18 14:20', rt:'6 项'},
+  {t:'folder', name:'待整理', meta:'文件夹 · 3 项 · 12/20 09:12', rt:'3 项'},
+  {t:'book', name:'凡人修仙传（精校全本）.txt', meta:'TXT · 12.4 MB · 12/18 14:20', tag:'已导入', done:true},
+  {t:'book', name:'诡秘之主 1-8 部合集.epub', meta:'EPUB · 48.6 MB · 12/18 14:20', tag:'已导入', done:true, sel:true},
+  {t:'book', name:'雪中悍刀行.txt', meta:'TXT · 8.9 MB · 12/17 22:05', tag:'已导入', done:true},
+  {t:'book', name:'剑来（第一千二百章更新）.txt', meta:'TXT · 15.2 MB · 12/21 12:05', tag:'未导入', done:false, sel:true},
+  {t:'book', name:'庆余年.epub', meta:'EPUB · 6.3 MB · 12/21 11:40', tag:'未导入', done:false, sel:true},
+  {t:'book', name:'我在修仙世界开书店的那些年（校对版）.txt', meta:'TXT · 2.1 MB · 12/20 18:30', tag:'未导入', done:false},
+  {t:'book', name:'旧书肆谈异录.html', meta:'HTML · 0.8 MB · 12/19 08:15', tag:'未导入', done:false},
+  {t:'book', name:'穿越者生存手册（残卷）.txt', meta:'TXT · 1.4 MB · 12/18 20:44', tag:'未导入', done:false}
+];
+document.getElementById('list').innerHTML = rows.map((r) => {
+  const ic = r.t === 'folder' ? ICON.folder : ICON.book;
+  const rt = r.t === 'folder'
+    ? '<span>' + r.rt + '</span><span class="chev">' + ICON.chev + '</span>'
+    : '<span class="tag' + (r.done ? ' fill' : '') + '">' + r.tag + '</span><span class="chev">' + ICON.chev + '</span>';
+  return '<div class="row' + (r.sel ? ' sel' : '') + '" style="height:114px;margin-bottom:10px;padding:0 16px">' +
+    '<div class="cb' + (r.sel ? ' on' : '') + '">' + (r.sel ? ICON.check : '') + '</div>' +
+    '<div class="ic ' + (r.t === 'folder' ? 'folder' : '') + '" style="width:46px;height:46px;margin-right:14px">' + ic + '</div>' +
+    '<div class="tx"><div class="nm" style="font-size:26px">' + r.name + '</div><div class="meta" style="font-size:19px;margin-top:8px">' + r.meta + '</div></div>' +
+    '<div class="rt" style="font-size:20px">' + rt + '</div></div>';
+}).join('');
+</script>
+</body></html>

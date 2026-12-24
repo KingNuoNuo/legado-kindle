@@ -1,0 +1,318 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>反馈服务台 · 查询与管理</title><style>:root{--bg:#f4f6fb;--bg2:#eef1f8;--card:#fff;--ink:#1f2430;--ink2:#5b6478;--ink3:#98a1b3;--line:#e4e8f0;--accent:#4361ee;--accent-d:#3449c9;--accent-soft:#eef1ff;--ok:#22a06b;--warn:#e8590c;--danger:#e03131;--shadow:0 1px 2px rgba(24,39,75,.04),0 8px 24px rgba(24,39,75,.06);--radius:14px}
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:linear-gradient(160deg,var(--bg),var(--bg2));color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Roboto,sans-serif;font-size:14px;line-height:1.55;min-height:100vh;-webkit-font-smoothing:antialiased}
+.wrap{width:100%;max-width:960px;margin:0 auto;padding:22px 16px 48px}.topbar{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}.brand{font-size:12px;font-weight:700;color:var(--accent);letter-spacing:.5px}.topbar h1{font-size:21px;font-weight:700;margin:0;flex:1;letter-spacing:-.3px}
+.card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;margin-bottom:14px}.card h2{font-size:15px;font-weight:700;margin:0 0 10px;display:flex;align-items:center;gap:8px}.dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block}
+.muted{color:var(--ink2);font-size:12.5px}.tiny{color:var(--ink3);font-size:11.5px}.msg{margin-top:10px;font-size:12.5px;color:var(--ink2);min-height:18px;word-break:break-all}.msg.err{color:var(--danger)}.msg.ok{color:var(--ok)}
+label.fl{display:block;font-size:12px;color:var(--ink2);margin:10px 0 5px}
+input[type=text],input[type=url],input[type=password],input[type=number],textarea,select{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13px;color:var(--ink);background:#fbfcfe;outline:none;font-family:inherit;transition:border-color .16s,box-shadow .16s}
+input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}textarea{min-height:76px;resize:vertical;line-height:1.55}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;transition:all .16s;user-select:none}
+.btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent);transform:translateY(-1px)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn.primary:hover:not(:disabled){background:var(--accent-d);border-color:var(--accent-d);color:#fff}.btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}.btn.danger{color:var(--danger)}.btn.danger:hover:not(:disabled){border-color:var(--danger);color:var(--danger)}
+.badge{display:inline-block;border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:700}.badge.blue{background:var(--accent-soft);color:var(--accent)}.badge.green{background:#e6f7ef;color:var(--ok)}.badge.gray{background:#f0f2f6;color:var(--ink2)}.badge.warn{background:#fff1e6;color:var(--warn)}.badge.red{background:#fdecec;color:var(--danger)}
+.empty{color:var(--ink3);font-size:12.5px;padding:22px 12px;text-align:center}.foot{display:flex;gap:8px;align-items:center;justify-content:center;color:var(--ink3);font-size:12px;margin-top:18px;flex-wrap:wrap}.foot a{color:var(--ink2);text-decoration:none}.foot a:hover{color:var(--accent)}
+.tabs{display:flex;gap:6px;background:#eef1f8;padding:4px;border-radius:12px;margin-bottom:14px}.tab{flex:1;text-align:center;padding:8px;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--ink2);cursor:pointer;transition:all .16s}.tab.on{background:#fff;color:var(--accent);box-shadow:0 2px 8px rgba(24,39,75,.08)}
+.pane{display:none}.pane.on{display:block}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1;min-width:130px}.row .btn{flex:0 0 auto}
+.list{border-radius:12px;overflow:hidden;border:1px solid var(--line)}.item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);background:#fff;cursor:pointer;transition:background .12s}.item:last-child{border-bottom:0}.item:hover{background:#fafbff}.item.sel{background:var(--accent-soft)}.item .nm{flex:1;min-width:0;word-break:break-all;font-weight:600;font-size:13px}.item .ds{font-weight:400;color:var(--ink2);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:560px}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;font-size:13px}.kv .k{color:var(--ink3);font-size:12px}.kv .v{word-break:break-word;white-space:pre-wrap}
+.pre{background:#f8f9fc;border-radius:10px;padding:10px 12px;font-size:12px;color:var(--ink2);white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto}
+.imgs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px}.imgc{border:1px solid var(--line);border-radius:10px;padding:6px;background:#f8f9fc}.imgc img{width:100%;height:140px;object-fit:contain;background:#fff;border-radius:6px;display:block}.imgc .cap{font-size:11px;color:var(--ink2);margin-top:4px;word-break:break-all}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}@media(max-width:640px){.grid2,.grid3{grid-template-columns:1fr}}
+.chk{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--ink2);margin-right:10px;cursor:pointer}input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
+.sep{height:1px;background:var(--line);margin:14px 0}</style></head><body><div class="wrap">
+<div class="topbar"><div class="brand">LEGADO FEEDBACK</div><h1>反馈服务台</h1><a class="btn sm" href="/query">独立查询页</a></div>
+
+<div class="card"><h2><span class="dot"></span>反馈进度查询（无需登录）</h2>
+<div class="grid2"><div><label class="fl">反馈编号</label><input id="qId" type="text" placeholder="FB-YYYYMMDD-NNNN" autocomplete="off"></div><div><label class="fl">查询凭证</label><input id="qToken" type="text" placeholder="ft_…" autocomplete="off"></div></div>
+<div class="row" style="margin-top:10px"><button class="btn primary" id="qBtn">查询进度</button></div>
+<div id="qMsg" class="msg"></div><div id="qOut"></div></div>
+
+<div id="gate" class="card"><h2><span class="dot"></span>管理员登录</h2>
+<p class="muted" style="margin:0 0 6px">输入服务端管理令牌（<span class="tiny">FEEDBACK_ADMIN_TOKEN</span> 或 <span class="tiny">data/admin_token.txt</span>）。令牌只保存在本浏览器会话中。</p>
+<label class="fl">管理令牌</label><input id="tokenInput" type="password" placeholder="adm_… 或自定义管理令牌" autocomplete="off">
+<div class="row" style="margin-top:12px"><button class="btn primary" id="loginBtn">进入管理台</button></div>
+<div id="gateMsg" class="msg"></div></div>
+
+<div id="panel" style="display:none">
+<div class="tabs"><div class="tab on" data-tab="feedback">反馈查询</div><div class="tab" data-tab="apps">应用管理</div></div>
+
+<div class="pane on" id="pane-feedback">
+<div class="card"><h2><span class="dot"></span>筛选</h2>
+<div class="grid3">
+<div><label class="fl">删除标记</label><select id="fDeleted"><option value="">全部记录</option><option value="0">仅未删除</option><option value="1">仅已删除</option></select></div>
+<div><label class="fl">应用</label><select id="fApp"><option value="">全部应用</option></select></div>
+<div><label class="fl">状态</label><select id="fStatus"><option value="">全部状态</option><option value="new">待处理</option><option value="triaged">已分诊</option><option value="in_progress">处理中</option><option value="resolved">已解决</option><option value="closed">已关闭</option><option value="wontfix">不处理</option></select></div>
+<div><label class="fl">问题类型</label><select id="fCat"><option value="">全部类型</option><option value="crash">闪退 / 崩溃</option><option value="display">显示 / 排版</option><option value="source_search">书源 / 搜索</option><option value="transfer_file">传书 / 文件</option><option value="other">其他</option></select></div>
+</div>
+<div class="row" style="margin-top:10px"><button class="btn primary" id="searchBtn">查询</button><button class="btn" id="logoutBtn">退出登录</button></div>
+<div id="listMsg" class="msg"></div>
+</div>
+<div class="card"><h2><span class="dot"></span>反馈列表 <span class="tiny" id="listCount"></span></h2><div class="list" id="fbList"><div class="empty">点击「查询」加载反馈</div></div></div>
+<div class="card" id="detailCard" style="display:none"><h2><span class="dot"></span>反馈详情 <span id="detailId" class="tiny"></span></h2><div id="detailBody"></div>
+<div class="sep"></div>
+<div class="grid2"><div><label class="fl">处理状态</label><select id="dStatus"><option value="new">待处理</option><option value="triaged">已分诊</option><option value="in_progress">处理中</option><option value="resolved">已解决</option><option value="closed">已关闭</option><option value="wontfix">不处理</option></select></div><div><label class="fl">管理员备注（最多 2000 字）</label><textarea id="dNote" maxlength="2000" placeholder="填写处理进展或结论（用户查询时可见）"></textarea></div></div>
+<div class="row" style="margin-top:10px"><button class="btn primary" id="saveFbBtn">保存修改</button><button class="btn danger" id="dDeletedBtn" type="button" style="display:none">标记为已删除</button><span class="tiny" id="saveHint"></span></div>
+<div id="detailMsg" class="msg"></div>
+</div>
+</div>
+
+<div class="pane" id="pane-apps">
+<div class="card"><h2><span class="dot"></span>已注册应用</h2><div class="list" id="appList"><div class="empty">加载中…</div></div>
+<div id="appMsg" class="msg"></div></div>
+<div class="card"><h2><span class="dot"></span>编辑应用</h2><div id="appEditHint" class="muted">在上方选择应用进行编辑</div>
+<div id="appEdit" style="display:none">
+<div class="grid2"><div><label class="fl">应用标识（不可修改）</label><input id="eId" type="text" disabled></div><div><label class="fl">名称</label><input id="eName" type="text" maxlength="64"></div></div>
+<label class="fl">描述</label><input id="eDesc" type="text" maxlength="500">
+<div class="grid2"><div><label class="fl">平台</label><select id="ePlatform"><option value="kindle">Kindle</option><option value="android">Android</option><option value="ios">iOS</option><option value="desktop">桌面端</option><option value="other">其他</option></select></div><div><label class="fl">联系链接（选填）</label><input id="eContact" type="url" maxlength="300" placeholder="https://…"></div></div>
+<label class="fl">允许的问题类型（不选 = 全部）</label><div id="eCats"></div>
+<label class="fl">启用</label><label class="chk"><input type="checkbox" id="eEnabled">启用该应用的反馈入口与提交</label>
+<div class="grid3"><div><label class="fl">IP 每小时上限</label><input id="eIpHour" type="number" min="1" max="1000" value="10"></div><div><label class="fl">IP 每天上限</label><input id="eIpDay" type="number" min="1" max="1000" value="30"></div><div><label class="fl">设备每小时上限</label><input id="eDevHour" type="number" min="1" max="1000" value="5"></div></div>
+<div class="grid2"><div><label class="fl">设置/轮换提交令牌（留空不变）</label><input id="eSubmitTok" type="text" placeholder="填写新令牌；输入 - 可清除"></div><div><label class="fl">设置/轮换管理令牌（留空不变）</label><input id="eAdminTok" type="text" placeholder="填写新令牌；输入 - 可清除"></div></div>
+<div class="row" style="margin-top:10px"><button class="btn primary" id="saveAppBtn">保存应用</button></div>
+<div id="appSaveMsg" class="msg"></div>
+</div></div>
+<div class="card"><h2><span class="dot"></span>新增应用</h2>
+<div class="grid2"><div><label class="fl">应用标识（小写字母开头，2–32 位）</label><input id="nId" type="text" placeholder="例如 weread-eink"></div><div><label class="fl">名称</label><input id="nName" type="text" maxlength="64" placeholder="例如 微信读书墨水版"></div></div>
+<label class="fl">描述（选填）</label><input id="nDesc" type="text" maxlength="500">
+<div class="grid2"><div><label class="fl">平台</label><select id="nPlatform"><option value="kindle">Kindle</option><option value="android">Android</option><option value="ios">iOS</option><option value="desktop">桌面端</option><option value="other">其他</option></select></div><div><label class="fl">提交令牌（选填，设置后提交需携带）</label><input id="nSubmitTok" type="text" placeholder="留空表示开放提交"></div></div>
+<label class="fl">允许的问题类型（不选 = 全部）</label><div id="nCats"></div>
+<div class="row" style="margin-top:10px"><button class="btn primary" id="createAppBtn">新增应用</button></div>
+<div id="createMsg" class="msg"></div>
+</div>
+</div>
+</div>
+<div class="foot"><a href="/">反馈服务台</a><span>·</span><a href="/query">独立查询页</a></div>
+</div><script>
+const CATS=[['crash','闪退 / 崩溃'],['display','显示 / 排版'],['source_search','书源 / 搜索'],['transfer_file','传书 / 文件'],['other','其他']];
+const CAT_LABEL=Object.fromEntries(CATS);
+const STATUS={new:'待处理',triaged:'已分诊',in_progress:'处理中',resolved:'已解决',closed:'已关闭',wontfix:'不处理'};
+const STATUS_CLS={new:'blue',triaged:'warn',in_progress:'warn',resolved:'green',closed:'gray',wontfix:'gray'};
+const PLAT={kindle:'Kindle',android:'Android',ios:'iOS',desktop:'桌面端',other:'其他'};
+const $=id=>document.getElementById(id);
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;}
+function fmt(ts){if(!ts)return '-';const d=new Date(ts*1000);const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
+function stBadge(st){return el('span','badge '+(STATUS_CLS[st]||'gray'),STATUS[st]||st);}
+function getToken(){return sessionStorage.getItem('fb_admin_token')||'';}
+function setMsg(id,text,cls){const m=$(id);m.className='msg'+(cls?' '+cls:'');m.textContent=text||'';}
+async function api(path,opts){
+  opts=opts||{};
+  const h=Object.assign({'Authorization':'Bearer '+getToken()},opts.headers||{});
+  if(opts.body&&!h['Content-Type'])h['Content-Type']='application/json';
+  const r=await fetch(path,{method:opts.method||'GET',headers:h,body:opts.body?JSON.stringify(opts.body):undefined});
+  let j={};try{j=await r.json();}catch(_){}
+  return {ok:r.ok,status:r.status,data:j};
+}
+function showPanel(on){$('gate').style.display=on?'none':'';$('panel').style.display=on?'':'none';}
+async function login(){
+  const t=$('tokenInput').value.trim();if(!t){setMsg('gateMsg','请输入管理令牌','err');return;}
+  sessionStorage.setItem('fb_admin_token',t);
+  const r=await api('/api/v1/admin/apps');
+  if(!r.ok){sessionStorage.removeItem('fb_admin_token');setMsg('gateMsg',r.data.message||'令牌无效或服务不可用','err');return;}
+  setMsg('gateMsg','');showPanel(true);renderApps(r.data.apps||[]);fillAppFilter(r.data.apps||[]);await loadFeedback();
+}
+$('loginBtn').addEventListener('click',login);
+$('tokenInput').addEventListener('keydown',e=>{if(e.key==='Enter')login();});
+$('logoutBtn').addEventListener('click',()=>{sessionStorage.removeItem('fb_admin_token');showPanel(false);$('tokenInput').value='';});
+
+// tabs
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='pane-'+t.dataset.tab));
+}));
+
+// ---------- feedback ----------
+let appsCache=[],fbCache=[];
+function fillAppFilter(apps){
+  const sel=$('fApp');const cur=sel.value;sel.innerHTML='<option value="">全部应用</option>';
+  apps.forEach(a=>{const o=el('option','',(a.name||a.id)+'（'+a.id+'）');o.value=a.id;sel.appendChild(o);});
+  sel.value=cur;
+}
+async function loadFeedback(){
+  const p=new URLSearchParams();
+  if($('fApp').value)p.set('app_id',$('fApp').value);
+  if($('fStatus').value)p.set('status',$('fStatus').value);
+  if($('fDeleted').value)p.set('deleted',$('fDeleted').value);
+  if($('fCat').value)p.set('category',$('fCat').value);
+  p.set('limit','100');
+  setMsg('listMsg','查询中…');
+  const r=await api('/api/v1/admin/feedback?'+p.toString());
+  if(!r.ok){setMsg('listMsg',r.data.message||'查询失败','err');return;}
+  setMsg('listMsg','');
+  fbCache=r.data.items||[];
+  $('listCount').textContent='共 '+fbCache.length+' 条';
+  renderFeedbackList();
+}
+function renderFeedbackList(){
+  const box=$('fbList');box.innerHTML='';
+  if(!fbCache.length){box.appendChild(el('div','empty','没有符合条件的反馈'));return;}
+  fbCache.forEach(f=>{
+    const it=el('div','item');
+    const main=el('div','nm');
+    const top=el('div','');top.appendChild(document.createTextNode(f.id+' '));top.appendChild(stBadge(f.status));
+    if(f.deleted)top.appendChild(el('span','badge red','已删除'));
+    top.appendChild(el('span','tiny','  '+(CAT_LABEL[f.category]||f.category)+' · '+(f.app_id||'')+' · '+fmt(f.created_at)));
+    main.appendChild(top);main.appendChild(el('div','ds',f.description||''));
+    it.appendChild(main);it.appendChild(el('span','tiny',(f.image_count||0)+' 图'));
+    it.addEventListener('click',()=>{document.querySelectorAll('#fbList .item').forEach(x=>x.classList.remove('sel'));it.classList.add('sel');loadDetail(f.id);});
+    box.appendChild(it);
+  });
+}
+$('searchBtn').addEventListener('click',loadFeedback);
+async function loadDetail(id){
+  setMsg('detailMsg','加载详情中…');
+  const r=await api('/api/v1/admin/feedback/'+encodeURIComponent(id));
+  if(!r.ok){setMsg('detailMsg',r.data.message||'加载失败','err');return;}
+  const f=r.data;
+  $('detailCard').style.display='';$('detailId').textContent=f.id;
+  const body=$('detailBody');body.innerHTML='';
+  const kv=el('div','kv');
+  const add=(k,v,pre)=>{kv.appendChild(el('div','k',k));const d=el('div','v');if(pre){const p=el('div','pre');p.textContent=(v===undefined||v===null||v==='')?'-':String(v);d.appendChild(p);}else d.textContent=(v===undefined||v===null||v==='')?'-':String(v);kv.appendChild(d);};
+  add('应用',f.app_id);add('类型',CAT_LABEL[f.category]||f.category);add('状态',STATUS[f.status]||f.status);
+  add('删除标记',f.deleted?('已删除（'+fmt(f.deleted_at)+'）'):'未删除');
+  $('dDeletedBtn').style.display=f.deleted?'':'none';
+  $('dDeletedBtn').textContent='标记为已删除';add('版本 / 平台',(f.app_version||'-')+' / '+(PLAT[f.platform]||f.platform||'-'));
+  add('设备 / 固件',(f.device_model||'-')+' / '+(f.firmware||'-'));add('屏幕 / 刷新',(f.screen||'-')+' / '+(f.refresh_mode||'-'));
+  add('问题描述',f.description,true);add('复现步骤',f.steps,true);add('联系方式',f.contact);add('提交时间',fmt(f.created_at));add('最近更新',fmt(f.updated_at));
+  if(f.include_book_info){add('书籍信息',[f.book_title,f.chapter_title,f.source_name].filter(Boolean).join(' / '));}
+  if(f.meta&&Object.keys(f.meta).length){add('扩展字段',JSON.stringify(f.meta,null,2),true);}
+  if(f.log_text){add('运行日志（已脱敏）',f.log_text,true);}
+  add('设备哈希',f.device_hash);add('IP 哈希',f.ip_hash);add('UA',f.user_agent);
+  body.appendChild(kv);
+  $('dStatus').value=f.status||'new';$('dNote').value=f.admin_note||'';
+  const imgs=f.images||[];
+  if(imgs.length){
+    body.appendChild(el('div','fl','附件（'+imgs.length+'）'));
+    const grid=el('div','imgs');body.appendChild(grid);
+    imgs.forEach(img=>{
+      const c=el('div','imgc');const im=el('img');im.alt='附件 '+(img.idx+1);im.src=img.url;im.title='点击查看原图';im.style.cursor='zoom-in';
+      im.addEventListener('click',()=>window.open(img.url,'_blank','noopener'));
+      c.appendChild(im);
+      c.appendChild(el('div','cap','#'+(img.idx+1)+' '+(img.source==='capture'?'Kindle 画面':'手动上传')+' · '+img.width+'×'+img.height+' · '+img.mime+' · '+img.size+' B'));
+      grid.appendChild(c);
+    });
+  }
+  setMsg('detailMsg','');$('detailCard').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+$('dDeletedBtn').addEventListener('click',async()=>{
+  const id=$('detailId').textContent;if(!id)return;
+  setMsg('saveHint','删除中…');
+  const r=await api('/api/v1/admin/feedback/'+encodeURIComponent(id),{method:'PATCH',body:{deleted:true}});
+  if(!r.ok){setMsg('detailMsg',r.data.message||'删除失败','err');setMsg('saveHint','');return;}
+  setMsg('detailMsg','已标记为已删除','ok');setMsg('saveHint','');await loadFeedback();await loadDetail(id);
+});
+$('saveFbBtn').addEventListener('click',async()=>{
+  const id=$('detailId').textContent;if(!id)return;
+  setMsg('saveHint','保存中…');
+  const r=await api('/api/v1/admin/feedback/'+encodeURIComponent(id),{method:'PATCH',body:{status:$('dStatus').value,admin_note:$('dNote').value}});
+  if(!r.ok){setMsg('detailMsg',r.data.message||'保存失败','err');setMsg('saveHint','');return;}
+  setMsg('detailMsg','已保存','ok');setMsg('saveHint','');await loadFeedback();await loadDetail(id);
+});
+
+// ---------- apps ----------
+let selectedAppId='';
+function renderApps(apps){
+  appsCache=apps;
+  const box=$('appList');box.innerHTML='';
+  if(!apps.length){box.appendChild(el('div','empty','暂无应用'));return;}
+  apps.forEach(a=>{
+    const it=el('div','item'+(a.id===selectedAppId?' sel':''));
+    const nm=el('div','nm');
+    const top=el('div','');top.appendChild(document.createTextNode((a.name||a.id)+' '));top.appendChild(el('span','badge blue',PLAT[a.platform]||a.platform||'其他'));top.appendChild(el('span','tiny','  '+a.id));
+    if(!a.enabled)top.appendChild(el('span','badge red',' 已停用'));
+    if(a.has_submit_token)top.appendChild(el('span','badge warn',' 需提交令牌'));
+    if(a.has_admin_token)top.appendChild(el('span','badge gray',' 应用级管理令牌'));
+    nm.appendChild(top);
+    nm.appendChild(el('div','ds',(a.description||'无描述')+' · 类型：'+((a.categories&&a.categories.length)?a.categories.map(c=>CAT_LABEL[c]||c).join('、'):'全部')+' · 限流 IP '+a.limits.ip_hour+'/h、'+a.limits.ip_day+'/d · 设备 '+a.limits.device_hour+'/h'));
+    it.appendChild(nm);
+    it.addEventListener('click',()=>editApp(a.id));
+    box.appendChild(it);
+  });
+}
+function catChecks(containerId,selected){
+  const box=$(containerId);box.innerHTML='';
+  CATS.forEach(([v,l])=>{const lab=el('label','chk');const cb=el('input');cb.type='checkbox';cb.value=v;cb.checked=selected.includes(v);lab.appendChild(cb);lab.appendChild(document.createTextNode(l));box.appendChild(lab);});
+}
+function checkedCats(containerId){return Array.from($(containerId).querySelectorAll('input:checked')).map(x=>x.value);}
+function editApp(id){
+  selectedAppId=id;const a=appsCache.find(x=>x.id===id);if(!a)return;
+  renderApps(appsCache);
+  $('appEditHint').style.display='none';$('appEdit').style.display='';
+  $('eId').value=a.id;$('eName').value=a.name||'';$('eDesc').value=a.description||'';$('ePlatform').value=a.platform||'other';$('eContact').value=a.contact_url||'';
+  $('eEnabled').checked=!!a.enabled;$('eIpHour').value=a.limits.ip_hour;$('eIpDay').value=a.limits.ip_day;$('eDevHour').value=a.limits.device_hour;
+  catChecks('eCats',a.categories||[]);
+  $('eSubmitTok').value='';$('eAdminTok').value='';setMsg('appSaveMsg','');
+  $('appEdit').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+$('saveAppBtn').addEventListener('click',async()=>{
+  const id=$('eId').value;if(!id)return;
+  const body={name:$('eName').value.trim(),platform:$('ePlatform').value,description:$('eDesc').value.trim(),contact_url:$('eContact').value.trim(),enabled:$('eEnabled').checked,categories:checkedCats('eCats'),ip_hour:parseInt($('eIpHour').value,10)||10,ip_day:parseInt($('eIpDay').value,10)||30,device_hour:parseInt($('eDevHour').value,10)||5};
+  const st=$('eSubmitTok').value.trim();if(st)body.submit_token=st;
+  const at=$('eAdminTok').value.trim();if(at)body.admin_token=at;
+  setMsg('appSaveMsg','保存中…');
+  const r=await api('/api/v1/admin/apps/'+encodeURIComponent(id),{method:'PATCH',body});
+  if(!r.ok){setMsg('appSaveMsg',r.data.message||'保存失败','err');return;}
+  let msg='已保存';const parts=[];if(r.data.submit_token)parts.push('提交令牌：'+r.data.submit_token);if(r.data.admin_token)parts.push('管理令牌：'+r.data.admin_token);
+  if(parts.length)msg+='（请立即保存，仅显示一次） '+parts.join('  ');
+  setMsg('appSaveMsg',msg,'ok');$('eSubmitTok').value='';$('eAdminTok').value='';
+  await reloadApps();
+});
+$('createAppBtn').addEventListener('click',async()=>{
+  const body={id:$('nId').value.trim(),name:$('nName').value.trim(),platform:$('nPlatform').value,description:$('nDesc').value.trim(),categories:checkedCats('nCats')};
+  const st=$('nSubmitTok').value.trim();if(st)body.submit_token=st;
+  if(!body.id||!body.name){setMsg('createMsg','请填写应用标识和名称','err');return;}
+  setMsg('createMsg','创建中…');
+  const r=await api('/api/v1/admin/apps',{method:'POST',body});
+  if(!r.ok){setMsg('createMsg',r.data.message||'创建失败','err');return;}
+  let msg='已创建应用 '+body.id;if(r.data.submit_token)msg+='，提交令牌：'+r.data.submit_token+'（仅显示一次）';
+  setMsg('createMsg',msg,'ok');$('nId').value='';$('nName').value='';$('nDesc').value='';$('nSubmitTok').value='';catChecks('nCats',[]);
+  await reloadApps();
+});
+async function reloadApps(){
+  const r=await api('/api/v1/admin/apps');
+  if(!r.ok){setMsg('appMsg',r.data.message||'加载应用失败','err');return;}
+  renderApps(r.data.apps||[]);fillAppFilter(r.data.apps||[]);
+  if(selectedAppId)editApp(selectedAppId);
+}
+catChecks('eCats',[]);catChecks('nCats',[]);
+
+// ---------- 公共进度查询（无需登录） ----------
+async function publicQuery(){
+  const id=$('qId').value.trim(),tok=$('qToken').value.trim();
+  const msg=$('qMsg'),out=$('qOut');msg.className='msg';msg.textContent='';out.innerHTML='';
+  if(!id||!tok){msg.className='msg err';msg.textContent='请填写反馈编号和查询凭证';return;}
+  msg.textContent='查询中…';
+  try{
+    const r=await fetch('/api/v1/feedback/'+encodeURIComponent(id),{headers:{'X-Feedback-Token':tok}});
+    const j=await r.json();
+    if(!r.ok){msg.className='msg err';msg.textContent=j.message||'查询失败';return;}
+    msg.className='msg ok';msg.textContent='查询成功';
+    const kv=el('div','kv');
+    const add=(k,v,pre)=>{kv.appendChild(el('div','k',k));const d=el('div','v');if(pre){const p=el('div','pre');p.textContent=(v===undefined||v===null||v==='')?'-':String(v);d.appendChild(p);}else d.textContent=(v===undefined||v===null||v==='')?'-':String(v);kv.appendChild(d);};
+    add('反馈编号',j.id);add('所属应用',j.app_id);add('问题类型',CAT_LABEL[j.category]||j.category);add('当前状态',STATUS[j.status]||j.status);add('提交时间',fmt(j.created_at));add('最近更新',fmt(j.updated_at));add('问题描述',j.description,true);add('复现步骤',j.steps,true);add('处理备注',j.admin_note,true);
+    if(j.images&&j.images.length)add('附件',j.images.map(i=>'#'+(i.idx+1)+' '+(i.source==='capture'?'Kindle 画面':'手动上传')+' '+i.width+'×'+i.height+' '+i.mime).join('\n'));
+    const c=el('div','card');c.style.marginTop='10px';c.appendChild(kv);
+    if(j.images&&j.images.length){
+      const grid=el('div','imgs');
+      j.images.forEach(img=>{
+        const ic=el('div','imgc');const im=el('img');im.alt='附件 '+(img.idx+1);im.loading='lazy';
+        im.src='/api/v1/feedback/'+encodeURIComponent(j.id)+'/images/'+img.idx+'?token='+encodeURIComponent(tok);
+        im.title='点击查看原图';im.addEventListener('click',()=>window.open(im.src,'_blank','noopener'));
+        ic.appendChild(im);ic.appendChild(el('div','cap','#'+(img.idx+1)+' '+(img.source==='capture'?'Kindle 画面':'手动上传')+' '+img.width+'×'+img.height));
+        grid.appendChild(ic);
+      });
+      c.appendChild(grid);
+    }
+    out.appendChild(c);
+  }catch(e){msg.className='msg err';msg.textContent='网络错误，请稍后重试';}
+}
+$('qBtn').addEventListener('click',publicQuery);
+$('qToken').addEventListener('keydown',e=>{if(e.key==='Enter')publicQuery();});
+// auto-login if token exists
+(async()=>{
+  if(!getToken())return;
+  const r=await api('/api/v1/admin/apps');
+  if(r.ok){showPanel(true);renderApps(r.data.apps||[]);fillAppFilter(r.data.apps||[]);await loadFeedback();}
+  else sessionStorage.removeItem('fb_admin_token');
+})();
+</script></body></html>

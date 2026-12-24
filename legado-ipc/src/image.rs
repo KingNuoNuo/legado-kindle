@@ -1,6 +1,37 @@
 //! 灰度图片与图片标记（解析库、worker 与主程序共用）。
+use std::sync::OnceLock;
 
 pub const IMG_MARK_START: char = '\u{FFFC}';
+
+/// sRGB 8 位值 → 线性光强度（0.0–1.0）查找表。灰度缩放与彩色转灰度都在线性光下计算，
+/// 避免直接在 sRGB 空间平均导致的暗部发闷、亮部发灰。
+pub fn srgb_linear_lut() -> &'static [f32; 256] {
+    static LUT: OnceLock<[f32; 256]> = OnceLock::new();
+    LUT.get_or_init(|| {
+        let mut t = [0f32; 256];
+        for (i, slot) in t.iter_mut().enumerate() {
+            let c = i as f32 / 255.0;
+            *slot = if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        }
+        t
+    })
+}
+
+/// 线性光强度 → sRGB 8 位值（4097 级查找表，误差 < 1 级）。
+pub fn linear_to_srgb(y: f32) -> u8 {
+    static LUT: OnceLock<[u8; 4097]> = OnceLock::new();
+    let lut = LUT.get_or_init(|| {
+        let mut t = [0u8; 4097];
+        for (i, slot) in t.iter_mut().enumerate() {
+            let c = i as f32 / 4096.0;
+            let s = if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+            *slot = (s * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+        t
+    });
+    let idx = (y.clamp(0.0, 1.0) * 4096.0).round() as usize;
+    lut[idx]
+}
 pub const IMG_MARK_END: char = '\u{FFFD}';
 const RAW_MAGIC: &[u8; 4] = b"YDR1";
 
@@ -174,4 +205,17 @@ pub fn image_layout(w: usize, h: usize, max_w: i32, avail_h: f32, line_h: i32) -
     dh = dh.max((line_h / 2).max(1));
     let slots = ((dh as f32 / line_h as f32).ceil() as usize).max(1);
     (dw, dh, slots)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn srgb_linear_roundtrip_is_stable() {
+        for v in [0u8, 1, 16, 64, 128, 200, 254, 255] {
+            let back = linear_to_srgb(srgb_linear_lut()[v as usize]);
+            assert!((back as i32 - v as i32).abs() <= 1, "v={} back={}", v, back);
+        }
+    }
 }

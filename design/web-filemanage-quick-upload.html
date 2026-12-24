@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Web 文件管理 · 图书 / 字体快捷上传版式</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; padding:30px 34px 40px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; }
+h1.page { font-size:32px; margin:0 0 8px; letter-spacing:.4px; }
+.sub.page { font-size:16px; color:#555; line-height:1.65; margin:0 0 22px; max-width:1500px; }
+.sub.page b { color:#111; }
+.schemes { display:grid; grid-template-columns: 800px 800px; gap:22px; align-items:start; }
+@media (max-width: 1680px) { .schemes { grid-template-columns: 1fr; } }
+.case { background:#fff; border:2px solid #d6d6d6; border-radius:16px; padding:14px 16px 16px; }
+.case .cap { font-size:16px; font-weight:700; margin:0 0 2px; }
+.case .cap small { font-weight:400; color:#666; font-size:13px; margin-left:8px; }
+.case .tagline { font-size:13px; color:#555; margin-bottom:10px; }
+.browser { border:2px solid #cfcfcf; border-radius:12px; overflow:hidden; background:#e9ecf2; }
+.bchrome { height:30px; background:#f1f3f7; border-bottom:1px solid #dfe3ea; display:flex; align-items:center; gap:6px; padding:0 12px; }
+.bchrome i { width:9px; height:9px; border-radius:50%; background:#c9d0dc; display:block; }
+.bchrome .url { margin-left:10px; height:18px; flex:1; border-radius:9px; background:#fff; font-size:10px; color:#98a1b3; display:flex; align-items:center; padding:0 10px; font-family:Consolas,monospace; }
+.notes { margin-top:10px; font-size:14.5px; line-height:1.68; color:#444; }
+.notes b { color:#111; }
+.summary { margin-top:22px; background:#fff; border:2px solid #d6d6d6; border-radius:16px; padding:16px 20px; font-size:15px; line-height:1.75; color:#333; }
+.summary b { color:#111; }
+.summary p { margin:0 0 8px; }
+
+/* ===== 模拟 Web 页面（shared.css 默认彩色主题） ===== */
+.mk { background:linear-gradient(160deg,#f4f6fb 0%,#eef1f8 100%); color:#1f2430; font:14px/1.55 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; padding:20px 16px 26px; }
+.mk .wrap { max-width:680px; margin:0 auto; }
+.mk .topbar { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+.mk .back { width:34px; height:34px; border-radius:10px; background:#fff; box-shadow:0 1px 2px rgba(24,39,75,.04),0 8px 24px rgba(24,39,75,.06); display:flex; align-items:center; justify-content:center; color:#1f2430; flex:0 0 auto; }
+.mk .back svg { width:16px; height:16px; }
+.mk h1 { font-size:21px; font-weight:700; margin:0; flex:1; letter-spacing:-.3px; }
+.mk .eink { display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 12px; border-radius:999px; background:#4361ee; color:#fff; font-size:12px; font-weight:700; white-space:nowrap; flex:0 0 auto; }
+.mk .eink svg { width:13px; height:13px; }
+.mk .toolbtn { width:30px; height:30px; border-radius:9px; border:1px solid #e4e8f0; background:#fff; color:#5b6478; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.mk .toolbtn svg { width:15px; height:15px; }
+.mk .card { background:#fff; border-radius:14px; box-shadow:0 1px 2px rgba(24,39,75,.04),0 8px 24px rgba(24,39,75,.06); padding:15px 17px; margin-bottom:13px; }
+.mk .card h2 { font-size:15px; font-weight:700; margin:0 0 10px; display:flex; align-items:center; gap:8px; }
+.mk .card h2 .cnt { margin-left:auto; font-weight:600; font-size:12px; color:#5b6478; }
+.mk .dot { width:7px; height:7px; border-radius:50%; background:#4361ee; flex:0 0 auto; }
+.mk .muted { color:#5b6478; font-size:12.5px; }
+.mk .tiny { color:#98a1b3; font-size:11.5px; }
+.mk .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:1px solid #e4e8f0; background:#fff; color:#1f2430; border-radius:10px; padding:9px 15px; font-size:13px; font-weight:600; white-space:nowrap; }
+.mk .btn.primary { background:#4361ee; border-color:#4361ee; color:#fff; }
+.mk .btn.sm { padding:6px 11px; font-size:12px; border-radius:8px; }
+.mk .btn.block { width:100%; }
+.mk .btn.ghost { background:#f5f7ff; border-color:#c3cdf8; color:#4361ee; }
+.mk .btn-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.mk .msg { margin-top:8px; font-size:12px; color:#5b6478; min-height:16px; }
+.mk .msg.ok { color:#1b8a5a; }
+.mk .list .row { display:flex; align-items:center; gap:9px; padding:8px 2px; border-bottom:1px solid #eef1f6; font-size:13px; }
+.mk .list .row:last-child { border-bottom:0; }
+.mk .list .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.mk .list .meta { color:#98a1b3; font-size:11.5px; white-space:nowrap; }
+.mk .badge { display:inline-block; border-radius:6px; padding:1px 7px; font-size:10.5px; font-weight:700; white-space:nowrap; }
+.mk .badge.green { background:#e6f7ef; color:#1b8a5a; }
+.mk .badge.blue { background:#eef1ff; color:#4361ee; }
+.mk .badge.gray { background:#f0f2f6; color:#5b6478; }
+.mk .ico-box { width:40px; height:40px; border-radius:12px; background:#eef1ff; color:#4361ee; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.mk .ico-box svg { width:21px; height:21px; }
+.mk .ico-box.font { background:#fff1e8; color:#c2571a; }
+.mk .ico-box.up { background:#eaf7f0; color:#1b8a5a; }
+
+/* A: 顶部两张快捷卡片 */
+.mk .quick-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.mk .qcard { display:flex; align-items:center; gap:10px; border:1px dashed #b9c4f2; border-radius:12px; padding:11px 12px; background:#f8f9ff; }
+.mk .qcard .qt { font-size:14px; font-weight:700; }
+.mk .qcard .qs { font-size:11.5px; color:#5b6478; margin-top:2px; line-height:1.4; }
+.mk .qcard .qgo { margin-left:auto; color:#4361ee; font-weight:700; font-size:16px; }
+
+/* B: 分段 Tab 上传卡 */
+.mk .tabs { display:flex; gap:6px; background:#eef1f8; padding:4px; border-radius:12px; margin-bottom:12px; }
+.mk .tab { flex:1; text-align:center; padding:8px 4px; border-radius:9px; font-size:12.5px; font-weight:600; color:#5b6478; display:flex; align-items:center; justify-content:center; gap:6px; }
+.mk .tab.on { background:#fff; color:#4361ee; box-shadow:0 2px 8px rgba(24,39,75,.08); }
+.mk .dropzone { border:1.5px dashed #c3cdf8; border-radius:12px; background:#f8f9ff; padding:18px 12px; text-align:center; margin-bottom:10px; }
+.mk .dropzone .dz-ico { width:42px; height:42px; margin:0 auto 8px; border-radius:13px; background:#eef1ff; color:#4361ee; display:flex; align-items:center; justify-content:center; }
+.mk .dropzone .dz-ico svg { width:22px; height:22px; }
+.mk .dropzone .dt { font-size:13.5px; font-weight:700; }
+.mk .dropzone .ds { font-size:11.5px; color:#5b6478; margin-top:4px; }
+.mk .filechip { display:flex; align-items:center; gap:8px; border:1px solid #e4e8f0; border-radius:10px; padding:8px 10px; margin-bottom:8px; background:#fff; }
+.mk .filechip .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; font-weight:600; }
+.mk .targetline { display:flex; align-items:center; gap:8px; font-size:12px; color:#5b6478; margin-bottom:10px; }
+.mk .targetline code { background:#eef1ff; color:#3449c9; border-radius:6px; padding:1px 6px; font-size:11.5px; }
+
+/* C: 两枚快捷按钮 */
+.mk .quick-btns { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.mk .qbtn { display:flex; align-items:center; gap:10px; border:1px solid #e4e8f0; border-radius:12px; padding:11px 12px; background:#fff; }
+.mk .qbtn.primary-lite { border-color:#c3cdf8; background:#f5f7ff; }
+.mk .qbtn .qt { font-size:13.5px; font-weight:700; }
+.mk .qbtn .qs { font-size:11px; color:#5b6478; margin-top:2px; }
+
+/* D: 拖拽识别 + 目标 */
+.mk .dropbig { border:1.5px dashed #b9c4f2; border-radius:14px; background:#f8f9ff; padding:20px 14px; display:flex; align-items:center; gap:14px; margin-bottom:12px; }
+.mk .dropbig .dz-ico { width:48px; height:48px; border-radius:14px; background:#eef1ff; color:#4361ee; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.mk .dropbig .dz-ico svg { width:25px; height:25px; }
+.mk .dropbig .dt { font-size:14.5px; font-weight:700; }
+.mk .dropbig .ds { font-size:12px; color:#5b6478; margin-top:3px; line-height:1.5; }
+.mk .dest { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+.mk .dest .dchip { display:inline-flex; align-items:center; gap:6px; border:1px solid #e4e8f0; border-radius:999px; padding:4px 11px; font-size:11.5px; color:#5b6478; background:#fff; }
+.mk .dest .dchip b { color:#1f2430; font-weight:700; }
+</style>
+</head>
+<body>
+
+<h1 class="page">Web 文件管理 · 图书 / 字体快捷上传 · 版式方案</h1>
+<div class="sub page">目标：在 Web「文件管理」页增加<b>图书</b>与<b>字体</b>两个快捷上传入口，不用先切目录——图书默认上传到 <b>/mnt/us/books</b>（上传后自动加入书架，toShelf 默认开），字体默认上传到 <b>/mnt/us/fonts</b>（TTF / OTF）。原有「上传到当前目录」保留给任意位置文件。以下 4 套版式均为默认彩色主题（可切墨水屏黑白主题）。</div>
+
+<div class="schemes">
+
+  <!-- 方案 A -->
+  <div class="case">
+    <div class="cap">方案 A · 顶部两张快捷卡片<small>一眼看到两个入口</small></div>
+    <div class="tagline">在「当前位置」下方新增「快捷上传」卡，内放并排的图书 / 字体两张卡片；点击卡片即选择文件并上传到对应目录。原「上传到当前目录」卡片下移保留。</div>
+    <div class="browser">
+      <div class="bchrome"><i></i><i></i><i></i><div class="url">192.168.1.10:1122/fileManage/</div></div>
+      <div class="mk">
+        <div class="wrap">
+          <div class="topbar">
+            <span class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <h1>文件管理</h1>
+            <span class="eink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>彩色</span>
+            <span class="toolbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>
+            <span class="toolbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg></span>
+          </div>
+          <div class="card" style="padding:11px 15px;">
+            <div class="muted"><b style="color:#1f2430;">当前位置</b> · /mnt/us</div>
+          </div>
+          <div class="card">
+            <h2><span class="dot"></span>快捷上传</h2>
+            <div class="quick-grid">
+              <div class="qcard">
+                <span class="ico-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 5.5A1.5 1.5 0 015.5 4H11v15H5.5A1.5 1.5 0 014 17.5z"/><path d="M20 5.5A1.5 1.5 0 0018.5 4H13v15h5.5A1.5 1.5 0 0020 17.5z"/></svg></span>
+                <div><div class="qt">上传图书</div><div class="qs">到 /mnt/us/books<br>EPUB / TXT / MOBI / AZW3</div></div>
+                <span class="qgo">›</span>
+              </div>
+              <div class="qcard">
+                <span class="ico-box font"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M5 19L11 5h2l6 14"/><path d="M8 14h8"/></svg></span>
+                <div><div class="qt">上传字体</div><div class="qs">到 /mnt/us/fonts<br>TTF / OTF</div></div>
+                <span class="qgo">›</span>
+              </div>
+            </div>
+            <div class="msg ok">已上传：三体.epub → 已加入书架</div>
+          </div>
+          <div class="card">
+            <h2><span class="dot"></span>上传到当前目录</h2>
+            <div class="btn-row"><span class="btn">选择文件</span><span class="btn primary">开始上传</span></div>
+          </div>
+          <div class="card" style="margin-bottom:0;">
+            <h2><span class="dot"></span>当前目录</h2>
+            <div class="list">
+              <div class="row"><span class="nm">books</span><span class="meta">目录</span></div>
+              <div class="row"><span class="nm">fonts</span><span class="meta">目录</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><b>优点：</b>入口最显眼、目标目录和格式写在卡片上，一眼明白；实现简单，不用切页。<b>注意：</b>页面顶部多了两张卡，占用首屏高度。</div>
+  </div>
+
+  <!-- 方案 B -->
+  <div class="case">
+    <div class="cap">方案 B · 单卡分段 Tab<small>上传相关集中在一处</small></div>
+    <div class="tagline">把上传收成一张卡：顶部 Tab「图书 / 字体 / 当前目录」，选哪个就自动换目标目录与允许格式；下面是统一的文件选择区。</div>
+    <div class="browser">
+      <div class="bchrome"><i></i><i></i><i></i><div class="url">192.168.1.10:1122/fileManage/</div></div>
+      <div class="mk">
+        <div class="wrap">
+          <div class="topbar">
+            <span class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <h1>文件管理</h1>
+            <span class="eink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>彩色</span>
+            <span class="toolbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>
+            <span class="toolbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg></span>
+          </div>
+          <div class="card" style="padding:11px 15px;">
+            <div class="muted"><b style="color:#1f2430;">当前位置</b> · /mnt/us</div>
+          </div>
+          <div class="card">
+            <h2><span class="dot"></span>上传文件</h2>
+            <div class="tabs">
+              <div class="tab on">图书</div>
+              <div class="tab">字体</div>
+              <div class="tab">当前目录</div>
+            </div>
+            <div class="targetline">上传到 <code>/mnt/us/books</code> <span class="tiny">· EPUB / TXT / MOBI / AZW3，上传后自动加入书架</span></div>
+            <div class="dropzone">
+              <div class="dz-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V5"/><polyline points="7 9 12 4 17 9"/><line x1="5" y1="19" x2="19" y2="19"/></svg></div>
+              <div class="dt">点击选择图书文件（可多选）</div>
+              <div class="ds">或把文件拖到这里</div>
+            </div>
+            <div class="filechip"><span class="badge green">图书</span><span class="nm">三体.epub</span><span class="meta">1.2 MB</span></div>
+            <div class="btn-row"><span class="btn primary block">开始上传</span></div>
+            <div class="msg ok">上传完成：成功 1 个 · 已加入书架</div>
+          </div>
+          <div class="card" style="margin-bottom:0;">
+            <h2><span class="dot"></span>当前目录</h2>
+            <div class="list">
+              <div class="row"><span class="nm">books</span><span class="meta">目录</span></div>
+              <div class="row"><span class="nm">fonts</span><span class="meta">目录</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><b>优点：</b>页面最清爽，上传相关只占一张卡；「图书 / 字体 / 当前目录」逻辑一致，目标目录与格式提示跟着 Tab 变。<b>注意：</b>不点开 Tab 看不到还有「字体」入口，需要 Tab 文案足够直白。</div>
+  </div>
+
+  <!-- 方案 C -->
+  <div class="case">
+    <div class="cap">方案 C · 顶部快捷按钮条<small>最轻量</small></div>
+    <div class="tagline">在「当前位置」卡内或下方放两个并排按钮「上传图书」「上传字体」；点击直接打开文件选择框，选完立即开始上传（无需再点开始上传）。</div>
+    <div class="browser">
+      <div class="bchrome"><i></i><i></i><i></i><div class="url">192.168.1.10:1122/fileManage/</div></div>
+      <div class="mk">
+        <div class="wrap">
+          <div class="topbar">
+            <span class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <h1>文件管理</h1>
+            <span class="eink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>彩色</span>
+            <span class="toolbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>
+            <span class="toolbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg></span>
+          </div>
+          <div class="card" style="padding:11px 15px;">
+            <div class="muted"><b style="color:#1f2430;">当前位置</b> · /mnt/us</div>
+          </div>
+          <div class="card">
+            <h2><span class="dot"></span>快捷上传</h2>
+            <div class="quick-btns">
+              <div class="qbtn primary-lite">
+                <span class="ico-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 5.5A1.5 1.5 0 015.5 4H11v15H5.5A1.5 1.5 0 014 17.5z"/><path d="M20 5.5A1.5 1.5 0 0018.5 4H13v15h5.5A1.5 1.5 0 0020 17.5z"/></svg></span>
+                <div><div class="qt">上传图书</div><div class="qs">→ /mnt/us/books · 自动入架</div></div>
+              </div>
+              <div class="qbtn">
+                <span class="ico-box font"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M5 19L11 5h2l6 14"/><path d="M8 14h8"/></svg></span>
+                <div><div class="qt">上传字体</div><div class="qs">→ /mnt/us/fonts · TTF/OTF</div></div>
+              </div>
+            </div>
+            <div class="msg ok">正在上传 三体.epub（1/2）… 60%</div>
+          </div>
+          <div class="card">
+            <h2><span class="dot"></span>上传到当前目录</h2>
+            <div class="btn-row"><span class="btn">选择文件</span><span class="btn primary">开始上传</span></div>
+          </div>
+          <div class="card" style="margin-bottom:0;">
+            <h2><span class="dot"></span>当前目录</h2>
+            <div class="list">
+              <div class="row"><span class="nm">books</span><span class="meta">目录</span></div>
+              <div class="row"><span class="nm">fonts</span><span class="meta">目录</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><b>优点：</b>最省地方、操作步数最少（选文件即上传）；和现有卡片/按钮风格一致。<b>注意：</b>选完文件后立刻上传，选错文件只能等传完；目标目录与格式写在按钮副标题里，空间较紧。</div>
+  </div>
+
+  <!-- 方案 D -->
+  <div class="case">
+    <div class="cap">方案 D · 拖拽区 + 自动识别目标<small>电脑浏览器最顺手</small></div>
+    <div class="tagline">一个大投放区：拖入或点击选择任意数量的图书和字体，系统按扩展名自动分流到 /mnt/us/books 或 /mnt/us/fonts，逐个显示类型与目标，一键上传。</div>
+    <div class="browser">
+      <div class="bchrome"><i></i><i></i><i></i><div class="url">192.168.1.10:1122/fileManage/</div></div>
+      <div class="mk">
+        <div class="wrap">
+          <div class="topbar">
+            <span class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <h1>文件管理</h1>
+            <span class="eink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>彩色</span>
+            <span class="toolbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>
+            <span class="toolbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg></span>
+          </div>
+          <div class="card" style="padding:11px 15px;">
+            <div class="muted"><b style="color:#1f2430;">当前位置</b> · /mnt/us</div>
+          </div>
+          <div class="card">
+            <h2><span class="dot"></span>快速上传</h2>
+            <div class="dropbig">
+              <div class="dz-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V5"/><polyline points="7 9 12 4 17 9"/><line x1="5" y1="19" x2="19" y2="19"/></svg></div>
+              <div>
+                <div class="dt">拖入文件，或点击选择</div>
+                <div class="ds">自动识别：图书 → /mnt/us/books（自动入架）<br>字体 → /mnt/us/fonts</div>
+              </div>
+            </div>
+            <div class="dest">
+              <span class="dchip">图书 <b>2</b> 个</span>
+              <span class="dchip">字体 <b>1</b> 个</span>
+            </div>
+            <div class="filechip"><span class="badge green">图书</span><span class="nm">三体.epub</span><span class="meta">→ books</span></div>
+            <div class="filechip"><span class="badge blue">字体</span><span class="nm">SourceHanSans.otf</span><span class="meta">→ fonts</span></div>
+            <div class="btn-row"><span class="btn primary block">开始上传（3 个）</span></div>
+            <div class="msg">上传完成：图书 2 个（已加入书架），字体 1 个</div>
+          </div>
+          <div class="card" style="margin-bottom:0;">
+            <h2><span class="dot"></span>当前目录</h2>
+            <div class="list">
+              <div class="row"><span class="nm">books</span><span class="meta">目录</span></div>
+              <div class="row"><span class="nm">fonts</span><span class="meta">目录</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><b>优点：</b>一次把书和字体混在一起拖进来即可，自动分流；电脑上传最省事，手机上就是点击选择。<b>注意：</b>非图书/字体文件需要单独入口——可在下方保留一行「上传到当前目录」处理其它文件。</div>
+  </div>
+
+</div>
+
+<div class="summary">
+  <p><b>推荐方案 B · 单卡分段 Tab</b>：页面干净，和现有文件管理卡片风格一致；「图书 / 字体 / 当前目录」三个 Tab 覆盖全部场景，目标目录和格式提示跟着 Tab 切换，上传后自动加入书架的状态也能在卡内直接显示。</p>
+  <p><b>方案 A</b> 适合希望两个入口最显眼；<b>方案 C</b> 最轻量、操作步数最少，但选完立刻上传不好反悔；<b>方案 D</b> 适合主要在电脑上拖拽批量上传书和字体。</p>
+  <p style="color:#666; margin-bottom:0;">统一说明：图书上传仍走现有 <code>/file/upload</code>（path=/mnt/us/books，toShelf=true 自动加入书架），字体上传 path=/mnt/us/fonts；文件类型自动识别与格式提示沿用后端 <code>is_book_name</code> / <code>is_font_name</code> 规则。</p>
+</div>
+
+</body>
+</html>

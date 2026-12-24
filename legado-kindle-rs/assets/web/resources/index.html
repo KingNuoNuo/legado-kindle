@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/>
+<title>在线资源</title>
+<link rel="stylesheet" href="../shared.css"/>
+<link rel="stylesheet" href="../eink.css?v=20261208i"/>
+<style>
+  .svc-head { display:flex; align-items:flex-start; gap:12px; margin-bottom:12px; }
+  .svc-ico { width:40px; height:40px; border-radius:12px; background:var(--accent-soft); color:var(--accent);
+             display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+  .svc-ico svg { width:20px; height:20px; }
+  .svc-title { flex:1; min-width:0; }
+  .svc-name { font-size:15px; font-weight:700; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .svc-sub { font-size:12px; color:var(--ink2); margin-top:3px; line-height:1.5; }
+  .status-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#c3cad8; margin-right:6px; vertical-align:1px; flex:0 0 auto; }
+  .status-dot.ok { background:var(--ok); }
+  .fld { display:flex; flex-direction:column; gap:4px; margin-bottom:10px; }
+  .fld label { font-size:12px; color:var(--ink2); }
+  .in { display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:10px; padding:0 10px; background:#fbfcfe; }
+  .in input { flex:1; border:0; outline:0; background:transparent; color:var(--ink); font-family:inherit; font-size:14px; padding:10px 0; min-width:0; }
+  .in .eye { border-left:1px solid var(--line); padding-left:8px; font-size:12px; color:var(--ink2); cursor:pointer; white-space:nowrap; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .row-line { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 0; border-top:1px dashed var(--line); }
+  .row-line .rt { font-size:13px; font-weight:600; }
+  .row-line .rs { font-size:11.5px; color:var(--ink3); margin-top:2px; }
+  .switch { position:relative; display:inline-block; width:46px; height:26px; flex:0 0 auto; }
+  .switch input { opacity:0; width:0; height:0; position:absolute; }
+  .switch .slider { position:absolute; inset:0; border-radius:13px; background:#dfe3ec; cursor:pointer; }
+  .switch .slider::after { content:""; position:absolute; width:20px; height:20px; border-radius:50%; background:#fff; left:3px; top:3px; box-shadow:0 1px 2px rgba(0,0,0,.15); }
+  .switch input:checked + .slider { background:var(--accent); }
+  .switch input:checked + .slider::after { left:23px; }
+  .chks { display:flex; flex-wrap:wrap; gap:14px; padding:8px 0 2px; border-top:1px dashed var(--line); }
+  .hint-line { font-size:11.5px; color:var(--ink3); margin-top:6px; line-height:1.55; }
+  .pane .card { margin-bottom:12px; }
+  .tabs .tab { gap:0; }
+  body:not([data-theme="eink"]) .tab .status-dot { margin-right:6px; }
+  body[data-eink="on"] .svc-ico { background:#fff; border:2px solid #000; color:#000; }
+  body[data-eink="on"] .in { border:2px solid #000; background:#fff; }
+  body[data-eink="on"] .switch .slider { background:#fff; border:2px solid #000; }
+  body[data-eink="on"] .switch input:checked + .slider { background:#000; }
+  body[data-eink="on"] .switch .slider::after { background:#000; }
+  body[data-eink="on"] .switch input:checked + .slider::after { background:#fff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a class="back ico" href="../index.html" data-ico="back"></a>
+    <h1>在线资源</h1>
+    <span id="einkToggle" role="button" tabindex="0" class="einkBtn" onclick="Eink.toggle()"><span class="ico" data-ico="einkOff"></span><span class="lbl">彩色</span></span>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <div class="tab on" data-svc="webdav"><span class="status-dot" id="dot-webdav"></span>WebDAV</div>
+    <div class="tab" data-svc="opds"><span class="status-dot" id="dot-opds"></span>OPDS</div>
+    <div class="tab" data-svc="fnreader"><span class="status-dot" id="dot-fnreader"></span>飞牛书库</div>
+    <div class="tab" data-svc="bookorbit"><span class="status-dot" id="dot-bookorbit"></span>BookOrbit</div>
+  </div>
+
+  <!-- ================= WebDAV ================= -->
+  <div class="pane on" id="pane-webdav">
+    <div class="card">
+      <div class="svc-head">
+        <div class="svc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M7 18a4 4 0 01-.6-7.95A6 6 0 0118 9.5a4.5 4.5 0 01-.5 8.5z"/></svg></div>
+        <div class="svc-title">
+          <div class="svc-name">WebDAV <span class="badge gray" id="badge-webdav">未配置</span></div>
+          <div class="svc-sub">文件同步与自动备份共用此账号；备份到 WebDAV 开启后，立即备份会同时上传到远端目录。</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="en-webdav"/><span class="slider"></span></label>
+      </div>
+      <div class="fld"><label>服务器地址</label><div class="in"><input id="webdav-url" type="url" placeholder="https://dav.jianguoyun.com/dav/"/></div></div>
+      <div class="two">
+        <div class="fld"><label>账号</label><div class="in"><input id="webdav-account" type="text" placeholder="邮箱或用户名"/></div></div>
+        <div class="fld"><label>密码</label><div class="in"><input id="webdav-password" type="password" placeholder="留空表示不修改"/><span class="eye" data-eye="webdav-password">显示</span></div></div>
+      </div>
+      <div class="two">
+        <div class="fld"><label>远端路径（可选）</label><div class="in"><input id="webdav-dir" type="text" placeholder="legado"/></div></div>
+        <div class="fld"><label>设备名（可选）</label><div class="in"><input id="webdav-device" type="text" placeholder="Kindle"/></div></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btn-test-webdav" type="button">测试连接</button>
+        <button class="btn primary" id="btn-save-webdav" type="button">保存并启用</button>
+      </div>
+      <div class="msg" id="msg-webdav"></div>
+      <div class="hint-line">默认地址为坚果云 WebDAV；密码只保存在本机 config.json，留空表示保持原密码。</div>
+    </div>
+  </div>
+
+  <!-- ================= OPDS ================= -->
+  <div class="pane" id="pane-opds">
+    <div class="card">
+      <div class="svc-head">
+        <div class="svc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 5h6v14H4zM14 5h6v14h-6z"/><path d="M6 9h2M16 9h2"/></svg></div>
+        <div class="svc-title">
+          <div class="svc-name">OPDS 书库 <span class="badge gray" id="badge-opds">未配置</span></div>
+          <div class="svc-sub">填写 OPDS 1.2 目录地址（Atom XML 首页），保存后可在书架切换「OPDS 书库」来源。</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="en-opds"/><span class="slider"></span></label>
+      </div>
+      <div class="fld"><label>OPDS 地址</label><div class="in"><input id="opds-base" type="url" placeholder="http://192.168.1.10:8080/opds"/></div></div>
+      <div class="two">
+        <div class="fld"><label>用户名（可选）</label><div class="in"><input id="opds-user" type="text" placeholder="Basic 认证用户名，公开目录留空"/></div></div>
+        <div class="fld"><label>密码（可选）</label><div class="in"><input id="opds-pass" type="password" placeholder="留空表示不修改"/><span class="eye" data-eye="opds-pass">显示</span></div></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btn-test-opds" type="button">测试连接</button>
+        <button class="btn primary" id="btn-save-opds" type="button">保存并启用</button>
+      </div>
+      <div class="msg" id="msg-opds"></div>
+      <div class="hint-line">账号密码只保存在本机 opds.json；书目点「阅读」时下载到 import/opds。</div>
+    </div>
+  </div>
+
+  <!-- ================= 飞牛书库 ================= -->
+  <div class="pane" id="pane-fnreader">
+    <div class="card">
+      <div class="svc-head">
+        <div class="svc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M7 8h.01M7 16h.01"/></svg></div>
+        <div class="svc-title">
+          <div class="svc-name">飞牛书库 <span class="badge gray" id="badge-fnreader">未配置</span></div>
+          <div class="svc-sub">FnReader 服务，填写服务器地址与访问令牌后点「测试连接」；成功后自动导入书源桥并同步书架。</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="en-fnreader"/><span class="slider"></span></label>
+      </div>
+      <div class="fld"><label>服务器地址</label><div class="in"><input id="fn-base" type="url" placeholder="http://192.168.1.10:1122"/></div></div>
+      <div class="fld"><label>访问令牌</label><div class="in"><input id="fn-token" type="password" placeholder="留空表示不修改"/><span class="eye" data-eye="fn-token">显示</span></div></div>
+      <div class="chks">
+        <label class="chk"><input type="checkbox" id="fn-progress"/>回传阅读进度</label>
+        <label class="chk"><input type="checkbox" id="fn-search"/>跨书源搜索</label>
+      </div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn" id="btn-test-fnreader" type="button">测试连接</button>
+        <button class="btn primary" id="btn-save-fnreader" type="button">保存并启用</button>
+      </div>
+      <div class="msg" id="msg-fnreader"></div>
+      <div class="hint-line">令牌只保存在本机 fnreader.json（FnReader「设置 → 手机接入」查看）；需与设备同一局域网可访问。</div>
+    </div>
+  </div>
+
+  <!-- ================= BookOrbit ================= -->
+  <div class="pane" id="pane-bookorbit">
+    <div class="card">
+      <div class="svc-head">
+        <div class="svc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="2.6"/><ellipse cx="12" cy="12" rx="10" ry="4.2"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)"/></svg></div>
+        <div class="svc-title">
+          <div class="svc-name">BookOrbit <span class="badge gray" id="badge-bookorbit">未配置</span></div>
+          <div class="svc-sub">BookOrbit 服务地址与 API Key（设置 → You → API keys，bok_ 开头）；可选填 KOReader 凭据用于阅读进度同步。</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="en-bookorbit"/><span class="slider"></span></label>
+      </div>
+      <div class="two">
+        <div class="fld"><label>BookOrbit 地址</label><div class="in"><input id="bo-base" type="url" placeholder="https://books.example.com"/></div></div>
+        <div class="fld"><label>API Key</label><div class="in"><input id="bo-key" type="password" placeholder="留空表示不修改"/><span class="eye" data-eye="bo-key">显示</span></div></div>
+      </div>
+      <div class="two">
+        <div class="fld"><label>KOReader 用户名（可选）</label><div class="in"><input id="bo-user" type="text" placeholder="进度同步用户名"/></div></div>
+        <div class="fld"><label>KOReader 密码（可选）</label><div class="in"><input id="bo-pass" type="password" placeholder="留空表示不修改"/><span class="eye" data-eye="bo-pass">显示</span></div></div>
+      </div>
+      <div class="chks">
+        <label class="chk"><input type="checkbox" id="bo-progress"/>回传阅读进度</label>
+      </div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn" id="btn-test-bookorbit" type="button">测试连接</button>
+        <button class="btn primary" id="btn-save-bookorbit" type="button">保存并启用</button>
+      </div>
+      <div class="msg" id="msg-bookorbit"></div>
+      <div class="hint-line">API Key 与 KOReader 凭据只保存在本机 bookorbit.json；留空表示保持原值。</div>
+    </div>
+  </div>
+
+  <div class="foot">在线资源配置保存在本机 · 保存后设备端同步生效</div>
+</div>
+<script src="../eink.js?v=20261208i"></script>
+<script>
+(function () {
+  var SVC = ['webdav', 'opds', 'fnreader', 'bookorbit'];
+  var state = null;
+  var $ = function (id) { return document.getElementById(id); };
+  function setMsg(svc, text, cls) {
+    var el = $('msg-' + svc);
+    el.textContent = text || '';
+    el.className = 'msg' + (cls ? ' ' + cls : '');
+  }
+  function setBadge(svc, text, ok) {
+    var el = $('badge-' + svc);
+    el.textContent = text;
+    el.className = 'badge ' + (ok ? 'green' : 'gray');
+    var dot = $('dot-' + svc);
+    if (dot) dot.classList.toggle('ok', !!ok);
+  }
+  function enabledOf(svc) {
+    var el = $('en-' + svc);
+    return !!(el && el.checked);
+  }
+  function configuredOf(svc) {
+    if (!state) return false;
+    if (svc === 'webdav') return !!(state.webdav.account && state.webdav.hasPassword);
+    if (svc === 'opds') return !!state.opds.baseUrl;
+    if (svc === 'fnreader') return !!(state.fnreader.baseUrl && state.fnreader.hasToken);
+    return !!(state.bookorbit.baseUrl && state.bookorbit.hasApiKey);
+  }
+  function refreshStatus() {
+    SVC.forEach(function (svc) {
+      var en = enabledOf(svc);
+      if (!en) { setBadge(svc, configuredOf(svc) ? '已停用' : '未配置', false); return; }
+      if (!configuredOf(svc)) { setBadge(svc, '未配置', false); return; }
+      setBadge(svc, '已启用', true);
+    });
+  }
+  function setPlaceholder(id, ok, normal) {
+    var el = $(id);
+    if (el) el.placeholder = ok ? '留空表示不修改' : normal;
+  }
+  function fill() {
+    if (!state) return;
+    var w = state.webdav || {};
+    $('webdav-url').value = w.url || '';
+    $('webdav-account').value = w.account || '';
+    $('webdav-dir').value = w.dir || '';
+    $('webdav-device').value = w.deviceName || '';
+    $('webdav-password').value = '';
+    setPlaceholder('webdav-password', !!w.hasPassword, '输入密码');
+    $('en-webdav').checked = !!w.enabled;
+
+    var o = state.opds || {};
+    $('opds-base').value = o.baseUrl || '';
+    $('opds-user').value = o.username || '';
+    $('opds-pass').value = '';
+    setPlaceholder('opds-pass', !!o.hasPassword, '输入密码');
+    $('en-opds').checked = !!o.enabled;
+
+    var f = state.fnreader || {};
+    $('fn-base').value = f.baseUrl || '';
+    $('fn-token').value = '';
+    setPlaceholder('fn-token', !!f.hasToken, '输入访问令牌');
+    $('en-fnreader').checked = !!f.enabled;
+    $('fn-progress').checked = f.reportProgress !== false;
+    $('fn-search').checked = !!f.search;
+
+    var b = state.bookorbit || {};
+    $('bo-base').value = b.baseUrl || '';
+    $('bo-key').value = '';
+    setPlaceholder('bo-key', !!b.hasApiKey, '输入 API Key');
+    $('bo-user').value = b.koreaderUser || '';
+    $('bo-pass').value = '';
+    setPlaceholder('bo-pass', !!b.hasKoreaderKey, '输入密码');
+    $('en-bookorbit').checked = !!b.enabled;
+    $('bo-progress').checked = b.reportProgress !== false;
+    refreshStatus();
+  }
+  function payload(svc) {
+    if (svc === 'webdav') return {
+      service: 'webdav', url: $('webdav-url').value.trim(), account: $('webdav-account').value.trim(),
+      password: $('webdav-password').value, dir: $('webdav-dir').value.trim(),
+      deviceName: $('webdav-device').value.trim(), enabled: $('en-webdav').checked
+    };
+    if (svc === 'opds') return {
+      service: 'opds', baseUrl: $('opds-base').value.trim(), username: $('opds-user').value.trim(),
+      password: $('opds-pass').value, enabled: $('en-opds').checked
+    };
+    if (svc === 'fnreader') return {
+      service: 'fnreader', baseUrl: $('fn-base').value.trim(), token: $('fn-token').value,
+      enabled: $('en-fnreader').checked, reportProgress: $('fn-progress').checked, search: $('fn-search').checked
+    };
+    return {
+      service: 'bookorbit', baseUrl: $('bo-base').value.trim(), apiKey: $('bo-key').value,
+      koreaderUser: $('bo-user').value.trim(), koreaderKey: $('bo-pass').value,
+      enabled: $('en-bookorbit').checked, reportProgress: $('bo-progress').checked
+    };
+  }
+  function post(url, body, cb) {
+    var x = new XMLHttpRequest();
+    x.open('POST', url);
+    x.setRequestHeader('Content-Type', 'application/json');
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var r = null; try { r = JSON.parse(x.responseText); } catch (e) {}
+      cb(r || { isSuccess: false, errorMsg: '网络错误或响应格式不对' });
+    };
+    x.send(JSON.stringify(body));
+  }
+  function loadState(cb) {
+    var x = new XMLHttpRequest();
+    x.open('GET', '../resources/get');
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var r = null; try { r = JSON.parse(x.responseText); } catch (e) {}
+      if (r && r.isSuccess && r.data) { state = r.data; fill(); }
+      if (cb) cb();
+    };
+    x.send();
+  }
+  function bind(svc) {
+    $('btn-save-' + svc).onclick = function () {
+      setMsg(svc, '正在保存…');
+      post('../resources/save', payload(svc), function (res) {
+        if (res.isSuccess) {
+          setMsg(svc, '已保存，设备端已同步生效', 'ok');
+          loadState(function () { refreshStatus(); });
+        } else {
+          setMsg(svc, res.errorMsg || '保存失败', 'err');
+        }
+      });
+    };
+    $('btn-test-' + svc).onclick = function () {
+      setMsg(svc, '正在测试连接…');
+      post('../resources/test', payload(svc), function (res) {
+        if (res.isSuccess) setMsg(svc, (res.data && typeof res.data === 'string') ? res.data : '连接成功', 'ok');
+        else setMsg(svc, res.errorMsg || '连接失败', 'err');
+      });
+    };
+    var en = $('en-' + svc);
+    if (en) en.onchange = refreshStatus;
+  }
+  // 显示/隐藏密码
+  var eyes = document.querySelectorAll('.eye[data-eye]');
+  for (var i = 0; i < eyes.length; i++) {
+    eyes[i].onclick = function () {
+      var input = $(this.getAttribute('data-eye'));
+      if (!input) return;
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      this.textContent = show ? '隐藏' : '显示';
+    };
+  }
+  // Tab 切换
+  var tabs = document.querySelectorAll('#tabs .tab');
+  for (var j = 0; j < tabs.length; j++) {
+    tabs[j].onclick = function () {
+      var svc = this.getAttribute('data-svc');
+      for (var k = 0; k < tabs.length; k++) tabs[k].classList.toggle('on', tabs[k] === this);
+      SVC.forEach(function (s) { $('pane-' + s).classList.toggle('on', s === svc); });
+    };
+  }
+  SVC.forEach(bind);
+  loadState();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+[Unit]
+Description=Legado Multi-App Feedback Server
+After=network.target
+
+[Service]
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/feedback-server
+EnvironmentFile=/opt/feedback-server/config.env
+ExecStart=/opt/feedback-server/feedback-server
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/feedback-server/data
+
+[Install]
+WantedBy=multi-user.target

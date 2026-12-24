@@ -1,0 +1,47 @@
+@font-face { font-family: 'Puhui'; src: url('../../kindle-legado-0.7.1/fonts/AlibabaPuHuiTi-3-55-Regular.ttf') format('truetype'); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1272px; height: 1696px; overflow: hidden; background: #fff; color: #000; font-family: 'Puhui', sans-serif; }
+.page { position: relative; width: 1272px; height: 1696px; overflow: hidden; background: #fff; }
+svg { display: block; }
+.hdr { position: absolute; left: 0; top: 0; width: 1272px; height: 96px; display: flex; align-items: center; padding: 0 56px; gap: 14px; }
+.hdr .back { width: 46px; height: 46px; display: flex; align-items: center; justify-content: center; margin-left: -8px; }
+.hdr .back svg { width: 34px; height: 34px; }
+.hdr .title { font-size: 40px; line-height: 1; font-weight: 600; letter-spacing: 1px; white-space: nowrap; }
+.hdr .meta { margin-left: auto; font-size: 22px; color: #666; white-space: nowrap; }
+.hdr .hact { margin-left: 16px; height: 56px; padding: 0 22px; border: 2px solid #c4c4c4; border-radius: 12px; display: flex; align-items: center; font-size: 24px; color: #111; white-space: nowrap; }
+.rule { position: absolute; left: 56px; right: 56px; top: 94px; height: 2px; background: #e2e2e2; }
+.card { border: 2px solid #cfcfcf; border-radius: 14px; background: #fff; }
+.btn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 80px; border: 2px solid #c4c4c4; border-radius: 12px; font-size: 27px; color: #111; background: #fff; white-space: nowrap; }
+.btn.primary { background: #000; border-color: #000; color: #fff; }
+.btn.off { color: #aaa; border-color: #ddd; }
+.btn.sm { height: 56px; font-size: 23px; border-radius: 10px; padding: 0 20px; }
+.btn.xs { height: 52px; font-size: 22px; border-radius: 10px; padding: 0 18px; }
+.btn svg { width: 26px; height: 26px; }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 60px; padding: 0 26px; border-radius: 30px; font-size: 25px; border: 2px solid #c8c8c8; color: #222; background: #fff; white-space: nowrap; }
+.pill.dark { background: #000; border-color: #000; color: #fff; }
+.pill .num { font-size: 21px; opacity: .78; }
+.tag { display: inline-flex; align-items: center; justify-content: center; height: 38px; padding: 0 14px; border: 2px solid #d0d0d0; border-radius: 19px; font-size: 19px; color: #555; background: #fff; white-space: nowrap; }
+.tag.fill { background: #ededed; border-color: #dedede; color: #444; }
+.tag.dark { background: #000; border-color: #000; color: #fff; }
+.list-row { position: absolute; left: 56px; right: 56px; display: flex; align-items: center; border: 2px solid #cfcfcf; border-radius: 14px; padding: 0 24px; background: #fff; }
+.ficon { width: 58px; height: 58px; flex: none; border: 2px solid #bbb; border-radius: 10px; background: #f3f3f3; display: flex; align-items: center; justify-content: center; margin-right: 20px; font-size: 17px; color: #444; font-weight: 600; letter-spacing: .5px; }
+.tx { flex: 1; min-width: 0; }
+.nm { font-size: 30px; line-height: 1.2; color: #111; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { font-size: 21px; line-height: 1.2; color: #666; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.right { flex: none; display: flex; align-items: center; gap: 12px; margin-left: 16px; }
+.muted { color: #777; }
+.muted2 { color: #555; }
+.nav { position: absolute; left: 0; right: 0; top: 1540px; height: 156px; background: #f4f4f4; border-top: 2px solid #ddd; }
+.nav .items { display: flex; height: 100%; padding-top: 3px; }
+.nav .item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; font-size: 23px; line-height: 1.1; color: #777; position: relative; }
+.nav .item.on { color: #000; }
+.nav .item.on .ico { width: 116px; height: 76px; border-radius: 16px; background: #fff; border: 2px solid #bbb; box-shadow: 0 3px 0 #ddd; display: flex; align-items: center; justify-content: center; }
+.nav .item svg { width: 36px; height: 36px; }
+.footer { position: absolute; left: 56px; right: 56px; top: 1592px; height: 80px; display: flex; align-items: center; gap: 16px; }
+.footer .grow { flex: 1; }
+.footer-rule { position: absolute; left: 56px; right: 56px; top: 1568px; height: 2px; background: #e2e2e2; }
+.section-title { position: absolute; left: 56px; font-size: 32px; font-weight: 600; color: #111; letter-spacing: .5px; }
+.sec-count { font-size: 22px; color: #666; margin-left: 12px; font-weight: 400; }
+.note { position: absolute; font-size: 22px; color: #777; }
+.chev { color: #888; }
+.chev svg { width: 28px; height: 28px; }

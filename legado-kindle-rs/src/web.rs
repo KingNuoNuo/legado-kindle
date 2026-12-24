@@ -11,10 +11,10 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::io::RawFd;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_BODY: usize = 96 * 1024 * 1024;
 const PLACEHOLDER_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAHgAAACgCAAAAADiYvdMAAAAyklEQVR4nO3NMQGAMADEwBL/WtHA/AbSgZyBe95zB5feU6zBq1axBq9axRq8ahVr8KpVrMGrVrEGr1rFGrxqFWvwqlWswatWsQavWsUavGoVa/CqVazBq1axBq9axRq8ahVr8KpVrMGrVrEGr1rFGrxqFWvwqlWswatWsQavWsUavGoVa/CqVazBq1axBq9axRq8ahVr8KpVrMGrVrEGr1rFGrxqFWvwqlWswatWsQavWsUavGoVa/CqVazBq1axBq9axRq86vw8/gDkTQIuMx6ApwAAAABJRU5ErkJggg==";
@@ -39,13 +39,25 @@ const ASSETS: &[Asset] = &[
     Asset { path: "/explore/index.html", bytes: include_bytes!("../assets/web/explore/index.html"), mime: "text/html; charset=utf-8" },
     Asset { path: "/fileManage", bytes: include_bytes!("../assets/web/fileManage/index.html"), mime: "text/html; charset=utf-8" },
     Asset { path: "/fileManage/index.html", bytes: include_bytes!("../assets/web/fileManage/index.html"), mime: "text/html; charset=utf-8" },
-    Asset { path: "/importTts", bytes: include_bytes!("../assets/web/importTts/index.html"), mime: "text/html; charset=utf-8" },
-    Asset { path: "/importTts/index.html", bytes: include_bytes!("../assets/web/importTts/index.html"), mime: "text/html; charset=utf-8" },
+    Asset { path: "/resources", bytes: include_bytes!("../assets/web/resources/index.html"), mime: "text/html; charset=utf-8" },
+    Asset { path: "/resources/index.html", bytes: include_bytes!("../assets/web/resources/index.html"), mime: "text/html; charset=utf-8" },
     Asset { path: "/reader", bytes: include_bytes!("../assets/web/reader/index.html"), mime: "text/html; charset=utf-8" },
     Asset { path: "/reader/index.html", bytes: include_bytes!("../assets/web/reader/index.html"), mime: "text/html; charset=utf-8" },
     Asset { path: "/rules", bytes: include_bytes!("../assets/web/rules/index.html"), mime: "text/html; charset=utf-8" },
     Asset { path: "/rules/index.html", bytes: include_bytes!("../assets/web/rules/index.html"), mime: "text/html; charset=utf-8" },
+    Asset { path: "/bug", bytes: include_bytes!("../assets/web/bug/index.html"), mime: "text/html; charset=utf-8" },
+    Asset { path: "/bug/", bytes: include_bytes!("../assets/web/bug/index.html"), mime: "text/html; charset=utf-8" },
+    Asset { path: "/bug/index.html", bytes: include_bytes!("../assets/web/bug/index.html"), mime: "text/html; charset=utf-8" },
 ];
+
+/// 空闲自动关闭阈值：10 分钟无请求且未充电时停止 Web 服务（释放端口、省掉常连 Wi-Fi 的开销）。
+pub const WEB_IDLE_CLOSE_MS: u64 = 10 * 60 * 1000;
+/// 并发请求上限：避免每个连接无限开线程拖慢主线程和耗电。
+const MAX_CONCURRENT_REQUESTS: usize = 8;
+
+fn now_ms_u64() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
 
 pub struct WebHandle {
     pub read_fd: RawFd,
@@ -54,10 +66,27 @@ pub struct WebHandle {
     pub port: u16,
     stop: Arc<AtomicBool>,
     join: Option<thread::JoinHandle<()>>,
+    /// 最近一次请求/连接活动时间（Unix 毫秒），用于空闲自动关闭
+    last_req_ms: Arc<AtomicU64>,
+    /// 当前进行中的请求数
+    active: Arc<AtomicUsize>,
+    /// 在线资源配置被 Web 端修改（主循环据此重载对应配置）
+    resource_dirty: Arc<AtomicBool>,
 }
 
 impl WebHandle {
     pub fn fd(&self) -> RawFd { self.read_fd }
+
+    /// 距离最近一次请求活动的毫秒数。
+    pub fn idle_ms(&self) -> u64 {
+        now_ms_u64().saturating_sub(self.last_req_ms.load(Ordering::Relaxed))
+    }
+
+    /// 当前进行中的请求数（大于 0 时不做空闲关闭）。
+    pub fn active_requests(&self) -> usize { self.active.load(Ordering::Relaxed) }
+
+    /// 在线资源配置是否被 Web 端修改过（读取并清零）。
+    pub fn take_resources_dirty(&self) -> bool { self.resource_dirty.swap(false, Ordering::SeqCst) }
 
     /// 停止 Web 服务：唤醒阻塞的 accept 并等待监听线程退出，释放端口后可再次开启。
     pub fn stop(&mut self) {
@@ -100,23 +129,48 @@ pub fn start(store: &Store, port: u16) -> Option<WebHandle> {
         }
     };
     let dirty = Arc::new(AtomicBool::new(false));
+    let resource_dirty = Arc::new(AtomicBool::new(false));
+    let resource_dirty_clone = resource_dirty.clone();
     let data_dir = store.root.clone();
     let write_fd = fds[1];
     let dirty_clone = dirty.clone();
     let stop = Arc::new(AtomicBool::new(false));
     let stop_clone = stop.clone();
+    let last_req_ms = Arc::new(AtomicU64::new(now_ms_u64()));
+    let last_clone = last_req_ms.clone();
+    let active = Arc::new(AtomicUsize::new(0));
+    let active_clone = active.clone();
     let join = match thread::Builder::new().name("legado-web".to_string()).spawn(move || {
         for conn in listener.incoming() {
             if stop_clone.load(Ordering::SeqCst) { break; }
             match conn {
-                Ok(stream) => {
+                Ok(mut stream) => {
                     if stop_clone.load(Ordering::SeqCst) { break; }
+                    last_clone.store(now_ms_u64(), Ordering::Relaxed);
+                    if active_clone.load(Ordering::Relaxed) >= MAX_CONCURRENT_REQUESTS {
+                        let resp = "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 24\r\nConnection: close\r\n\r\n服务繁忙，请稍后再试";
+                        let _ = stream.write_all(resp.as_bytes());
+                        continue;
+                    }
+                    active_clone.fetch_add(1, Ordering::Relaxed);
                     let dir = data_dir.clone();
                     let d = dirty_clone.clone();
-                    let _ = thread::Builder::new().name("legado-web-req".to_string()).spawn(move || {
+                    let rd = resource_dirty_clone.clone();
+                    let act = active_clone.clone();
+                    let last = last_clone.clone();
+                    let spawned = thread::Builder::new().name("legado-web-req".to_string()).spawn(move || {
+                        struct ReqGuard { active: Arc<AtomicUsize>, last: Arc<AtomicU64> }
+                        impl Drop for ReqGuard {
+                            fn drop(&mut self) {
+                                self.active.fetch_sub(1, Ordering::Relaxed);
+                                self.last.store(now_ms_u64(), Ordering::Relaxed);
+                            }
+                        }
+                        let _guard = ReqGuard { active: act, last };
                         let st = Store::new(dir);
-                        handle_connection(stream, &st, write_fd, &d);
+                        handle_connection(stream, &st, write_fd, &d, &rd);
                     });
+                    if spawned.is_err() { active_clone.fetch_sub(1, Ordering::Relaxed); }
                 }
                 Err(e) => {
                     if stop_clone.load(Ordering::SeqCst) { break; }
@@ -135,7 +189,7 @@ pub fn start(store: &Store, port: u16) -> Option<WebHandle> {
         }
     };
     eprintln!("web: listening on http://0.0.0.0:{}", port);
-    Some(WebHandle { read_fd: fds[0], write_fd: fds[1], dirty, port, stop, join: Some(join) })
+    Some(WebHandle { read_fd: fds[0], write_fd: fds[1], dirty, port, stop, join: Some(join), last_req_ms, active, resource_dirty })
 }
 
 fn notify(write_fd: RawFd, dirty: &Arc<AtomicBool>) {
@@ -144,7 +198,7 @@ fn notify(write_fd: RawFd, dirty: &Arc<AtomicBool>) {
     let _ = unsafe { libc::write(write_fd, byte.as_ptr() as *const libc::c_void, 1) };
 }
 
-fn handle_connection(mut stream: TcpStream, store: &Store, write_fd: RawFd, dirty: &Arc<AtomicBool>) {
+fn handle_connection(mut stream: TcpStream, store: &Store, write_fd: RawFd, dirty: &Arc<AtomicBool>, res_dirty: &Arc<AtomicBool>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(20)));
     let req = match read_request(&mut stream) {
@@ -189,7 +243,7 @@ fn handle_connection(mut stream: TcpStream, store: &Store, write_fd: RawFd, dirt
             return;
         }
     }
-    let (status, ctype, body_out, changed) = if let Some(ans) = handle_api(store, &method, &path, &query, &headers, &body) {
+    let (status, ctype, body_out, changed) = if let Some(ans) = handle_api(store, &method, &path, &query, &headers, &body, write_fd, dirty, res_dirty) {
         ans
     } else if method == "GET" || method == "HEAD" {
         let mut p = path.as_str();
@@ -214,7 +268,12 @@ fn handle_connection(mut stream: TcpStream, store: &Store, write_fd: RawFd, dirt
         (404u16, "text/plain; charset=utf-8", format!("404 Not Found: {}", path).into_bytes(), false)
     };
     if changed { notify(write_fd, dirty); }
-    let reason = match status { 200 => "OK", 400 => "Bad Request", 401 => "Unauthorized", 404 => "Not Found", 405 => "Method Not Allowed", 500 => "Internal Server Error", _ => "OK" };
+    let reason = match status {
+        200 => "OK", 202 => "Accepted", 400 => "Bad Request", 401 => "Unauthorized", 404 => "Not Found",
+        405 => "Method Not Allowed", 409 => "Conflict", 413 => "Payload Too Large", 415 => "Unsupported Media Type",
+        429 => "Too Many Requests", 500 => "Internal Server Error", 502 => "Bad Gateway", 503 => "Service Unavailable",
+        504 => "Gateway Timeout", _ => "OK",
+    };
     let head = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: content-type, authorization, x-web-auth\r\nAccess-Control-Allow-Origin: {}\r\nConnection: close\r\n\r\n",
         status, reason, ctype, body_out.len(), origin
@@ -880,19 +939,6 @@ fn handle_download(store: &Store, path: &str, query: &HashMap<String, String>) -
                     let body = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string());
                     Some(("application/json; charset=utf-8", attachment_disposition(&format!("highlightRules_{}.json", ts)), body.into_bytes()))
                 }
-                "tts" => {
-                    let p = store.dir.join("http_tts.json");
-                    let arr: Vec<Value> = fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok()).unwrap_or_default();
-                    let (body, name) = if let Some(idx) = query.get("index").and_then(|s| s.parse::<usize>().ok()) {
-                        match arr.get(idx) {
-                            Some(item) => (serde_json::to_string_pretty(item).unwrap_or_else(|_| "{}".to_string()), format!("httpTts_{}_{}.json", idx + 1, ts)),
-                            None => return None,
-                        }
-                    } else {
-                        (serde_json::to_string_pretty(&arr).unwrap_or_else(|_| "[]".to_string()), format!("httpTts_{}.json", ts))
-                    };
-                    Some(("application/json; charset=utf-8", attachment_disposition(&name), body.into_bytes()))
-                }
                 _ => None,
             }
         }
@@ -909,8 +955,269 @@ fn save_rule_list(store: &Store, vals: Vec<Value>) {
     store.save_replace_rules(&rules);
 }
 
+// ==================== 在线资源（WebDAV / OPDS / 飞牛书库 / BookOrbit） ====================
+
+/// 读取 JSON 文件为对象（缺失/损坏返回空对象），保留原有字段。
+fn res_read_obj(path: &std::path::Path) -> serde_json::Map<String, Value> {
+    fs::read_to_string(path).ok()
+        .and_then(|s| serde_json::from_str::<Value>(s.trim_start_matches('\u{feff}')).ok())
+        .and_then(|v| match v { Value::Object(m) => Some(m), _ => None })
+        .unwrap_or_default()
+}
+
+fn res_write_obj(path: &std::path::Path, map: &serde_json::Map<String, Value>) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() { let _ = fs::create_dir_all(parent); }
+    let s = serde_json::to_string_pretty(&Value::Object(map.clone())).unwrap_or_else(|_| "{}".to_string());
+    crate::fsutil::write_atomic_str(path, &s)
+}
+
+fn res_str<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(Value::as_str).unwrap_or("").trim()
+}
+
+fn res_has(v: &Value, k: &str) -> bool { v.get(k).is_some() }
+fn res_bool(v: &Value, k: &str) -> Option<bool> { v.get(k).and_then(Value::as_bool) }
+
+fn res_valid_http_url(s: &str) -> bool {
+    s.starts_with("http://") || s.starts_with("https://")
+}
+
+fn res_normalize_base(input: &str) -> String {
+    let mut s = input.trim().to_string();
+    while s.ends_with('/') { s.pop(); }
+    s
+}
+
+/// 与设备端 BookOrbit 地址规范化一致：剥离 /api/v1* 后缀与末尾斜杠。
+fn res_normalize_bookorbit(input: &str) -> String {
+    let mut b = input.trim().to_string();
+    loop {
+        while b.ends_with('/') { b.pop(); }
+        let mut stripped = false;
+        for suffix in ["/api/v1/koreader", "/api/v1/opds", "/api/v1"] {
+            if b.ends_with(suffix) && b.len() > suffix.len() {
+                b.truncate(b.len() - suffix.len());
+                stripped = true;
+                break;
+            }
+        }
+        if !stripped { break; }
+    }
+    while b.ends_with('/') { b.pop(); }
+    b
+}
+
+#[derive(Clone, Default)]
+struct SavedResources {
+    webdav_url: String, webdav_account: String, webdav_password: String, webdav_dir: String, webdav_device: String, webdav_enabled: bool,
+    opds_base: String, opds_user: String, opds_pass: String, opds_enabled: bool,
+    fn_base: String, fn_token: String, fn_enabled: bool, fn_progress: bool, fn_search: bool,
+    bo_base: String, bo_key: String, bo_user: String, bo_pass: String, bo_enabled: bool, bo_progress: bool,
+}
+
+fn load_saved_resources(store: &Store) -> SavedResources {
+    let cfg = store.load_config();
+    let opds = res_read_obj(&store.dir.join("opds.json"));
+    let fnd = res_read_obj(&store.dir.join("fnreader.json"));
+    let bo = res_read_obj(&store.dir.join("bookorbit.json"));
+    let gs = |m: &serde_json::Map<String, Value>, k: &str| m.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let gb = |m: &serde_json::Map<String, Value>, k: &str, d: bool| m.get(k).and_then(Value::as_bool).unwrap_or(d);
+    SavedResources {
+        webdav_url: cfg.webdav_url.clone(), webdav_account: cfg.webdav_account.clone(), webdav_password: cfg.webdav_password.clone(),
+        webdav_dir: cfg.webdav_dir.clone(), webdav_device: cfg.webdav_device_name.clone(), webdav_enabled: cfg.webdav_backup_enabled,
+        opds_base: gs(&opds, "base_url"), opds_user: gs(&opds, "username"), opds_pass: gs(&opds, "password"), opds_enabled: gb(&opds, "enabled", false),
+        fn_base: gs(&fnd, "base_url"), fn_token: gs(&fnd, "token"), fn_enabled: gb(&fnd, "enabled", false), fn_progress: gb(&fnd, "report_progress", true), fn_search: gb(&fnd, "search", false),
+        bo_base: gs(&bo, "base_url"), bo_key: gs(&bo, "api_key"), bo_user: gs(&bo, "koreader_user"), bo_pass: gs(&bo, "koreader_key"), bo_enabled: gb(&bo, "enabled", false), bo_progress: gb(&bo, "report_progress", true),
+    }
+}
+
+/// 在线资源页首屏状态：不返回密码/令牌等敏感字段，只返回是否已保存。
+fn resources_state(store: &Store) -> Value {
+    let s = load_saved_resources(store);
+    json!({
+        "webdav": {
+            "url": s.webdav_url, "account": s.webdav_account, "hasPassword": !s.webdav_password.is_empty(),
+            "dir": s.webdav_dir, "deviceName": s.webdav_device, "enabled": s.webdav_enabled,
+        },
+        "opds": {
+            "baseUrl": s.opds_base, "username": s.opds_user, "hasPassword": !s.opds_pass.is_empty(), "enabled": s.opds_enabled,
+        },
+        "fnreader": {
+            "baseUrl": s.fn_base, "hasToken": !s.fn_token.is_empty(), "enabled": s.fn_enabled,
+            "reportProgress": s.fn_progress, "search": s.fn_search,
+        },
+        "bookorbit": {
+            "baseUrl": s.bo_base, "hasApiKey": !s.bo_key.is_empty(), "koreaderUser": s.bo_user,
+            "hasKoreaderKey": !s.bo_pass.is_empty(), "enabled": s.bo_enabled, "reportProgress": s.bo_progress,
+        },
+    })
+}
+
+/// 保存单个服务的配置；密码/令牌/API Key 留空表示保持原值。
+fn resource_save(store: &Store, body: &[u8]) -> Result<(), String> {
+    let v = json_body(body).ok_or("格式不对")?;
+    let svc = res_str(&v, "service");
+    match svc {
+        "webdav" => {
+            let mut cfg = store.load_config();
+            if let Some(x) = v.get("url").and_then(Value::as_str) {
+                let u = x.trim();
+                cfg.webdav_url = if u.is_empty() { "https://dav.jianguoyun.com/dav/".to_string() } else { u.to_string() };
+                if !res_valid_http_url(&cfg.webdav_url) { return Err("WebDAV 地址需以 http:// 或 https:// 开头".to_string()); }
+            }
+            if res_has(&v, "account") { cfg.webdav_account = res_str(&v, "account").to_string(); }
+            if let Some(p) = v.get("password").and_then(Value::as_str) { if !p.is_empty() { cfg.webdav_password = p.to_string(); } }
+            if res_has(&v, "dir") { cfg.webdav_dir = res_str(&v, "dir").trim_matches('/').to_string(); }
+            if res_has(&v, "deviceName") { cfg.webdav_device_name = res_str(&v, "deviceName").to_string(); }
+            if let Some(b) = res_bool(&v, "enabled") { cfg.webdav_backup_enabled = b; }
+            store.save_config_now(&cfg);
+            Ok(())
+        }
+        "opds" => {
+            let path = store.dir.join("opds.json");
+            let mut m = res_read_obj(&path);
+            if let Some(x) = v.get("baseUrl").and_then(Value::as_str) {
+                let b = res_normalize_base(x);
+                if !b.is_empty() && !res_valid_http_url(&b) { return Err("OPDS 地址需以 http:// 或 https:// 开头".to_string()); }
+                m.insert("base_url".to_string(), json!(b));
+            }
+            if res_has(&v, "username") { m.insert("username".to_string(), json!(res_str(&v, "username"))); }
+            if let Some(p) = v.get("password").and_then(Value::as_str) { if !p.is_empty() { m.insert("password".to_string(), json!(p)); } }
+            if let Some(b) = res_bool(&v, "enabled") { m.insert("enabled".to_string(), json!(b)); }
+            m.entry("last_sync".to_string()).or_insert(json!(0));
+            m.entry("username".to_string()).or_insert(json!(""));
+            m.entry("password".to_string()).or_insert(json!(""));
+            res_write_obj(&path, &m).map_err(|e| format!("保存失败：{}", e))
+        }
+        "fnreader" => {
+            let path = store.dir.join("fnreader.json");
+            let mut m = res_read_obj(&path);
+            if let Some(x) = v.get("baseUrl").and_then(Value::as_str) {
+                let b = res_normalize_base(x);
+                if !b.is_empty() && !res_valid_http_url(&b) { return Err("飞牛书库地址需以 http:// 或 https:// 开头".to_string()); }
+                m.insert("base_url".to_string(), json!(b));
+            }
+            if let Some(t) = v.get("token").and_then(Value::as_str) { if !t.trim().is_empty() { m.insert("token".to_string(), json!(t.trim())); } }
+            if let Some(b) = res_bool(&v, "enabled") { m.insert("enabled".to_string(), json!(b)); }
+            if let Some(b) = res_bool(&v, "reportProgress") { m.insert("report_progress".to_string(), json!(b)); }
+            if let Some(b) = res_bool(&v, "search") { m.insert("search".to_string(), json!(b)); }
+            m.entry("last_sync".to_string()).or_insert(json!(0));
+            m.entry("token".to_string()).or_insert(json!(""));
+            m.entry("report_progress".to_string()).or_insert(json!(true));
+            m.entry("search".to_string()).or_insert(json!(false));
+            res_write_obj(&path, &m).map_err(|e| format!("保存失败：{}", e))
+        }
+        "bookorbit" => {
+            let path = store.dir.join("bookorbit.json");
+            let mut m = res_read_obj(&path);
+            if let Some(x) = v.get("baseUrl").and_then(Value::as_str) {
+                let b = res_normalize_bookorbit(x);
+                if !b.is_empty() && !res_valid_http_url(&b) { return Err("BookOrbit 地址需以 http:// 或 https:// 开头".to_string()); }
+                m.insert("base_url".to_string(), json!(b));
+            }
+            if let Some(t) = v.get("apiKey").and_then(Value::as_str) { if !t.trim().is_empty() { m.insert("api_key".to_string(), json!(t.trim())); } }
+            if res_has(&v, "koreaderUser") { m.insert("koreader_user".to_string(), json!(res_str(&v, "koreaderUser"))); }
+            if let Some(t) = v.get("koreaderKey").and_then(Value::as_str) { if !t.trim().is_empty() { m.insert("koreader_key".to_string(), json!(t.trim())); } }
+            if let Some(b) = res_bool(&v, "enabled") { m.insert("enabled".to_string(), json!(b)); }
+            if let Some(b) = res_bool(&v, "reportProgress") { m.insert("report_progress".to_string(), json!(b)); }
+            m.entry("last_sync".to_string()).or_insert(json!(0));
+            m.entry("api_key".to_string()).or_insert(json!(""));
+            m.entry("koreader_user".to_string()).or_insert(json!(""));
+            m.entry("koreader_key".to_string()).or_insert(json!(""));
+            m.entry("report_progress".to_string()).or_insert(json!(true));
+            m.entry("device_id".to_string()).or_insert(json!(""));
+            res_write_obj(&path, &m).map_err(|e| format!("保存失败：{}", e))
+        }
+        _ => Err("未知服务".to_string()),
+    }
+}
+
+/// 测试连接：优先用请求里填写的值（未保存也可先测），留空字段回退到已保存配置。
+fn resource_test(store: &Store, body: &[u8]) -> Result<String, String> {
+    let v = json_body(body).ok_or("格式不对")?;
+    let svc = res_str(&v, "service");
+    let saved = load_saved_resources(store);
+    let pick = |key: &str, fallback: &str| -> String {
+        match v.get(key).and_then(Value::as_str) {
+            Some(x) if !x.trim().is_empty() => x.trim().to_string(),
+            _ => fallback.to_string(),
+        }
+    };
+    match svc {
+        "webdav" => {
+            let url_in = pick("url", &saved.webdav_url);
+            let mut url = if url_in.is_empty() { "https://dav.jianguoyun.com/dav/".to_string() } else { url_in };
+            if !res_valid_http_url(&url) { return Err("WebDAV 地址需以 http:// 或 https:// 开头".to_string()); }
+            if !url.ends_with('/') { url.push('/'); }
+            let dir = pick("dir", &saved.webdav_dir);
+            let dir_trim = dir.trim_matches('/');
+            if !dir_trim.is_empty() { url.push_str(dir_trim); url.push('/'); }
+            let account = pick("account", &saved.webdav_account);
+            let password = pick("password", &saved.webdav_password);
+            if account.is_empty() || password.is_empty() { return Err("请先填写 WebDAV 账号和密码".to_string()); }
+            let call = |action: &str| -> Result<Value, String> {
+                worker_sync(store, WorkerRequest::Webdav {
+                    action: action.to_string(), url: url.clone(), account: account.clone(), password: password.clone(),
+                    file: String::new(), timeout: 15,
+                }, Duration::from_secs(25))
+            };
+            let res = match call("list") {
+                Ok(_) => Ok(()),
+                Err(_) => match call("mkdir") {
+                    Ok(_) => call("list").map(|_| ()),
+                    Err(e) => Err(e),
+                },
+            };
+            match res {
+                Ok(_) => Ok(format!("连接成功：{}", url)),
+                Err(e) => Err(format!("连接失败：{}", e)),
+            }
+        }
+        "opds" => {
+            let base = res_normalize_base(&pick("baseUrl", &saved.opds_base));
+            if base.is_empty() { return Err("请先填写 OPDS 地址".to_string()); }
+            let username = pick("username", &saved.opds_user);
+            let password = pick("password", &saved.opds_pass);
+            let out = worker_sync(store, WorkerRequest::Opds {
+                action: "info".to_string(), base, username, password, params: json!({}), timeout: 15,
+            }, Duration::from_secs(25)).map_err(|e| format!("连接失败：{}", e))?;
+            let title = out.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            let entries = out.get("entries").and_then(Value::as_u64).unwrap_or(0);
+            Ok(if title.is_empty() { format!("连接成功 · 目录 {} 项", entries) } else { format!("连接成功：{} · {} 项", title, entries) })
+        }
+        "fnreader" => {
+            let base = res_normalize_base(&pick("baseUrl", &saved.fn_base));
+            if base.is_empty() { return Err("请先填写飞牛书库地址".to_string()); }
+            let token = pick("token", &saved.fn_token);
+            if token.is_empty() { return Err("请先填写访问令牌".to_string()); }
+            let out = worker_sync(store, WorkerRequest::FnReader {
+                action: "info".to_string(), base, token, params: Value::Null, timeout: 10,
+            }, Duration::from_secs(20)).map_err(|e| format!("连接失败：{}", e))?;
+            let ver = out.get("version").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            Ok(if ver.is_empty() { "连接成功".to_string() } else { format!("连接成功 · FnReader {}", ver) })
+        }
+        "bookorbit" => {
+            let base = res_normalize_bookorbit(&pick("baseUrl", &saved.bo_base));
+            if base.is_empty() { return Err("请先填写 BookOrbit 地址".to_string()); }
+            let api_key = pick("apiKey", &saved.bo_key);
+            if api_key.is_empty() { return Err("请先填写 API Key".to_string()); }
+            let koreader_user = pick("koreaderUser", &saved.bo_user);
+            let koreader_key = pick("koreaderKey", &saved.bo_pass);
+            let out = worker_sync(store, WorkerRequest::BookOrbit {
+                action: "info".to_string(), base, api_key, koreader_user, koreader_key, params: Value::Null, timeout: 10,
+            }, Duration::from_secs(20)).map_err(|e| format!("连接失败：{}", e))?;
+            let ver = out.get("version").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            Ok(if ver.is_empty() { "连接成功".to_string() } else { format!("连接成功 · BookOrbit {}", ver) })
+        }
+        _ => Err("未知服务".to_string()),
+    }
+}
+
 fn handle_api(store: &Store, method: &str, path: &str, query: &HashMap<String, String>,
-              headers: &HashMap<String, String>, body: &[u8]) -> Option<(u16, &'static str, Vec<u8>, bool)> {
+              headers: &HashMap<String, String>, body: &[u8], write_fd: RawFd, dirty: &Arc<AtomicBool>, res_dirty: &Arc<AtomicBool>) -> Option<(u16, &'static str, Vec<u8>, bool)> {
+    if let Some(ans) = crate::feedback::handle_api(store, method, path, query, headers, body, write_fd, dirty) {
+        return Some(ans);
+    }
     let q = |k: &str| query.get(k).map(|s| s.as_str()).unwrap_or("");
     match (method, path) {
         ("GET", "/getBookSources") => {
@@ -1095,7 +1402,8 @@ fn handle_api(store: &Store, method: &str, path: &str, query: &HashMap<String, S
             if key.is_empty() { return Some(api_err("请填写搜索关键词")); }
             let sources: Vec<Value> = store.load_sources().into_iter().filter(source_enabled).collect();
             if sources.is_empty() { return Some(api_err("没有启用的书源")); }
-            match worker_sync(store, WorkerRequest::SearchAll { key: key.clone(), sources }, Duration::from_secs(80)) {
+            let threads = store.load_config().search_threads.clamp(1, 8);
+            match worker_sync(store, WorkerRequest::SearchAll { key: key.clone(), sources, threads }, Duration::from_secs(80)) {
                 Ok(v) => {
                     let hits = v.get("hits").and_then(|x| x.as_array()).cloned().unwrap_or_default();
                     let lib = store.load_library();
@@ -1422,51 +1730,16 @@ fn handle_api(store: &Store, method: &str, path: &str, query: &HashMap<String, S
             let total = store.load_replace_rules().len();
             let mut r = api_ok(json!(format!("替换规则：新增 {}，更新 {}（共 {} 条）", added, updated, total))); r.3 = true; Some(r)
         }
-        ("GET", "/getHttpTts") => {
-            let p = store.dir.join("http_tts.json");
-            let arr: Vec<Value> = fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok()).unwrap_or_default();
-            let names: Vec<Value> = arr.iter().enumerate().map(|(i, t)| json!({"id": t.get("id").cloned().unwrap_or(json!(i)), "name": t.get("name").cloned().unwrap_or(json!(""))})).collect();
-            Some(api_ok(Value::Array(names)))
-        }
-        ("POST", "/importHttpTts") => {
-            let (fields, _files) = body_fields(headers, body);
-            let raw = fields.get("postData").map(|s| s.clone())
-                .or_else(|| if json_body(body).is_some() { Some(String::from_utf8_lossy(body).to_string()) } else { None })
-                .or_else(|| fields.get("fileData").map(|s| {
-                    let payload = s.split_once("base64,").map(|(_, p)| p).unwrap_or(s.as_str());
-                    base64::engine::general_purpose::STANDARD.decode(payload).map(|b| String::from_utf8_lossy(&b).to_string()).unwrap_or_default()
-                }))
-                .unwrap_or_default();
-            let raw = raw.trim().to_string();
-            if raw.is_empty() { return Some(api_err("规则内容不能为空")); }
-            let text = if raw.starts_with("http://") || raw.starts_with("https://") {
-                match worker_sync(store, WorkerRequest::HttpGet { url: raw.clone(), timeout: 20 }, Duration::from_secs(25)) {
-                    Ok(v) => v.as_str().unwrap_or("").to_string(), Err(e) => return Some(api_err(&format!("下载失败：{}", e))),
-                }
-            } else { raw };
-            let parsed: Value = match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
-                Ok(v) => v, Err(e) => return Some(api_err(&format!("导入规则失败：{}", e))),
-            };
-            let items = match parsed { Value::Array(a) => a, Value::Object(_) => vec![parsed], _ => return Some(api_err("规则需为 JSON 对象或数组")) };
-            if items.is_empty() { return Some(api_err("规则内容为空")); }
-            let p = store.dir.join("http_tts.json");
-            let mut existing: Vec<Value> = fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-            for it in &items {
-                let id = it.get("id").cloned();
-                if let Some(id) = id { existing.retain(|x| x.get("id") != Some(&id)); }
-                existing.push(it.clone());
-            }
-            let _ = fs::write(&p, serde_json::to_string_pretty(&existing).unwrap_or_default());
-            Some(api_ok(json!(format!("已导入 {} 个朗读引擎规则", items.len()))))
-        }
-        ("POST", "/tts/split") | ("POST", "/tts/audio") | ("POST", "/tts/config") | ("POST", "/tts/check") | ("POST", "/tts/get") => {
-            Some(api_err("网页朗读合成未启用（原生版不含在线 TTS 服务）"))
-        }
-        ("GET", "/tts/status") => Some(api_err("未在朗读")),
-        ("GET", "/webdav/config") => Some(api_ok(json!({"configured": false, "url": "", "account": "", "hasPassword": false, "dir": "", "rootUrl": "", "defaultUrl": "https://dav.jianguoyun.com/dav/"}))),
-        ("POST", "/webdav/saveConfig") => Some(api_err("原生版暂不包含 WebDAV 数据源")),
-        ("POST", "/webdav/test") => Some(api_err("原生版暂不包含 WebDAV 数据源")),
-        ("GET", "/webdav/list") | ("POST", "/webdav/mkdir") | ("POST", "/webdav/delete") | ("POST", "/webdav/paste") | ("POST", "/webdav/upload") => Some(api_err("原生版暂不包含 WebDAV 数据源")),
+        // ---------- 在线资源（WebDAV / OPDS / 飞牛书库 / BookOrbit） ----------
+        ("GET", "/resources/get") => Some(api_ok(resources_state(store))),
+        ("POST", "/resources/save") => match resource_save(store, body) {
+            Ok(()) => { res_dirty.store(true, Ordering::SeqCst); let mut r = api_ok(json!("已保存")); r.3 = true; Some(r) }
+            Err(e) => Some(api_err(&e)),
+        },
+        ("POST", "/resources/test") => match resource_test(store, body) {
+            Ok(msg) => Some(api_ok(json!(msg))),
+            Err(e) => Some(api_err(&e)),
+        },
         ("GET", "/file/list") => {
             let dir = match safe_dir(store, query.get("path").map(|s| s.as_str())) {
                 Some(d) => d,

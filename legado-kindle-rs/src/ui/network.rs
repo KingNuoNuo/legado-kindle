@@ -2,12 +2,14 @@ use super::*;
 
 const NET_ROW_X: i32 = 56;
 const NET_ROW_W: i32 = SCREEN_W as i32 - 112;
-const NET_ROW_H: i32 = 124;
+const NET_ROW_H: i32 = 100;
 const NET_BOTTOM_Y: i32 = SCREEN_H as i32 - 24 - 80;
 const NET_CHECK_TIMEOUTS: [u64; 7] = [10, 15, 20, 25, 30, 45, 60];
-const NET_ROW_Y: [i32; 8] = [152, 290, 428, 566, 756, 894, 1084, 1222];
+const NET_PREFETCH_OPTS: [u8; 4] = [0, 1, 3, 5];
+/// 10 行：连接(0-4) / 传送服务(5-6) / 预下载(7) / 诊断(8-9)
+const NET_ROW_Y: [i32; 10] = [142, 252, 362, 472, 582, 734, 844, 996, 1148, 1258];
 
-fn local_ipv4() -> Option<String> {
+pub(super) fn local_ipv4() -> Option<String> {
     unsafe {
         let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
         if libc::getifaddrs(&mut ifap) != 0 { return None; }
@@ -73,6 +75,8 @@ impl App {
         self.config.network_proxy.clear();
         self.config.network_user_agent.clear();
         self.config.source_check_timeout_secs = 25;
+        self.config.search_threads = 2;
+        self.config.prefetch_chapters = 3;
         self.apply_network_config();
         self.net_test_result.clear();
         self.message = "网络设置已恢复默认".to_string();
@@ -117,27 +121,27 @@ impl App {
 
     fn draw_net_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str) {
         draw_ui_card(canvas, NET_ROW_X, y, NET_ROW_W, NET_ROW_H, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, NET_ROW_X + 28, y + 26, label, 27, G_INK);
-        let val = fit_text(&mut self.font, value, 25, 620);
-        let vw = self.font.text_width(&val, 25) as i32;
-        self.font.draw_text(canvas, NET_ROW_X + NET_ROW_W - 28 - vw, y + 28, &val, 25, G_INK2);
+        self.ui_font.draw_text(canvas, NET_ROW_X + 28, y + 20, label, 27, G_INK);
+        let val = self.ui_fit_text(value, 25, 620);
+        let vw = self.ui_text_width(&val, 25) as i32;
+        self.ui_draw_text(canvas, NET_ROW_X + NET_ROW_W - 28 - vw, y + 22, &val, 25, G_INK2);
         if !sub.is_empty() {
-            let s = fit_text(&mut self.font, sub, 20, NET_ROW_W - 56);
-            self.font.draw_text(canvas, NET_ROW_X + 28, y + 76, &s, 20, G_MUTED_SOFT);
+            let s = self.ui_fit_text(sub, 20, NET_ROW_W - 56);
+            self.ui_draw_text(canvas, NET_ROW_X + 28, y + 62, &s, 20, G_MUTED_SOFT);
         }
     }
 
     pub(super) fn render_network_settings(&mut self, canvas: &mut Canvas) {
-        draw_icon(canvas, Icon::Back, 44 + (68 - 36) / 2, 14 + (68 - 36) / 2, 36, 0);
-        self.ui_font.draw_text(canvas, 120, 22, "网络设置", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, "网络设置", FS_H1, G_INK);
         let meta = "本机网络";
         let mw = self.ui_font.text_width(meta, FS_META) as i32;
         self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
 
-        self.font.draw_text(canvas, 56, 112, "连接", 22, G_MUTED);
-        self.font.draw_text(canvas, 56, 716, "传送服务", 22, G_MUTED);
-        self.font.draw_text(canvas, 56, 1044, "诊断", 22, G_MUTED);
+        self.ui_draw_text(canvas, 56, 108, "连接", 22, G_MUTED);
+        self.ui_draw_text(canvas, 56, 702, "传送服务", 22, G_MUTED);
+        self.ui_draw_text(canvas, 56, 964, "预下载", 22, G_MUTED);
+        self.ui_draw_text(canvas, 56, 1116, "诊断", 22, G_MUTED);
 
         let mode = self.config.network_proxy_mode.min(2);
         let proxy_val = if self.config.network_proxy.trim().is_empty() { "未设置".to_string() } else { self.config.network_proxy.trim().to_string() };
@@ -151,39 +155,45 @@ impl App {
         let pwd_val = if pwd.is_empty() { "未设置（关闭认证）".to_string() } else { format!("已设置（{} 位，开启认证）", pwd.chars().count()) };
         let test_val = if self.net_test_result.is_empty() { "点击测试（www.baidu.com）".to_string() } else { self.net_test_result.clone() };
 
-        let rows: [(String, String, &str); 8] = [
+        let prefetch_val = match self.config.prefetch_chapters {
+            0 => "关闭".to_string(),
+            n => format!("前后 {} 章", n.clamp(1, 10)),
+        };
+        let rows: [(String, String, &str); 10] = [
             (format!("代理模式"), proxy_mode_name(mode).to_string(), "点击切换：跟随系统 / 手动代理 / 直连；书源与网络测试共用"),
             ("代理地址".to_string(), proxy_val, "手动代理地址，如 http://127.0.0.1:7890（点击编辑，留空清除）"),
             ("默认 User-Agent".to_string(), ua_val, "点击编辑；留空恢复内置默认 UA，对书源与 HTTP 请求生效"),
             ("校验超时".to_string(), timeout_val, "点击切换：10 / 15 / 20 / 25 / 30 / 45 / 60 秒"),
+            ("搜索线程".to_string(), format!("{} 线程", self.config.search_threads.clamp(1, 8)), "点击切换：1 / 2 / 4 / 8 线程；书源搜索并发数（默认 2 线程）"),
             ("Web 服务".to_string(), web_val, "点击开启 / 关闭 Web 传送服务（端口 1122）"),
             ("Web 访问密码".to_string(), pwd_val, "点击设置 / 修改；留空清除密码并关闭 Web 认证"),
+            ("章节预下载".to_string(), prefetch_val, "点击切换：关闭 / 前后 1 / 3 / 5 章；默认前后 3 章"),
             ("测试网络连接".to_string(), test_val, "通过后台引擎请求 https://www.baidu.com/，验证代理与网络是否可用"),
-            ("重置网络设置".to_string(), "恢复默认代理 / UA / 校验超时".to_string(), "点击确认重置"),
+            ("重置网络设置".to_string(), "恢复默认代理 / UA / 超时 / 线程 / 预下载".to_string(), "点击确认重置"),
         ];
         for (i, (label, value, sub)) in rows.iter().enumerate() {
             let y = NET_ROW_Y[i];
-            let value = if i == 6 && !self.net_test_result.is_empty() && self.net_test_result.starts_with("连接失败") { truncate(value, 34) } else { value.clone() };
+            let value = if i == 8 && !self.net_test_result.is_empty() && self.net_test_result.starts_with("连接失败") { truncate(value, 34) } else { value.clone() };
             self.draw_net_row(canvas, y, label, &value, sub);
         }
-        let hint = "说明：代理 / User-Agent 由后台引擎应用，保存后立即生效并写入 network.json；校验超时用于书源管理中的「校验选中」。Android 专属项（WebView 内核、清除 WebView 数据、直链上传、IPv6 协议选择）在 Kindle 上不可用，未加入本页。";
-        let lines = self.font.wrap_text(hint, 21, (SCREEN_W as i32 - 112) as usize);
-        let mut hy = 1378;
+        let hint = "说明：代理 / User-Agent 由后台引擎应用，保存后立即生效并写入 network.json；校验超时用于书源校验；章节预下载在阅读在线章节时后台预取当前章前后章节。Android 专属项在 Kindle 上不可用，未加入本页。";
+        let lines = self.ui_wrap_text(hint, 21, (SCREEN_W as i32 - 112) as usize);
+        let mut hy = 1380;
         for line in lines.iter().take(3) {
             let t = truncate(line, 70);
-            self.font.draw_text(canvas, 56, hy, &t, 21, G_MUTED_SOFT);
+            self.ui_draw_text(canvas, 56, hy, &t, 21, G_MUTED_SOFT);
             hy += 34;
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.font.draw_text_box_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1530, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
         }
-        self.ui_font.draw_text_ink_left_center_y(canvas, 56, NET_BOTTOM_Y + 40, "修改立即生效 · 配置保存在本机", 24, G_MUTED);
-        self.draw_button(canvas, 1016, NET_BOTTOM_Y, 200, 80, "返回设置", 26, false);
+        self.draw_bottom_back(canvas);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 336, NET_BOTTOM_Y + 40, "修改立即生效 · 配置保存在本机", 24, G_MUTED);
     }
 
     pub(super) fn tap_network_settings(&mut self, x: i32, y: i32) {
-        if (y < 96 && x < 130) || (y >= NET_BOTTOM_Y && y < NET_BOTTOM_Y + 80 && x >= 1016 && x < 1216) {
+        if self.bottom_back_hit(x, y) {
             self.screen = Screen::Settings;
             self.message.clear();
             self.flash = true;
@@ -205,14 +215,14 @@ impl App {
             1 => {
                 self.net_input_field = 0;
                 self.ime.clear();
-                self.ime.text = self.config.network_proxy.clone();
+                self.ime.set_text(self.config.network_proxy.clone());
                 self.ime.ascii = true;
                 self.open_keyboard(KeyboardTarget::NetworkInput);
             }
             2 => {
                 self.net_input_field = 1;
                 self.ime.clear();
-                self.ime.text = self.config.network_user_agent.clone();
+                self.ime.set_text(self.config.network_user_agent.clone());
                 self.ime.ascii = true;
                 self.open_keyboard(KeyboardTarget::NetworkInput);
             }
@@ -225,21 +235,38 @@ impl App {
                 self.flash = true;
             }
             4 => {
-                self.toggle_web_service();
+                let cur = self.config.search_threads.clamp(1, 8);
+                let next = match cur { 1 => 2, 2 => 4, 4 => 8, _ => 1 };
+                self.config.search_threads = next;
+                self.store.save_config(&self.config);
+                self.message = format!("搜索线程：{} 线程", next);
                 self.flash = true;
             }
             5 => {
+                self.toggle_web_service();
+                self.flash = true;
+            }
+            6 => {
                 self.net_input_field = 2;
                 self.ime.clear();
-                self.ime.text = self.config.web_password.clone();
+                self.ime.set_text(self.config.web_password.clone());
                 self.ime.ascii = true;
                 self.open_keyboard(KeyboardTarget::NetworkInput);
             }
-            6 => { self.start_net_test(); }
             7 => {
+                let cur = self.config.prefetch_chapters;
+                let pos = NET_PREFETCH_OPTS.iter().position(|&v| v == cur).unwrap_or(2);
+                let next = NET_PREFETCH_OPTS[(pos + 1) % NET_PREFETCH_OPTS.len()];
+                self.config.prefetch_chapters = next;
+                self.store.save_config(&self.config);
+                self.message = if next == 0 { "章节预下载：关闭".to_string() } else { format!("章节预下载：前后 {} 章", next) };
+                self.flash = true;
+            }
+            8 => { self.start_net_test(); }
+            9 => {
                 self.dialog = Some(Dialog {
                     text: "重置网络设置？".to_string(),
-                    detail: "代理恢复跟随系统、清空自定义 User-Agent、校验超时恢复 25 秒".to_string(),
+                    detail: "代理恢复跟随系统、清空自定义 User-Agent、校验超时恢复 25 秒、搜索线程恢复 2、章节预下载恢复前后 3 章".to_string(),
                     action: DialogAction::ResetNetworkSettings,
                 });
                 self.flash = true;

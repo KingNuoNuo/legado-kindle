@@ -1,0 +1,852 @@
+//! 书架长按书籍弹窗（方案 D：左右分栏「书籍操作台」）与更换封面弹窗。
+//!
+//! - 主视图：左侧封面/元数据/进度/书籍详情入口；右侧 继续阅读 / 更换封面 / 编辑信息 /
+//!   喜爱 / 收藏夹 / 分类 / 标记已读(未读) / 清理本书缓存 / 移出书架 / 删除书籍；
+//! - 更换封面弹窗：候选封面预览网格（自动搜索 Google Books / 豆瓣读书 / Open Library
+//!   与本地图片 `{root}/import/covers`、`/mnt/us/covers`），点击即应用；
+//!   另有提取原封面（本地 EPUB）与恢复默认封面；
+//! - 编辑信息子视图：修改书名 / 作者（复用弹出键盘）。
+
+use super::*;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+// 以下坐标均以 1272×1696 设计尺寸为基准，实际渲染/命中时按屏幕尺寸居中平移
+const PANEL_X: i32 = 56;
+const PANEL_Y: i32 = 140;
+const PANEL_W: i32 = 1160;
+const PANEL_H: i32 = 920;
+const BTN_BACK: (i32, i32, i32, i32) = (1040, 168, 140, 62);
+
+// 更换封面弹窗（候选预览网格）
+const POP_X: i32 = 120;
+const POP_Y: i32 = 130;
+const POP_W: i32 = 1032;
+const POP_H: i32 = 1026;
+
+/// 主面板相对基准坐标的平移量（水平和垂直都居中于当前屏幕）
+fn panel_shift() -> (i32, i32) {
+    (((sw() - PANEL_W) / 2) - PANEL_X, ((sh() - PANEL_H) / 2) - PANEL_Y)
+}
+
+/// 更换封面弹窗相对基准坐标的平移量
+fn popup_shift() -> (i32, i32) {
+    (((sw() - POP_W) / 2) - POP_X, ((sh() - POP_H) / 2) - POP_Y)
+}
+const POP_REFRESH: (i32, i32, i32, i32) = (828, 164, 130, 56);
+const POP_CLOSE: (i32, i32, i32, i32) = (972, 164, 140, 56);
+const GRID_X: i32 = 160;
+const GRID_Y: i32 = 280;
+const CELL_W: i32 = 304;
+const CELL_H: i32 = 352;
+const CELL_COLS: usize = 3;
+const CELL_PAGE: usize = 6;
+const THUMB_W: i32 = 210;
+const THUMB_H: i32 = 290;
+const POP_PREV: (i32, i32, i32, i32) = (740, 968, 150, 54);
+const POP_NEXT: (i32, i32, i32, i32) = (910, 968, 150, 54);
+
+#[derive(Clone)]
+pub(super) struct CoverCandidate {
+    /// 0 网络 / 1 本地图片
+    pub kind: u8,
+    pub hash: String,
+    pub source: String,
+    pub label: String,
+    pub url: String,
+    pub referer: String,
+    pub path: String,
+}
+
+#[derive(Clone)]
+pub(super) struct BookActionsState {
+    pub book_id: String,
+    /// 0 主视图 / 1 更换封面弹窗 / 2 编辑信息
+    pub view: u8,
+    pub cover_candidates: Vec<CoverCandidate>,
+    pub cover_loading: bool,
+    pub cover_error: String,
+    pub cover_page: usize,
+}
+
+fn hit(r: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
+    x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3
+}
+
+impl App {
+    /// 长按书籍打开操作台。
+    pub(super) fn open_book_actions(&mut self, id: &str) {
+        self.shelf_sheet = None;
+        self.shelf_menu = false;
+        self.message.clear();
+        self.book_actions = Some(BookActionsState {
+            book_id: id.to_string(),
+            view: 0,
+            cover_candidates: Vec::new(),
+            cover_loading: false,
+            cover_error: String::new(),
+            cover_page: 0,
+        });
+        self.flash = true;
+    }
+
+    fn cover_dirs(&self) -> Vec<PathBuf> {
+        vec![self.store.root.join("import").join("covers"), PathBuf::from("/mnt/us/covers")]
+    }
+
+    fn is_cover_image(p: &Path) -> bool {
+        let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+        matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif")
+    }
+
+    fn scan_cover_images(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for dir in self.cover_dirs() {
+            let _ = fs::create_dir_all(&dir);
+            let Ok(rd) = fs::read_dir(&dir) else { continue; };
+            let mut items: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && Self::is_cover_image(p)).collect();
+            items.sort();
+            for p in items { if !out.contains(&p) { out.push(p); } }
+        }
+        out
+    }
+
+    /// 更换封面/提取原封面 结果：清内存封面缓存并提示。
+    pub(super) fn finish_cover_change(&mut self, book_id: &str, started: Instant, res: Result<Value, String>) {
+        let ms = started.elapsed().as_millis();
+        match res {
+            Ok(v) if v.as_bool().unwrap_or(false) => {
+                self.cover_cache_remove(book_id);
+                self.message = format!("封面已更换（{} ms）", ms);
+            }
+            Ok(_) => { self.message = "封面更换失败：不支持的图片格式".to_string(); }
+            Err(e) => { self.message = format!("封面更换失败：{}", truncate(&e, 28)); }
+        }
+        self.flash = true;
+    }
+
+    pub(super) fn finish_cover_extract(&mut self, book_id: &str, started: Instant, res: Result<Value, String>) {
+        let ms = started.elapsed().as_millis();
+        match res {
+            Ok(v) if v.as_bool().unwrap_or(false) => {
+                self.cover_cache_remove(book_id);
+                self.message = format!("已提取原封面（{} ms）", ms);
+            }
+            Ok(_) => { self.message = "未在原文件中找到封面图片".to_string(); }
+            Err(e) => { self.message = format!("提取原封面失败：{}", truncate(&e, 28)); }
+        }
+        self.flash = true;
+    }
+
+    fn start_cover_from_file(&mut self, b: &Book, path: &Path) {
+        if self.pending.is_some() {
+            self.message = "正在处理中，请稍候...".to_string();
+            self.flash = true;
+            return;
+        }
+        let req = WorkerRequest::CoverFromFile {
+            book_id: b.id.clone(),
+            path: path.display().to_string(),
+        };
+        let started = Instant::now();
+        self.message = "正在更换封面…".to_string();
+        self.flash = true;
+        let ok = self.send_job(
+            PendingJob::CoverChange { book_id: b.id.clone(), started },
+            req,
+            Duration::from_secs(30),
+        );
+        if !ok {
+            self.message = "封面更换失败：后台任务启动失败".to_string();
+            self.flash = true;
+        }
+    }
+
+    /// 从网络 URL 应用所选候选封面（写入 cover.bin）。
+    fn start_cover_from_url(&mut self, b: &Book, url: &str, referer: &str) {
+        if self.pending.is_some() {
+            self.message = "正在处理中，请稍候...".to_string();
+            self.flash = true;
+            return;
+        }
+        let req = WorkerRequest::CoverFromUrl {
+            book_id: b.id.clone(),
+            url: url.to_string(),
+            referer: referer.to_string(),
+            timeout: 20,
+        };
+        let started = Instant::now();
+        self.message = "正在更换封面…".to_string();
+        self.flash = true;
+        let ok = self.send_job(
+            PendingJob::CoverChange { book_id: b.id.clone(), started },
+            req,
+            Duration::from_secs(30),
+        );
+        if !ok {
+            self.message = "封面更换失败：后台任务启动失败".to_string();
+            self.flash = true;
+        }
+    }
+
+    /// 收集候选封面（本地图片 + 网络自动搜索），生成预览图后显示在更换封面弹窗中。
+    fn start_cover_candidates(&mut self, b: &Book) {
+        if self.pending.is_some() {
+            if let Some(st) = self.book_actions.as_mut() {
+                if st.book_id == b.id && st.view == 1 {
+                    st.cover_loading = false;
+                    st.cover_error = "正在处理其他任务，请稍候…".to_string();
+                }
+            }
+            self.flash = true;
+            return;
+        }
+        let paths: Vec<String> = self.scan_cover_images().into_iter().take(8).map(|p| p.display().to_string()).collect();
+        let req = WorkerRequest::CoverCandidates {
+            title: b.title.clone(),
+            author: b.author.clone(),
+            paths,
+            timeout: 8,
+        };
+        let started = Instant::now();
+        let ok = self.send_job(PendingJob::CoverCandidates { started }, req, Duration::from_secs(50));
+        if !ok {
+            if let Some(st) = self.book_actions.as_mut() {
+                if st.book_id == b.id && st.view == 1 {
+                    st.cover_loading = false;
+                    st.cover_error = "后台任务启动失败，请重试".to_string();
+                }
+            }
+            self.flash = true;
+        }
+    }
+
+    pub(super) fn finish_cover_candidates(&mut self, started: Instant, res: Result<Value, String>) {
+        let ms = started.elapsed().as_millis();
+        let mut cands: Vec<CoverCandidate> = Vec::new();
+        let mut err = String::new();
+        match res {
+            Ok(v) => {
+                if let Some(arr) = v.get("candidates").and_then(Value::as_array) {
+                    for item in arr {
+                        let kind = if item.get("kind").and_then(Value::as_str) == Some("local") { 1 } else { 0 };
+                        let hash = item.get("hash").and_then(Value::as_str).unwrap_or("").to_string();
+                        if hash.is_empty() { continue; }
+                        cands.push(CoverCandidate {
+                            kind,
+                            hash,
+                            source: item.get("source").and_then(Value::as_str).unwrap_or("").to_string(),
+                            label: item.get("label").and_then(Value::as_str).unwrap_or("").to_string(),
+                            url: item.get("url").and_then(Value::as_str).unwrap_or("").to_string(),
+                            referer: item.get("referer").and_then(Value::as_str).unwrap_or("").to_string(),
+                            path: item.get("path").and_then(Value::as_str).unwrap_or("").to_string(),
+                        });
+                    }
+                }
+            }
+            Err(e) => { err = format!("候选封面获取失败：{}", truncate(&e, 30)); }
+        }
+        if let Some(st) = self.book_actions.as_mut() {
+            if st.view == 1 {
+                st.cover_candidates = cands;
+                st.cover_loading = false;
+                st.cover_error = err;
+                st.cover_page = 0;
+            }
+        }
+        eprintln!("cover_candidates done in {} ms", ms);
+        self.flash = true;
+    }
+
+    fn start_cover_extract(&mut self, b: &Book) {
+        if self.pending.is_some() {
+            self.message = "正在处理中，请稍候...".to_string();
+            self.flash = true;
+            return;
+        }
+        let req = WorkerRequest::ExtractEpubCover {
+            path: b.source_path.clone(),
+            book_id: b.id.clone(),
+        };
+        let started = Instant::now();
+        self.message = "正在提取原封面…".to_string();
+        self.flash = true;
+        let ok = self.send_job(
+            PendingJob::CoverExtract { book_id: b.id.clone(), started },
+            req,
+            Duration::from_secs(30),
+        );
+        if !ok {
+            self.message = "提取原封面失败：后台任务启动失败".to_string();
+            self.flash = true;
+        }
+    }
+
+    /// 恢复默认封面：删除自定义 cover.bin/cover.v2；本地 EPUB 重新提取原封面，其余回退占位封面。
+    fn restore_default_cover(&mut self, b: &Book) {
+        let dir = self.store.cache_books_dir().join(&b.id);
+        let _ = fs::remove_file(dir.join("cover.bin"));
+        let _ = fs::remove_file(dir.join("cover.v2"));
+        self.cover_cache_remove(&b.id);
+        let can_extract = !b.is_online && b.format.eq_ignore_ascii_case("epub")
+            && !b.source_path.trim().is_empty() && Path::new(&b.source_path).is_file();
+        if can_extract {
+            self.local_cover_tried.insert(b.id.clone());
+            self.start_cover_extract(b);
+        } else {
+            self.message = "已恢复默认封面".to_string();
+            self.flash = true;
+        }
+    }
+
+    fn clear_book_cache(&mut self, b: &Book) {
+        let dir = self.store.cache_books_dir().join(&b.id);
+        let _ = fs::remove_dir_all(dir.join("pages"));
+        let _ = fs::remove_dir_all(dir.join("prefetch"));
+        if !b.book_url.trim().is_empty() {
+            self.store.remove_cache_record(&b.book_url);
+            self.cache_records.remove(&b.book_url);
+        }
+        self.message = format!("已清理《{}》缓存", truncate(&clean_book_title(&b.title), 12));
+        self.flash = true;
+    }
+
+    fn toggle_mark_read(&mut self, b: &Book) {
+        if b.chapter_count == 0 {
+            self.message = "尚未获取章节信息，暂不能标记".to_string();
+            self.flash = true;
+            return;
+        }
+        let pct = self.book_percent(b);
+        let (prog, msg) = if pct >= 100 {
+            (ReadingProgress { chapter: 0, char_offset: 0 }, "已标记为未读")
+        } else {
+            (ReadingProgress { chapter: b.chapter_count.saturating_sub(1), char_offset: 0 }, "已标记为已读")
+        };
+        if let Some(updated) = self.store.update_progress(&b.id, prog) {
+            if let Some(x) = self.books.iter_mut().find(|x| x.id == updated.id) { *x = updated; }
+        }
+        self.message = msg.to_string();
+        self.flash = true;
+    }
+
+    pub(super) fn submit_book_title_or_author(&mut self) {
+        if !self.ime.pinyin.is_empty() {
+            self.message = "请先选择候选字".to_string();
+            self.flash = true;
+            return;
+        }
+        let val = self.ime.keyword().trim().to_string();
+        let Some(st) = self.book_actions.clone() else { self.close_keyboard(); return; };
+        let id = st.book_id.clone();
+        match self.keyboard_target {
+            KeyboardTarget::BookTitle => {
+                if val.is_empty() {
+                    self.message = "书名不能为空".to_string();
+                    self.flash = true;
+                    return;
+                }
+                self.update_book(&id, |b| b.title = val.clone());
+                self.message = "书名已修改".to_string();
+            }
+            KeyboardTarget::BookAuthor => {
+                self.update_book(&id, |b| b.author = val.clone());
+                self.message = "作者已修改".to_string();
+            }
+            _ => {}
+        }
+        self.ime.clear();
+        self.close_keyboard();
+        self.flash = true;
+    }
+
+    // ===== 渲染 =====
+
+    fn draw_action_row(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, title: &str, sub: &str, danger: bool) {
+        if danger {
+            canvas.fill_round_rect(x, y, w, h, 16, 255);
+            canvas.stroke_round_rect(x, y, w, h, 16, 2.0, G_INK);
+        } else {
+            canvas.fill_round_rect(x, y, w, h, 16, 250);
+            canvas.stroke_round_rect(x, y, w, h, 16, 2.0, G_BORDER);
+        }
+        self.ui_draw_text(canvas, x + 18, y + 13, title, 25, G_INK);
+        if !sub.is_empty() {
+            let s = self.ui_fit_text(sub, 18, w - 64);
+            self.ui_draw_text(canvas, x + 18, y + (if danger { 50 } else { 46 }), &s, 18, G_MUTED);
+        }
+        let cw = self.ui_text_width("›", 30) as i32;
+        self.ui_draw_text_ink(canvas, x + w - 16 - cw, y + h / 2, "›", 30, G_INK);
+    }
+
+    fn draw_tile(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, label: &str) {
+        canvas.fill_round_rect(x, y, w, h, 16, 250);
+        canvas.stroke_round_rect(x, y, w, h, 16, 2.0, G_BORDER);
+        self.ui_draw_text_centered(canvas, x, y, w, h, label, 23, G_INK);
+    }
+
+    pub(super) fn render_book_actions(&mut self, canvas: &mut Canvas) {
+        let Some(st) = self.book_actions.clone() else { return };
+        let Some(b) = self.books.iter().find(|b| b.id == st.book_id).cloned() else {
+            self.book_actions = None;
+            return;
+        };
+        let (dx, dy) = if st.view == 1 { popup_shift() } else { panel_shift() };
+        let (ox, oy) = (canvas.ox, canvas.oy);
+        if dx != 0 || dy != 0 {
+            canvas.ox = ox + dx as f32 * canvas.scale;
+            canvas.oy = oy + dy as f32 * canvas.scale;
+        }
+        match st.view {
+            1 => self.render_cover_picker(canvas, &b, &st),
+            2 => {
+                draw_ui_card(canvas, PANEL_X, PANEL_Y, PANEL_W, PANEL_H, G_INK, 3.0);
+                self.render_book_edit(canvas, &b);
+            }
+            _ => {
+                draw_ui_card(canvas, PANEL_X, PANEL_Y, PANEL_W, PANEL_H, G_INK, 3.0);
+                self.render_book_actions_main(canvas, &b);
+            }
+        }
+        canvas.ox = ox;
+        canvas.oy = oy;
+    }
+
+    fn render_book_actions_main(&mut self, canvas: &mut Canvas, b: &Book) {
+        let pct = self.book_percent(b);
+        let chap = b.progress.chapter.min(b.chapter_count.saturating_sub(1));
+        self.ui_draw_text(canvas, 92, 168, "书籍操作", 36, G_INK);
+        self.draw_button(canvas, BTN_BACK.0, BTN_BACK.1, BTN_BACK.2, BTN_BACK.3, "取消", 25, false);
+
+        // 左栏：封面 + 元数据（相当于即时书籍详情）
+        canvas.fill_round_rect(92, 252, 410, 780, 20, 248);
+        canvas.stroke_round_rect(92, 252, 410, 780, 20, 2.0, G_BORDER);
+        self.draw_cover_box(canvas, 202, 272, 190, 260, b);
+        let title = self.ui_fit_text(&clean_book_title(&b.title), 32, 370);
+        self.ui_draw_text_centered(canvas, 92, 548, 410, 44, &title, 32, G_INK);
+        let author = truncate(&clean_book_author(&b.author), 18);
+        self.ui_draw_text_centered(canvas, 92, 592, 410, 36, &author, 23, G_MUTED);
+
+        let fmt = book_type_label(b).to_uppercase();
+        let line_fmt = if b.chapter_count > 0 { format!("{} · {} 章", if fmt.is_empty() { "BOOK" } else { &fmt }, b.chapter_count) } else { format!("{} · 章节未获取", if fmt.is_empty() { "BOOK" } else { &fmt }) };
+        let line_prog = format!("第 {} 章 · 已读 {}%", chap + 1, pct);
+        let source = if self.is_fnreader_book(b) {
+            "飞牛书库".to_string()
+        } else if self.is_opds_book(b) {
+            "OPDS 书库".to_string()
+        } else if self.is_bookorbit_book(b) {
+            "BookOrbit".to_string()
+        } else if b.is_online {
+            "在线书源".to_string()
+        } else if !b.source_path.trim().is_empty() {
+            format!("本地文件 · {}", Path::new(&b.source_path).file_name().and_then(|s| s.to_str()).unwrap_or(""))
+        } else {
+            "未知来源".to_string()
+        };
+        let cache_rec = self.cache_records.get(&b.book_url).map(|r| r.success).unwrap_or(0);
+        let line_cache = if cache_rec > 0 { format!("已缓存 {} 章", cache_rec) } else { "未缓存".to_string() };
+        let meta: [(&str, String); 4] = [("格式", line_fmt), ("进度", line_prog), ("来源", source), ("缓存", line_cache)];
+        for (i, (k, v)) in meta.iter().enumerate() {
+            let y = 634 + i as i32 * 46;
+            if i == 2 {
+                // 进度后插一条进度条
+            }
+            self.ui_draw_text(canvas, 116, y, k, 21, G_MUTED);
+            let val = self.ui_fit_text(v, 21, 280);
+            self.ui_draw_text(canvas, 172, y, &val, 21, G_INK);
+        }
+        let bar_y = 634 + 46 + 34;
+        canvas.fill_rect(116, bar_y, 362, 8, G_SUNK);
+        canvas.fill_rect(116, bar_y, (362.0 * pct as f32 / 100.0).round() as i32, 8, G_INK);
+        self.draw_button(canvas, 116, 900, 362, 76, "书籍详情 ›", 26, false);
+
+        // 右栏：分组操作
+        let rx = 534i32;
+        let rw = 646i32;
+        self.ui_draw_text(canvas, rx, 246, "阅读", 22, G_MUTED);
+        self.draw_button(canvas, rx, 280, rw, 92, "继续阅读", 30, true);
+        self.draw_action_row(canvas, rx, 384, rw, 84, "更换封面", "自动搜索网络封面 · 本地图片 · 恢复默认", false);
+        self.draw_action_row(canvas, rx, 480, rw, 84, "编辑信息", "修改书名与作者", false);
+        self.ui_draw_text(canvas, rx, 584, "整理与缓存", 22, G_MUTED);
+        let fav = b.favorite;
+        let tw = (rw - 24) / 3;
+        let t1 = [if fav { "取消喜爱" } else { "喜爱" }, "收藏夹", "分类"];
+        for (i, label) in t1.iter().enumerate() {
+            self.draw_tile(canvas, rx + i as i32 * (tw + 12), 616, tw, 78, label);
+        }
+        let tw2 = (rw - 12) / 2;
+        let read_label = if pct >= 100 { "标记未读" } else { "标记已读" };
+        self.draw_tile(canvas, rx, 704, tw2, 78, read_label);
+        self.draw_tile(canvas, rx + tw2 + 12, 704, tw2, 78, "清理本书缓存");
+        self.ui_draw_text(canvas, rx, 802, "书架与文件", 22, G_MUTED);
+        self.draw_action_row(canvas, rx, 834, rw, 84, "移出书架", "仅移除书架记录，保留原文件", false);
+        self.draw_action_row(canvas, rx, 930, rw, 94, "! 删除书籍", "删除本地文件与缓存，需二次确认，不可恢复", true);
+    }
+
+    fn render_cover_picker(&mut self, canvas: &mut Canvas, b: &Book, st: &BookActionsState) {
+        draw_ui_card(canvas, POP_X, POP_Y, POP_W, POP_H, G_INK, 3.0);
+        self.ui_draw_text(canvas, POP_X + 40, POP_Y + 36, "选择封面", 36, G_INK);
+        self.draw_button(canvas, POP_REFRESH.0, POP_REFRESH.1, POP_REFRESH.2, POP_REFRESH.3, "刷新", 24, false);
+        self.draw_button(canvas, POP_CLOSE.0, POP_CLOSE.1, POP_CLOSE.2, POP_CLOSE.3, "关闭", 24, false);
+        let hint = "点击封面应用 · 候选来自 Google Books / 豆瓣读书 / Open Library 与本地图片";
+        let hint = self.ui_fit_text(hint, 20, 952);
+        self.ui_draw_text(canvas, GRID_X, POP_Y + 110, &hint, 20, G_MUTED);
+
+        let total = st.cover_candidates.len();
+        let pages = ((total + CELL_PAGE - 1) / CELL_PAGE).max(1);
+        let page = st.cover_page.min(pages - 1);
+        if st.cover_loading {
+            self.ui_draw_text_centered(canvas, GRID_X, GRID_Y + 160, 952, 60, "正在搜索候选封面…", 30, G_MUTED);
+            let sub = "正在从 Google Books / 豆瓣读书 / Open Library 与本地图片收集";
+            let sub = self.ui_fit_text(sub, 21, 900);
+            self.ui_draw_text_centered(canvas, GRID_X, GRID_Y + 236, 952, 44, &sub, 21, G_MUTED);
+        } else if total == 0 {
+            self.ui_draw_text_centered(canvas, GRID_X, GRID_Y + 130, 952, 60, "没有找到候选封面", 30, G_MUTED);
+            let sub = if st.cover_error.is_empty() {
+                "可点「刷新」重试；本地图片放到 import/covers 或 /mnt/us/covers".to_string()
+            } else {
+                st.cover_error.clone()
+            };
+            let sub = self.ui_fit_text(&sub, 21, 900);
+            self.ui_draw_text_centered(canvas, GRID_X, GRID_Y + 210, 952, 44, &sub, 21, G_MUTED);
+        } else {
+            for i in 0..CELL_PAGE {
+                let idx = page * CELL_PAGE + i;
+                if idx >= total { break; }
+                let cand = &st.cover_candidates[idx];
+                let col = (i % CELL_COLS) as i32;
+                let row = (i / CELL_COLS) as i32;
+                let x = GRID_X + col * (CELL_W + 20);
+                let y = GRID_Y + row * CELL_H;
+                let tx = x + (CELL_W - THUMB_W) / 2;
+                canvas.fill_round_rect(tx, y, THUMB_W, THUMB_H, 10, G_SUNK);
+                match self.store.load_explore_cover(&cand.hash) {
+                    Some(img) => {
+                        image::blit_fill(canvas, &img, tx, y, THUMB_W, THUMB_H, 10, self.config.dark_mode);
+                    }
+                    None => {
+                        self.ui_draw_text_centered(canvas, tx, y, THUMB_W, THUMB_H, "无预览", 24, G_MUTED);
+                    }
+                }
+                canvas.stroke_round_rect(tx, y, THUMB_W, THUMB_H, 10, 2.0, G_BORDER);
+                let label = if cand.kind == 1 {
+                    format!("本地 · {}", cand.label)
+                } else {
+                    cand.source.clone()
+                };
+                let label = self.ui_fit_text(&label, 20, CELL_W);
+                self.ui_draw_text_centered(canvas, x, y + THUMB_H + 10, CELL_W, 28, &label, 20, G_MUTED);
+            }
+        }
+        if pages > 1 {
+            self.draw_button(canvas, POP_PREV.0, POP_PREV.1, POP_PREV.2, POP_PREV.3, "上一页", 23, false);
+            self.draw_button(canvas, POP_NEXT.0, POP_NEXT.1, POP_NEXT.2, POP_NEXT.3, "下一页", 23, false);
+            let info = format!("{} / {}", page + 1, pages);
+            self.ui_draw_text(canvas, 580, 982, &info, 22, G_MUTED);
+        }
+
+        let can_extract = !b.is_online && b.format.eq_ignore_ascii_case("epub")
+            && !b.source_path.trim().is_empty() && Path::new(&b.source_path).is_file();
+        let by = 1040;
+        if can_extract {
+            self.draw_button(canvas, 160, by, 300, 78, "提取原封面", 24, false);
+            self.draw_button(canvas, 476, by, 300, 78, "恢复默认封面", 24, false);
+        } else {
+            self.draw_button(canvas, 160, by, 300, 78, "恢复默认封面", 24, false);
+        }
+        self.ui_draw_text(canvas, 796, by + 8, "本地图片目录", 19, G_MUTED);
+        let dir_hint = self.ui_fit_text("import/covers · /mnt/us/covers", 17, 316);
+        self.ui_draw_text(canvas, 796, by + 42, &dir_hint, 17, G_MUTED);
+    }
+
+    fn render_book_edit(&mut self, canvas: &mut Canvas, b: &Book) {
+        self.ui_draw_text(canvas, 92, 168, "编辑信息", 36, G_INK);
+        self.draw_button(canvas, BTN_BACK.0, BTN_BACK.1, BTN_BACK.2, BTN_BACK.3, "返回", 25, false);
+        self.ui_draw_text(canvas, 92, 246, "点击书名或作者修改；保存后立即写回本机书架。", 21, G_MUTED);
+        let rows: [(&str, String, &str); 2] = [
+            ("书名", b.title.clone(), "点击修改书名"),
+            ("作者", b.author.clone(), "点击修改作者"),
+        ];
+        for (i, (label, value, sub)) in rows.iter().enumerate() {
+            let y = 300 + i as i32 * 120;
+            draw_ui_card(canvas, 92, y, 1088, 104, G_BORDER, 2.0);
+            self.ui_draw_text(canvas, 116, y + 14, label, 27, G_INK);
+            self.ui_draw_text(canvas, 116, y + 60, sub, 20, G_MUTED);
+            let val = self.ui_fit_text(value, 25, 640);
+            let vw = self.ui_text_width(&val, 25) as i32;
+            self.ui_draw_text(canvas, 92 + 1088 - 42 - vw, y + 20, &val, 25, G_INK2);
+            let cw = self.ui_text_width("›", 30) as i32;
+            self.ui_draw_text_ink(canvas, 92 + 1088 - 20 - cw, y + 52, "›", 30, G_MUTED);
+        }
+    }
+
+    // ===== 点击 =====
+
+    pub(super) fn tap_book_actions(&mut self, x: i32, y: i32) {
+        let Some(st) = self.book_actions.clone() else { return };
+        let Some(b) = self.books.iter().find(|b| b.id == st.book_id).cloned() else {
+            self.book_actions = None;
+            return;
+        };
+        match st.view {
+            1 => {
+                let (dx, dy) = popup_shift();
+                let (px, py) = (POP_X + dx, POP_Y + dy);
+                let inside = x >= px && x < px + POP_W && y >= py && y < py + POP_H;
+                if !inside {
+                    if let Some(s) = self.book_actions.as_mut() { s.view = 0; }
+                    self.message.clear();
+                    self.flash = true;
+                    return;
+                }
+                self.tap_cover_picker(x - dx, y - dy, &b, &st);
+            }
+            2 => {
+                let (dx, dy) = panel_shift();
+                let (px, py) = (PANEL_X + dx, PANEL_Y + dy);
+                let inside = x >= px && x < px + PANEL_W && y >= py && y < py + PANEL_H;
+                if !inside {
+                    self.book_actions = None;
+                    self.flash = true;
+                    return;
+                }
+                self.tap_book_edit(x - dx, y - dy, &b);
+            }
+            _ => {
+                let (dx, dy) = panel_shift();
+                let (px, py) = (PANEL_X + dx, PANEL_Y + dy);
+                let (bx, by) = (x - dx, y - dy);
+                let inside = x >= px && x < px + PANEL_W && y >= py && y < py + PANEL_H;
+                if !inside && !hit(BTN_BACK, bx, by) {
+                    self.book_actions = None;
+                    self.flash = true;
+                    return;
+                }
+                self.tap_book_actions_main(bx, by, &b);
+            }
+        }
+    }
+
+    fn tap_book_actions_main(&mut self, x: i32, y: i32, b: &Book) {
+        if hit(BTN_BACK, x, y) {
+            self.book_actions = None;
+            self.flash = true;
+            return;
+        }
+        // 左栏详情按钮 / 右栏继续阅读
+        if hit((116, 900, 362, 76), x, y) || hit((534, 280, 646, 92), x, y) {
+            let id = b.id.clone();
+            self.book_actions = None;
+            if hit((116, 900, 362, 76), x, y) {
+                self.open_detail_for_book(&id, Screen::Shelf);
+                self.flash = true;
+            } else {
+                self.open_book(&id);
+            }
+            return;
+        }
+        let rx = 534i32;
+        let rw = 646i32;
+        if hit((rx, 384, rw, 84), x, y) {
+            // 更换封面：打开候选网格弹窗并自动搜索
+            if self.pending.is_some() {
+                self.message = "正在处理中，请稍候...".to_string();
+                self.flash = true;
+                return;
+            }
+            if let Some(st) = self.book_actions.as_mut() {
+                st.view = 1;
+                st.cover_candidates.clear();
+                st.cover_loading = true;
+                st.cover_error.clear();
+                st.cover_page = 0;
+            }
+            self.message.clear();
+            let b2 = b.clone();
+            self.start_cover_candidates(&b2);
+            self.flash = true;
+            return;
+        }
+        if hit((rx, 480, rw, 84), x, y) {
+            if let Some(st) = self.book_actions.as_mut() { st.view = 2; }
+            self.message.clear();
+            self.flash = true;
+            return;
+        }
+        // 整理与缓存
+        let tw = (rw - 24) / 3;
+        if y >= 616 && y < 694 {
+            for i in 0..3 {
+                if hit((rx + i * (tw + 12), 616, tw, 78), x, y) {
+                    let id = b.id.clone();
+                    match i {
+                        0 => {
+                            self.toggle_favorite(&id);
+                            self.flash = true;
+                        }
+                        1 => {
+                            if self.config.lib_collections.is_empty() {
+                                self.message = "暂无收藏夹，可在分类管理中添加".to_string();
+                                self.flash = true;
+                            } else {
+                                self.book_actions = None;
+                                self.shelf_sheet = Some(ShelfSheet::Collection(id));
+                                self.flash = true;
+                            }
+                        }
+                        _ => {
+                            self.book_actions = None;
+                            self.shelf_sheet = Some(ShelfSheet::Category(id));
+                            self.flash = true;
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+        let tw2 = (rw - 12) / 2;
+        if y >= 704 && y < 782 {
+            if hit((rx, 704, tw2, 78), x, y) {
+                let b2 = b.clone();
+                self.toggle_mark_read(&b2);
+                return;
+            }
+            if hit((rx + tw2 + 12, 704, tw2, 78), x, y) {
+                let b2 = b.clone();
+                self.clear_book_cache(&b2);
+                return;
+            }
+        }
+        // 移出书架 / 删除书籍
+        if hit((rx, 834, rw, 84), x, y) {
+            self.book_actions = None;
+            self.dialog = Some(Dialog {
+                text: format!("移出书架《{}》？", truncate(&clean_book_title(&b.title), 16)),
+                detail: "仅从书架移除记录，保留原文件".to_string(),
+                action: DialogAction::DeleteBook(b.id.clone()),
+            });
+            self.flash = false;
+            return;
+        }
+        if hit((rx, 930, rw, 94), x, y) {
+            self.book_actions = None;
+            let local_file = !b.source_path.trim().is_empty() && Path::new(&b.source_path).is_file();
+            let detail = if local_file {
+                "将删除本地文件与缓存，不可恢复".to_string()
+            } else {
+                "将移除书目并清理缓存，不影响远端书架".to_string()
+            };
+            self.dialog = Some(Dialog {
+                text: format!("删除《{}》？", truncate(&clean_book_title(&b.title), 16)),
+                detail,
+                action: DialogAction::DeleteBookDeep(b.id.clone()),
+            });
+            self.flash = false;
+        }
+    }
+
+    fn tap_cover_picker(&mut self, x: i32, y: i32, b: &Book, st: &BookActionsState) {
+        if hit(POP_CLOSE, x, y) {
+            self.book_actions = None;
+            self.message.clear();
+            self.flash = true;
+            return;
+        }
+        if hit(POP_REFRESH, x, y) {
+            if self.pending.is_some() {
+                self.message = "正在处理中，请稍候...".to_string();
+                self.flash = true;
+                return;
+            }
+            if let Some(s) = self.book_actions.as_mut() {
+                s.cover_candidates.clear();
+                s.cover_loading = true;
+                s.cover_error.clear();
+                s.cover_page = 0;
+            }
+            self.message.clear();
+            let b2 = b.clone();
+            self.start_cover_candidates(&b2);
+            self.flash = true;
+            return;
+        }
+        let can_extract = !b.is_online && b.format.eq_ignore_ascii_case("epub")
+            && !b.source_path.trim().is_empty() && Path::new(&b.source_path).is_file();
+        let by = 1040;
+        if can_extract && hit((160, by, 300, 78), x, y) {
+            let b2 = b.clone();
+            self.book_actions = None;
+            self.start_cover_extract(&b2);
+            return;
+        }
+        let restore_x = if can_extract { 476 } else { 160 };
+        if hit((restore_x, by, 300, 78), x, y) {
+            let b2 = b.clone();
+            self.book_actions = None;
+            self.restore_default_cover(&b2);
+            return;
+        }
+        let total = st.cover_candidates.len();
+        let pages = ((total + CELL_PAGE - 1) / CELL_PAGE).max(1);
+        let page = st.cover_page.min(pages - 1);
+        if pages > 1 {
+            if hit(POP_PREV, x, y) {
+                if page > 0 {
+                    if let Some(s) = self.book_actions.as_mut() { s.cover_page = page - 1; }
+                    self.flash = true;
+                }
+                return;
+            }
+            if hit(POP_NEXT, x, y) {
+                if page + 1 < pages {
+                    if let Some(s) = self.book_actions.as_mut() { s.cover_page = page + 1; }
+                    self.flash = true;
+                }
+                return;
+            }
+        }
+        if st.cover_loading { return; }
+        for i in 0..CELL_PAGE {
+            let idx = page * CELL_PAGE + i;
+            if idx >= total { break; }
+            let col = (i % CELL_COLS) as i32;
+            let row = (i / CELL_COLS) as i32;
+            let cx = GRID_X + col * (CELL_W + 20);
+            let cy = GRID_Y + row * CELL_H;
+            if hit((cx, cy, CELL_W, 330), x, y) {
+                let cand = st.cover_candidates[idx].clone();
+                let b2 = b.clone();
+                self.book_actions = None;
+                if cand.kind == 1 {
+                    self.start_cover_from_file(&b2, Path::new(&cand.path));
+                } else {
+                    self.start_cover_from_url(&b2, &cand.url, &cand.referer);
+                }
+                return;
+            }
+        }
+    }
+
+    fn tap_book_edit(&mut self, x: i32, y: i32, b: &Book) {
+        if hit(BTN_BACK, x, y) {
+            if let Some(s) = self.book_actions.as_mut() { s.view = 0; }
+            self.message.clear();
+            self.flash = true;
+            return;
+        }
+        if hit((92, 300, 1088, 104), x, y) {
+            self.ime.clear();
+            self.ime.set_text(b.title.clone());
+            self.ime.ascii = false;
+            self.open_keyboard(KeyboardTarget::BookTitle);
+            return;
+        }
+        if hit((92, 420, 1088, 104), x, y) {
+            self.ime.clear();
+            self.ime.set_text(b.author.clone());
+            self.ime.ascii = false;
+            self.open_keyboard(KeyboardTarget::BookAuthor);
+        }
+    }
+}

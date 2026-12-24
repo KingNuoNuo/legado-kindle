@@ -1,0 +1,252 @@
+mod device;
+mod feedback;
+mod installer;
+mod models;
+mod package;
+mod paths;
+mod rules;
+mod transport;
+
+#[cfg(windows)]
+mod mtp;
+
+use models::{
+    DeviceInfo, InstallRequest, PackageInfo, PollResult, StageResult, VerifyResult,
+};
+
+#[tauri::command]
+fn get_app_info() -> paths::AppInfo {
+    let info = paths::app_info();
+    paths::log_line(&format!(
+        "app started version={} exe_dir={}",
+        info.version, info.exe_dir
+    ));
+    info
+}
+
+#[tauri::command]
+fn open_logs_dir() -> Result<(), String> {
+    let dir = paths::logs_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建日志目录失败：{e}"))?;
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("打开日志目录失败：{e}"))?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = &dir;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn inspect_package(path: String) -> Result<PackageInfo, String> {
+    package::inspect_kpkg(&std::path::PathBuf::from(path))
+}
+
+#[tauri::command]
+fn fetch_latest_package(repo_url: String, platform: String) -> Result<PackageInfo, String> {
+    let path = package::fetch_latest_from_repo(&repo_url, &platform)?;
+    package::inspect_kpkg(&path)
+}
+
+#[tauri::command]
+fn list_devices() -> Vec<DeviceInfo> {
+    device::list_devices()
+}
+
+#[tauri::command]
+fn list_methods(device_id: String) -> Result<serde_json::Value, String> {
+    let dev = device::find_device(&device_id).ok_or_else(|| "设备已断开，请重新连接 USB".to_string())?;
+    let catalog = rules::catalog();
+    let methods = rules::match_methods(&dev);
+    Ok(serde_json::json!({
+        "updated": catalog.updated,
+        "source": catalog.source,
+        "methods": methods,
+    }))
+}
+
+#[tauri::command]
+fn start_install(app: tauri::AppHandle, req: InstallRequest) -> Result<StageResult, String> {
+    use tauri::Emitter;
+    paths::log_line(&format!(
+        "install start package={} method={} skip_jailbreak={}",
+        req.package_path,
+        req.method_id.as_deref().unwrap_or("-"),
+        req.skip_jailbreak
+    ));
+    let res = installer::stage_install(&req, |ev| {
+        paths::log_line(&format!(
+            "event step={} status={} elapsed_ms={} detail={}",
+            ev.step, ev.status, ev.elapsed_ms, ev.detail
+        ));
+        let _ = app.emit("install-progress", &ev);
+    })?;
+    paths::log_line(&format!(
+        "stage ok version={} file={} device={} files={} bytes={}",
+        res.version, res.package_file_name, res.device_name, res.files_written, res.bytes_written
+    ));
+    Ok(res)
+}
+
+#[tauri::command]
+fn poll_install(device_id: String, version: String) -> Result<PollResult, String> {
+    let dev = device::find_device(&device_id).ok_or_else(|| "设备已断开，请重新连接 USB".to_string())?;
+    installer::poll_install(&dev, &version)
+}
+
+#[tauri::command]
+fn verify_install(device_id: String, version: String) -> Result<VerifyResult, String> {
+    let dev = device::find_device(&device_id).ok_or_else(|| "设备已断开，请重新连接 USB".to_string())?;
+    let res = installer::verify_install(&dev, &version);
+    match &res {
+        Ok(v) => paths::log_line(&format!(
+            "verify ok={} mode={} version={} msg={}",
+            v.ok,
+            v.mode.as_deref().unwrap_or("-"),
+            v.version.as_deref().unwrap_or("-"),
+            v.message
+        )),
+        Err(e) => paths::log_line(&format!("verify error={e}")),
+    }
+    res
+}
+
+#[tauri::command]
+fn eject_device(device_id: String) -> Result<(), String> {
+    let dev = device::find_device(&device_id).ok_or_else(|| "设备已断开".to_string())?;
+    let res = installer::eject(&dev);
+    match &res {
+        Ok(()) => paths::log_line("eject ok"),
+        Err(e) => paths::log_line(&format!("eject error={e}")),
+    }
+    res
+}
+
+#[tauri::command]
+fn jailbreak_links() -> serde_json::Value {
+    serde_json::from_str(include_str!("../rules/jailbreak-links.json"))
+        .unwrap_or_else(|_| serde_json::json!({ "docs_url": "", "items": [] }))
+}
+
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    let u = url.trim();
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return Err("只允许打开 http/https 链接".to_string());
+    }
+    if u.len() > 512 || u.chars().any(|c| c.is_control() || c == ' ') {
+        return Err("链接格式不合法".to_string());
+    }
+    let host = u.split('/').nth(2).unwrap_or("-");
+    paths::log_line(&format!("open external host={host}"));
+    open_url(u)
+}
+
+#[cfg(windows)]
+fn open_url(url: &str) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let op: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+    let u: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+    let h = unsafe {
+        ShellExecuteW(
+            None::<&HWND>,
+            PCWSTR(op.as_ptr()),
+            PCWSTR(u.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if h.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err("打开浏览器失败".to_string())
+    }
+}
+
+#[cfg(not(windows))]
+fn open_url(_url: &str) -> Result<(), String> {
+    Err("当前平台暂不支持打开外部链接".to_string())
+}
+
+/// 启动闸门选「否」：记录并退出安装器。
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    paths::log_line("jailbreak gate: user chose not jailbroken, exit");
+    app.exit(0);
+}
+
+#[tauri::command]
+fn feedback_context() -> feedback::FeedbackContext {
+    feedback::context()
+}
+
+#[tauri::command]
+fn feedback_submit(input: feedback::FeedbackSubmitInput) -> Result<feedback::SubmitResult, String> {
+    let res = feedback::submit(&input);
+    match &res {
+        Ok(r) if r.ok => paths::log_line(&format!(
+            "feedback submitted id={} duplicate={}",
+            r.id.as_deref().unwrap_or("-"),
+            r.duplicate
+        )),
+        Ok(r) => paths::log_line(&format!(
+            "feedback rejected code={} field={}",
+            r.code.as_deref().unwrap_or("-"),
+            r.field.as_deref().unwrap_or("-")
+        )),
+        Err(e) => paths::log_line(&format!("feedback submit error={e}")),
+    }
+    res
+}
+
+#[tauri::command]
+fn feedback_history() -> Result<serde_json::Value, String> {
+    feedback::history()
+}
+
+#[tauri::command]
+fn feedback_status(id: String, token: String) -> Result<serde_json::Value, String> {
+    feedback::status(&id, &token)
+}
+
+#[tauri::command]
+fn feedback_delete(id: String, token: String) -> Result<serde_json::Value, String> {
+    feedback::delete(&id, &token)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            get_app_info,
+            open_logs_dir,
+            inspect_package,
+            fetch_latest_package,
+            list_devices,
+            list_methods,
+            start_install,
+            poll_install,
+            verify_install,
+            eject_device,
+            jailbreak_links,
+            open_external,
+            quit_app,
+            feedback_context,
+            feedback_submit,
+            feedback_history,
+            feedback_status,
+            feedback_delete
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running legado-kindle installer");
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page">
+  <header class="hdr">
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="title">文件管理</div>
+    <div class="hdr-right">可用 11.0 GB</div>
+  </header>
+  <div class="rule"></div>
+
+  <div class="pathbar" style="top:108px">
+    <div class="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>上级</div>
+    <div class="pathtext"><span class="dim">/mnt/us/books</span><span class="sep">/</span>待整理</div>
+    <div class="pathbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>刷新</div>
+  </div>
+
+  <div class="chips" style="top:186px;height:60px">
+    <div class="chip on">书库</div>
+    <div class="chip">字体</div>
+    <div class="chip">应用数据</div>
+    <div class="chip">导入</div>
+    <div class="chip">备份</div>
+    <div class="chip">缓存</div>
+    <div class="chip">根目录</div>
+  </div>
+
+  <div style="position:absolute;left:0;top:470px;width:1272px;display:flex;flex-direction:column;align-items:center">
+    <div style="width:120px;height:120px;border:3px solid #bdbdbd;border-radius:20px;display:flex;align-items:center;justify-content:center;color:#888">
+      <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+    </div>
+    <div style="font-size:40px;font-weight:600;margin-top:44px">这个文件夹是空的</div>
+    <div style="font-size:24px;color:#555;margin-top:26px;line-height:1.6;text-align:center">把文件复制到 /mnt/us/books/待整理 后点「刷新」，<br/>或用手机浏览器打开 http://192.168.1.23:1122 传书</div>
+    <div style="display:flex;gap:16px;margin-top:46px">
+      <div class="btn" style="width:220px">刷新</div>
+      <div class="btn" style="width:220px">上级目录</div>
+    </div>
+  </div>
+
+  <div class="pager-rule"></div>
+  <div class="bottombar">
+    <div class="info">空目录 · 0 项</div>
+    <div class="spacer"></div>
+    <div class="btn primary" style="width:240px">＋ 新建文件夹</div>
+  </div>
+</div>
+</body></html>

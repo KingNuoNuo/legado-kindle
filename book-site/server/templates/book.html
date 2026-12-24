@@ -1,0 +1,58 @@
+{{define "content"}}
+<div class="container page-book">
+  <nav class="crumbs"><a href="/">首页</a><span>/</span><a href="/category/{{.Book.Category}}">{{.Book.Category}}</a><span>/</span><em>{{.Book.Title}}</em></nav>
+
+  <section class="book-hero">
+    <div class="book-hero-cover">
+      <img class="book-cover" src="/cover/{{.Book.ID}}.svg" data-cover="{{jpgcover .Book}}" alt="{{.Book.Title}}">
+    </div>
+    <div class="book-hero-main">
+      <div class="book-tags">
+        <span class="chip chip-cat book-kind">{{.Book.Category}}</span>
+        <span class="chip">{{if eq .Book.Lang "zh"}}中文{{else}}English{{end}}</span>
+        <span class="chip chip-green">{{.Book.License}}</span>
+      </div>
+      <h1 class="book-title">{{.Book.Title}}</h1>
+      <p class="book-author">{{if .Book.Author}}{{.Book.Author}}{{else}}佚名{{end}}</p>
+      <div class="book-stats-row">
+        <div><b>{{.Book.ChapterCount}}</b><span>章节</span></div>
+        <div><b>{{num .Book.WordCount}}</b><span>字数</span></div>
+        <div><b>{{num .Book.Views}}</b><span>阅读</span></div>
+        <div><b>{{num .Book.Downloads}}</b><span>下载</span></div>
+      </div>
+      <div class="book-actions">
+        {{if ge .ProgressIdx 0}}
+        <a class="btn btn-primary" href="/read/{{.Book.ID}}/{{.ProgressIdx}}">继续阅读 · 第 {{add .ProgressIdx 1}} 章</a>
+        {{else}}
+        <a class="btn btn-primary" href="/read/{{.Book.ID}}/0">开始阅读</a>
+        {{end}}
+        <button class="btn btn-ghost" id="shelfBtn" data-id="{{.Book.ID}}" data-in="{{if .InShelf}}1{{else}}0{{end}}">{{if .InShelf}}✓ 已在书架{{else}}+ 加入书架{{end}}</button>
+        <div class="download-group">
+          <a class="btn btn-ghost" href="/download/{{.Book.ID}}.txt" title="下载 TXT">TXT</a>
+          <a class="btn btn-ghost" href="/download/{{.Book.ID}}.epub" title="下载 EPUB">EPUB</a>
+          <a class="btn btn-ghost" href="/download/{{.Book.ID}}.html" title="下载 HTML">HTML</a>
+        </div>
+      </div>
+      <div class="book-source-line">
+        <span>来源：{{if .Book.SourceURL}}<a href="{{.Book.SourceURL}}" target="_blank" rel="noopener">{{.Book.Source}}</a>{{else}}{{.Book.Source}}{{end}}</span>
+        <span>格式：{{.Book.Format}}</span>
+        <span>版权：{{.Book.License}}</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="book-intro-section">
+    <h2>内容简介</h2>
+    <div class="book-intro">{{if .Book.Description}}{{.Book.Description}}{{else}}暂无简介。{{end}}</div>
+  </section>
+
+  <section class="book-toc">
+    <div class="toc-head"><h2>目录</h2><span>共 {{len .Chapters}} 章</span></div>
+    <div class="chapter-list">
+      {{range .Chapters}}
+      <a class="chapter-item" href="/read/{{$.Book.ID}}/{{.Idx}}"><span class="chapter-name">{{.Title}}</span><span class="chapter-chars">{{num .Chars}} 字</span></a>
+      {{end}}
+    </div>
+  </section>
+</div>
+{{end}}

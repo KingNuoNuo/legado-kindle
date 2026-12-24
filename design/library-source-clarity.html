@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>书库 · 本地与远端书籍分类区分方案</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 30px 34px 46px; background: #ededeb; color: #141414; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  .lede { font-size: 15px; color: #555; margin: 0 0 24px; max-width: 1240px; line-height: 1.65; }
+  .grid { display: grid; grid-template-columns: repeat(2, 602px); gap: 26px; align-items: start; }
+  .case { background: #fff; border: 1px solid #d4d4d1; border-radius: 18px; padding: 18px 20px 20px; }
+  .casehead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 2px; }
+  .tag { display: inline-block; background: #111; color: #fff; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .tag.rec { background: #fff; color: #111; border: 2px solid #111; }
+  .case h2 { font-size: 20px; margin: 0; }
+  .sub { font-size: 13px; color: #666; margin: 6px 0 12px; line-height: 1.55; }
+  .frame { width: 560px; height: 746px; border: 1px solid #c9c9c6; border-radius: 12px; overflow: hidden; background: #fff; box-shadow: 0 8px 24px -16px rgba(0,0,0,.35); }
+  .screen { position: relative; width: 1272px; height: 1696px; background: #fff; overflow: hidden; transform: scale(.44025); transform-origin: 0 0; font-size: 28px; color: #111; }
+  .abs { position: absolute; }
+  .chip { position: absolute; height: 64px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 600; }
+  .chip.off { background: #f1f1ef; border: 2px solid #b6b6b3; color: #333; }
+  .chip.on { background: #111; color: #fff; }
+  .hamb { position: absolute; right: 56px; top: 40px; width: 42px; height: 38px; }
+  .hamb i { display: block; height: 4px; background: #222; margin-bottom: 9px; border-radius: 2px; }
+  .nav { position: absolute; left: 0; top: 1540px; width: 1272px; height: 156px; border-top: 2px solid #dcdcd8; background: #fff; display: flex; }
+  .navi { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #8a8a86; font-size: 23px; }
+  .navi .ic { width: 34px; height: 34px; border: 4px solid currentColor; border-radius: 6px; }
+  .navi.on { color: #111; font-weight: 700; }
+  .navi.on .ic { background: #111; }
+  .side { position: absolute; left: 0; top: 110px; width: 310px; height: 1430px; background: #f4f4f1; border-right: 2px solid #dededa; }
+  .shead { position: absolute; display: flex; justify-content: space-between; align-items: baseline; width: 274px; font-size: 22px; color: #666; letter-spacing: 1px; }
+  .shead b { font-weight: 600; }
+  .shead span { font-size: 19px; color: #888; }
+  .sitem { position: absolute; left: 14px; width: 282px; height: 68px; border-radius: 14px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; font-size: 28px; }
+  .sitem.on { background: #111; color: #fff; font-weight: 700; }
+  .sitem .cnt { font-size: 23px; color: #777; font-weight: 400; }
+  .sitem.on .cnt { color: #efefef; }
+  .sitem.muted { color: #666; font-size: 26px; }
+  .sdiv { position: absolute; left: 20px; width: 270px; height: 2px; background: #d8d8d4; }
+  .sdiv.dash { height: 0; border-top: 2px dashed #c4c4c0; background: transparent; }
+  .svc { position: absolute; left: 14px; width: 282px; border: 2px solid #b9b9b5; border-radius: 16px; background: #fff; }
+  .svc.on { border-color: #111; }
+  .svc .ico { position: absolute; left: 14px; top: 16px; width: 50px; height: 50px; border-radius: 13px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; }
+  .svc .t { position: absolute; left: 76px; top: 12px; font-size: 26px; font-weight: 700; white-space: nowrap; }
+  .svc .s { position: absolute; left: 76px; top: 50px; font-size: 20px; color: #666; white-space: nowrap; }
+  .svc .chev { position: absolute; right: 16px; top: 38px; font-size: 30px; color: #333; }
+  .svc .glyph { flex: 0 0 42px; width: 42px; height: 42px; border-radius: 11px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; margin-right: 10px; }
+  .mainh { position: absolute; left: 342px; font-size: 34px; font-weight: 700; }
+  .mainh sub { font-size: 22px; font-weight: 400; color: #666; margin-left: 12px; }
+  .maind { position: absolute; left: 342px; font-size: 22px; color: #666; }
+  .search { position: absolute; left: 336px; top: 232px; width: 880px; height: 70px; border-radius: 16px; background: #f3f3f0; border: 2px solid #c9c9c5; display: flex; align-items: center; padding: 0 24px; font-size: 24px; color: #8a8a86; }
+  .btn2 { position: absolute; height: 62px; border: 2px solid #bdbdb9; border-radius: 14px; background: #f4f4f1; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #222; white-space: nowrap; }
+  .btn2.solid { background: #111; color: #fff; border-color: #111; font-weight: 600; }
+  .btn2.sm { height: 54px; font-size: 22px; border-radius: 12px; }
+  .row { position: absolute; left: 336px; width: 880px; height: 204px; border: 2px solid #cfcfcb; border-radius: 16px; background: #fff; }
+  .row .cov { position: absolute; left: 22px; top: 26px; width: 84px; height: 116px; border: 2px solid #c7c7c3; border-radius: 6px; background: #e9e9e6; display: flex; align-items: center; justify-content: center; font-size: 20px; color: #777; text-align: center; line-height: 1.25; }
+  .row .cov.fnr { background: #f1f1ef; color: #444; }
+  .row .rt { position: absolute; left: 130px; top: 20px; font-size: 31px; font-weight: 600; max-width: 560px; white-space: nowrap; overflow: hidden; }
+  .row .rm { position: absolute; left: 130px; top: 72px; font-size: 22px; color: #666; white-space: nowrap; }
+  .row .bar { position: absolute; left: 130px; top: 128px; width: 200px; height: 8px; background: #e3e3e0; border-radius: 4px; overflow: hidden; }
+  .row .bar i { display: block; height: 100%; background: #111; }
+  .row .pl { position: absolute; left: 344px; top: 118px; font-size: 22px; color: #666; }
+  .row .rd { position: absolute; right: 22px; top: 128px; width: 120px; height: 52px; border-radius: 12px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 600; }
+  .row .fav { position: absolute; right: 24px; top: 26px; font-size: 30px; color: #999; }
+  .badge { display: inline-flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 20px; font-weight: 700; letter-spacing: .5px; white-space: nowrap; }
+  .badge.dark { background: #111; color: #fff; }
+  .badge.line { background: #fff; color: #222; border: 2px solid #555; }
+  .badge.soft { background: #e9e9e6; color: #222; border: 2px solid #cfcfcb; }
+  .bottom { position: absolute; top: 1436px; display: flex; align-items: center; justify-content: center; height: 80px; border-radius: 14px; border: 2px solid #bdbdb9; background: #f4f4f1; font-size: 24px; color: #222; }
+  .bottom.solid { background: #111; color: #fff; border-color: #111; }
+  .pageinfo { position: absolute; top: 1452px; font-size: 24px; color: #777; }
+  .caption { font-size: 13px; color: #555; margin-top: 12px; line-height: 1.65; }
+  .caption b { color: #111; }
+  .pros { display: flex; gap: 14px; margin-top: 6px; font-size: 12px; color: #555; }
+  .pros span { flex: 1; background: #f6f6f4; border: 1px solid #e0e0dc; border-radius: 8px; padding: 6px 9px; line-height: 1.5; }
+  .pros b { color: #111; display: block; margin-bottom: 2px; font-size: 11px; letter-spacing: .5px; }
+</style>
+</head>
+<body>
+<h1>书库 · 本地与远端书籍分类区分方案（A–D）</h1>
+<p class="lede">现状问题：左侧「全部 / 喜爱 / 收藏夹 / 分类」只统计本机书（本地导入 + 在线书源），而飞牛、OPDS、BookOrbit 混在同一栏末尾，视觉上像同级分类、实际点击后主区完全换了一套列表，导致「全部 0 本但明明有书」、在读页来源混杂。四版方案均保持 16 级灰度、1272×1696 逻辑分辨率与 80–92px 大热区；下方为模拟器视觉稿。</p>
+<div class="grid">
+
+<!-- ================= A ================= -->
+<section class="case">
+  <div class="casehead"><span class="tag rec">方案 A · 推荐</span><h2>左侧「本机书库 / 远程书库」分区 + 状态化服务卡</h2></div>
+  <div class="sub">保留现有结构，只把「本机」与「远程」做成两个带标题与副说明的独立分组；远程项从“分类行”改成“服务卡”（带连接状态、本数、同步时间）。主区对本机明确标注「本机书库 · 全部 · 仅本机」。</div>
+  <div class="frame"><div class="screen">
+    <div class="chip off" style="left:56px;top:28px;width:136px">在读</div>
+    <div class="chip on" style="left:208px;top:28px;width:136px">书库</div>
+    <div class="hamb"><i></i><i></i><i></i></div>
+    <div class="side"></div>
+    <div class="shead" style="left:24px;top:132px"><b>本机书库</b><span>5 本</span></div>
+    <div class="sitem on" style="top:172px">全部<span class="cnt">5</span></div>
+    <div class="sitem" style="top:244px">喜爱<span class="cnt">1</span></div>
+    <div class="sitem" style="top:316px">收藏夹<span class="cnt">0</span></div>
+    <div class="sdiv" style="top:396px"></div>
+    <div class="shead" style="left:24px;top:410px"><b>分类</b><span></span></div>
+    <div class="sitem" style="top:448px">玄幻<span class="cnt">2</span></div>
+    <div class="sitem" style="top:520px">未分类<span class="cnt">3</span></div>
+    <div class="sitem muted" style="top:592px">分类管理…<span class="cnt">›</span></div>
+    <div class="sdiv dash" style="top:680px"></div>
+    <div class="shead" style="left:24px;top:696px"><b>远程书库</b><span>需联网</span></div>
+    <div class="svc" style="top:744px;height:112px">
+      <div class="ico">飞</div><div class="t">飞牛书库</div><div class="s">● 已连接 · 3 本 · 2 分钟前</div><div class="chev">›</div>
+    </div>
+    <div class="svc" style="top:868px;height:112px">
+      <div class="ico">O</div><div class="t">OPDS 书库</div><div class="s">● 已连接 · 2 本 · 10:20</div><div class="chev">›</div>
+    </div>
+    <div class="svc" style="top:992px;height:112px">
+      <div class="ico">B</div><div class="t">BookOrbit</div><div class="s">● 已连接 · 2 本 · 需下载 1</div><div class="chev">›</div>
+    </div>
+    <div class="abs" style="left:26px;top:1132px;width:258px;font-size:19px;color:#777;line-height:1.55">远程书库按服务单独同步、下载与回传进度。</div>
+
+    <div class="mainh" style="top:132px">本机书库 · 全部<sub>仅本机：本地文件与在线书源 · 5 本</sub></div>
+    <div class="abs" style="left:1130px;top:134px"><span class="badge line">本机</span></div>
+    <div class="search">搜索本机书库 / 书名 / 作者</div>
+    <div class="btn2" style="left:336px;top:322px;width:270px">排序 · 最近阅读</div>
+    <div class="btn2" style="left:622px;top:322px;width:220px">筛选 · 全部</div>
+    <div class="btn2" style="left:1076px;top:322px;width:140px">管理</div>
+    <div class="row" style="top:414px">
+      <div class="cov">本地<br>EPUB</div>
+      <div class="rt">凡人修仙之仙界篇</div>
+      <div class="rm">忘语 · 本地文件 · EPUB · 1200 章</div>
+      <div class="bar"><i style="width:35%"></i></div><div class="pl">已读 35%</div><div class="fav">☆</div><div class="rd">阅读</div>
+    </div>
+    <div class="row" style="top:634px">
+      <div class="cov">TXT</div>
+      <div class="rt">三体：黑暗森林（精校版）</div>
+      <div class="rm">刘慈欣 · 在线书源 · TXT · 300 章</div>
+      <div class="bar"><i style="width:0%"></i></div><div class="pl">未读</div><div class="fav">★</div><div class="rd">阅读</div>
+    </div>
+    <div class="row" style="top:854px">
+      <div class="cov">本地<br>TXT</div>
+      <div class="rt">Opus 测试书</div>
+      <div class="rm">测试作者 · 本地文件 · TXT · 12 章</div>
+      <div class="bar"><i style="width:100%"></i></div><div class="pl">已读完</div><div class="fav">☆</div><div class="rd">阅读</div>
+    </div>
+    <div class="bottom" style="left:336px;width:216px">导入书籍</div>
+    <div class="bottom" style="left:820px;width:184px">上一页</div>
+    <div class="bottom" style="left:1020px;width:184px">下一页</div>
+    <div class="pageinfo" style="left:600px">第 1 / 1 页</div>
+    <div class="nav"><div class="navi on"><span class="ic"></span>书架</div><div class="navi"><span class="ic"></span>发现</div><div class="navi"><span class="ic"></span>搜索</div><div class="navi"><span class="ic"></span>我的</div></div>
+  </div></div>
+  <div class="pros">
+    <span><b>优点</b>改动最小；分组标题 + 主区「本机」徽标直接消除混淆；远端项带状态与同步时间，点一下即进现有列表。</span>
+    <span><b>代价 / 适用</b>左栏条目变多（3 张远端卡约 360px），低分类数量下仍能一屏放下；分类很多时需滚动/折叠。</span>
+  </div>
+</section>
+
+<!-- ================= B ================= -->
+<section class="case">
+  <div class="casehead"><span class="tag">方案 B</span><h2>顶部双 Tab：「本机书库 ｜ 远程书库」</h2></div>
+  <div class="sub">书库页顶部加两个大号分段 Tab：本机书库（左栏分类 + 本机列表）与远程书库（不再有左栏，主区展示 3 个服务的入口卡：状态 / 本数 / 同步 / 进入列表）。从根上分成两个空间。</div>
+  <div class="frame"><div class="screen">
+    <div class="chip off" style="left:56px;top:26px;width:136px">在读</div>
+    <div class="chip on" style="left:208px;top:26px;width:136px">书库</div>
+    <div class="hamb"><i></i><i></i><i></i></div>
+    <div class="abs" style="left:56px;top:122px;width:560px;height:86px;border-radius:16px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700">本机书库 · 5 本</div>
+    <div class="abs" style="left:632px;top:122px;width:584px;height:86px;border-radius:16px;border:2px solid #b9b9b5;background:#f3f3f0;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;color:#222">远程书库 · 3 个服务</div>
+    <div class="mainh" style="left:56px;top:238px;font-size:40px">远程书库</div>
+    <div class="maind" style="left:56px;top:300px">数据保存在远端；进入某个服务后浏览、按需下载与同步进度（不占本机「全部」）。</div>
+    <div class="abs" style="left:56px;top:372px;width:1160px;height:190px;border:2px solid #c6c6c2;border-radius:18px;background:#fff">
+      <div class="abs" style="left:24px;top:28px;width:72px;height:72px;border-radius:16px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700">飞</div>
+      <div class="abs" style="left:120px;top:22px;font-size:34px;font-weight:700">飞牛书库</div>
+      <div class="abs" style="left:120px;top:72px;font-size:24px;color:#555">● 已连接 · 3 本 · 上次同步 2 分钟前</div>
+      <div class="abs" style="left:120px;top:116px;font-size:22px;color:#777">FnReader 书源桥 · 支持进度回传</div>
+      <div class="abs" style="left:700px;top:58px;width:190px;height:72px;border:2px solid #b9b9b5;border-radius:14px;background:#f4f4f1;display:flex;align-items:center;justify-content:center;font-size:26px">同步</div>
+      <div class="abs" style="left:910px;top:58px;width:226px;height:72px;border-radius:14px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700">进入列表 ›</div>
+    </div>
+    <div class="abs" style="left:56px;top:582px;width:1160px;height:190px;border:2px solid #c6c6c2;border-radius:18px;background:#fff">
+      <div class="abs" style="left:24px;top:28px;width:72px;height:72px;border-radius:16px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700">O</div>
+      <div class="abs" style="left:120px;top:22px;font-size:34px;font-weight:700">OPDS 书库</div>
+      <div class="abs" style="left:120px;top:72px;font-size:24px;color:#555">● 已连接 · 2 本 · 上次同步 10:20</div>
+      <div class="abs" style="left:120px;top:116px;font-size:22px;color:#777">OPDS 1.2 目录 · 按需下载后阅读</div>
+      <div class="abs" style="left:700px;top:58px;width:190px;height:72px;border:2px solid #b9b9b5;border-radius:14px;background:#f4f4f1;display:flex;align-items:center;justify-content:center;font-size:26px">同步</div>
+      <div class="abs" style="left:910px;top:58px;width:226px;height:72px;border-radius:14px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700">进入列表 ›</div>
+    </div>
+    <div class="abs" style="left:56px;top:792px;width:1160px;height:190px;border:2px solid #c6c6c2;border-radius:18px;background:#fff">
+      <div class="abs" style="left:24px;top:28px;width:72px;height:72px;border-radius:16px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700">B</div>
+      <div class="abs" style="left:120px;top:22px;font-size:34px;font-weight:700">BookOrbit</div>
+      <div class="abs" style="left:120px;top:72px;font-size:24px;color:#555">● 已连接 · 2 本 · 1 本需下载</div>
+      <div class="abs" style="left:120px;top:116px;font-size:22px;color:#777">REST API + KOReader 进度同步</div>
+      <div class="abs" style="left:700px;top:58px;width:190px;height:72px;border:2px solid #b9b9b5;border-radius:14px;background:#f4f4f1;display:flex;align-items:center;justify-content:center;font-size:26px">同步</div>
+      <div class="abs" style="left:910px;top:58px;width:226px;height:72px;border-radius:14px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700">进入列表 ›</div>
+    </div>
+    <div class="abs" style="left:56px;top:1010px;width:1160px;height:92px;border-radius:16px;background:#f4f4f1;border:2px solid #dcdcd8;display:flex;align-items:center;padding:0 28px;font-size:23px;color:#555">凭据与开关统一在「我的 → 远程书库」；切回「本机书库」标签就是原来的分类 + 本地书列表。</div>
+    <div class="nav"><div class="navi on"><span class="ic"></span>书架</div><div class="navi"><span class="ic"></span>发现</div><div class="navi"><span class="ic"></span>搜索</div><div class="navi"><span class="ic"></span>我的</div></div>
+  </div></div>
+  <div class="pros">
+    <span><b>优点</b>分类最彻底，书库首页一眼分清两个世界；远程三服务成为明确入口，同步/状态一目了然；不再挤压左栏。</span>
+    <span><b>代价 / 适用</b>进入某个远程列表多一次点击（本机 1 次、远程 2 次）；需新增远程总览页与 Tab 状态。</span>
+  </div>
+</section>
+
+<!-- ================= C ================= -->
+<section class="case">
+  <div class="casehead"><span class="tag">方案 C</span><h2>统一列表 + 来源徽标 + 顶部来源筛选</h2></div>
+  <div class="sub">「全部」真正包含所有来源的书；每行加醒目的来源徽标（本机 / 飞牛书库 / OPDS 书库 / BookOrbit），左栏第一组改为「来源」筛选，本机分类只作用本机书。远程未下载的行显示「需下载」并给下载按钮。</div>
+  <div class="frame"><div class="screen">
+    <div class="chip off" style="left:56px;top:28px;width:136px">在读</div>
+    <div class="chip on" style="left:208px;top:28px;width:136px">书库</div>
+    <div class="hamb"><i></i><i></i><i></i></div>
+    <div class="side"></div>
+    <div class="shead" style="left:24px;top:130px"><b>来源</b><span>10 本</span></div>
+    <div class="sitem on" style="top:168px">全部<span class="cnt">10</span></div>
+    <div class="sitem" style="top:236px">本机<span class="cnt">5</span></div>
+    <div class="sitem" style="top:304px">飞牛书库<span class="cnt">3</span></div>
+    <div class="sitem" style="top:372px">OPDS 书库<span class="cnt">2</span></div>
+    <div class="sitem" style="top:440px">BookOrbit<span class="cnt">2</span></div>
+    <div class="sdiv" style="top:526px"></div>
+    <div class="shead" style="left:24px;top:540px"><b>本机分类</b><span>仅本机</span></div>
+    <div class="sitem muted" style="top:578px">喜爱<span class="cnt">1</span></div>
+    <div class="sitem muted" style="top:646px">收藏夹<span class="cnt">0</span></div>
+    <div class="sitem muted" style="top:714px">玄幻<span class="cnt">2</span></div>
+    <div class="sitem muted" style="top:782px">未分类<span class="cnt">3</span></div>
+    <div class="sitem muted" style="top:850px">分类管理…<span class="cnt">›</span></div>
+    <div class="abs" style="left:24px;top:958px;width:262px;font-size:19px;color:#777;line-height:1.55">选择远程来源时隐藏「本机分类」，只保留来源筛选项。</div>
+    <div class="svc" style="top:1340px;height:84px">
+      <div class="ico" style="top:16px;width:50px;height:50px">⚙</div><div class="t" style="top:22px;font-size:25px">远程库管理</div><div class="chev">›</div>
+    </div>
+
+    <div class="mainh" style="top:130px">全部来源<sub>本机 5 · 远程 5；点击来源可单独筛选</sub></div>
+    <div class="abs" style="left:336px;top:196px;display:flex;gap:12px">
+      <span class="badge dark">全部来源 10</span><span class="badge soft">本机 5</span><span class="badge soft">飞牛 3</span><span class="badge soft">OPDS 2</span><span class="badge soft">BookOrbit 2</span>
+    </div>
+    <div class="search" style="top:262px">搜索全部来源 / 书名 / 作者</div>
+    <div class="btn2" style="left:336px;top:350px;width:270px">排序 · 最近阅读</div>
+    <div class="btn2" style="left:622px;top:350px;width:220px">筛选 · 全部</div>
+    <div class="btn2" style="left:1076px;top:350px;width:140px">管理</div>
+    <div class="row" style="top:436px">
+      <div class="cov">本地<br>EPUB</div>
+      <div style="position:absolute;left:130px;top:20px"><span class="badge dark">本机</span></div>
+      <div class="rt" style="left:244px">凡人修仙之仙界篇</div>
+      <div class="rm">忘语 · 本地文件 · EPUB · 1200 章</div>
+      <div class="bar"><i style="width:35%"></i></div><div class="pl">已读 35%</div><div class="fav">☆</div><div class="rd">阅读</div>
+    </div>
+    <div class="row" style="top:656px">
+      <div class="cov fnr">FNNAS</div>
+      <div style="position:absolute;left:130px;top:20px"><span class="badge line">飞牛书库</span></div>
+      <div class="rt" style="left:286px">1984</div>
+      <div class="rm">轻语江湖 · 已缓存 30 章 · 60%</div>
+      <div class="bar"><i style="width:60%"></i></div><div class="pl">已读 60%</div><div class="fav">☆</div><div class="rd">阅读</div>
+    </div>
+    <div class="row" style="top:876px">
+      <div class="cov">OPDS</div>
+      <div style="position:absolute;left:130px;top:20px"><span class="badge line">OPDS 书库</span></div>
+      <div class="rt" style="left:308px">OPDS Example TXT</div>
+      <div class="rm">Txt Author · TXT · 需下载 · 0%</div>
+      <div class="bar"><i style="width:0%"></i></div><div class="pl">未读</div><div class="fav">☆</div><div class="rd" style="background:#fff;color:#111;border:2px solid #111">下载</div>
+    </div>
+    <div class="row" style="top:1096px">
+      <div class="cov">EPUB</div>
+      <div style="position:absolute;left:130px;top:20px"><span class="badge line">BookOrbit</span></div>
+      <div class="rt" style="left:316px">BookOrbit 测试书：副标题…</div>
+      <div class="rm">测试作者 · EPUB · 需下载</div>
+      <div class="bar"><i style="width:0%"></i></div><div class="pl">未读</div><div class="fav">☆</div><div class="rd" style="background:#fff;color:#111;border:2px solid #111">下载</div>
+    </div>
+    <div class="bottom" style="left:336px;width:216px">导入书籍</div>
+    <div class="bottom" style="left:820px;width:184px">上一页</div>
+    <div class="bottom" style="left:1020px;width:184px">下一页</div>
+    <div class="pageinfo" style="left:600px">第 1 / 2 页</div>
+    <div class="nav"><div class="navi on"><span class="ic"></span>书架</div><div class="navi"><span class="ic"></span>发现</div><div class="navi"><span class="ic"></span>搜索</div><div class="navi"><span class="ic"></span>我的</div></div>
+  </div></div>
+  <div class="pros">
+    <span><b>优点</b>「全部」不再为 0；来源一目了然；搜索与阅读入口统一；管理模式下可跨来源批量处理。</span>
+    <span><b>代价 / 适用</b>改动最大（全部计数、分类语义、管理/删除确认、远程行下载按钮）；来源徽标占标题行宽，长书名更易截断。</span>
+  </div>
+</section>
+
+<!-- ================= D ================= -->
+<section class="case">
+  <div class="casehead"><span class="tag">方案 D</span><h2>书库门户：本机书库大卡 + 远程服务三卡</h2></div>
+  <div class="sub">书库页做成门户：上半是本机书库（总数、已下载、快捷分类入口 + 进入本机列表），下半是三张等宽远程服务卡（图标、状态、本数、进入列表 / 同步）。点本机或任一服务再进入原来的分类/列表界面。</div>
+  <div class="frame"><div class="screen">
+    <div class="chip off" style="left:56px;top:28px;width:136px">在读</div>
+    <div class="chip on" style="left:208px;top:28px;width:136px">书库</div>
+    <div class="hamb"><i></i><i></i><i></i></div>
+    <div class="mainh" style="left:56px;top:122px;font-size:42px">书库</div>
+    <div class="maind" style="left:56px;top:186px">本机书库 5 本（已下载 4 本）· 远程书库 3 个服务</div>
+
+    <div class="abs" style="left:56px;top:240px;width:1160px;height:360px;border:2px solid #c6c6c2;border-radius:20px;background:#fff">
+      <div class="abs" style="left:26px;top:26px;width:64px;height:64px;border-radius:15px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700">本</div>
+      <div class="abs" style="left:108px;top:20px;font-size:36px;font-weight:700">本机书库</div>
+      <div class="abs" style="left:108px;top:70px;font-size:23px;color:#666">本地导入与在线书源 · 5 本 · 已下载 4 本</div>
+      <div class="abs" style="left:836px;top:30px;width:296px;height:74px;border-radius:15px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:700">进入本机书库 ›</div>
+      <div class="abs" style="left:26px;top:138px;width:1108px;height:2px;background:#e2e2de"></div>
+      <div class="abs" style="left:26px;top:166px;display:flex;gap:14px">
+        <span class="badge dark" style="height:58px;padding:0 24px;font-size:26px">全部 5</span>
+        <span class="badge soft" style="height:58px;padding:0 24px;font-size:26px">在读 3</span>
+        <span class="badge soft" style="height:58px;padding:0 24px;font-size:26px">喜爱 1</span>
+        <span class="badge soft" style="height:58px;padding:0 24px;font-size:26px">玄幻 2</span>
+        <span class="badge soft" style="height:58px;padding:0 24px;font-size:26px">未分类 3</span>
+      </div>
+      <div class="abs" style="left:26px;top:262px;font-size:23px;color:#666">最近：三体：黑暗森林（精校版） · 凡人修仙之仙界篇 · Opus 测试书</div>
+    </div>
+
+    <div class="abs" style="left:56px;top:650px;font-size:30px;font-weight:700">远程书库</div>
+    <div class="abs" style="left:946px;top:658px;font-size:23px;color:#555">管理服务（凭据 / 开关）›</div>
+    <div class="abs" style="left:56px;top:706px;width:372px;height:414px;border:2px solid #c6c6c2;border-radius:18px;background:#fff">
+      <div class="abs" style="left:22px;top:22px;width:58px;height:58px;border-radius:14px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700">飞</div>
+      <div class="abs" style="left:96px;top:20px;font-size:30px;font-weight:700">飞牛书库</div>
+      <div class="abs" style="left:96px;top:62px;font-size:21px;color:#555">● 已连接</div>
+      <div class="abs" style="left:22px;top:112px;font-size:46px;font-weight:700">3 <span style="font-size:22px;font-weight:400;color:#666">本</span></div>
+      <div class="abs" style="left:22px;top:180px;font-size:21px;color:#666">上次同步 2 分钟前</div>
+      <div class="abs" style="left:22px;top:212px;font-size:21px;color:#666">支持进度回传</div>
+      <div class="abs" style="left:22px;top:282px;width:328px;height:68px;border-radius:14px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:25px;font-weight:700">进入列表 ›</div>
+      <div class="abs" style="left:22px;top:364px;width:328px;height:34px;display:flex;align-items:center;justify-content:center;font-size:22px;color:#444">同步书架</div>
+    </div>
+    <div class="abs" style="left:450px;top:706px;width:372px;height:414px;border:2px solid #c6c6c2;border-radius:18px;background:#fff">
+      <div class="abs" style="left:22px;top:22px;width:58px;height:58px;border-radius:14px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700">O</div>
+      <div class="abs" style="left:96px;top:20px;font-size:30px;font-weight:700">OPDS 书库</div>
+      <div class="abs" style="left:96px;top:62px;font-size:21px;color:#555">● 已连接</div>
+      <div class="abs" style="left:22px;top:112px;font-size:46px;font-weight:700">2 <span style="font-size:22px;font-weight:400;color:#666">本</span></div>
+      <div class="abs" style="left:22px;top:180px;font-size:21px;color:#666">上次同步 10:20</div>
+      <div class="abs" style="left:22px;top:212px;font-size:21px;color:#666">按需下载后阅读</div>
+      <div class="abs" style="left:22px;top:282px;width:328px;height:68px;border-radius:14px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:25px;font-weight:700">进入列表 ›</div>
+      <div class="abs" style="left:22px;top:364px;width:328px;height:34px;display:flex;align-items:center;justify-content:center;font-size:22px;color:#444">同步书架</div>
+    </div>
+    <div class="abs" style="left:844px;top:706px;width:372px;height:414px;border:2px solid #c6c6c2;border-radius:18px;background:#fff">
+      <div class="abs" style="left:22px;top:22px;width:58px;height:58px;border-radius:14px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700">B</div>
+      <div class="abs" style="left:96px;top:20px;font-size:30px;font-weight:700">BookOrbit</div>
+      <div class="abs" style="left:96px;top:62px;font-size:21px;color:#555">● 已连接</div>
+      <div class="abs" style="left:22px;top:112px;font-size:46px;font-weight:700">2 <span style="font-size:22px;font-weight:400;color:#666">本 · 需下载 1</span></div>
+      <div class="abs" style="left:22px;top:180px;font-size:21px;color:#666">上次同步 1 分钟前</div>
+      <div class="abs" style="left:22px;top:212px;font-size:21px;color:#666">进度双向同步</div>
+      <div class="abs" style="left:22px;top:282px;width:328px;height:68px;border-radius:14px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:25px;font-weight:700">进入列表 ›</div>
+      <div class="abs" style="left:22px;top:364px;width:328px;height:34px;display:flex;align-items:center;justify-content:center;font-size:22px;color:#444">同步书架</div>
+    </div>
+    <div class="abs" style="left:56px;top:1150px;width:1160px;height:86px;border-radius:16px;background:#f4f4f1;border:2px solid #dcdcd8;display:flex;align-items:center;padding:0 28px;font-size:23px;color:#555">本机书库与远程书库互不混算：远程书不进入「本机 · 全部」，各自在服务卡里有独立计数与状态。</div>
+    <div class="nav"><div class="navi on"><span class="ic"></span>书架</div><div class="navi"><span class="ic"></span>发现</div><div class="navi"><span class="ic"></span>搜索</div><div class="navi"><span class="ic"></span>我的</div></div>
+  </div></div>
+  <div class="pros">
+    <span><b>优点</b>视觉上最清楚：本机／远程各有独立卡片与计数；远程三服务并列，状态/同步/本数一眼看到；左栏拥挤问题彻底消失。</span>
+    <span><b>代价 / 适用</b>进入本地分类或任一远程书库都多一步（门户 → 列表）；需新增门户页，并让原有侧栏模式作为二级页面返回。</span>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

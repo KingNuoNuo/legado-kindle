@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>我的页 · 左上角图标改为提取的书页</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; padding:30px 34px 40px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; }
+h1.page { font-size:32px; margin:0 0 8px; letter-spacing:.4px; }
+.sub.page { font-size:16px; color:#555; line-height:1.65; margin:0 0 20px; max-width:1560px; }
+.sub.page b { color:#111; }
+.grid { display:grid; grid-template-columns: 780px 780px; gap:22px; align-items:start; }
+@media (max-width: 1660px) { .grid { grid-template-columns: 1fr; } }
+.case { background:#fff; border:2px solid #d6d6d6; border-radius:16px; padding:14px 16px 16px; }
+.case .cap { font-size:17px; font-weight:800; margin:0 0 2px; }
+.case .cap small { font-weight:400; color:#666; font-size:13px; margin-left:8px; }
+.case .tagline { font-size:14px; color:#555; line-height:1.6; min-height:44px; margin-bottom:8px; }
+.stage { background:#f2f2f1; border:1px solid #e2e2e2; border-radius:12px; padding:20px 0; display:flex; justify-content:center; height:620px; }
+.scaler { width:492px; height:527px; margin:0; }
+.ov { width:364px; transform:scale(1.35); transform-origin:top left; background:#eee; border:2px solid #aaa; border-radius:14px; height:390px; text-align:center; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; }
+.ov .area { height:150px; margin-top:16px; display:flex; align-items:center; justify-content:center; }
+.ov .nm { font-size:28px; font-weight:700; margin-top:16px; color:#000; }
+.ov .ver { font-size:19px; color:#666; margin-top:6px; }
+.ov .stats { display:grid; grid-template-columns:1fr 1fr; text-align:left; padding:18px 30px 0; gap:12px 0; color:#000; }
+.ov .stats b { font-size:31px; font-weight:700; margin-left:22px; }
+.ov .stats span { font-size:18px; color:#666; margin-left:6px; }
+.ov .badge-black { width:104px; height:104px; border-radius:18px; background:#000; display:flex; align-items:center; justify-content:center; }
+.ov .badge-black img { width:86px; height:auto; display:block; }
+.ov .circ { width:100px; height:100px; border-radius:50%; border:3px solid #000; background:#fff; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+.ov .circ img { width:76px; height:auto; display:block; }
+.notes { margin-top:10px; font-size:14.5px; line-height:1.68; color:#444; }
+.notes b { color:#111; }
+.summary { margin-top:22px; background:#fff; border:2px solid #d6d6d6; border-radius:16px; padding:16px 20px; font-size:15px; line-height:1.75; color:#333; }
+.summary b { color:#111; }
+.summary p { margin:0 0 8px; }
+</style>
+</head>
+<body>
+
+<h1 class="page">「我的」左上角 · 用 APP 图标里的书页替换 APP 图标</h1>
+<div class="sub page">现状：「我的」页左上角概览卡里放的是整张 APP 图标（600×900 竖版海报，带“阅读 / kindle / legado-kindle”文字）。按要求<b>只提取图标中间那本摊开的书 + 书签丝带</b>（已从 icon.png 裁出：<code>app-icon-book.png</code>，520×325），替代整张图标。下面 5 个卡片展示现状与 4 种替换设计（卡片均为实际 364×390 概览卡放大 1.35 倍）。</div>
+
+<div class="grid">
+
+  <div class="case">
+    <div class="cap">现状（参考）<small>整张 APP 图标</small></div>
+    <div class="tagline">100×150 竖版海报图标，包含“阅读 / kindle / legado-kindle”等文字，放在概览卡里显得杂、和上方文字重复。</div>
+    <div class="stage"><div class="scaler"><div class="ov">
+      <div class="area"><img src="../legado-kindle-rs/kpm/legado-kindle/assets/icon.png" style="width:100px; height:150px; object-fit:cover; border:1px solid #999; border-radius:4px; display:block;"/></div>
+      <div class="nm">legado-kindle</div><div class="ver">v0.3.138</div>
+      <div class="stats"><div><b>22</b><span>书架</span></div><div><b>17</b><span>书源</span></div><div><b>6</b><span>规则</span></div><div><b>736</b><span>缓存</span></div></div>
+    </div></div></div>
+    <div class="notes"><b>问题：</b>竖版图标文字多、缩到 100×150 后很密；“阅读/kindle”与下方 legado-kindle 字标信息重复。</div>
+  </div>
+
+  <div class="case">
+    <div class="cap">方案 A · 原书页提取（透明底灰阶）<small>推荐</small></div>
+    <div class="tagline">直接从 icon.png 裁出的摊开书 + 书签插画（520×325），缩放到 150×94 居中；不加底板、不加边框，保留 legado-kindle 字标、版本和统计。</div>
+    <div class="stage"><div class="scaler"><div class="ov">
+      <div class="area"><img src="app-icon-book.png" style="width:150px; height:auto; display:block;"/></div>
+      <div class="nm">legado-kindle</div><div class="ver">v0.3.138</div>
+      <div class="stats"><div><b>22</b><span>书架</span></div><div><b>17</b><span>书源</span></div><div><b>6</b><span>规则</span></div><div><b>736</b><span>缓存</span></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>最忠实“只提取图标里的书”，保留原灰度质感；横版图形比竖版海报矮，卡片上方更透气。<b>注意：</b>原图自带浅阴影和灰阶，墨水屏 16 级灰下会略灰；可先做一次高对比处理。</div>
+  </div>
+
+  <div class="case">
+    <div class="cap">方案 B · 墨底反白书页徽记</div>
+    <div class="tagline">104×104 墨色圆角方块里放反白书页（白墨 + 灰书签的透明底版本），黑白对比最强，与深色封面/托盘图标呼应。</div>
+    <div class="stage"><div class="scaler"><div class="ov">
+      <div class="area"><span class="badge-black"><img src="app-icon-book-white.png" alt=""/></span></div>
+      <div class="nm">legado-kindle</div><div class="ver">v0.3.138</div>
+      <div class="stats"><div><b>22</b><span>书架</span></div><div><b>17</b><span>书源</span></div><div><b>6</b><span>规则</span></div><div><b>736</b><span>缓存</span></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>对比最强、缩到更小也清晰；墨底白书像一本“墨印书章”，和列表里的深色卡片语言一致。<b>注意：</b>需要把原图反白重绘/导出一份白墨透明底资源。</div>
+  </div>
+
+  <div class="case">
+    <div class="cap">方案 C · 圆形书页章</div>
+    <div class="tagline">100×100 白底 3px 墨色圆环，内部放提取的书页（缩到 76px 宽）；圆形与方形概览卡的直角形成对比。</div>
+    <div class="stage"><div class="scaler"><div class="ov">
+      <div class="area"><span class="circ"><img src="app-icon-book.png" alt=""/></span></div>
+      <div class="nm">legado-kindle</div><div class="ver">v0.3.138</div>
+      <div class="stats"><div><b>22</b><span>书架</span></div><div><b>17</b><span>书源</span></div><div><b>6</b><span>规则</span></div><div><b>736</b><span>缓存</span></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>像藏书票/圆形书章，书卷气最足；白底让原图灰阶更干净。<b>注意：</b>书图被缩到 76px 后页内横线细节会变弱，需要做对比增强。</div>
+  </div>
+
+  <div class="case">
+    <div class="cap">方案 D · 无底板放大的纯书页标</div>
+    <div class="tagline">去掉一切底板，把提取的书页放大到 176×110 直接摆在卡片上方；下面保留 legado-kindle 字标 + 版本 + 统计。</div>
+    <div class="stage"><div class="scaler"><div class="ov">
+      <div class="area"><img src="app-icon-book.png" style="width:176px; height:auto; display:block;"/></div>
+      <div class="nm">legado-kindle</div><div class="ver">v0.3.138</div>
+      <div class="stats"><div><b>22</b><span>书架</span></div><div><b>17</b><span>书源</span></div><div><b>6</b><span>规则</span></div><div><b>736</b><span>缓存</span></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>图标感最弱、书籍主体最突出，像一本书直接印在卡片上；与顶部 logo 结合时视觉重心统一。<b>注意：</b>放大后原图的灰度渐变和边缘阴影更明显，建议做一次干净的二值化/高对比重绘。</div>
+  </div>
+
+  <div class="case">
+    <div class="cap">方案 E · 墨底方章 + 字标左对齐</div>
+    <div class="tagline">把图标做成 84×84 墨底白书方章，放在概览卡顶部左侧；右侧并排 legado-kindle 字标与 v0.3.138，形成横排品牌锁定，下面再放统计格。</div>
+    <div class="stage"><div class="scaler"><div class="ov" style="text-align:left;">
+      <div style="display:flex; align-items:center; gap:14px; padding:22px 24px 0;">
+        <span class="badge-black" style="width:84px; height:84px; border-radius:14px; flex:0 0 auto;"><img src="app-icon-book-white.png" style="width:68px;"/></span>
+        <div><div style="font-size:25px; font-weight:800; color:#000; line-height:1.1;">legado-kindle</div><div style="font-size:18px; color:#666; margin-top:6px;">v0.3.138</div></div>
+      </div>
+      <div class="stats" style="padding:36px 30px 0; grid-template-columns:1fr 1fr; gap:22px 0; text-align:left;">
+        <div><b style="margin-left:20px;">22</b><span>书架</span></div><div><b style="margin-left:20px;">17</b><span>书源</span></div>
+        <div><b style="margin-left:20px;">6</b><span>规则</span></div><div><b style="margin-left:20px;">736</b><span>缓存</span></div>
+      </div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>最像完整品牌抬头，图标 + 应用名横排，信息层级清楚；比现状竖版海报省高度。<b>注意：</b>改动卡片内部布局较多（字标位置和统计区都要重排）。</div>
+  </div>
+
+</div>
+
+<div class="summary">
+  <p><b>推荐方案 A · 原书页提取</b>：完全就是 APP 图标里那本书，不加底板也不加文字，改动最小；把提取出的 520×325 图片按比例缩到 150px 宽放到原图标位置即可，下面字标/版本/统计原样不动。</p>
+  <p><b>方案 B</b> 适合希望墨水屏上最清晰、更有现代徽记感；<b>方案 C</b> 书章味道最足；<b>方案 D</b> 视觉最纯粹但需要重绘高清书页；<b>方案 E</b> 最像品牌抬头但需要调整卡片布局。</p>
+  <p style="color:#666; margin-bottom:0;">已生成素材：<code>design/app-icon-book.png</code>（从 icon.png 裁切的原书页灰度图，520×325）、<code>design/app-icon-book-white.png</code>（白墨透明底，用于墨底徽记）；落地方案时可再按所选方案做一次去阴影/增对比处理。</p>
+</div>
+
+</body>
+</html>

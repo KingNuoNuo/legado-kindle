@@ -28,7 +28,7 @@ if client is None:
 base=r'D:\deepseek\legado-kindle'
 buf=io.BytesIO()
 tf=tarfile.open(fileobj=buf, mode='w:gz')
-for d in ['legado-kindle-rs','legado-parse','legado-ipc','legado-titan','legado-core']:
+for d in ['legado-kindle-rs','legado-parse','legado-ipc','legado-engine','legado-core']:
     root=os.path.join(base,d)
     for dp,dn,fn in os.walk(root):
         dn[:] = [x for x in dn if x not in ('target','.git')]
@@ -38,6 +38,6 @@ for d in ['legado-kindle-rs','legado-parse','legado-ipc','legado-titan','legado-
 tf.close()
 data=buf.getvalue()
 sftp=client.open_sftp(); sftp.putfo(io.BytesIO(data), '/tmp/klsync.tgz'); sftp.close()
-stdin,stdout,stderr=client.exec_command('cd /home/jinyu && tar xzf /tmp/klsync.tgz && echo SYNCED && ls legado-ipc legado-titan/src legado-kindle-rs/src | head -30', timeout=60)
+stdin,stdout,stderr=client.exec_command('cd /home/jinyu && tar xzf /tmp/klsync.tgz && echo SYNCED && ls legado-ipc legado-engine/src legado-kindle-rs/src | head -30', timeout=60)
 print(stdout.read().decode('utf-8','replace')); print(stderr.read().decode('utf-8','replace'))
 client.close()

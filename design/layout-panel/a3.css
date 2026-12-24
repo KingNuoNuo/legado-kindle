@@ -1,0 +1,57 @@
+@font-face { font-family: 'UI'; src: url('file:///D:/deepseek/legado-kindle/kindle-legado-0.7.1/fonts/AlibabaPuHuiTi-3-55-Regular.ttf'); }
+@font-face { font-family: 'WK'; src: url('file:///D:/deepseek/legado-kindle/kindle-legado-0.7.1/fonts/LXGWWenKai-Regular.ttf'); }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1272px; height: 1696px; overflow: hidden; background: #fff; }
+body { position: relative; font-family: 'UI', sans-serif; color: #111; }
+.abs { position: absolute; }
+.reader-bg { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; background: #fff; }
+.reader-bg .phead { position: absolute; left: 56px; top: 46px; font-size: 24px; color: #555; }
+.reader-bg .ptime { position: absolute; right: 56px; top: 46px; font-size: 24px; color: #555; }
+.reader-bg .body { position: absolute; left: 76px; top: 120px; width: 1120px; font-family: 'WK', serif; font-size: 31px; line-height: 54px; color: #222; }
+.btn { position: absolute; display: flex; align-items: center; justify-content: center; border: 2px solid #999; border-radius: 14px; background: #fff; font-size: 26px; color: #111; }
+.btn.primary { background: #111; border-color: #111; color: #fff; }
+.pill { position: absolute; display: flex; align-items: center; justify-content: center; border: 2px solid #999; border-radius: 999px; font-size: 22px; color: #333; background: #fff; }
+.pill.on { background: #111; border-color: #111; color: #fff; }
+.card { position: absolute; border: 2px solid #bbb; border-radius: 14px; background: #fff; }
+.card .lab { position: absolute; left: 18px; top: 10px; font-size: 20px; color: #666; }
+.card .val { position: absolute; right: 18px; top: 6px; font-size: 24px; color: #111; }
+.card .minus, .card .plus { position: absolute; top: 44px; width: 56px; height: 48px; border: 2px solid #999; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 30px; }
+.card .minus { left: 12px; } .card .plus { right: 12px; }
+.card .track { position: absolute; left: 82px; right: 82px; top: 66px; height: 10px; background: #ddd; border-radius: 5px; }
+.card .fill { position: absolute; left: 0; top: 0; height: 10px; background: #111; border-radius: 5px; }
+.card.tall .lab { top: 16px; } .card.tall .val { top: 12px; }
+.card.tall .minus, .card.tall .plus { top: 58px; height: 56px; }
+.card.tall .track { top: 82px; }
+.chip { position: absolute; height: 64px; border: 2px solid #999; border-radius: 14px; display: flex; align-items: center; padding: 0 14px; font-size: 22px; white-space: nowrap; overflow: hidden; }
+.chip.big { height: 72px; }
+.chip .k { color: #666; margin-right: 8px; }
+.chip .v { color: #111; }
+.chip.on { background: #111; border-color: #111; color: #fff; }
+.chip.on .k, .chip.on .v { color: #fff; }
+.divider { position: absolute; height: 2px; background: #ddd; }
+.seg { position: absolute; height: 64px; border: 2px solid #999; border-radius: 14px; display: flex; align-items: center; padding: 0 12px; gap: 10px; }
+.seg .k { font-size: 22px; color: #666; margin-right: 6px; white-space: nowrap; }
+.seg .opt { flex: 1; height: 46px; border: 2px solid #999; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #111; }
+.seg .opt.on { background: #111; border-color: #111; color: #fff; }
+.tpl2 { position: absolute; border: 2px solid #bbb; border-radius: 16px; padding: 18px 22px; background: #fff; }
+.tpl2.saved { border-color: #111; }
+.tpl2 .name { font-size: 28px; font-weight: 600; }
+.tpl2 .sum { font-size: 22px; color: #666; line-height: 36px; margin-top: 12px; }
+.tpl2 .tag { display: inline-block; font-size: 16px; border: 2px solid #bbb; border-radius: 999px; padding: 1px 10px; color: #555; margin-left: 10px; vertical-align: middle; font-weight: 400; }
+.tpl2 .empty { font-size: 26px; color: #666; }
+.utile { position: absolute; border: 2px solid #bbb; border-radius: 14px; background: #fff; }
+.utile.on { border-color: #111; background: #f4f4f4; }
+.utile .ulab { position: absolute; left: 18px; top: 12px; font-size: 20px; color: #666; }
+.utile.on .ulab { color: #111; font-weight: 600; }
+.utile .usample { position: absolute; left: 18px; top: 44px; font-size: 24px; line-height: 30px; color: #111; }
+
+.chip.sw { justify-content: space-between; }
+.chip.sw .k { color: #111; margin-right: 0; }
+.chip.sw.on .k { color: #fff; }
+.sw-track { position: relative; flex: none; width: 56px; height: 30px; border-radius: 15px; background: #ddd; border: 2px solid #999; }
+.sw-track.on { background: #111; border-color: #111; }
+.sw-knob { position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 2px solid #999; }
+.sw-track.on .sw-knob { left: 28px; border-color: #111; }
+.chip.sw.big .sw-track { width: 72px; height: 38px; border-radius: 19px; }
+.chip.sw.big .sw-knob { width: 28px; height: 28px; }
+.chip.sw.big .sw-track.on .sw-knob { left: 38px; }

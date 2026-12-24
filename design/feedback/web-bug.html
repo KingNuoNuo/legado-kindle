@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Bug 反馈</title>
+<style>
+:root{--bg:#f4f6fb;--bg2:#eef1f8;--card:#fff;--ink:#1f2430;--ink2:#5b6478;--ink3:#98a1b3;--line:#e4e8f0;--accent:#4361ee;--accent-d:#3449c9;--accent-soft:#eef1ff;--shadow:0 1px 2px rgba(24,39,75,.04),0 8px 24px rgba(24,39,75,.06);--radius:14px}
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{width:760px;background:linear-gradient(160deg,var(--bg),var(--bg2));color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.55}
+.wrap{width:100%;max-width:680px;margin:0 auto;padding:22px 16px 36px}
+.topbar{display:flex;align-items:center;gap:10px;margin-bottom:16px}.back{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;background:#fff;box-shadow:var(--shadow);font-size:18px;color:var(--ink);text-decoration:none}.topbar h1{font-size:21px;font-weight:700;margin:0;flex:1;letter-spacing:-.3px}.ver{font-size:12px;color:var(--ink2);background:#fff;border-radius:999px;padding:4px 10px;box-shadow:var(--shadow)}
+.card{background:#fff;border-radius:14px;box-shadow:var(--shadow);padding:16px;margin-bottom:14px}.card h2{font-size:15px;font-weight:700;margin:0 0 10px;display:flex;align-items:center;gap:8px}.card h2 .dot{width:7px;height:7px;border-radius:50%;background:var(--accent)}.tiny{font-size:11.5px;color:var(--ink3)}.muted{font-size:12.5px;color:var(--ink2)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.chip{border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12.5px;color:var(--ink2);background:#fbfcfe}.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+label.fl{display:block;font-size:12px;color:var(--ink2);margin:10px 0 5px}textarea,input{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--ink);background:#fbfcfe;font-family:inherit;outline:none}textarea{min-height:82px;resize:vertical;line-height:1.55}input{height:40px}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.shot{border:1px solid var(--line);border-radius:12px;background:#f8f9fc;padding:8px}.shot img{width:100%;height:126px;object-fit:cover;object-position:top;border-radius:8px;border:1px solid #cfd5e2;display:block;background:#fff}.shot .meta{display:flex;align-items:center;justify-content:space-between;margin-top:6px;font-size:11.5px;color:var(--ink2)}.shot .del{color:#e03131;font-weight:600}.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 13px;font-size:13px;font-weight:600;color:var(--ink)}.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn.danger{color:#e03131}.diag{background:#f8f9fc;border-radius:10px;padding:10px 12px;font-size:12px;color:var(--ink2);line-height:1.8}.chk{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--ink2)}.chk input{width:15px;height:15px;accent-color:var(--accent)}.submit{display:flex;align-items:center;justify-content:space-between;margin-top:16px}.submit .btn{padding:12px 26px;font-size:14px}
+</style></head><body><div class="wrap">
+<div class="topbar"><a class="back" href="../index.html">‹</a><h1>Bug 反馈</h1><span class="ver">legado-kindle v0.3.138</span></div>
+
+<div class="card"><h2><span class="dot"></span>问题信息</h2>
+<div class="chips"><span class="chip on">显示 / 排版</span><span class="chip">闪退 / 崩溃</span><span class="chip">书源 / 搜索</span><span class="chip">传书 / 文件</span><span class="chip">其他</span></div>
+<label class="fl">问题描述（必填，10–1000 字）</label>
+<textarea>阅读页打开书籍详情后，点击目录里的章节，偶尔会停在「正在加载正文…」，返回再点一次才正常。</textarea>
+<label class="fl">复现步骤（选填）</label>
+<textarea style="min-height:96px">1. 书架长按任意书籍 → 书籍详情
+2. 点击目录中的第 12 章
+3. 返回书架后再次进入，约 1/3 概率出现</textarea>
+<label class="fl">联系方式（选填）</label><input placeholder="邮箱 / QQ / 微信，方便我们联系你"/>
+</div>
+
+<div class="card"><h2 style="justify-content:space-between;"><span style="display:flex;align-items:center;gap:8px;"><span class="dot"></span>截图与附件</span><span class="tiny">3 / 4 张</span></h2>
+<div class="shots">
+  <div class="shot"><img src="../notes/toolbar-b.png"/><div class="meta"><span>Kindle 画面 1</span><span class="del">删除</span></div></div>
+  <div class="shot"><img src="../notes/scheme-a.png"/><div class="meta"><span>Kindle 画面 2</span><span class="del">删除</span></div></div>
+  <div class="shot"><img src="../notes/toolbar-c.png"/><div class="meta"><span>手动上传</span><span class="del">删除</span></div></div>
+</div>
+<div class="btn-row"><button class="btn primary">截取 Kindle 当前画面</button><button class="btn">上传图片</button><span class="tiny" style="align-self:center;">支持 PNG / JPG / WebP，单张 ≤2 MB，最多 4 张</span></div>
+<div class="tiny" style="margin-top:8px;">可多次截取 Kindle 画面，也可从手机/电脑选择图片；提交前可预览、删除或重新截取。</div>
+</div>
+
+<div class="card"><h2><span class="dot"></span>诊断信息</h2>
+<div class="diag">legado-kindle v0.3.138 · Kindle Paperwhite 6 · 固件 5.17.1<br>1272×1696 · 刷新模式：均衡 · 字体：STHeitiMedium</div>
+<label class="chk"><input type="checkbox" checked/>附带运行日志（最近 200 行，自动脱敏，48 KB）</label>
+<div class="tiny" style="margin-top:6px;">不包含书源 Cookie、Web 密码、代理地址与正文内容。</div>
+</div>
+
+<div class="submit"><span class="tiny">提交后会生成反馈编号，可在「我的反馈」查看进度。</span><button class="btn primary">提交反馈</button></div>
+</div></body></html>

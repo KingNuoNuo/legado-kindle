@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Kindle 墨水屏机型规格 & legado-kindle 支持矩阵</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet"/>
+<style>
+  :root{
+    --bg:#fafafa; --card:#ffffff; --ink:#18181b; --ink2:#3f3f46; --muted:#71717a;
+    --line:#e4e4e7; --line-soft:#f4f4f5; --acc:#10b981; --acc-ink:#047857;
+    --acc-soft:rgba(16,185,129,.09); --acc-line:rgba(16,185,129,.42);
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:'Outfit','Noto Sans SC',ui-sans-serif,'PingFang SC','Microsoft YaHei',sans-serif;
+    font-size:14.5px;line-height:1.6;}
+  .mono{font-family:'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace}
+  .wrap{max-width:1120px;margin:0 auto;padding:36px 22px 56px}
+  @media (max-width:640px){ .wrap{padding:24px 14px 44px} }
+
+  /* ---------- header ---------- */
+  .kicker{font-size:11.5px;letter-spacing:.16em;color:var(--muted);font-weight:600;text-transform:uppercase}
+  h1{font-size:31px;line-height:1.22;letter-spacing:-.01em;margin:8px 0 10px;font-weight:700}
+  h1 .sep{color:var(--acc);font-weight:500;margin:0 2px}
+  .lede{color:var(--ink2);max-width:820px;margin:0}
+  .lede b{font-weight:600;color:var(--ink)}
+
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin:24px 0 6px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .kpi{padding:14px 16px 13px 0}
+  .kpi + .kpi{padding-left:16px;border-left:1px solid var(--line)}
+  .kpi b{display:block;font-size:27px;line-height:1.1;font-weight:600;letter-spacing:-.01em}
+  .kpi span{display:block;font-size:12.5px;color:var(--muted);margin-top:3px}
+  .kpi b em{font-style:normal;font-size:14px;color:var(--acc-ink);font-weight:600;margin-left:2px}
+  @media (max-width:720px){
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .kpi:nth-child(3){padding-left:0;border-left:0}
+    .kpi:nth-child(n+3){border-top:1px solid var(--line)}
+    h1{font-size:26px}
+  }
+
+  /* ---------- sections ---------- */
+  section{margin-top:40px}
+  .sh{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+  h2{font-size:20px;margin:0;font-weight:600;letter-spacing:-.005em}
+  .sh p{margin:0;color:var(--muted);font-size:12.5px}
+
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);align-items:center}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .lg-yes{background:var(--acc)} .lg-no{background:#a1a1aa} .lg-miss{background:#fff;border:1px dashed #a1a1aa}
+
+  /* ---------- family timeline ---------- */
+  .board{background:var(--card);border:1px solid rgba(0,0,0,.07);border-radius:16px;padding:6px 18px;box-shadow:0 2px 8px rgba(0,0,0,.04)}
+  .fam{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:13px 0;border-top:1px solid var(--line-soft);align-items:start}
+  .fam:first-child{border-top:0}
+  .fam-label{font-size:13px;font-weight:600;color:var(--ink2);padding-top:5px}
+  .fam-label .fsub{display:block;font-weight:400;color:var(--muted);font-size:11.5px;margin-top:1px}
+  .fam-chips{display:flex;flex-wrap:wrap;gap:7px}
+  .chip{display:inline-flex;flex-direction:column;align-items:flex-start;min-width:60px;padding:5px 8px 5px 9px;border-radius:9px;border:1px solid var(--line);background:#fff;line-height:1.25;position:relative}
+  .chip i{font-style:normal;font-size:10px;color:var(--muted);letter-spacing:.02em}
+  .chip b{font-size:12.5px;font-weight:600;padding-right:12px}
+  .chip em{font-style:normal;position:absolute;right:6px;bottom:4px;font-size:10.5px;font-weight:600}
+  .chip.yes{background:var(--acc-soft);border-color:var(--acc-line);color:var(--acc-ink)}
+  .chip.yes i{color:var(--acc-ink);opacity:.75}
+  .chip.no{color:var(--ink2)} .chip.no em{color:#a1a1aa}
+  .chip.miss{border-style:dashed;color:#a1a1aa;background:transparent} .chip.miss b{font-weight:500}
+  @media (max-width:720px){
+    .fam{grid-template-columns:1fr;gap:7px;padding:12px 0}
+    .fam-label{padding-top:0}
+    .fam-label .fsub{display:inline;margin-left:4px}
+  }
+
+  /* ---------- rules ---------- */
+  .rules{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .rule{padding:14px 18px 14px 0}
+  .rule + .rule{padding-left:18px;border-left:1px solid var(--line)}
+  .rule .n{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--acc-ink);font-weight:600;letter-spacing:.06em}
+  .rule h3{margin:3px 0 5px;font-size:14.5px;font-weight:600}
+  .rule p{margin:0;color:var(--ink2);font-size:13px}
+  @media (max-width:820px){
+    .rules{grid-template-columns:1fr}
+    .rule{padding:12px 0}
+    .rule + .rule{padding-left:0;border-left:0;border-top:1px solid var(--line-soft)}
+  }
+
+  /* ---------- toolbar + table ---------- */
+  .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .search{position:relative;flex:1 1 240px;min-width:180px}
+  .search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--muted)}
+  #q{width:100%;padding:9px 12px 9px 33px;border:1px solid var(--line);border-radius:10px;background:#fff;font:inherit;font-size:13.5px;color:var(--ink);outline:none}
+  #q:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+  .fbtns{display:flex;gap:6px}
+  .fbtn{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 13px;font:inherit;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer;transition:all .15s}
+  .fbtn:hover{border-color:#d4d4d8;background:var(--line-soft)}
+  .fbtn b{font-weight:600;color:var(--muted);margin-left:2px}
+  .fbtn.on{background:var(--ink);border-color:var(--ink);color:#fff}
+  .fbtn.on b{color:rgba(255,255,255,.65)}
+  .count{margin-left:auto;font-size:12px;color:var(--muted);font-family:'JetBrains Mono',monospace}
+
+  .tablewrap{background:var(--card);border:1px solid rgba(0,0,0,.08);border-radius:16px;box-shadow:0 4px 16px -2px rgba(0,0,0,.06);overflow:hidden}
+  .tscroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px;min-width:980px}
+  thead th{position:sticky;top:0;background:#fbfbfb;z-index:2;text-align:left;font-weight:600;font-size:11.5px;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+  thead th[data-key]{cursor:pointer;user-select:none}
+  thead th[data-key]:hover{color:var(--ink)}
+  thead th[data-key]::after{content:'↕';margin-left:4px;font-size:10px;opacity:.45}
+  thead th.asc::after{content:'↑';opacity:1;color:var(--acc-ink)}
+  thead th.desc::after{content:'↓';opacity:1;color:var(--acc-ink)}
+  tbody td{padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:hover td{background:#fcfcfd}
+  .c-year{color:var(--ink2);white-space:nowrap;font-size:12px;padding-top:12px}
+  .mname{display:block;font-weight:600;font-size:13.5px;color:var(--ink);line-height:1.35}
+  .msub{display:block;font-size:11px;color:var(--muted);margin-top:2px;line-height:1.4}
+  .mname + .msub{font-family:'JetBrains Mono',monospace}
+  .c-scr{white-space:nowrap;color:var(--ink2)}
+  .c-cpu{color:var(--ink2);max-width:230px}
+  .c-ram,.c-rom{color:var(--ink2);white-space:nowrap}
+  .c-sup{min-width:180px}
+  .pill{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;line-height:1.5;white-space:nowrap}
+  .pill.yes{background:var(--acc-soft);color:var(--acc-ink)}
+  .pill.no{background:var(--line-soft);color:#52525b}
+  .pill.miss{background:transparent;color:#a1a1aa;border:1px dashed #d4d4d8}
+  .pnote{display:block;margin-top:4px;font-size:11.5px;color:var(--muted);line-height:1.45}
+  .pnote.mono{color:var(--acc-ink);font-size:11px;letter-spacing:.01em}
+  tr[data-status="no"] .mname, tr[data-status="missing"] .mname{color:var(--ink2)}
+  tr[data-status="missing"] .mname{font-weight:500}
+  .empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:13px;display:none}
+
+  @media (max-width:860px){
+    .tscroll{overflow-x:visible}
+    table{min-width:0;display:block}
+    thead{display:none}
+    tbody{display:block;padding:8px 12px}
+    tbody tr{display:block;border:1px solid var(--line);border-radius:12px;margin:8px 0;padding:6px 12px;background:#fff}
+    tbody td{display:grid;grid-template-columns:88px 1fr;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line-soft);white-space:normal}
+    tbody tr td:last-child{border-bottom:0}
+    tbody td::before{content:attr(data-label);font-size:11px;letter-spacing:.03em;color:var(--muted);padding-top:2px;text-transform:uppercase}
+    .c-cpu{max-width:none}
+    .c-scr{white-space:normal}
+    .c-ram,.c-rom{white-space:normal}
+    .c-year{padding-top:6px}
+  }
+
+  /* ---------- notes ---------- */
+  .notes{margin-top:34px;border-top:1px solid var(--line);padding-top:16px;color:var(--ink2);font-size:12.5px}
+  .notes h3{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--ink)}
+  .notes ul{margin:0;padding-left:16px}
+  .notes li{margin-bottom:5px}
+  .notes code{font-family:'JetBrains Mono',monospace;font-size:11.5px;background:var(--line-soft);padding:1px 5px;border-radius:4px}
+  .foot{margin-top:14px;color:var(--muted);font-size:11.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">Kindle E-Ink · 2007 — 2026</div>
+    <h1>Kindle 墨水屏全机型规格<span class="sep">/</span>legado-kindle 支持矩阵</h1>
+    <p class="lede">按发布时间收录 <b>32 款</b> Kindle 墨水屏设备（含 2026 年 10 月发布的 13 代全系），对照 CPU、RAM、存储（ROM）与屏幕分辨率，并按仓库 <span class="mono">device.rs</span> 标注 legado-kindle 是否支持。</p>
+    <div class="kpis">
+      <div class="kpi"><b>32 <em>款</em></b><span>墨水屏机型 · 2007 → 2026</span></div>
+      <div class="kpi"><b>15 <em>款</em></b><span>legado-kindle 支持（47%）</span></div>
+      <div class="kpi"><b>2014</b><span>最早受支持：Kindle Voyage（11 月）</span></div>
+      <div class="kpi"><b>4 <em>套</em></b><span>刷新后端 mxcfb → mtk-ebc</span></div>
+    </div>
+  </header>
+
+  <section>
+    <div class="sh">
+      <h2>家族年表：谁被支持</h2>
+      <div class="legend"><span><i class="lg-yes"></i>支持</span><span><i class="lg-no"></i>表内不支持</span><span><i class="lg-miss"></i>未收录</span></div>
+    </div>
+    <div class="board">
+<div class="fam"><div class="fam-label">经典按键款 <span class="fsub">K1 → K5</span></div><div class="fam-chips"><span class="chip miss" title="Kindle 1 · 2007-11 · 6″ 600×800 · Marvell XScale PXA255 400 MHz（ARM9）"><i>2007</i><b>Kindle 1</b><em>–</em></span><span class="chip miss" title="Kindle 2 · 2009-02 · 6″ 600×800 · Freescale i.MX31 532 MHz（ARM11）"><i>2009</i><b>Kindle 2</b><em>–</em></span><span class="chip miss" title="Kindle DX · 2009-06 · 9.7″ 824×1200 · Freescale i.MX31 532 MHz（ARM11）"><i>2009</i><b>Kindle DX</b><em>–</em></span><span class="chip miss" title="Kindle DX Graphite · 2010-07 · 9.7″ 824×1200 · Freescale i.MX31 532 MHz（ARM11）"><i>2010</i><b>DX Graphite</b><em>–</em></span><span class="chip miss" title="Kindle Keyboard（K3） · 2010-08 · 6″ 600×800 · Freescale i.MX35 532 MHz（ARM11）"><i>2010</i><b>Keyboard</b><em>–</em></span><span class="chip no" title="Kindle 4 · 2011-09 · 6″ 600×800 · Freescale i.MX508 800 MHz（Cortex-A8）"><i>2011</i><b>Kindle 4</b><em>✕</em></span><span class="chip no" title="Kindle Touch · 2011-11 · 6″ 600×800 · Freescale i.MX508 800 MHz（Cortex-A8）"><i>2011</i><b>Kindle Touch</b><em>✕</em></span><span class="chip miss" title="Kindle 5（2012） · 2012-09 · 6″ 600×800 · Freescale i.MX508 800 MHz（Cortex-A8）"><i>2012</i><b>Kindle 5</b><em>–</em></span></div></div>
+<div class="fam"><div class="fam-label">Kindle Paperwhite</div><div class="fam-chips"><span class="chip no" title="Kindle Paperwhite 1 · 2012-10 · 6″ 758×1024 · Freescale i.MX508 800 MHz（Cortex-A8）"><i>2012</i><b>PW1</b><em>✕</em></span><span class="chip no" title="Kindle Paperwhite 2 · 2013-09 · 6″ 758×1024 · Freescale i.MX6SL 1 GHz（Cortex-A9）"><i>2013</i><b>PW2</b><em>✕</em></span><span class="chip yes" title="Kindle Paperwhite 3 · 2015-06 · 6″ 1072×1448 · Freescale i.MX6SL 1 GHz（Cortex-A9）"><i>2015</i><b>PW3</b><em>✓</em></span><span class="chip yes" title="Kindle Paperwhite 4 · 2018-11 · 6″ 1072×1448 · Freescale i.MX6SLL 1 GHz（Cortex-A9）"><i>2018</i><b>PW4</b><em>✓</em></span><span class="chip yes" title="Kindle Paperwhite 5 / SE · 2021-10 · 6.8″ 1236×1648 · MediaTek MT8110 双核"><i>2021</i><b>PW5</b><em>✓</em></span><span class="chip yes" title="Kindle Paperwhite 6 / SE · 2024-10 · 7″ 1264×1680 · MediaTek MT8113 双核 2.0 GHz"><i>2024</i><b>PW6</b><em>✓</em></span><span class="chip yes" title="Kindle Paperwhite 7 / SE · 2026-10 · 7″ 1264×1680 · MediaTek MT8113 双核（AO5 平台）"><i>2026</i><b>PW7</b><em>✓</em></span></div></div>
+<div class="fam"><div class="fam-label">Kindle 基础款 <span class="fsub">Basic</span></div><div class="fam-chips"><span class="chip no" title="Kindle Basic (2014) · 2014-10 · 6″ 600×800 · Freescale i.MX6SL 1 GHz（Cortex-A9）"><i>2014</i><b>Basic 2014</b><em>✕</em></span><span class="chip no" title="Kindle Basic 2 (2016) · 2016-06 · 6″ 600×800 · Freescale i.MX6SL 1 GHz（Cortex-A9）"><i>2016</i><b>Basic 2 2016</b><em>✕</em></span><span class="chip no" title="Kindle Basic 4 (2019) · 2019-04 · 6″ 600×800 · Freescale i.MX6SLL 1 GHz（Cortex-A9）"><i>2019</i><b>Basic 4 2019</b><em>✕</em></span><span class="chip yes" title="Kindle Basic 5 (2022) · 2022-10 · 6″ 1072×1448 · MediaTek MT8110 双核"><i>2022</i><b>Basic 5 2022</b><em>✓</em></span><span class="chip yes" title="Kindle Basic 6 (2024) · 2024-10 · 6″ 1072×1448 · MediaTek MT8110 双核"><i>2024</i><b>Basic 6 2024</b><em>✓</em></span><span class="chip yes" title="Kindle Basic 7 (2026) · 2026-10 · 6″ 1072×1448 · MediaTek MT8110 双核"><i>2026</i><b>Basic 7 2026</b><em>✓</em></span></div></div>
+<div class="fam"><div class="fam-label">Kindle Voyage</div><div class="fam-chips"><span class="chip yes" title="Kindle Voyage · 2014-11 · 6″ 1072×1448 · Freescale i.MX6SL 1 GHz（Cortex-A9）"><i>2014</i><b>Voyage</b><em>✓</em></span></div></div>
+<div class="fam"><div class="fam-label">Kindle Oasis</div><div class="fam-chips"><span class="chip yes" title="Kindle Oasis 1 · 2016-04 · 6″ 1072×1448 · Freescale i.MX6SL 1 GHz（Cortex-A9）"><i>2016</i><b>Oasis</b><em>✓</em></span><span class="chip yes" title="Kindle Oasis 2 · 2017-10 · 7″ 1264×1680 · Freescale i.MX7D 双核 Cortex-A7 1 GHz"><i>2017</i><b>Oasis 2</b><em>✓</em></span><span class="chip yes" title="Kindle Oasis 3 · 2019-07 · 7″ 1264×1680 · Freescale i.MX7D 双核 Cortex-A7 1 GHz"><i>2019</i><b>Oasis 3</b><em>✓</em></span></div></div>
+<div class="fam"><div class="fam-label">Kindle Scribe</div><div class="fam-chips"><span class="chip yes" title="Kindle Scribe · 2022-11 · 10.2″ 1860×2480 · MediaTek MT8113 双核 2.0 GHz"><i>2022</i><b>Scribe</b><em>✓</em></span><span class="chip yes" title="Kindle Scribe 2 · 2024-10 · 10.2″ 1860×2480 · MediaTek MT8113 双核 2.0 GHz"><i>2024</i><b>Scribe 2</b><em>✓</em></span><span class="chip yes" title="Kindle Scribe 3 · 2025-09 · 11″ 1980×2640 · MediaTek MT8115 四核"><i>2025</i><b>Scribe 3</b><em>✓</em></span></div></div>
+<div class="fam"><div class="fam-label">Kindle Colorsoft <span class="fsub">彩色屏</span></div><div class="fam-chips"><span class="chip no" title="Kindle Colorsoft（Signature Edition） · 2024-10 · 7″ 1264×1680 · MediaTek MT8113 双核 2.0 GHz"><i>2024</i><b>Colorsoft</b><em>✕</em></span><span class="chip no" title="Kindle Colorsoft 16 GB · 2025-07 · 7″ 1264×1680 · MediaTek MT8113 双核 2.0 GHz"><i>2025</i><b>Colorsoft 16G</b><em>✕</em></span><span class="chip no" title="Kindle Scribe Colorsoft · 2025-12 · 11″ 1980×2640 · MediaTek MT8115 四核"><i>2025</i><b>Scribe Colorsoft</b><em>✕</em></span><span class="chip no" title="Kindle Colorsoft 2 / SE · 2026-10 · 7″ 1264×1680 · MediaTek MT8113 双核（AO5 平台）"><i>2026</i><b>Colorsoft 2</b><em>✕</em></span></div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sh">
+      <h2>支持判定只看三条线</h2>
+      <p>依据：<span class="mono">legado-kindle-rs/src/device.rs</span></p>
+    </div>
+    <div class="rules">
+      <div class="rule">
+        <div class="n">01 / 基线</div>
+        <h3>300 ppi 黑白屏 = 支持</h3>
+        <p>从 2014 年 Voyage、2015 年 Paperwhite 3（i.MX6SL + mxcfb）起，黑白 300 ppi 机型一路支持到 2026 年的 PW7 与 Basic 7。</p>
+      </div>
+      <div class="rule">
+        <div class="n">02 / 例外</div>
+        <h3>Basic 4 与彩色屏</h3>
+        <p>Basic 4 (2019) 虽是 i.MX6SLL，但 167 ppi 被判为暂不支持；所有彩色墨水屏（Colorsoft、Colorsoft 2、Scribe Colorsoft）均不支持。</p>
+      </div>
+      <div class="rule">
+        <div class="n">03 / 断代</div>
+        <h3>2013 年及更早</h3>
+        <p>K1 / K2 / DX / Keyboard / Kindle 5 未收录——ARM9 / ARM11 或非触摸；表内 K4、Touch、PW1 也因 i.MX508 与 167/212 ppi 被标为不支持。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sh">
+      <h2>全机型规格表</h2>
+      <div class="legend"><span>点击「发布 / 屏幕 / ppi / RAM」表头可排序</span></div>
+    </div>
+    <div class="toolbar">
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="搜索机型、代号、CPU，例如 pw6 / sangria / MT8113" autocomplete="off"/>
+      </div>
+      <div class="fbtns">
+        <button class="fbtn on" data-f="all">全部 <b>32</b></button>
+        <button class="fbtn" data-f="yes">支持 <b>15</b></button>
+        <button class="fbtn" data-f="no">不支持 <b>17</b></button>
+      </div>
+      <span class="count" id="count">32 / 32</span>
+    </div>
+    <div class="tablewrap">
+      <div class="tscroll">
+        <table id="devTable">
+          <thead>
+            <tr>
+              <th data-key="year" class="asc">发布</th>
+              <th>机型</th>
+              <th data-key="size">屏幕</th>
+              <th>CPU / SoC</th>
+              <th data-key="ram">RAM</th>
+              <th>ROM 存储</th>
+              <th>legado-kindle</th>
+            </tr>
+          </thead>
+          <tbody>
+<tr data-status="missing" data-year="200711" data-size="6" data-ppi="167" data-ram="64" data-search="kindle 1 kindle-1 marvell xscale pxa255 400 mhz（arm9） 2007-11 64 mb 256 mb + sd 卡槽 未收录 · arm9 且无触摸，armv7 程序无法运行  kindle 1">
+  <td data-label="发布" class="mono c-year">2007-11</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle 1</span><span class="msub mono">kindle-1</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 600×800<span class="msub">167 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Marvell XScale PXA255 400 MHz（ARM9）</td>
+  <td data-label="RAM" class="c-ram">64 MB</td>
+  <td data-label="ROM 存储" class="c-rom">256 MB + SD 卡槽</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill miss">— 未收录</span><span class="pnote">未收录 · ARM9 且无触摸，ARMv7 程序无法运行</span></td>
+</tr>
+<tr data-status="missing" data-year="200902" data-size="6" data-ppi="167" data-ram="32" data-search="kindle 2 kindle-2 freescale i.mx31 532 mhz（arm11） 2009-02 32 mb 2 gb 未收录 · arm11 且无触摸  kindle 2">
+  <td data-label="发布" class="mono c-year">2009-02</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle 2</span><span class="msub mono">kindle-2</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 600×800<span class="msub">167 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX31 532 MHz（ARM11）</td>
+  <td data-label="RAM" class="c-ram">32 MB</td>
+  <td data-label="ROM 存储" class="c-rom">2 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill miss">— 未收录</span><span class="pnote">未收录 · ARM11 且无触摸</span></td>
+</tr>
+<tr data-status="missing" data-year="200906" data-size="9.7" data-ppi="150" data-ram="128" data-search="kindle dx kindle-dx freescale i.mx31 532 mhz（arm11） 2009-06 128 mb 4 gb 未收录 · arm11 且无触摸  kindle dx">
+  <td data-label="发布" class="mono c-year">2009-06</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle DX</span><span class="msub mono">kindle-dx</span></td>
+  <td data-label="屏幕" class="c-scr">9.7″ · 824×1200<span class="msub">150 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX31 532 MHz（ARM11）</td>
+  <td data-label="RAM" class="c-ram">128 MB</td>
+  <td data-label="ROM 存储" class="c-rom">4 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill miss">— 未收录</span><span class="pnote">未收录 · ARM11 且无触摸</span></td>
+</tr>
+<tr data-status="missing" data-year="201007" data-size="9.7" data-ppi="150" data-ram="128" data-search="kindle dx graphite kindle-dxg freescale i.mx31 532 mhz（arm11） 2010-07 128 mb 4 gb 未收录 · arm11 且无触摸  dx graphite">
+  <td data-label="发布" class="mono c-year">2010-07</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle DX Graphite</span><span class="msub mono">kindle-dxg</span></td>
+  <td data-label="屏幕" class="c-scr">9.7″ · 824×1200<span class="msub">150 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX31 532 MHz（ARM11）</td>
+  <td data-label="RAM" class="c-ram">128 MB</td>
+  <td data-label="ROM 存储" class="c-rom">4 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill miss">— 未收录</span><span class="pnote">未收录 · ARM11 且无触摸</span></td>
+</tr>
+<tr data-status="missing" data-year="201008" data-size="6" data-ppi="167" data-ram="256" data-search="kindle keyboard（k3） k3 freescale i.mx35 532 mhz（arm11） 2010-08 256 mb 4 gb 未收录 · arm11 且无触摸  keyboard">
+  <td data-label="发布" class="mono c-year">2010-08</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Keyboard（K3）</span><span class="msub mono">k3</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 600×800<span class="msub">167 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX35 532 MHz（ARM11）</td>
+  <td data-label="RAM" class="c-ram">256 MB</td>
+  <td data-label="ROM 存储" class="c-rom">4 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill miss">— 未收录</span><span class="pnote">未收录 · ARM11 且无触摸</span></td>
+</tr>
+<tr data-status="no" data-year="201109" data-size="6" data-ppi="167" data-ram="256" data-search="kindle 4 k4 · tequila freescale i.mx508 800 mhz（cortex-a8） 2011-09 256 mb 2 gb i.mx508 低于 pw3 的 i.mx6sl，且 167 ppi  kindle 4">
+  <td data-label="发布" class="mono c-year">2011-09</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle 4</span><span class="msub mono">k4 · tequila</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 600×800<span class="msub">167 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX508 800 MHz（Cortex-A8）</td>
+  <td data-label="RAM" class="c-ram">256 MB</td>
+  <td data-label="ROM 存储" class="c-rom">2 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">i.MX508 低于 PW3 的 i.MX6SL，且 167 ppi</span></td>
+</tr>
+<tr data-status="no" data-year="201111" data-size="6" data-ppi="167" data-ram="256" data-search="kindle touch k5 · whitney freescale i.mx508 800 mhz（cortex-a8） 2011-11 256 mb 4 gb i.mx508 低于 pw3 的 i.mx6sl，且 167 ppi  kindle touch">
+  <td data-label="发布" class="mono c-year">2011-11</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Touch</span><span class="msub mono">k5 · whitney</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 600×800<span class="msub">167 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX508 800 MHz（Cortex-A8）</td>
+  <td data-label="RAM" class="c-ram">256 MB</td>
+  <td data-label="ROM 存储" class="c-rom">4 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">i.MX508 低于 PW3 的 i.MX6SL，且 167 ppi</span></td>
+</tr>
+<tr data-status="missing" data-year="201209" data-size="6" data-ppi="167" data-ram="256" data-search="kindle 5（2012） k5-2012 freescale i.mx508 800 mhz（cortex-a8） 2012-09 256 mb 2 gb 未收录 · 与 k4 同平台，非触摸  kindle 5">
+  <td data-label="发布" class="mono c-year">2012-09</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle 5（2012）</span><span class="msub mono">k5-2012</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 600×800<span class="msub">167 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX508 800 MHz（Cortex-A8）</td>
+  <td data-label="RAM" class="c-ram">256 MB</td>
+  <td data-label="ROM 存储" class="c-rom">2 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill miss">— 未收录</span><span class="pnote">未收录 · 与 K4 同平台，非触摸</span></td>
+</tr>
+<tr data-status="no" data-year="201210" data-size="6" data-ppi="212" data-ram="256" data-search="kindle paperwhite 1 pw1 · celeste freescale i.mx508 800 mhz（cortex-a8） 2012-10 256 mb 2 gb（日版 4 gb） i.mx508 低于 pw3 的 i.mx6sl，且 212 ppi  pw1">
+  <td data-label="发布" class="mono c-year">2012-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Paperwhite 1</span><span class="msub mono">pw1 · celeste</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 758×1024<span class="msub">212 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX508 800 MHz（Cortex-A8）</td>
+  <td data-label="RAM" class="c-ram">256 MB</td>
+  <td data-label="ROM 存储" class="c-rom">2 GB（日版 4 GB）</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">i.MX508 低于 PW3 的 i.MX6SL，且 212 ppi</span></td>
+</tr>
+<tr data-status="no" data-year="201309" data-size="6" data-ppi="212" data-ram="256" data-search="kindle paperwhite 2 pw2 · pinot freescale i.mx6sl 1 ghz（cortex-a9） 2013-09 256 mb 2 gb（后 4 gb） 低于 kindle paperwhite 3 的机型不支持  pw2">
+  <td data-label="发布" class="mono c-year">2013-09</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Paperwhite 2</span><span class="msub mono">pw2 · pinot</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 758×1024<span class="msub">212 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX6SL 1 GHz（Cortex-A9）</td>
+  <td data-label="RAM" class="c-ram">256 MB</td>
+  <td data-label="ROM 存储" class="c-rom">2 GB（后 4 GB）</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">低于 Kindle Paperwhite 3 的机型不支持</span></td>
+</tr>
+<tr data-status="no" data-year="201410" data-size="6" data-ppi="167" data-ram="256" data-search="kindle basic (2014) kt2 · bourbon freescale i.mx6sl 1 ghz（cortex-a9） 2014-10 256 mb 4 gb 低于 kindle paperwhite 3 的机型不支持  basic 2014">
+  <td data-label="发布" class="mono c-year">2014-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Basic (2014)</span><span class="msub mono">kt2 · bourbon</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 600×800<span class="msub">167 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX6SL 1 GHz（Cortex-A9）</td>
+  <td data-label="RAM" class="c-ram">256 MB</td>
+  <td data-label="ROM 存储" class="c-rom">4 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">低于 Kindle Paperwhite 3 的机型不支持</span></td>
+</tr>
+<tr data-status="yes" data-year="201411" data-size="6" data-ppi="300" data-ram="512" data-search="kindle voyage voyage · icewine freescale i.mx6sl 1 ghz（cortex-a9） 2014-11 512 mb 4 gb  mxcfb voyage">
+  <td data-label="发布" class="mono c-year">2014-11</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Voyage</span><span class="msub mono">voyage · icewine</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 1072×1448<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX6SL 1 GHz（Cortex-A9）</td>
+  <td data-label="RAM" class="c-ram">512 MB</td>
+  <td data-label="ROM 存储" class="c-rom">4 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mxcfb</span></td>
+</tr>
+<tr data-status="yes" data-year="201506" data-size="6" data-ppi="300" data-ram="512" data-search="kindle paperwhite 3 pw3 · muscat freescale i.mx6sl 1 ghz（cortex-a9） 2015-06 512 mb 4 gb（漫画版 32 gb）  mxcfb pw3">
+  <td data-label="发布" class="mono c-year">2015-06</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Paperwhite 3</span><span class="msub mono">pw3 · muscat</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 1072×1448<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX6SL 1 GHz（Cortex-A9）</td>
+  <td data-label="RAM" class="c-ram">512 MB</td>
+  <td data-label="ROM 存储" class="c-rom">4 GB（漫画版 32 GB）</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mxcfb</span></td>
+</tr>
+<tr data-status="yes" data-year="201604" data-size="6" data-ppi="300" data-ram="512" data-search="kindle oasis 1 oasis1 · whisky / duet freescale i.mx6sl 1 ghz（cortex-a9） 2016-04 512 mb 4 gb  mxcfb oasis">
+  <td data-label="发布" class="mono c-year">2016-04</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Oasis 1</span><span class="msub mono">oasis1 · whisky / duet</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 1072×1448<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX6SL 1 GHz（Cortex-A9）</td>
+  <td data-label="RAM" class="c-ram">512 MB</td>
+  <td data-label="ROM 存储" class="c-rom">4 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mxcfb</span></td>
+</tr>
+<tr data-status="no" data-year="201606" data-size="6" data-ppi="167" data-ram="512" data-search="kindle basic 2 (2016) kt3 · eanab freescale i.mx6sl 1 ghz（cortex-a9） 2016-06 512 mb 4 gb 低于 kindle paperwhite 3 的机型不支持  basic 2 2016">
+  <td data-label="发布" class="mono c-year">2016-06</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Basic 2 (2016)</span><span class="msub mono">kt3 · eanab</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 600×800<span class="msub">167 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX6SL 1 GHz（Cortex-A9）</td>
+  <td data-label="RAM" class="c-ram">512 MB</td>
+  <td data-label="ROM 存储" class="c-rom">4 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">低于 Kindle Paperwhite 3 的机型不支持</span></td>
+</tr>
+<tr data-status="yes" data-year="201710" data-size="7" data-ppi="300" data-ram="512" data-search="kindle oasis 2 oasis2 · cognac / zelda freescale i.mx7d 双核 cortex-a7 1 ghz 2017-10 512 mb 8 / 32 gb  mxcfb-zelda oasis 2">
+  <td data-label="发布" class="mono c-year">2017-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Oasis 2</span><span class="msub mono">oasis2 · cognac / zelda</span></td>
+  <td data-label="屏幕" class="c-scr">7″ · 1264×1680<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX7D 双核 Cortex-A7 1 GHz</td>
+  <td data-label="RAM" class="c-ram">512 MB</td>
+  <td data-label="ROM 存储" class="c-rom">8 / 32 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mxcfb-zelda</span></td>
+</tr>
+<tr data-status="yes" data-year="201811" data-size="6" data-ppi="300" data-ram="512" data-search="kindle paperwhite 4 pw4 · moonshine freescale i.mx6sll 1 ghz（cortex-a9） 2018-11 512 mb 8 / 32 gb  mxcfb-rex pw4">
+  <td data-label="发布" class="mono c-year">2018-11</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Paperwhite 4</span><span class="msub mono">pw4 · moonshine</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 1072×1448<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX6SLL 1 GHz（Cortex-A9）</td>
+  <td data-label="RAM" class="c-ram">512 MB</td>
+  <td data-label="ROM 存储" class="c-rom">8 / 32 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mxcfb-rex</span></td>
+</tr>
+<tr data-status="no" data-year="201904" data-size="6" data-ppi="167" data-ram="512" data-search="kindle basic 4 (2019) kt4 · jaeger freescale i.mx6sll 1 ghz（cortex-a9） 2019-04 512 mb 8 gb 167 ppi（600×800），低于 pw3 的 300 ppi 配置  basic 4 2019">
+  <td data-label="发布" class="mono c-year">2019-04</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Basic 4 (2019)</span><span class="msub mono">kt4 · jaeger</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 600×800<span class="msub">167 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX6SLL 1 GHz（Cortex-A9）</td>
+  <td data-label="RAM" class="c-ram">512 MB</td>
+  <td data-label="ROM 存储" class="c-rom">8 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">167 ppi（600×800），低于 PW3 的 300 ppi 配置</span></td>
+</tr>
+<tr data-status="yes" data-year="201907" data-size="7" data-ppi="300" data-ram="512" data-search="kindle oasis 3 oasis3 · stinger freescale i.mx7d 双核 cortex-a7 1 ghz 2019-07 512 mb 8 / 32 gb  mxcfb-zelda oasis 3">
+  <td data-label="发布" class="mono c-year">2019-07</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Oasis 3</span><span class="msub mono">oasis3 · stinger</span></td>
+  <td data-label="屏幕" class="c-scr">7″ · 1264×1680<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">Freescale i.MX7D 双核 Cortex-A7 1 GHz</td>
+  <td data-label="RAM" class="c-ram">512 MB</td>
+  <td data-label="ROM 存储" class="c-rom">8 / 32 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mxcfb-zelda</span></td>
+</tr>
+<tr data-status="yes" data-year="202110" data-size="6.8" data-ppi="300" data-ram="512" data-search="kindle paperwhite 5 / se pw5 / pw5se · malbec mediatek mt8110 双核 2021-10 512 mb 8 / 16 gb（se 32 gb）  mtk-ebc pw5">
+  <td data-label="发布" class="mono c-year">2021-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Paperwhite 5 / SE</span><span class="msub mono">pw5 / pw5se · malbec</span></td>
+  <td data-label="屏幕" class="c-scr">6.8″ · 1236×1648<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8110 双核</td>
+  <td data-label="RAM" class="c-ram">512 MB</td>
+  <td data-label="ROM 存储" class="c-rom">8 / 16 GB（SE 32 GB）</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mtk-ebc</span></td>
+</tr>
+<tr data-status="yes" data-year="202210" data-size="6" data-ppi="300" data-ram="512" data-search="kindle basic 5 (2022) kt5 · cava mediatek mt8110 双核 2022-10 512 mb 16 gb  mtk-ebc basic 5 2022">
+  <td data-label="发布" class="mono c-year">2022-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Basic 5 (2022)</span><span class="msub mono">kt5 · cava</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 1072×1448<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8110 双核</td>
+  <td data-label="RAM" class="c-ram">512 MB</td>
+  <td data-label="ROM 存储" class="c-rom">16 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mtk-ebc</span></td>
+</tr>
+<tr data-status="yes" data-year="202211" data-size="10.2" data-ppi="300" data-ram="1024" data-search="kindle scribe scribe1 · barolo mediatek mt8113 双核 2.0 ghz 2022-11 1 gb 16 / 32 / 64 gb  mtk-ebc scribe">
+  <td data-label="发布" class="mono c-year">2022-11</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Scribe</span><span class="msub mono">scribe1 · barolo</span></td>
+  <td data-label="屏幕" class="c-scr">10.2″ · 1860×2480<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8113 双核 2.0 GHz</td>
+  <td data-label="RAM" class="c-ram">1 GB</td>
+  <td data-label="ROM 存储" class="c-rom">16 / 32 / 64 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mtk-ebc</span></td>
+</tr>
+<tr data-status="yes" data-year="202410" data-size="10.2" data-ppi="300" data-ram="1024" data-search="kindle scribe 2 scribe2 · pisco mediatek mt8113 双核 2.0 ghz 2024-10 1 gb 16 / 32 / 64 gb  mtk-ebc scribe 2">
+  <td data-label="发布" class="mono c-year">2024-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Scribe 2</span><span class="msub mono">scribe2 · pisco</span></td>
+  <td data-label="屏幕" class="c-scr">10.2″ · 1860×2480<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8113 双核 2.0 GHz</td>
+  <td data-label="RAM" class="c-ram">1 GB</td>
+  <td data-label="ROM 存储" class="c-rom">16 / 32 / 64 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mtk-ebc</span></td>
+</tr>
+<tr data-status="yes" data-year="202410" data-size="7" data-ppi="300" data-ram="2048" data-search="kindle paperwhite 6 / se pw6 · sangria mediatek mt8113 双核 2.0 ghz 2024-10 2 gb 16 gb（se 32 gb）  mtk-ebc pw6">
+  <td data-label="发布" class="mono c-year">2024-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Paperwhite 6 / SE</span><span class="msub mono">pw6 · sangria</span></td>
+  <td data-label="屏幕" class="c-scr">7″ · 1264×1680<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8113 双核 2.0 GHz</td>
+  <td data-label="RAM" class="c-ram">2 GB</td>
+  <td data-label="ROM 存储" class="c-rom">16 GB（SE 32 GB）</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mtk-ebc</span></td>
+</tr>
+<tr data-status="yes" data-year="202410" data-size="6" data-ppi="300" data-ram="1024" data-search="kindle basic 6 (2024) kt6 · rossini mediatek mt8110 双核 2024-10 1 gb 16 gb  mtk-ebc basic 6 2024">
+  <td data-label="发布" class="mono c-year">2024-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Basic 6 (2024)</span><span class="msub mono">kt6 · rossini</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 1072×1448<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8110 双核</td>
+  <td data-label="RAM" class="c-ram">1 GB</td>
+  <td data-label="ROM 存储" class="c-rom">16 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mtk-ebc</span></td>
+</tr>
+<tr data-status="no" data-year="202410" data-size="7" data-ppi="300" data-ram="2048" data-search="kindle colorsoft（signature edition） colorsoft · seabreeze mediatek mt8113 双核 2.0 ghz 2024-10 2 gb 32 gb 彩色墨水屏机型暂不支持（彩色 150 ppi）  colorsoft">
+  <td data-label="发布" class="mono c-year">2024-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Colorsoft（Signature Edition）</span><span class="msub mono">colorsoft · seabreeze</span></td>
+  <td data-label="屏幕" class="c-scr">7″ · 1264×1680<span class="msub">300 ppi 黑白 / 150 ppi 彩色</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8113 双核 2.0 GHz</td>
+  <td data-label="RAM" class="c-ram">2 GB</td>
+  <td data-label="ROM 存储" class="c-rom">32 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">彩色墨水屏机型暂不支持（彩色 150 ppi）</span></td>
+</tr>
+<tr data-status="no" data-year="202507" data-size="7" data-ppi="300" data-ram="2048" data-search="kindle colorsoft 16 gb colorsoft · seabreeze mediatek mt8113 双核 2.0 ghz 2025-07 2 gb 16 gb 彩色墨水屏机型暂不支持（彩色 150 ppi）  colorsoft 16g">
+  <td data-label="发布" class="mono c-year">2025-07</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Colorsoft 16 GB</span><span class="msub mono">colorsoft · seabreeze</span></td>
+  <td data-label="屏幕" class="c-scr">7″ · 1264×1680<span class="msub">300 ppi 黑白 / 150 ppi 彩色</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8113 双核 2.0 GHz</td>
+  <td data-label="RAM" class="c-ram">2 GB</td>
+  <td data-label="ROM 存储" class="c-rom">16 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">彩色墨水屏机型暂不支持（彩色 150 ppi）</span></td>
+</tr>
+<tr data-status="yes" data-year="202509" data-size="11" data-ppi="300" data-ram="4096" data-search="kindle scribe 3 scribe3 · paloma mediatek mt8115 四核 2025-09 4 gb 32 / 64 gb（2026 无前光版 16 gb）  mtk-ebc scribe 3">
+  <td data-label="发布" class="mono c-year">2025-09</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Scribe 3</span><span class="msub mono">scribe3 · paloma</span></td>
+  <td data-label="屏幕" class="c-scr">11″ · 1980×2640<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8115 四核</td>
+  <td data-label="RAM" class="c-ram">4 GB</td>
+  <td data-label="ROM 存储" class="c-rom">32 / 64 GB（2026 无前光版 16 GB）</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mtk-ebc</span></td>
+</tr>
+<tr data-status="no" data-year="202512" data-size="11" data-ppi="300" data-ram="4096" data-search="kindle scribe colorsoft scribecolorsoft · calvados mediatek mt8115 四核 2025-12 4 gb 32 / 64 gb 彩色墨水屏机型暂不支持（彩色 150 ppi）  scribe colorsoft">
+  <td data-label="发布" class="mono c-year">2025-12</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Scribe Colorsoft</span><span class="msub mono">scribecolorsoft · calvados</span></td>
+  <td data-label="屏幕" class="c-scr">11″ · 1980×2640<span class="msub">300 ppi 黑白 / 150 ppi 彩色</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8115 四核</td>
+  <td data-label="RAM" class="c-ram">4 GB</td>
+  <td data-label="ROM 存储" class="c-rom">32 / 64 GB</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">彩色墨水屏机型暂不支持（彩色 150 ppi）</span></td>
+</tr>
+<tr data-status="yes" data-year="202610" data-size="7" data-ppi="300" data-ram="1024" data-search="kindle paperwhite 7 / se pw7 · amaro mediatek mt8113 双核（ao5 平台） 2026-10 1 gb 16 gb（se 32 gb）  mtk-ebc pw7">
+  <td data-label="发布" class="mono c-year">2026-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Paperwhite 7 / SE</span><span class="msub mono">pw7 · amaro</span></td>
+  <td data-label="屏幕" class="c-scr">7″ · 1264×1680<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8113 双核（AO5 平台）</td>
+  <td data-label="RAM" class="c-ram">1 GB</td>
+  <td data-label="ROM 存储" class="c-rom">16 GB（SE 32 GB）</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mtk-ebc</span></td>
+</tr>
+<tr data-status="no" data-year="202610" data-size="7" data-ppi="300" data-ram="1024" data-search="kindle colorsoft 2 / se colorsoft2 · julep mediatek mt8113 双核（ao5 平台） 2026-10 1 gb 16 gb（se 32 gb） 彩色墨水屏机型暂不支持（彩色 150 ppi）  colorsoft 2">
+  <td data-label="发布" class="mono c-year">2026-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Colorsoft 2 / SE</span><span class="msub mono">colorsoft2 · julep</span></td>
+  <td data-label="屏幕" class="c-scr">7″ · 1264×1680<span class="msub">300 ppi 黑白 / 150 ppi 彩色</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8113 双核（AO5 平台）</td>
+  <td data-label="RAM" class="c-ram">1 GB</td>
+  <td data-label="ROM 存储" class="c-rom">16 GB（SE 32 GB）</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill no">✕ 不支持</span><span class="pnote">彩色墨水屏机型暂不支持（彩色 150 ppi）</span></td>
+</tr>
+<tr data-status="yes" data-year="202610" data-size="6" data-ppi="300" data-ram="1024" data-search="kindle basic 7 (2026) kt7 · prosecco mediatek mt8110 双核 2026-10 1 gb 16 gb（铝制版 32 gb）  mtk-ebc basic 7 2026">
+  <td data-label="发布" class="mono c-year">2026-10</td>
+  <td data-label="机型" class="c-name"><span class="mname">Kindle Basic 7 (2026)</span><span class="msub mono">kt7 · prosecco</span></td>
+  <td data-label="屏幕" class="c-scr">6″ · 1072×1448<span class="msub">300 ppi</span></td>
+  <td data-label="CPU / SoC" class="c-cpu">MediaTek MT8110 双核</td>
+  <td data-label="RAM" class="c-ram">1 GB</td>
+  <td data-label="ROM 存储" class="c-rom">16 GB（铝制版 32 GB）</td>
+  <td data-label="legado-kindle" class="c-sup"><span class="pill yes">✓ 支持</span><span class="pnote mono">mtk-ebc</span></td>
+</tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="empty" id="empty">没有匹配的机型，换个关键词试试。</div>
+    </div>
+  </section>
+
+  <div class="notes">
+    <h3>口径与来源</h3>
+    <ul>
+      <li><b>支持判定</b>：<code>legado-kindle-rs/src/device.rs</code> 的 <code>supported</code> 字段。程序是单个 ARMv7 静态二进制，直接读写 <code>/dev/fb0</code> 并调用墨水屏 ioctl（mxcfb / mxcfb-rex / mxcfb-zelda / mtk-ebc），触摸走 evdev，亮度 / WiFi / 蓝牙 / 休眠经 LIPC；不需要 KUAL 或浏览器。</li>
+      <li><b>CPU 与 RAM</b>：CPU 来自公开拆解与代际资料；RAM 结合社区拆解与本仓库 <code>eink-emulator/models.json</code> 的机型硬件定义。Amazon 从未公布 RAM，2024 年后的机型（PW6、Colorsoft、PW7、Colorsoft 2、Basic 6/7）存在与部分零售页（如标 1 GB）不一致的说法，仅供参考。</li>
+      <li><b>分辨率</b>：表中用官方标称值。仓库 <code>device.rs</code> 与 eink-emulator 另有记录：PW6 / PW7 / Colorsoft 2 为 1272×1696，Scribe 3 为 1986×2648，Scribe Colorsoft 为 1860×2480，Voyage 为 1080×1430；运行时以 <code>/dev/fb0</code> 查询为准，不影响支持结论。</li>
+      <li><b>衍生款</b>：Kindle Kids、Colorsoft Kids、2026 铝制 32 GB 版 Basic、Scribe 3 无前光版（2026）、PW5/PW6/PW7 的 Signature Edition 均归入对应机型，支持结论相同。</li>
+      <li><b>验证范围</b>：真机与模拟器验证主要集中在 PW6（含 10.0.0.238 上的 PW6 模拟器）；其余受支持机型按刷新后端与分辨率自动适配，未逐一上真机验证。</li>
+    </ul>
+    <div class="foot">生成于 2026-12 · 数据核对自 Amazon 规格页、维基百科 Kindle 机型词条、comparisontabl.es 与 eink-emulator（models.json / docs）。</div>
+  </div>
+
+</div>
+<script>
+(function(){
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#devTable tbody tr'));
+  var tbody = document.querySelector('#devTable tbody');
+  var q = document.getElementById('q');
+  var countEl = document.getElementById('count');
+  var emptyEl = document.getElementById('empty');
+  var filterBtns = Array.prototype.slice.call(document.querySelectorAll('.fbtn'));
+  var curFilter = 'all';
+
+  function apply(){
+    var term = (q.value || '').trim().toLowerCase();
+    var shown = 0;
+    rows.forEach(function(tr){
+      var st = tr.getAttribute('data-status');
+      var okF = curFilter === 'all' || (curFilter === 'yes' && st === 'yes') || (curFilter === 'no' && st !== 'yes');
+      var okQ = !term || (tr.getAttribute('data-search') || '').indexOf(term) !== -1;
+      var show = okF && okQ;
+      tr.style.display = show ? '' : 'none';
+      if (show) shown++;
+    });
+    countEl.textContent = shown + ' / ' + rows.length;
+    emptyEl.style.display = shown ? 'none' : 'block';
+  }
+
+  q.addEventListener('input', apply);
+  filterBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      filterBtns.forEach(function(x){ x.classList.remove('on'); });
+      b.classList.add('on');
+      curFilter = b.getAttribute('data-f');
+      apply();
+    });
+  });
+
+  var sortState = { key: 'year', dir: 1 };
+  var heads = Array.prototype.slice.call(document.querySelectorAll('th[data-key]'));
+  heads.forEach(function(th){
+    th.addEventListener('click', function(){
+      var k = th.getAttribute('data-key');
+      var dir = (sortState.key === k) ? -sortState.dir : 1;
+      sortState = { key: k, dir: dir };
+      rows.sort(function(a, b){
+        return (Number(a.getAttribute('data-' + k)) - Number(b.getAttribute('data-' + k))) * dir;
+      });
+      rows.forEach(function(tr){ tbody.appendChild(tr); });
+      heads.forEach(function(x){ x.classList.remove('asc', 'desc'); });
+      th.classList.add(dir === 1 ? 'asc' : 'desc');
+      apply();
+    });
+  });
+})();
+</script>
+</body>
+</html>

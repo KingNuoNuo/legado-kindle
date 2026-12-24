@@ -1,0 +1,69 @@
+{{define "content"}}
+<section class="hero">
+  <div class="container hero-inner">
+    <div class="hero-copy">
+      <span class="hero-badge">公共领域 · 自由阅读</span>
+      <h1>在旧纸页里，<br>读一个新的世界。</h1>
+      <p class="hero-sub">收录来自 Project Gutenberg 的中外经典公版图书，免注册即可在线阅读，支持全文搜索、书架与阅读进度同步。</p>
+      <form class="hero-search" action="/search" method="get">
+        <input type="search" name="q" placeholder="搜索书名、作者或正文，如：红楼梦、论语、Sherlock…" aria-label="搜索">
+        <button type="submit">搜 索</button>
+      </form>
+      <div class="hero-stats">
+        <div><b>{{.Stats.Books}}</b><span>本图书</span></div>
+        <div><b>{{.Stats.Chapters}}</b><span>个章节</span></div>
+        <div><b>{{num .Stats.Words}}</b><span>字正文</span></div>
+        <div><b>{{len .Categories}}</b><span>个分类</span></div>
+      </div>
+    </div>
+    {{with .Featured}}
+    <div class="hero-feature">
+      <div class="feature-glow"></div>
+      <a class="feature-card" href="/book/{{.ID}}">
+        <img src="/cover/{{.ID}}.svg" alt="{{.Title}}" class="feature-cover">
+        <div class="feature-meta">
+          <span class="feature-tag">今日推荐</span>
+          <h2>{{.Title}}</h2>
+          <p>{{if .Author}}{{.Author}}{{else}}佚名{{end}}</p>
+        </div>
+      </a>
+    </div>
+    {{end}}
+  </div>
+</section>
+
+<section class="section section-cats">
+  <div class="container">
+    <div class="cat-strip">
+      <a class="cat-pill active" href="/category/全部">全部<span>{{.Stats.Books}}</span></a>
+      {{range .Categories}}<a class="cat-pill" href="/category/{{.Name}}">{{.Name}}<span>{{.Count}}</span></a>{{end}}
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <div><h2>热门阅读</h2><p>读者翻得最多的经典</p></div>
+      <a class="more" href="/category/全部">全部图书 →</a>
+    </div>
+    <div class="book-grid">{{range .Hot}}{{template "bookcard" .}}{{end}}</div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <div><h2>新书上架</h2><p>最近收录的公版好书</p></div>
+    </div>
+    <div class="book-grid">{{range .Fresh}}{{template "bookcard" .}}{{end}}</div>
+  </div>
+</section>
+
+<section class="section section-quote">
+  <div class="container quote-inner">
+    <blockquote>“书卷多情似故人，晨昏忧乐每相亲。”</blockquote>
+    <cite>—— 于谦《观书》</cite>
+  </div>
+</section>
+{{end}}

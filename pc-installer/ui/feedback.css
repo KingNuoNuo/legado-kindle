@@ -1,0 +1,65 @@
+/* 问题反馈页：与 APP 的 /bug 页面同源样式（蓝色卡片风），类名统一 fb- 前缀避免与安装器样式冲突 */
+.fb-overlay{position:fixed;inset:0;z-index:60;overflow-y:auto;background:linear-gradient(160deg,#f4f6fb,#eef1f8);color:#1f2430;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.55;--fb-ink:#1f2430;--fb-ink2:#5b6478;--fb-ink3:#98a1b3;--fb-line:#e4e8f0;--fb-accent:#4361ee;--fb-accent-d:#3449c9;--fb-accent-soft:#eef1ff;--fb-ok:#22a06b;--fb-warn:#e8590c;--fb-danger:#e03131;--fb-shadow:0 1px 2px rgba(24,39,75,.04),0 8px 24px rgba(24,39,75,.06);-webkit-font-smoothing:antialiased}
+.fb-overlay[hidden]{display:none}
+.fb-wrap{width:100%;max-width:680px;margin:0 auto;padding:22px 16px 40px}
+.fb-topbar{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.fb-back{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;background:#fff;box-shadow:var(--fb-shadow);font-size:18px;color:var(--fb-ink);border:0;cursor:pointer;padding:0;font-family:inherit}
+.fb-back:hover{color:var(--fb-accent)}
+.fb-topbar h1{font-size:21px;font-weight:700;margin:0;flex:1;letter-spacing:-.3px}
+.fb-ver{font-size:12px;color:var(--fb-ink2);background:#fff;border-radius:999px;padding:4px 10px;box-shadow:var(--fb-shadow);white-space:nowrap}
+.fb-card{background:#fff;border-radius:14px;box-shadow:var(--fb-shadow);padding:16px;margin-bottom:14px}
+.fb-card h2{font-size:15px;font-weight:700;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.fb-card h2 .fb-dot{width:7px;height:7px;border-radius:50%;background:var(--fb-accent);display:inline-block}
+.fb-tiny{font-size:11.5px;color:var(--fb-ink3)}
+.fb-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.fb-chip{border:1px solid var(--fb-line);border-radius:999px;padding:6px 12px;font-size:12.5px;color:var(--fb-ink2);background:#fbfcfe;cursor:pointer;transition:all .16s}
+.fb-chip:hover{border-color:var(--fb-accent);color:var(--fb-accent)}
+.fb-chip.on{background:var(--fb-accent);border-color:var(--fb-accent);color:#fff}
+label.fb-fl{display:block;font-size:12px;color:var(--fb-ink2);margin:10px 0 5px}
+.fb-overlay textarea,.fb-overlay input[type=text]{width:100%;border:1px solid var(--fb-line);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--fb-ink);background:#fbfcfe;font-family:inherit;outline:none;transition:border-color .16s,box-shadow .16s}
+.fb-overlay textarea{min-height:82px;resize:vertical;line-height:1.55}
+.fb-overlay input[type=text]{height:40px}
+.fb-overlay textarea:focus,.fb-overlay input[type=text]:focus{border-color:var(--fb-accent);box-shadow:0 0 0 3px var(--fb-accent-soft)}
+.fb-bad-input{border-color:var(--fb-danger)!important}
+.fb-shots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.fb-shots:empty{display:none}
+.fb-shot{border:1px solid var(--fb-line);border-radius:12px;background:#f8f9fc;padding:8px}
+.fb-shot img{width:100%;height:126px;object-fit:cover;object-position:top;border-radius:8px;border:1px solid #cfd5e2;display:block;background:#fff}
+.fb-shot .fb-meta{display:flex;align-items:center;justify-content:space-between;margin-top:6px;font-size:11.5px;color:var(--fb-ink2)}
+.fb-shot .fb-del{color:var(--fb-danger);font-weight:600;cursor:pointer}
+.fb-btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.fb-btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--fb-line);background:#fff;border-radius:10px;padding:8px 13px;font-size:13px;font-weight:600;color:var(--fb-ink);cursor:pointer;transition:all .16s;font-family:inherit}
+.fb-btn:hover:not(:disabled){border-color:var(--fb-accent);color:var(--fb-accent)}
+.fb-btn:disabled{opacity:.45;cursor:not-allowed}
+.fb-btn.primary{background:var(--fb-accent);border-color:var(--fb-accent);color:#fff}
+.fb-btn.primary:hover:not(:disabled){background:var(--fb-accent-d);border-color:var(--fb-accent-d);color:#fff}
+.fb-btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}
+.fb-diag{background:#f8f9fc;border-radius:10px;padding:10px 12px;font-size:12px;color:var(--fb-ink2);line-height:1.8;white-space:pre-line}
+.fb-chk{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--fb-ink2)}
+.fb-chk input{width:15px;height:15px;accent-color:var(--fb-accent)}
+.fb-submit{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:16px}
+.fb-submit .fb-btn{padding:12px 26px;font-size:14px}
+.fb-msg{margin-top:10px;font-size:12.5px;color:var(--fb-ink2);min-height:18px;word-break:break-all}
+.fb-msg.err{color:var(--fb-danger)}.fb-msg.ok{color:var(--fb-ok)}
+.fb-badge{display:inline-block;border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:700}
+.fb-badge.blue{background:var(--fb-accent-soft);color:var(--fb-accent)}
+.fb-badge.green{background:#e6f7ef;color:var(--fb-ok)}
+.fb-badge.gray{background:#f0f2f6;color:var(--fb-ink2)}
+.fb-badge.warn{background:#fff1e6;color:var(--fb-warn)}
+.fb-badge.red{background:#fdecec;color:var(--fb-danger)}
+.fb-item.deleted{background:#f7f8fa}
+.fb-item.deleted .fb-hd strong{color:var(--fb-ink3);text-decoration:line-through}
+.fb-item.deleted .fb-ds{color:var(--fb-ink3)}
+.fb-item .fb-act{display:flex;align-items:center;gap:8px;margin-top:6px}
+.fb-item .fb-act .fb-btn{white-space:nowrap;padding:5px 10px;font-size:12px;border-radius:8px}
+.fb-list{border:1px solid var(--fb-line);border-radius:12px;overflow:hidden}
+.fb-item{padding:10px 12px;border-bottom:1px solid var(--fb-line);background:#fff;cursor:pointer}
+.fb-item:last-child{border-bottom:0}
+.fb-item:hover{background:#fafbff}
+.fb-item .fb-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px}
+.fb-item .fb-ds{font-size:12px;color:var(--fb-ink2);margin-top:4px;white-space:pre-wrap;word-break:break-word}
+.fb-empty{color:var(--fb-ink3);font-size:12.5px;padding:18px 12px;text-align:center}
+.fb-kv{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;font-size:13px}
+.fb-kv .fb-k{color:var(--fb-ink3);font-size:12px}
+.fb-kv .fb-v{word-break:break-word;white-space:pre-wrap}
+.fb-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;word-break:break-all}

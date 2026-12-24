@@ -1,0 +1,51 @@
+{
+  "bookSourceComment": "拾页书库（公共领域图书）自动生成的书源，用于测试 legado-kindle 书源功能",
+  "bookSourceGroup": "测试书源",
+  "bookSourceName": "拾页书库",
+  "bookSourceType": 0,
+  "bookSourceUrl": "http://40.233.123.183:18080",
+  "customOrder": 0,
+  "enabled": true,
+  "enabledExplore": true,
+  "exploreUrl": "[{\"title\":\"全部\",\"url\":\"/category/全部?page={{page}}\"},{\"title\":\"古典文学\",\"url\":\"/category/古典文学?page={{page}}\"},{\"title\":\"志怪小说\",\"url\":\"/category/志怪小说?page={{page}}\"},{\"title\":\"经史子集\",\"url\":\"/category/经史子集?page={{page}}\"},{\"title\":\"诗词歌赋\",\"url\":\"/category/诗词歌赋?page={{page}}\"},{\"title\":\"现代文学\",\"url\":\"/category/现代文学?page={{page}}\"},{\"title\":\"外国文学\",\"url\":\"/category/外国文学?page={{page}}\"},{\"title\":\"其他\",\"url\":\"/category/其他?page={{page}}\"}]",
+  "header": "",
+  "loginUrl": "",
+  "ruleBookInfo": {
+    "author": "class.book-author@text",
+    "coverUrl": "class.book-cover@data-cover",
+    "intro": "class.book-intro@text",
+    "kind": "class.book-kind@text",
+    "name": "class.book-title@text",
+    "tocUrl": ""
+  },
+  "ruleContent": {
+    "content": "id.content@html"
+  },
+  "ruleExplore": {
+    "author": "class.book-author@text",
+    "bookList": "class.book-item",
+    "bookUrl": "tag.a.0@href",
+    "coverUrl": "tag.img.0@data-cover",
+    "intro": "class.book-intro@text",
+    "kind": "class.book-kind@text",
+    "name": "class.book-title@text"
+  },
+  "ruleSearch": {
+    "author": "class.book-author@text",
+    "bookList": "class.book-item",
+    "bookUrl": "tag.a.0@href",
+    "coverUrl": "tag.img.0@data-cover",
+    "intro": "class.book-intro@text",
+    "kind": "class.book-kind@text",
+    "lastChapter": "class.book-latest@text",
+    "name": "class.book-title@text"
+  },
+  "ruleToc": {
+    "chapterList": "class.chapter-item",
+    "chapterName": "class.chapter-name@text",
+    "chapterUrl": "href",
+    "nextTocUrl": ""
+  },
+  "searchUrl": "/search?q={{key}}",
+  "weight": 0
+}

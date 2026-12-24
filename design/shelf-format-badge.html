@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>书架卡片 · 封面右下角格式标签方案</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 30px 34px 40px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 32px; margin: 0 0 6px; letter-spacing: .5px; }
+  .sub { font-size: 17px; color: #555; margin-bottom: 18px; line-height: 1.6; }
+  .sub b { color: #111; }
+  .grid { display: grid; grid-template-columns: 782px 782px; gap: 26px; }
+  .case { background: #fff; border: 2px solid #d6d6d6; border-radius: 18px; padding: 16px 18px 16px; }
+  .case h2 { font-size: 24px; margin: 0 0 2px; }
+  .case .tag { font-size: 15px; color: #555; margin-bottom: 12px; }
+  .strip { width: 738px; height: 318px; overflow: hidden; border: 2px solid #cfcfcf; border-radius: 14px; background: #fff; position: relative; }
+  .screen { width: 1272px; height: 548px; transform: scale(.5802); transform-origin: top left; position: relative; background: #fff; padding: 16px 56px; }
+  .row { display: flex; gap: 24px; }
+
+  /* 卡片：272×516，与 render_shelf_card 一致 */
+  .card { width: 272px; height: 516px; flex: 0 0 272px; position: relative; border-radius: 18px; background: #eee; border: 3px solid #aaa; }
+  .card .vt { position: absolute; left: 8px; top: 24px; font-size: 18px; color: #444; letter-spacing: 2px; writing-mode: vertical-rl; font-weight: 700; }
+  .card .back { position: absolute; left: 37px; top: 22px; width: 213px; height: 337px; border-radius: 14px; background: #fff; }
+  .cover { position: absolute; left: 46px; top: 31px; width: 195px; height: 319px; border-radius: 12px; overflow: hidden; background: #ddd; }
+  .cover .art { position: absolute; inset: 0; filter: grayscale(1) contrast(1.04); }
+  .cover .frame { position: absolute; inset: 0; border: 2px solid #999; border-radius: 12px; pointer-events: none; }
+  .title { position: absolute; left: 21px; top: 385px; width: 230px; font-size: 28px; line-height: 35px; font-weight: 600; color: #000; white-space: nowrap; overflow: hidden; }
+  .meta { position: absolute; left: 21px; top: 461px; width: 190px; font-size: 21px; color: #666; white-space: nowrap; overflow: hidden; }
+  .pct { position: absolute; right: 21px; top: 461px; font-size: 21px; color: #000; }
+  .bar { position: absolute; left: 21px; top: 499px; width: 230px; height: 4px; background: #ddd; }
+  .bar i { display: block; height: 4px; background: #000; }
+
+  /* 封面模拟：深色 / 浅色 / 花哨 / 中灰 */
+  .art.dark { background: radial-gradient(circle at 30% 20%, #4a4f58, #14161a 70%); }
+  .art.dark .t { position: absolute; left: 18px; top: 46px; width: 160px; color: #e8e2cf; font-size: 34px; font-weight: 700; letter-spacing: 4px; line-height: 44px; }
+  .art.dark .l { position: absolute; left: 20px; bottom: 34px; width: 70px; height: 2px; background: #c9b98d; }
+  .art.dark .a { position: absolute; left: 20px; bottom: 12px; color: #b9b3a4; font-size: 15px; }
+  .art.light { background: #f5f2e8; }
+  .art.light .t { position: absolute; left: 24px; top: 54px; width: 150px; color: #1b1b1b; font-size: 30px; font-weight: 700; line-height: 42px; font-family: "Songti SC", "SimSun", serif; }
+  .art.light .o { position: absolute; left: 24px; top: 30px; width: 40px; height: 4px; background: #b23a2e; }
+  .art.light .a { position: absolute; left: 24px; bottom: 18px; color: #555; font-size: 15px; }
+  .art.busy { background: linear-gradient(135deg, #d94a2b 0 28%, #f2c230 28% 52%, #2f7fbf 52% 76%, #1d1d1d 76% 100%); }
+  .art.busy .b1 { position: absolute; left: 18px; top: 26px; width: 96px; height: 96px; border-radius: 50%; background: rgba(255,255,255,.78); }
+  .art.busy .b2 { position: absolute; right: -18px; bottom: 70px; width: 110px; height: 110px; background: rgba(0,0,0,.72); transform: rotate(18deg); }
+  .art.busy .t { position: absolute; left: 20px; bottom: 58px; width: 160px; color: #fff; font-size: 32px; font-weight: 800; text-shadow: 0 2px 0 #000; line-height: 40px; }
+  .art.photo { background: linear-gradient(#9aa3ad 0 38%, #5c646d 38% 62%, #2b3036 62% 100%); }
+  .art.photo .sun { position: absolute; left: 120px; top: 30px; width: 44px; height: 44px; border-radius: 50%; background: #e9e9e9; opacity: .85; }
+  .art.photo .hill { position: absolute; left: 0; bottom: 0; width: 195px; height: 110px; background: #171a1d; clip-path: polygon(0 62%, 32% 20%, 58% 58%, 78% 34%, 100% 70%, 100% 100%, 0 100%); }
+  .art.photo .t { position: absolute; left: 18px; top: 150px; color: #fff; font-size: 28px; font-weight: 700; letter-spacing: 3px; }
+  .art.photo .a { position: absolute; left: 18px; top: 190px; color: #d8d8d8; font-size: 14px; }
+
+  /* ===== 方案 A 墨色胶囊 ===== */
+  .badge { position: absolute; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; white-space: nowrap; }
+  .A { right: 12px; bottom: 12px; height: 30px; padding: 0 11px; border-radius: 15px; background: #000; color: #fff; font-size: 20px; letter-spacing: 1px; box-shadow: inset 0 0 0 2px #fff; }
+  /* ===== 方案 B 白底墨字胶囊 ===== */
+  .B { right: 12px; bottom: 12px; height: 30px; padding: 0 11px; border-radius: 15px; background: #fff; color: #000; font-size: 20px; letter-spacing: 1px; box-shadow: inset 0 0 0 2px #000; }
+  /* ===== 方案 C 贴边书签角标 ===== */
+  .C { right: 0; bottom: 0; height: 34px; padding: 0 14px 0 12px; border-radius: 10px 0 0 0; background: #000; color: #fff; font-size: 20px; letter-spacing: 1px; }
+  /* ===== 方案 D 方角小印章 ===== */
+  .D { right: 12px; bottom: 12px; height: 30px; padding: 0 9px; border-radius: 2px; background: #000; color: #fff; font-size: 19px; letter-spacing: 1px; box-shadow: inset 0 0 0 2px #fff; }
+  /* ===== 方案 E 白底细框方标 ===== */
+  .E { right: 12px; bottom: 12px; height: 28px; padding: 0 8px; border-radius: 4px; background: #fff; color: #000; font-size: 18px; letter-spacing: 1px; border: 2px solid #000; }
+  /* ===== 方案 F 底部墨条 ===== */
+  .F { right: 0; bottom: 0; height: 32px; padding: 0 12px; border-radius: 0; background: #000; color: #fff; font-size: 19px; letter-spacing: 1px; }
+
+  .notes { margin-top: 10px; font-size: 15px; line-height: 1.58; color: #444; min-height: 74px; }
+  .notes b { color: #111; }
+  .label { font-size: 13px; color: #888; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<h1>书架卡片 · 格式标签移到封面右下角</h1>
+<div class="sub">卡片尺寸与布局保持现状（272×516，封面 195×319，白色衬底 213×337，两行书名 + 作者/百分比 + 底部进度条）。仅把原本卡片左侧的竖排格式标签改为<b>封面右下角</b>徽标。封面按设备效果做了灰度模拟，四种底色用于检验深色 / 浅色 / 花哨 / 中灰封面上的可读性。</div>
+
+<div class="grid">
+
+  <!-- 现状 -->
+  <div class="case">
+    <h2>现状（参考）</h2>
+    <div class="tag">格式竖排在卡片左侧；本次不改卡片布局，只改标签位置与样式</div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card"><div class="vt">EPUB</div><div class="back"></div><div class="cover"><div class="art dark"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div><div class="frame"></div></div><div class="title">夜航船</div><div class="meta">张岱</div><div class="pct">42%</div><div class="bar"><i style="width:97px"></i></div></div>
+      <div class="card"><div class="vt">PDF</div><div class="back"></div><div class="cover"><div class="art light"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div><div class="frame"></div></div><div class="title">月亮与六便士</div><div class="meta">毛姆</div><div class="pct">18%</div><div class="bar"><i style="width:41px"></i></div></div>
+      <div class="card"><div class="vt">TXT</div><div class="back"></div><div class="cover"><div class="art busy"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div><div class="frame"></div></div><div class="title">山海经</div><div class="meta">佚名</div><div class="pct">73%</div><div class="bar"><i style="width:168px"></i></div></div>
+      <div class="card"><div class="vt">MOBI</div><div class="back"></div><div class="cover"><div class="art photo"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div><div class="frame"></div></div><div class="title">瓦尔登湖</div><div class="meta">梭罗</div><div class="pct">100%</div><div class="bar"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>问题：</b>竖排格式字占卡片左缘，与封面视觉重心分离；列表缩略图又是左下角胶囊，两处风格不统一。</div>
+  </div>
+
+  <!-- 方案 A -->
+  <div class="case">
+    <h2>方案 A · 墨色胶囊</h2>
+    <div class="tag">黑底白字 + 2px 白描边，距封面右下 12，高 30，字号 20</div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card"><div class="back"></div><div class="cover"><div class="art dark"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div><div class="frame"></div><div class="badge A">EPUB</div></div><div class="title">夜航船</div><div class="meta">张岱</div><div class="pct">42%</div><div class="bar"><i style="width:97px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art light"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div><div class="frame"></div><div class="badge A">PDF</div></div><div class="title">月亮与六便士</div><div class="meta">毛姆</div><div class="pct">18%</div><div class="bar"><i style="width:41px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art busy"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div><div class="frame"></div><div class="badge A">TXT</div></div><div class="title">山海经</div><div class="meta">佚名</div><div class="pct">73%</div><div class="bar"><i style="width:168px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art photo"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div><div class="frame"></div><div class="badge A">MOBI</div></div><div class="title">瓦尔登湖</div><div class="meta">梭罗</div><div class="pct">100%</div><div class="bar"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>黑白反差最强，16 级灰阶下最稳，任何封面都清晰；与现有列表缩略图胶囊同语言。<b>注意：</b>胶囊略占画面，深色封面上靠白描边分界。</div>
+  </div>
+
+  <!-- 方案 B -->
+  <div class="case">
+    <h2>方案 B · 白底墨字胶囊</h2>
+    <div class="tag">白底黑字 + 2px 黑描边，尺寸同 A</div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card"><div class="back"></div><div class="cover"><div class="art dark"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div><div class="frame"></div><div class="badge B">EPUB</div></div><div class="title">夜航船</div><div class="meta">张岱</div><div class="pct">42%</div><div class="bar"><i style="width:97px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art light"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div><div class="frame"></div><div class="badge B">PDF</div></div><div class="title">月亮与六便士</div><div class="meta">毛姆</div><div class="pct">18%</div><div class="bar"><i style="width:41px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art busy"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div><div class="frame"></div><div class="badge B">TXT</div></div><div class="title">山海经</div><div class="meta">佚名</div><div class="pct">73%</div><div class="bar"><i style="width:168px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art photo"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div><div class="frame"></div><div class="badge B">MOBI</div></div><div class="title">瓦尔登湖</div><div class="meta">梭罗</div><div class="pct">100%</div><div class="bar"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>视觉更轻，白底在深色封面上像一枚纸签，不压封面；浅色封面靠黑描边仍有边界。<b>注意：</b>白底与封面亮部接近时只剩描边，需保留 2px 黑边。</div>
+  </div>
+
+  <!-- 方案 C -->
+  <div class="case">
+    <h2>方案 C · 贴边书签角标</h2>
+    <div class="tag">黑底白字，贴封面右下角，左上圆角 10，高 34</div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card"><div class="back"></div><div class="cover"><div class="art dark"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div><div class="frame"></div><div class="badge C">EPUB</div></div><div class="title">夜航船</div><div class="meta">张岱</div><div class="pct">42%</div><div class="bar"><i style="width:97px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art light"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div><div class="frame"></div><div class="badge C">PDF</div></div><div class="title">月亮与六便士</div><div class="meta">毛姆</div><div class="pct">18%</div><div class="bar"><i style="width:41px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art busy"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div><div class="frame"></div><div class="badge C">TXT</div></div><div class="title">山海经</div><div class="meta">佚名</div><div class="pct">73%</div><div class="bar"><i style="width:168px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art photo"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div><div class="frame"></div><div class="badge C">MOBI</div></div><div class="title">瓦尔登湖</div><div class="meta">梭罗</div><div class="pct">100%</div><div class="bar"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>像书签角标，贴边不浮空，最省画面；圆角与封面圆角自然咬合。<b>注意：</b>与封面描边相接，需要让角标压在描边之上绘制。</div>
+  </div>
+
+  <!-- 方案 D -->
+  <div class="case">
+    <h2>方案 D · 方角小印章</h2>
+    <div class="tag">黑底白字 + 2px 白内描边，方角 2，距右下 12</div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card"><div class="back"></div><div class="cover"><div class="art dark"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div><div class="frame"></div><div class="badge D">EPUB</div></div><div class="title">夜航船</div><div class="meta">张岱</div><div class="pct">42%</div><div class="bar"><i style="width:97px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art light"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div><div class="frame"></div><div class="badge D">PDF</div></div><div class="title">月亮与六便士</div><div class="meta">毛姆</div><div class="pct">18%</div><div class="bar"><i style="width:41px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art busy"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div><div class="frame"></div><div class="badge D">TXT</div></div><div class="title">山海经</div><div class="meta">佚名</div><div class="pct">73%</div><div class="bar"><i style="width:168px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art photo"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div><div class="frame"></div><div class="badge D">MOBI</div></div><div class="title">瓦尔登湖</div><div class="meta">梭罗</div><div class="pct">100%</div><div class="bar"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>直角更有“藏书章/版刻”气质，与圆角封面形成对比，黑白双线在灰阶下很利落。<b>注意：</b>圆角卡片里出现方角，需要确认整体风格是否接受。</div>
+  </div>
+
+  <!-- 方案 E -->
+  <div class="case">
+    <h2>方案 E · 白底细框方标</h2>
+    <div class="tag">白底黑字 + 2px 黑边，圆角 4，高 28，字号 18</div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card"><div class="back"></div><div class="cover"><div class="art dark"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div><div class="frame"></div><div class="badge E">EPUB</div></div><div class="title">夜航船</div><div class="meta">张岱</div><div class="pct">42%</div><div class="bar"><i style="width:97px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art light"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div><div class="frame"></div><div class="badge E">PDF</div></div><div class="title">月亮与六便士</div><div class="meta">毛姆</div><div class="pct">18%</div><div class="bar"><i style="width:41px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art busy"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div><div class="frame"></div><div class="badge E">TXT</div></div><div class="title">山海经</div><div class="meta">佚名</div><div class="pct">73%</div><div class="bar"><i style="width:168px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art photo"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div><div class="frame"></div><div class="badge E">MOBI</div></div><div class="title">瓦尔登湖</div><div class="meta">梭罗</div><div class="pct">100%</div><div class="bar"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>尺寸最小、最克制，细框像标签贴纸，不抢封面。<b>注意：</b>字号降到 18 后 MOBI/EPUB 较紧凑，小尺寸设备上要确认最小字号。</div>
+  </div>
+
+  <!-- 方案 F -->
+  <div class="case">
+    <h2>方案 F · 底部墨条</h2>
+    <div class="tag">封面底部通栏黑条，高 32，白字右对齐，左右与封面齐平</div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card"><div class="back"></div><div class="cover"><div class="art dark"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div><div class="frame"></div><div class="badge F">EPUB</div></div><div class="title">夜航船</div><div class="meta">张岱</div><div class="pct">42%</div><div class="bar"><i style="width:97px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art light"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div><div class="frame"></div><div class="badge F">PDF</div></div><div class="title">月亮与六便士</div><div class="meta">毛姆</div><div class="pct">18%</div><div class="bar"><i style="width:41px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art busy"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div><div class="frame"></div><div class="badge F">TXT</div></div><div class="title">山海经</div><div class="meta">佚名</div><div class="pct">73%</div><div class="bar"><i style="width:168px"></i></div></div>
+      <div class="card"><div class="back"></div><div class="cover"><div class="art photo"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div><div class="frame"></div><div class="badge F">MOBI</div></div><div class="title">瓦尔登湖</div><div class="meta">梭罗</div><div class="pct">100%</div><div class="bar"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>像书脊底部的出版标记，最整齐，格式永远同一位置；深色封面也清晰。<b>注意：</b>会遮住封面底部 32px（约 10%），可能压到封面原有标题/作者。</div>
+  </div>
+
+  <!-- 选型建议 -->
+  <div class="case">
+    <h2>怎么选</h2>
+    <div class="tag">所有方案都只改封面右下角的格式徽标，卡片其余布局与尺寸完全不动</div>
+    <div style="font-size:16px;line-height:1.75;color:#333;padding:6px 4px;">
+      <p style="margin:0 0 10px;"><b>首选 A · 墨色胶囊</b>：黑白反差最大，16 级灰阶下最稳定，与现有列表缩略图胶囊风格统一，深浅封面都不失手。</p>
+      <p style="margin:0 0 10px;"><b>次选 C · 贴边书签角标</b>：更省画面、更有书卷气，但需要处理角标与封面圆角/描边的压盖顺序。</p>
+      <p style="margin:0 0 10px;"><b>B / E</b> 更轻，但白底在亮封面上只剩描边，小尺寸设备上辨识度下降。</p>
+      <p style="margin:0 0 10px;"><b>D</b> 风格最硬朗，适合确认整体视觉能接受方角。</p>
+      <p style="margin:0;"><b>F</b> 最整齐但固定遮住封面底部约 10%，会压到部分封面原有的书名/作者。</p>
+      <p style="margin:14px 0 0;color:#666;">尺寸口径：封面 195×319，徽标高 30（C 为 34），字号 20，距右下 12（C 贴边）。</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

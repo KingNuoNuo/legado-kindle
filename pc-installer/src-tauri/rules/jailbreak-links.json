@@ -1,0 +1,12 @@
+{
+  "docs_url": "https://kindlemodding.org/jailbreaking/",
+  "items": [
+    { "id": "vera", "name": "Véra", "note": "5.17.1 – 5.20.3", "url": "https://kindlemodding.org/jailbreaking/Vera/", "source": "官方指南" },
+    { "id": "winterbreak", "name": "WinterBreak", "note": "5.16.3 – 5.18.0.2", "url": "https://github.com/KindleModding/WinterBreak", "source": "GitHub" },
+    { "id": "adbreak", "name": "AdBreak", "note": "5.18.1 – 5.18.5 · 需带广告", "url": "https://github.com/KindleModding/AdBreak", "source": "GitHub" },
+    { "id": "springbreak", "name": "SpringBreak", "note": "WinterBreak3", "url": "https://github.com/KindleModding/SpringBreak", "source": "GitHub" },
+    { "id": "spidercat", "name": "SpiderCat", "note": "5.16.3 – 5.19.5", "url": "https://github.com/KindleModding/SpiderCat", "source": "GitHub" },
+    { "id": "shadow", "name": "Shadow", "note": "5.19.4 – 5.19.6 · MTP", "url": "https://github.com/KindleModding/Shadow", "source": "GitHub" },
+    { "id": "languagebreak", "name": "LanguageBreak", "note": "≤ 5.16.2.1.1 · 旧路线", "url": "https://github.com/KindleModding/LanguageBreak", "source": "GitHub" }
+  ]
+}

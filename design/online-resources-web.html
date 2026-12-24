@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Web 端 · 在线资源设置版式</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; padding:30px 34px 40px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; }
+h1.page { font-size:32px; margin:0 0 8px; letter-spacing:.4px; }
+.sub.page { font-size:16px; color:#555; line-height:1.65; margin:0 0 22px; max-width:1500px; }
+.sub.page b { color:#111; }
+h2.sect { font-size:22px; margin:26px 0 12px; }
+.entry-row { display:flex; gap:22px; align-items:flex-start; flex-wrap:wrap; }
+.case { background:#fff; border:2px solid #d6d6d6; border-radius:16px; padding:14px 16px 16px; }
+.case .cap { font-size:15px; font-weight:700; margin:0 0 4px; }
+.case .cap small { font-weight:400; color:#666; font-size:13px; margin-left:8px; }
+.browser { border:2px solid #cfcfcf; border-radius:12px; overflow:hidden; background:#e9ecf2; }
+.bchrome { height:30px; background:#f1f3f7; border-bottom:1px solid #dfe3ea; display:flex; align-items:center; gap:6px; padding:0 12px; }
+.bchrome i { width:9px; height:9px; border-radius:50%; background:#c9d0dc; display:block; }
+.bchrome .url { margin-left:10px; height:18px; flex:1; border-radius:9px; background:#fff; font-size:10px; color:#98a1b3; display:flex; align-items:center; padding:0 10px; font-family:Consolas,monospace; }
+.notes { margin-top:10px; font-size:14.5px; line-height:1.68; color:#444; }
+.notes b { color:#111; }
+.schemes { display:grid; grid-template-columns: 800px 800px; gap:22px; align-items:start; }
+.schemes .wide { grid-column: 1 / -1; }
+@media (max-width: 1680px) { .schemes { grid-template-columns: 1fr; } .schemes .wide { grid-column:auto; } }
+
+/* ===== mocked web page (mirrors assets/web/shared.css default colorful theme) ===== */
+.mk { background: linear-gradient(160deg,#f4f6fb 0%,#eef1f8 100%); color:#1f2430; font: 14px/1.55 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; padding:20px 16px 26px; }
+.mk .wrap { max-width:680px; margin:0 auto; }
+.mk .topbar { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+.mk .back { width:34px; height:34px; border-radius:10px; background:#fff; box-shadow:0 1px 2px rgba(24,39,75,.04),0 8px 24px rgba(24,39,75,.06); display:flex; align-items:center; justify-content:center; color:#1f2430; flex:0 0 auto; }
+.mk .back svg { width:16px; height:16px; }
+.mk h1 { font-size:21px; font-weight:700; margin:0; flex:1; letter-spacing:-.3px; }
+.mk .brand { font-size:12px; font-weight:700; color:#4361ee; letter-spacing:.5px; }
+.mk .eink { display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 12px; border-radius:999px; background:#4361ee; color:#fff; font-size:12px; font-weight:700; white-space:nowrap; flex:0 0 auto; }
+.mk .eink svg { width:13px; height:13px; }
+.mk .card { background:#fff; border-radius:14px; box-shadow:0 1px 2px rgba(24,39,75,.04),0 8px 24px rgba(24,39,75,.06); padding:16px 18px; margin-bottom:14px; }
+.mk .card h2 { font-size:15px; font-weight:700; margin:0 0 10px; display:flex; align-items:center; gap:8px; }
+.mk .card h2 .cnt { margin-left:auto; font-weight:600; font-size:12px; color:#5b6478; }
+.mk .dot { width:7px; height:7px; border-radius:50%; background:#4361ee; flex:0 0 auto; }
+.mk .muted { color:#5b6478; font-size:12.5px; }
+.mk .tiny { color:#98a1b3; font-size:11.5px; }
+.mk .hero { font-size:15px; font-weight:700; letter-spacing:.5px; }
+.mk .hero-sub { font-size:12px; opacity:.8; margin-top:6px; color:#5b6478; font-weight:400; }
+/* menu (hub) */
+.mk .menu { display:grid; gap:10px; }
+.mk .menu a { display:flex; align-items:center; gap:12px; padding:13px 14px; background:#fff; border-radius:14px; box-shadow:0 1px 2px rgba(24,39,75,.04),0 8px 24px rgba(24,39,75,.06); color:#1f2430; text-decoration:none; }
+.mk .menu .mic { width:38px; height:38px; border-radius:11px; background:#eef1ff; color:#4361ee; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.mk .menu .mt { font-size:14px; font-weight:700; }
+.mk .menu .md { font-size:11.5px; color:#5b6478; margin-top:1px; }
+.mk .menu .arrow { margin-left:auto; color:#98a1b3; font-size:17px; line-height:1; }
+.mk .menu a.new { outline:2px solid #4361ee; outline-offset:-2px; background:#f5f7ff; }
+.mk .pillnew { margin-left:auto; background:#4361ee; color:#fff; font-size:10.5px; font-weight:700; border-radius:999px; padding:2px 8px; }
+.mk svg.i { width:19px; height:19px; }
+/* buttons / inputs */
+.mk .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:1px solid #e4e8f0; background:#fff; color:#1f2430; border-radius:10px; padding:9px 16px; font-size:13px; font-weight:600; white-space:nowrap; }
+.mk .btn.primary { background:#4361ee; border-color:#4361ee; color:#fff; }
+.mk .btn.sm { padding:6px 12px; font-size:12px; border-radius:8px; }
+.mk .btn-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.mk .field { margin-bottom:11px; }
+.mk .field label { display:block; font-size:12px; color:#5b6478; margin-bottom:4px; }
+.mk .in { display:flex; align-items:center; border:1px solid #e4e8f0; border-radius:10px; background:#fbfcfe; padding:9px 12px; font-size:13px; color:#1f2430; min-height:38px; }
+.mk .in .ph { color:#98a1b3; }
+.mk .in .trail { margin-left:auto; color:#5b6478; font-size:12px; padding-left:10px; border-left:1px solid #e4e8f0; }
+.mk .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+/* badges / dots / toggle */
+.mk .badge { display:inline-block; border-radius:6px; padding:1px 7px; font-size:10.5px; font-weight:700; white-space:nowrap; }
+.mk .b-ok { background:#e6f7ef; color:#1b8a5a; }
+.mk .b-gray { background:#f0f2f6; color:#5b6478; }
+.mk .b-blue { background:#eef1ff; color:#4361ee; }
+.mk .sdot { width:8px; height:8px; border-radius:50%; display:inline-block; flex:0 0 auto; }
+.mk .sd-ok { background:#22a06b; }
+.mk .sd-off { background:#c3cad8; }
+.mk .tog { width:44px; height:24px; border-radius:12px; background:#dfe3ec; position:relative; flex:0 0 auto; display:inline-block; }
+.mk .tog::after { content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.15); }
+.mk .tog.on { background:#4361ee; }
+.mk .tog.on::after { left:23px; }
+.mk .ico { width:40px; height:40px; border-radius:12px; background:#eef1ff; color:#4361ee; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.mk .ico svg { width:20px; height:20px; }
+/* tabs */
+.mk .tabs { display:flex; gap:6px; background:#eef1f8; padding:4px; border-radius:12px; margin-bottom:14px; }
+.mk .tab { flex:1; text-align:center; padding:8px 4px; border-radius:9px; font-size:12.5px; font-weight:600; color:#5b6478; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; }
+.mk .tab.on { background:#fff; color:#4361ee; box-shadow:0 2px 8px rgba(24,39,75,.08); }
+/* scheme A accordion */
+.mk .acc-h { display:flex; align-items:center; gap:12px; }
+.mk .acc-h .nm { font-size:15px; font-weight:700; line-height:1.25; }
+.mk .acc-h .sub { font-size:11.5px; color:#5b6478; margin-top:2px; }
+.mk .acc-h .right { margin-left:auto; display:flex; align-items:center; gap:10px; }
+.mk .acc-open { border-top:1px dashed #e4e8f0; margin-top:13px; padding-top:13px; }
+.mk .chev { color:#5b6478; font-size:12px; font-weight:600; white-space:nowrap; }
+.mk .ov { display:flex; gap:8px; flex-wrap:wrap; }
+.mk .ov .o { display:inline-flex; align-items:center; gap:6px; border:1px solid #e4e8f0; background:#fbfcfe; border-radius:999px; padding:4px 11px; font-size:12px; color:#5b6478; }
+/* scheme C master-detail */
+.mk .md { display:grid; grid-template-columns: 310px 1fr; gap:18px; align-items:start; }
+.mk .svc { display:flex; align-items:center; gap:11px; padding:12px 12px; border-radius:12px; margin-bottom:6px; }
+.mk .svc.on { background:#eef1ff; box-shadow:inset 3px 0 0 #4361ee; }
+.mk .svc .nm { font-size:14px; font-weight:700; line-height:1.2; }
+.mk .svc .sub { font-size:11.5px; color:#5b6478; margin-top:2px; }
+.mk .svc .right { margin-left:auto; }
+/* scheme D cards */
+.mk .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.mk .res { background:#fff; border-radius:14px; box-shadow:0 1px 2px rgba(24,39,75,.04),0 8px 24px rgba(24,39,75,.06); padding:14px 15px; }
+.mk .res .top { display:flex; align-items:center; gap:10px; }
+.mk .res .nm { font-size:14.5px; font-weight:700; line-height:1.2; }
+.mk .res .desc { font-size:11.5px; color:#5b6478; margin:9px 0 10px; min-height:18px; }
+.mk .res .bot { display:flex; align-items:center; justify-content:space-between; }
+.mk .sechead { font-size:14px; font-weight:700; margin:16px 0 8px; display:flex; align-items:center; gap:8px; }
+.mk .sechead .tiny { font-weight:400; }
+/* entry mini frames */
+.mini { width:400px; }
+.mini .mk { padding:16px 14px 18px; border-radius:10px; }
+.mini .mk .wrap { max-width:372px; }
+.mini .mk .menu a { padding:10px 11px; gap:10px; }
+.mini .mk .menu .mic { width:32px; height:32px; border-radius:9px; }
+.mini .mk .menu .mt { font-size:13px; }
+.mini .mk .menu .md { font-size:10.5px; }
+.entry-notes { flex:1; min-width:420px; background:#fff; border:2px solid #d6d6d6; border-radius:16px; padding:16px 20px; font-size:15px; line-height:1.75; color:#333; }
+.entry-notes b { color:#111; }
+.entry-notes .li { display:flex; gap:10px; margin-bottom:8px; }
+.entry-notes .num { flex:0 0 auto; width:22px; height:22px; border-radius:50%; background:#111; color:#fff; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; margin-top:4px; }
+.entry-notes code { background:#f2f2f2; border-radius:4px; padding:1px 6px; font-size:13px; }
+.summary { background:#fff; border:2px solid #d6d6d6; border-radius:16px; padding:16px 20px; font-size:15px; line-height:1.75; color:#333; }
+.summary b { color:#111; }
+.summary p { margin:0 0 8px; }
+</style>
+</head>
+<body>
+
+<h1 class="page">Web 端在线资源设置 · 版式方案</h1>
+<div class="sub page">配合三项 Web 端改动：删除阅读页「朗读」与「朗读引擎」入口；文件管理去掉「WebDAV」数据源；新增<b>「在线资源」</b>统一填写 WebDAV、OPDS、飞牛书库、BookOrbit 的连接信息。以下为默认彩色主题效果（右上角可切墨水屏黑白主题），4 套版式供选。</div>
+
+<h2 class="sect">一、入口位置 · 首页「传书与管理」改后</h2>
+<div class="entry-row">
+  <div class="case mini">
+    <div class="cap">改后的 Web 首页菜单<small>去掉朗读引擎，新增在线资源</small></div>
+    <div class="mk" style="border-radius:10px; border:1px solid #dfe3ea;">
+      <div class="wrap">
+        <div class="topbar">
+          <span class="brand">EINK READER</span>
+          <h1>传书与管理</h1>
+          <span class="eink">彩色</span>
+        </div>
+        <div class="card" style="padding:13px 14px; margin-bottom:12px;">
+          <div class="hero" style="font-size:14px;">昨日邻家乞新火，晓窗分与读书灯</div>
+          <div class="hero-sub" style="font-size:11.5px;">局域网 WiFi 传书 · 书源与在线资源管理</div>
+        </div>
+        <div class="menu">
+          <a href="#"><span class="mic"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="6" height="16" rx="1"/><rect x="13" y="4" width="7" height="16" rx="1"/></svg></span><span><span class="mt">书架管理</span><span class="md" style="display:block;">管理书籍 / 按网址添加 / 按书源搜索添加</span></span><span class="arrow">›</span></a>
+          <a href="#"><span class="mic"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8"/><path d="M15 9l-2 4-4 2 2-4z"/></svg></span><span><span class="mt">发现</span><span class="md" style="display:block;">按书源分类浏览，点书直接加入书架</span></span><span class="arrow">›</span></a>
+          <a href="#"><span class="mic"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></span><span><span class="mt">文件管理</span><span class="md" style="display:block;">上传书籍 / 字体，浏览、复制、移动、删除</span></span><span class="arrow">›</span></a>
+          <a href="#"><span class="mic"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M5 4h11l3 3v13H5z"/><path d="M9 11h6M9 15h6"/></svg></span><span><span class="mt">书源管理</span><span class="md" style="display:block;">导入 / 导出 / 测试 / 编辑书源</span></span><span class="arrow">›</span></a>
+          <a href="#"><span class="mic"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 20l4-1 10-10-3-3L5 16z"/><path d="M14 6l3 3"/></svg></span><span><span class="mt">规则管理</span><span class="md" style="display:block;">替换净化 / 高亮规则：上传、下载、编辑、测试</span></span><span class="arrow">›</span></a>
+          <a href="#" class="new"><span class="mic"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 2.6 3 15.4 0 18M12 3c-3 2.6-3 15.4 0 18"/></svg></span><span><span class="mt">在线资源</span><span class="md" style="display:block;">WebDAV / OPDS / 飞牛书库 / BookOrbit</span></span><span class="pillnew">新增</span></a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="entry-notes">
+    <div class="li"><span class="num">1</span><span><b>Web 首页</b>：删掉「朗读引擎」菜单项与 <code>importTts/</code> 子页；hero 副标题「书源与朗读引擎管理」改为「书源与在线资源管理」；新增「在线资源」菜单项，放在「规则管理」之后。</span></div>
+    <div class="li"><span class="num">2</span><span><b>Web 阅读器</b>：删掉右侧竖排「朗读」按钮、底部菜单「朗读」行、朗读抽屉里的「定时停止朗读」，以及相关脚本与 API（<code>/getHttpTts</code>、<code>/importHttpTts</code>、<code>/tts/*</code>）。</span></div>
+    <div class="li"><span class="num">3</span><span><b>文件管理</b>：去掉数据源 Tab（「本机 | WebDAV」），只保留本机文件管理；删除「WebDAV 设置」卡片、WebDAV 列表/上传/新建/删除逻辑，以及 <code>/webdav/*</code> 接口。</span></div>
+    <div class="li"><span class="num">4</span><span><b>新增在线资源页</b> <code>resources/index.html</code>：WebDAV、OPDS、飞牛书库、BookOrbit 四个服务的填写、测试连接、启用开关与对应后端接口统一放在这里。</span></div>
+  </div>
+</div>
+
+<h2 class="sect">二、在线资源页 · 4 套版式</h2>
+<div class="schemes">
+
+  <!-- 方案 A -->
+  <div class="case">
+    <div class="cap">方案 A · 状态总览 + 手风琴折叠表单<small>单列，一页看全</small></div>
+    <div class="browser">
+      <div class="bchrome"><i></i><i></i><i></i><div class="url">192.168.1.10:1122/resources/</div></div>
+      <div class="mk">
+        <div class="wrap">
+          <div class="topbar">
+            <span class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <h1>在线资源</h1>
+            <span class="eink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>彩色</span>
+          </div>
+          <div class="card" style="padding:13px 16px;">
+            <div class="btn-row" style="justify-content:space-between;">
+              <span class="muted" style="font-weight:600; color:#1f2430;">连接状态 · 已启用 2 / 4</span>
+              <span class="ov">
+                <span class="o"><span class="sdot sd-ok"></span>WebDAV</span>
+                <span class="o"><span class="sdot sd-off"></span>OPDS</span>
+                <span class="o"><span class="sdot sd-ok"></span>飞牛书库</span>
+                <span class="o"><span class="sdot sd-off"></span>BookOrbit</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="acc-h">
+              <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M7 18a4 4 0 01-.6-7.95A6 6 0 0118 9.5a4.5 4.5 0 01-.5 8.5z"/></svg></span>
+              <div><div class="nm" style="display:flex; align-items:center; gap:8px;">WebDAV <span class="badge b-ok">已连接</span></div><div class="sub">https://dav.jianguoyun.com/dav/ · 路径 legado</div></div>
+              <div class="right"><span class="tog on"></span><span class="chev">收起 ⌃</span></div>
+            </div>
+            <div class="acc-open">
+              <div class="field"><label>服务器地址</label><div class="in">https://dav.jianguoyun.com/dav/</div></div>
+              <div class="two">
+                <div class="field"><label>账号</label><div class="in">me***@mail.com</div></div>
+                <div class="field"><label>密码</label><div class="in"><span>••••••••</span><span class="trail">显示</span></div></div>
+              </div>
+              <div class="field"><label>远端路径（可选）</label><div class="in">legado</div></div>
+              <div class="btn-row"><span class="btn">测试连接</span><span class="btn primary">保存并启用</span><span class="tiny" style="margin-left:auto;">密码留空表示不修改</span></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="acc-h">
+              <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 5h6v14H4zM14 5h6v14h-6z"/><path d="M6 9h2M16 9h2"/></svg></span>
+              <div><div class="nm" style="display:flex; align-items:center; gap:8px;">OPDS 书库 <span class="badge b-gray">未配置</span></div><div class="sub">填写目录地址，浏览并同步 OPDS 书目</div></div>
+              <div class="right"><span class="tog"></span><span class="chev">展开 ⌄</span></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="acc-h">
+              <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M7 8h.01M7 16h.01"/></svg></span>
+              <div><div class="nm" style="display:flex; align-items:center; gap:8px;">飞牛书库 <span class="badge b-ok">已连接</span></div><div class="sub">http://192.168.1.10:1122 · 上次同步 2 小时前</div></div>
+              <div class="right"><span class="tog on"></span><span class="chev">展开 ⌄</span></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:0;">
+            <div class="acc-h">
+              <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="2.6"/><ellipse cx="12" cy="12" rx="10" ry="4.2"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)"/></svg></span>
+              <div><div class="nm" style="display:flex; align-items:center; gap:8px;">BookOrbit <span class="badge b-gray">已停用</span></div><div class="sub">书架同步与 KOReader 阅读进度双向同步</div></div>
+              <div class="right"><span class="tog"></span><span class="chev">展开 ⌄</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><b>优点：</b>一屏概览四个服务的连接状态，点「展开」就地填写，不跳页；与文件管理现有卡片式风格一致。<b>注意：</b>四个表单同时展开时页面较长，建议默认只允许展开一项（手风琴互斥）。</div>
+  </div>
+
+  <!-- 方案 B -->
+  <div class="case">
+    <div class="cap">方案 B · 顶部分段 Tab 单表单<small>一屏只填一个服务</small></div>
+    <div class="browser">
+      <div class="bchrome"><i></i><i></i><i></i><div class="url">192.168.1.10:1122/resources/?tab=webdav</div></div>
+      <div class="mk">
+        <div class="wrap">
+          <div class="topbar">
+            <span class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <h1>在线资源</h1>
+            <span class="eink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>彩色</span>
+          </div>
+          <div class="tabs">
+            <div class="tab on"><span class="sdot sd-ok"></span>WebDAV</div>
+            <div class="tab"><span class="sdot sd-off"></span>OPDS</div>
+            <div class="tab"><span class="sdot sd-ok"></span>飞牛书库</div>
+            <div class="tab"><span class="sdot sd-off"></span>BookOrbit</div>
+          </div>
+          <div class="card">
+            <div class="acc-h">
+              <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M7 18a4 4 0 01-.6-7.95A6 6 0 0118 9.5a4.5 4.5 0 01-.5 8.5z"/></svg></span>
+              <div><div class="nm" style="display:flex; align-items:center; gap:8px;">WebDAV <span class="badge b-ok">已连接</span><span class="badge b-blue">已启用</span></div><div class="sub">坚果云 · 文件同步与自动备份共用此账号</div></div>
+              <div class="right"><span class="tog on"></span></div>
+            </div>
+            <div class="acc-open">
+              <div class="field"><label>服务器地址</label><div class="in">https://dav.jianguoyun.com/dav/</div></div>
+              <div class="two">
+                <div class="field"><label>账号</label><div class="in">me***@mail.com</div></div>
+                <div class="field"><label>密码</label><div class="in"><span>••••••••</span><span class="trail">显示</span></div></div>
+              </div>
+              <div class="field"><label>远端路径（可选）</label><div class="in">legado</div></div>
+              <div class="btn-row"><span class="btn">测试连接</span><span class="btn primary">保存并启用</span></div>
+              <div class="muted" style="margin-top:10px;">上次测试：成功 · 2026-12-24 10:12</div>
+            </div>
+          </div>
+          <div class="tiny" style="text-align:center; margin-top:2px;">切换 Tab 配置其它服务；每个服务独立保存</div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><b>优点：</b>一屏一个表单，最短最干净；沿用文件管理现有 <code>.tabs</code> 组件，Tab 上的状态圆点让四个服务状态一眼可见。<b>注意：</b>页面比 A 空，但需要知道有 4 个 Tab。</div>
+  </div>
+
+  <!-- 方案 C -->
+  <div class="case wide">
+    <div class="cap">方案 C · 左侧服务列表 + 右侧表单（宽屏双栏）<small>平板 / 电脑浏览器；窄屏自动折叠为方案 B 的 Tab</small></div>
+    <div class="browser">
+      <div class="bchrome"><i></i><i></i><i></i><div class="url">192.168.1.10:1122/resources/</div></div>
+      <div class="mk" style="padding:22px 26px 26px;">
+        <div class="wrap" style="max-width:1040px;">
+          <div class="topbar">
+            <span class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <h1>在线资源</h1>
+            <span class="muted" style="margin-right:8px;">已连接 2 / 4</span>
+            <span class="eink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>彩色</span>
+          </div>
+          <div class="md">
+            <div class="card" style="margin-bottom:0; padding:12px 10px;">
+              <div class="tiny" style="padding:2px 8px 8px;">服务</div>
+              <div class="svc on">
+                <span class="ico" style="width:36px;height:36px;border-radius:10px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" style="width:18px;height:18px;"><path d="M7 18a4 4 0 01-.6-7.95A6 6 0 0118 9.5a4.5 4.5 0 01-.5 8.5z"/></svg></span>
+                <div><div class="nm">WebDAV</div><div class="sub">已连接 · 坚果云</div></div>
+                <span class="right sdot sd-ok"></span>
+              </div>
+              <div class="svc">
+                <span class="ico" style="width:36px;height:36px;border-radius:10px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" style="width:18px;height:18px;"><path d="M4 5h6v14H4zM14 5h6v14h-6z"/><path d="M6 9h2M16 9h2"/></svg></span>
+                <div><div class="nm">OPDS 书库</div><div class="sub">未配置</div></div>
+                <span class="right sdot sd-off"></span>
+              </div>
+              <div class="svc">
+                <span class="ico" style="width:36px;height:36px;border-radius:10px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" style="width:18px;height:18px;"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M7 8h.01M7 16h.01"/></svg></span>
+                <div><div class="nm">飞牛书库</div><div class="sub">已连接 · FnReader</div></div>
+                <span class="right sdot sd-ok"></span>
+              </div>
+              <div class="svc" style="margin-bottom:0;">
+                <span class="ico" style="width:36px;height:36px;border-radius:10px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" style="width:18px;height:18px;"><circle cx="12" cy="12" r="2.6"/><ellipse cx="12" cy="12" rx="10" ry="4.2"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)"/></svg></span>
+                <div><div class="nm">BookOrbit</div><div class="sub">已停用</div></div>
+                <span class="right sdot sd-off"></span>
+              </div>
+            </div>
+            <div class="card" style="margin-bottom:0;">
+              <div class="acc-h" style="margin-bottom:4px;">
+                <div><div class="nm" style="display:flex; align-items:center; gap:8px; font-size:16px;">WebDAV <span class="badge b-ok">已连接</span></div><div class="sub" style="margin-top:3px;">文件同步与自动备份共用此账号；密码留空表示不修改</div></div>
+                <div class="right"><span class="tog on"></span></div>
+              </div>
+              <div class="acc-open">
+                <div class="field"><label>服务器地址</label><div class="in">https://dav.jianguoyun.com/dav/</div></div>
+                <div class="two">
+                  <div class="field"><label>账号</label><div class="in">me***@mail.com</div></div>
+                  <div class="field"><label>密码</label><div class="in"><span>••••••••</span><span class="trail">显示</span></div></div>
+                </div>
+                <div class="two">
+                  <div class="field"><label>远端路径（可选）</label><div class="in">legado</div></div>
+                  <div class="field"><label>上次测试</label><div class="in" style="color:#1b8a5a;">成功 · 2026-12-24 10:12</div></div>
+                </div>
+                <div class="btn-row"><span class="btn">测试连接</span><span class="btn primary">保存并启用</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><b>优点：</b>桌面/平板宽屏利用横向空间，左边总览状态、右边直接改，不跳转；<code>≥ 900px</code> 双栏，<code>&lt; 900px</code> 自动折叠为方案 B 的 Tab。<b>注意：</b>需多写一套响应式布局；四个服务（WebDAV/OPDS/飞牛/BookOrbit）均沿用同一右侧表单。</div>
+  </div>
+
+  <!-- 方案 D -->
+  <div class="case">
+    <div class="cap">方案 D · 资源卡片墙 + 独立配置二级页<small>入口页只做状态总览</small></div>
+    <div class="browser">
+      <div class="bchrome"><i></i><i></i><i></i><div class="url">192.168.1.10:1122/resources/</div></div>
+      <div class="mk">
+        <div class="wrap">
+          <div class="topbar">
+            <span class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <h1>在线资源</h1>
+            <span class="eink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>彩色</span>
+          </div>
+          <div class="card" style="padding:12px 16px; display:flex; align-items:center; gap:10px;">
+            <span class="muted" style="font-weight:600; color:#1f2430;">已启用 2 / 4</span>
+            <span class="tiny" style="margin-left:auto;">WebDAV · OPDS · 飞牛书库 · BookOrbit</span>
+          </div>
+          <div class="grid2">
+            <div class="res">
+              <div class="top">
+                <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M7 18a4 4 0 01-.6-7.95A6 6 0 0118 9.5a4.5 4.5 0 01-.5 8.5z"/></svg></span>
+                <div><div class="nm">WebDAV</div><span class="badge b-ok">已连接</span></div>
+                <span class="tog on" style="margin-left:auto;"></span>
+              </div>
+              <div class="desc">文件同步与自动备份，账号共用</div>
+              <div class="bot"><span class="btn sm primary">配置 ›</span><span class="tiny">dav.jianguoyun.com</span></div>
+            </div>
+            <div class="res">
+              <div class="top">
+                <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 5h6v14H4zM14 5h6v14h-6z"/><path d="M6 9h2M16 9h2"/></svg></span>
+                <div><div class="nm">OPDS 书库</div><span class="badge b-gray">未配置</span></div>
+                <span class="tog" style="margin-left:auto;"></span>
+              </div>
+              <div class="desc">浏览并同步 OPDS 1.2 目录书目</div>
+              <div class="bot"><span class="btn sm">配置 ›</span><span class="tiny">填写目录地址</span></div>
+            </div>
+            <div class="res">
+              <div class="top">
+                <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M7 8h.01M7 16h.01"/></svg></span>
+                <div><div class="nm">飞牛书库</div><span class="badge b-ok">已连接</span></div>
+                <span class="tog on" style="margin-left:auto;"></span>
+              </div>
+              <div class="desc">FnReader 服务 · 书架同步与进度回传</div>
+              <div class="bot"><span class="btn sm">配置 ›</span><span class="tiny">192.168.1.10:1122</span></div>
+            </div>
+            <div class="res">
+              <div class="top">
+                <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="2.6"/><ellipse cx="12" cy="12" rx="10" ry="4.2"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)"/></svg></span>
+                <div><div class="nm">BookOrbit</div><span class="badge b-gray">已停用</span></div>
+                <span class="tog" style="margin-left:auto;"></span>
+              </div>
+              <div class="desc">书架同步与 KOReader 阅读进度双向同步</div>
+              <div class="bot"><span class="btn sm">配置 ›</span><span class="tiny">未启用</span></div>
+            </div>
+          </div>
+
+          <div class="sechead" style="margin-top:18px;">二级页 · 单服务配置 <span class="tiny">（点「配置 ›」进入；以 WebDAV 为例）</span></div>
+          <div class="card" style="margin-bottom:0; padding:14px 16px;">
+            <div class="acc-h">
+              <span class="back" style="width:28px;height:28px;border-radius:8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="width:14px;height:14px;"><path d="M15 5l-7 7 7 7"/></svg></span>
+              <div><div class="nm" style="font-size:15px; display:flex; align-items:center; gap:8px;">WebDAV <span class="badge b-ok">已连接</span></div><div class="sub">文件同步与自动备份共用此账号</div></div>
+              <div class="right"><span class="tog on"></span></div>
+            </div>
+            <div class="acc-open">
+              <div class="two">
+                <div class="field"><label>服务器地址</label><div class="in">https://dav.jianguoyun.com/dav/</div></div>
+                <div class="field"><label>远端路径（可选）</label><div class="in">legado</div></div>
+                <div class="field"><label>账号</label><div class="in">me***@mail.com</div></div>
+                <div class="field"><label>密码</label><div class="in"><span>••••••••</span><span class="trail">显示</span></div></div>
+              </div>
+              <div class="btn-row"><span class="btn">测试连接</span><span class="btn primary">保存并启用</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><b>优点：</b>入口页只做状态总览，2×2 卡片墙像“资源中心”，以后加新资源（如新书库）只需加一张卡；表单放独立二级页，不挤入口页。<b>注意：</b>填表多一次点击；需要新增 4 个表单子页或在同一页用参数切换。</div>
+  </div>
+
+</div>
+
+<h2 class="sect">三、怎么选</h2>
+<div class="summary">
+  <p><b>推荐方案 B · 顶部分段 Tab</b>：与文件管理现有 Tab 组件同一套样式，4 个服务（WebDAV / OPDS / 飞牛书库 / BookOrbit）一屏一个表单，手机上也最省空间；Tab 上带连接状态小圆点，扫一眼就知道谁连上了。入口放在 Web 首页「规则管理」之后。</p>
+  <p><b>方案 A</b> 适合希望一打开就看到四家状态的人；<b>方案 C</b> 只在主要用电脑浏览器管理时值得做（可视为 B 的宽屏增强）；<b>方案 D</b> 像“资源中心”，未来扩展最省事，但填表多一次跳转。</p>
+  <p style="color:#666; margin-bottom:0;">统一说明：四个服务都提供「启用开关 + 测试连接 + 保存」；密码/令牌/API Key 只写不显示，留空表示保持原值；配置仍分别落在本机现有文件（config.json / opds.json / fnreader.json / bookorbit.json），Web 端只负责读写。</p>
+</div>
+
+</body>
+</html>

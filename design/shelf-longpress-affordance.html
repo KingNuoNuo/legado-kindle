@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>书架长按书籍弹窗 · 重设计提案</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 34px 36px 44px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 36px; margin: 0 0 8px; letter-spacing: .5px; }
+  .sub { font-size: 19px; color: #555; margin-bottom: 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
+  .chips span { background: #fff; border: 2px solid #d4d4d4; border-radius: 22px; padding: 8px 16px; font-size: 17px; color: #333; }
+  .chips span b { color: #111; }
+  .grid { display: grid; grid-template-columns: 782px 782px; gap: 30px; }
+  .case { background: #fff; border: 2px solid #d6d6d6; border-radius: 20px; padding: 18px 20px 20px; }
+  .case h2 { font-size: 26px; margin: 0 0 4px; }
+  .case .tag { font-size: 17px; color: #555; margin-bottom: 14px; min-height: 24px; }
+  .frame { width: 738px; height: 984px; overflow: hidden; border: 2px solid #cfcfcf; border-radius: 16px; background: #fff; position: relative; }
+  .screen { width: 1272px; height: 1696px; transform: scale(.5802); transform-origin: top left; position: relative; overflow: hidden; background: #fff; font-size: 26px; }
+  .notes { margin-top: 14px; font-size: 17px; line-height: 1.62; color: #444; min-height: 150px; }
+  .notes b { color: #111; }
+  .notes .warn { color: #111; font-weight: 700; }
+
+  /* shared shelf backdrop */
+  .chips2 { position: absolute; left: 56px; top: 30px; display: flex; gap: 14px; }
+  .chip { height: 64px; padding: 0 30px; border-radius: 32px; border: 2px solid #c9c9c9; display: flex; align-items: center; font-size: 30px; font-weight: 600; color: #555; }
+  .chip.on { background: #111; color: #fff; border-color: #111; }
+  .ham { position: absolute; right: 58px; top: 36px; width: 52px; height: 52px; display: flex; flex-direction: column; justify-content: center; gap: 9px; }
+  .ham i { display: block; height: 5px; background: #111; border-radius: 3px; }
+  .bg-hero { position: absolute; left: 56px; top: 118px; width: 1160px; height: 240px; border: 2px solid #dedede; border-radius: 18px; background: #f6f6f5; display: flex; align-items: center; padding: 0 28px; gap: 24px; }
+  .bg-cover { width: 122px; height: 170px; border-radius: 10px; border: 2px solid #bcbcbc; background: #e9e9e7; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #666; font-weight: 700; text-align: center; padding: 8px; }
+  .bg-t { font-size: 38px; font-weight: 700; }
+  .bg-s { font-size: 24px; color: #666; margin-top: 12px; }
+  .bg-sec { position: absolute; left: 56px; top: 390px; font-size: 32px; font-weight: 700; }
+  .bg-grid { position: absolute; left: 56px; top: 450px; display: grid; grid-template-columns: repeat(4, 270px); gap: 24px; }
+  .bg-card { height: 486px; border-radius: 18px; background: #f4f4f3; border: 3px solid #d6d6d6; padding: 14px 16px; }
+  .bg-card .c { height: 330px; border-radius: 12px; background: #e9e9e7; border: 2px solid #c1c1c1; display: flex; align-items: center; justify-content: center; font-size: 20px; color: #777; text-align: center; padding: 10px; margin-bottom: 14px; }
+  .bg-card .n { font-size: 26px; font-weight: 700; }
+  .bg-card .a { font-size: 20px; color: #777; margin-top: 6px; }
+  .bg-nav { position: absolute; left: 0; right: 0; bottom: 0; height: 156px; border-top: 2px solid #ddd; background: #fafafa; display: flex; align-items: center; justify-content: space-around; font-size: 22px; color: #666; }
+  .bg-nav b { color: #111; background: #fff; border: 2px solid #bbb; border-radius: 16px; padding: 16px 26px; }
+  .backdrop-dim { position: absolute; inset: 0; background: #fff; opacity: .62; }
+  .modal-shadow { position: absolute; inset: 0; background: #f2f2f1; opacity: .0; }
+  .backdrop { position: absolute; inset: 0; background: rgba(255,255,255,.58); }
+
+  .ic { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; background: #e9e9e8; font-size: 24px; font-weight: 700; flex: 0 0 44px; }
+  .ic.dark { background: #111; color: #fff; }
+
+  /* 方案 A 底部抽屉 */
+  .sheetA { position: absolute; left: 0; right: 0; bottom: 0; top: 500px; background: #fff; border-top: 3px solid #111; border-radius: 34px 34px 0 0; padding: 26px 44px 34px; }
+  .handle { width: 92px; height: 8px; border-radius: 4px; background: #c4c4c4; margin: 0 auto 24px; }
+  .bc-head { display: flex; gap: 24px; align-items: center; }
+  .bc-cover { width: 116px; height: 160px; border-radius: 10px; background: #e9e9e7; border: 2px solid #bcbcbc; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #666; font-weight: 700; text-align: center; padding: 8px; }
+  .bc-title { font-size: 36px; font-weight: 700; line-height: 1.2; }
+  .bc-author { font-size: 24px; color: #666; margin-top: 8px; }
+  .bc-meta { font-size: 22px; color: #555; margin-top: 8px; }
+  .pbar { width: 420px; height: 8px; border-radius: 4px; background: #e4e4e4; margin-top: 12px; position: relative; }
+  .pbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #111; }
+  .row3 { display: flex; gap: 14px; margin-top: 24px; }
+  .bigbtn { height: 94px; border-radius: 18px; border: 2px solid #111; display: flex; align-items: center; justify-content: center; font-size: 29px; font-weight: 700; }
+  .bigbtn.solid { background: #111; color: #fff; }
+  .bigbtn.ghost { background: #fff; color: #111; }
+  .grid6 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 20px; }
+  .tile { height: 84px; border-radius: 16px; background: #f3f3f2; border: 2px solid #e0e0e0; display: flex; align-items: center; justify-content: center; font-size: 25px; font-weight: 600; }
+  .divider { height: 2px; background: #e2e2e2; margin: 22px 0 16px; }
+  .lrow { display: flex; align-items: center; justify-content: space-between; padding: 16px 4px; border-bottom: 1px solid #ececec; }
+  .lrow .lt { font-size: 27px; font-weight: 700; }
+  .lrow .ls { font-size: 21px; color: #666; margin-top: 4px; }
+  .lrow.danger { border: 2px solid #111; border-radius: 16px; padding: 16px 22px; margin-top: 14px; }
+  .lrow .chev { font-size: 32px; font-weight: 700; color: #111; }
+  .cancel { height: 80px; border-radius: 16px; border: 2px solid #cfcfcf; background: #f2f2f1; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 600; margin-top: 20px; }
+
+  /* 方案 B 居中详情式弹窗 */
+  .modalB { position: absolute; left: 96px; right: 96px; top: 150px; background: #fff; border: 3px solid #111; border-radius: 30px; padding: 38px 42px 34px; }
+  .b-top { text-align: center; }
+  .b-cover { width: 142px; height: 196px; margin: 0 auto 16px; border-radius: 12px; background: #e9e9e7; border: 2px solid #bcbcbc; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #666; font-weight: 700; text-align: center; padding: 8px; }
+  .b-title { font-size: 38px; font-weight: 700; }
+  .b-author { font-size: 25px; color: #666; margin-top: 6px; }
+  .b-pills { display: flex; justify-content: center; gap: 12px; margin-top: 14px; }
+  .pill { font-size: 21px; border: 2px solid #d2d2d2; border-radius: 20px; padding: 6px 18px; color: #444; background: #f7f7f6; }
+  .b-pbar { width: 560px; height: 9px; border-radius: 5px; background: #e4e4e4; margin: 16px auto 0; position: relative; }
+  .b-pbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: #111; }
+  .b-mainbtn { height: 96px; border-radius: 18px; background: #111; color: #fff; font-size: 31px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 24px; }
+  .b-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 22px; }
+  .b-item { height: 122px; border: 2px solid #dcdcdc; border-radius: 18px; background: #fafafa; display: flex; align-items: center; gap: 16px; padding: 0 20px; }
+  .b-item .bt { font-size: 27px; font-weight: 700; }
+  .b-item .bs { font-size: 20px; color: #666; margin-top: 4px; }
+  .b-item.danger { border-color: #111; background: #fff; }
+  .b-cancel { height: 78px; border-radius: 16px; border: 2px solid #cfcfcf; background: #f2f2f1; font-size: 27px; font-weight: 600; display: flex; align-items: center; justify-content: center; margin-top: 20px; }
+
+  /* 方案 C 紧凑底部弹层 */
+  .sheetC { position: absolute; left: 0; right: 0; bottom: 0; top: 742px; background: #fff; border-top: 3px solid #111; border-radius: 34px 34px 0 0; padding: 30px 40px 34px; }
+  .c-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .c-name { font-size: 34px; font-weight: 700; }
+  .c-cancel { width: 136px; height: 62px; border-radius: 16px; border: 2px solid #c9c9c9; background: #f4f4f3; font-size: 25px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+  .c-quick { display: flex; gap: 12px; }
+  .c-q { height: 94px; border-radius: 18px; border: 2px solid #111; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 26px; font-weight: 700; background: #fff; }
+  .c-q.solid { background: #111; color: #fff; flex: 1.35; }
+  .c-q.ghost { flex: 1; }
+  .c-label { font-size: 21px; color: #777; margin: 20px 2px 10px; }
+  .c-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .c-cell { height: 96px; border-radius: 16px; border: 2px solid #dcdcdc; background: #fafafa; padding: 0 20px; display: flex; flex-direction: column; justify-content: center; }
+  .c-cell .ct { font-size: 26px; font-weight: 700; }
+  .c-cell .cs { font-size: 19px; color: #666; margin-top: 3px; }
+  .c-cell.danger { border-color: #111; background: #fff; }
+
+  /* 方案 D 左右分栏操作台 */
+  .modalD { position: absolute; left: 56px; right: 56px; top: 120px; bottom: 120px; background: #fff; border: 3px solid #111; border-radius: 28px; padding: 34px 36px; }
+  .d-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; }
+  .d-head .t { font-size: 36px; font-weight: 700; }
+  .d-close { width: 136px; height: 62px; border-radius: 16px; border: 2px solid #c9c9c9; background: #f4f4f3; font-size: 25px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+  .d-body { display: flex; gap: 32px; }
+  .d-left { flex: 0 0 410px; border: 2px solid #d9d9d9; border-radius: 20px; background: #f8f8f7; padding: 26px 24px; }
+  .d-cover { width: 230px; height: 316px; margin: 0 auto 18px; border-radius: 12px; background: #e9e9e7; border: 2px solid #bcbcbc; display: flex; align-items: center; justify-content: center; font-size: 28px; color: #666; font-weight: 700; text-align: center; padding: 12px; }
+  .d-title { font-size: 32px; font-weight: 700; text-align: center; }
+  .d-author { font-size: 23px; color: #666; text-align: center; margin-top: 5px; }
+  .d-meta { margin-top: 18px; font-size: 21px; color: #444; line-height: 1.85; }
+  .d-meta b { color: #111; }
+  .d-pbar { height: 8px; border-radius: 4px; background: #e0e0e0; margin-top: 4px; position: relative; }
+  .d-pbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #111; }
+  .d-detailbtn { height: 76px; border-radius: 16px; border: 2px solid #111; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; margin-top: 20px; }
+  .d-right { flex: 1; }
+  .d-sec { font-size: 21px; color: #777; margin: 0 2px 10px; }
+  .d-cta { height: 96px; border-radius: 18px; background: #111; color: #fff; font-size: 30px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .d-row { height: 80px; border-radius: 16px; border: 2px solid #dcdcdc; background: #fafafa; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; margin-top: 12px; }
+  .d-row .lt { font-size: 26px; font-weight: 700; }
+  .d-row .ls { font-size: 19px; color: #666; margin-top: 2px; }
+  .d-row .chev { font-size: 30px; color: #111; }
+  .d-row.danger { border-color: #111; background: #fff; height: 92px; }
+  .d-tiles { display: flex; gap: 12px; margin-top: 12px; }
+  .d-tile { flex: 1; height: 78px; border-radius: 16px; border: 2px solid #dcdcdc; background: #fafafa; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 600; }
+</style>
+</head>
+<body>
+  <h1>书架长按书籍弹窗 · 重设计提案</h1>
+  <div class="sub">PW6 1272×1696 · 在原有基础上增加「书籍详情 / 更换封面 / 删除书籍」，并补充建议操作；4 版交互对比</div>
+  <div class="chips">
+    <span><b>新增建议</b>：继续阅读（首要）、编辑信息（书名/作者）、标记已读/未读、离线缓存/清理本书缓存、收藏夹/分类快捷入口</span>
+    <span><b>语义区分</b>：移出书架 = 仅移除记录；删除书籍 = 二次确认，删本地文件/缓存不可恢复；远程书只移出并清缓存</span>
+    <span><b>更换封面</b>：本地图片 / 提取原封面 / 恢复默认占位</span>
+  </div>
+  <div class="grid">
+
+    <!-- A -->
+    <div class="case">
+      <h2>方案 A · 底部抽屉（信息头 + 三区）</h2>
+      <div class="tag">保留底部抽屉习惯：顶部书目信息，其下常用三键 → 六宫格整理 → 底部危险操作</div>
+      <div class="frame"><div class="screen">
+        <div class="chips2"><span class="chip on">在读</span><span class="chip">书库</span></div><div class="ham"><i></i><i></i><i></i></div>
+        <div class="bg-hero"><div class="bg-cover">诡秘之主</div><div><div class="bg-t">诡秘之主</div><div class="bg-s">爱潜水的乌贼 · 读至 第 533 章 · 已读 37%</div></div></div>
+        <div class="bg-sec">最近阅读</div>
+        <div class="bg-grid">
+          <div class="bg-card"><div class="c">剑来</div><div class="n">剑来</div><div class="a">烽火戏诸侯</div></div>
+          <div class="bg-card"><div class="c">凡人修仙传</div><div class="n">凡人修仙传</div><div class="a">忘语</div></div>
+          <div class="bg-card"><div class="c">庆余年</div><div class="n">庆余年</div><div class="a">猫腻</div></div>
+          <div class="bg-card"><div class="c">雪中悍刀行</div><div class="n">雪中悍刀行</div><div class="a">烽火戏诸侯</div></div>
+        </div>
+        <div class="sheetA">
+          <div class="handle"></div>
+          <div class="bc-head">
+            <div class="bc-cover">诡秘之主</div>
+            <div>
+              <div class="bc-title">诡秘之主</div>
+              <div class="bc-author">爱潜水的乌贼</div>
+              <div class="bc-meta">EPUB · 1,438 章 · 已读 37% · 已缓存 128 章</div>
+              <div class="pbar"><i style="width:37%"></i></div>
+            </div>
+          </div>
+          <div class="row3">
+            <div class="bigbtn solid" style="flex:1.4">▶ 继续阅读</div>
+            <div class="bigbtn ghost" style="flex:1">书籍详情</div>
+            <div class="bigbtn ghost" style="flex:1">更换封面</div>
+          </div>
+          <div class="grid6">
+            <div class="tile">♡ 喜爱</div><div class="tile">收藏夹</div><div class="tile">分类</div>
+            <div class="tile">标记已读</div><div class="tile">清理本书缓存</div><div class="tile">编辑信息</div>
+          </div>
+          <div class="divider"></div>
+          <div class="lrow"><div><div class="lt">移出书架</div><div class="ls">仅移除书架记录，保留原文件与阅读进度</div></div><div class="chev">›</div></div>
+          <div class="lrow danger"><div><div class="lt">! 删除书籍</div><div class="ls">删除本地文件与缓存，不可恢复（需二次确认）</div></div><div class="chev">›</div></div>
+          <div class="cancel">取消</div>
+        </div>
+      </div></div>
+      <div class="notes">
+        <b>适合</b>：保留现有底部弹层手感，信息头让用户确认长按的是哪本书。<br>
+        <b>层级</b>：继续阅读/详情/换封面最显眼；整理与缓存收进六宫格；移出与删除单独放底部。<br>
+        <b>注意</b>：删除书籍加了粗描边和「!」警示，必须二次确认。
+      </div>
+    </div>
+
+    <!-- B -->
+    <div class="case">
+      <h2>方案 B · 居中详情式弹窗</h2>
+      <div class="tag">以书为中心：大封面 + 进度 + 主按钮，每个操作带一句说明，最容易理解</div>
+      <div class="frame"><div class="screen">
+        <div class="chips2"><span class="chip on">在读</span><span class="chip">书库</span></div><div class="ham"><i></i><i></i><i></i></div>
+        <div class="bg-hero"><div class="bg-cover">诡秘之主</div><div><div class="bg-t">诡秘之主</div><div class="bg-s">爱潜水的乌贼 · 读至 第 533 章 · 已读 37%</div></div></div>
+        <div class="bg-sec">最近阅读</div>
+        <div class="bg-grid">
+          <div class="bg-card"><div class="c">剑来</div><div class="n">剑来</div><div class="a">烽火戏诸侯</div></div>
+          <div class="bg-card"><div class="c">凡人修仙传</div><div class="n">凡人修仙传</div><div class="a">忘语</div></div>
+          <div class="bg-card"><div class="c">庆余年</div><div class="n">庆余年</div><div class="a">猫腻</div></div>
+          <div class="bg-card"><div class="c">雪中悍刀行</div><div class="n">雪中悍刀行</div><div class="a">烽火戏诸侯</div></div>
+        </div>
+        <div class="backdrop"></div>
+        <div class="modalB">
+          <div class="b-top">
+            <div class="b-cover">诡秘之主</div>
+            <div class="b-title">诡秘之主</div>
+            <div class="b-author">爱潜水的乌贼</div>
+            <div class="b-pills"><span class="pill">EPUB</span><span class="pill">1,438 章</span><span class="pill">已读 37%</span><span class="pill">已缓存 128 章</span></div>
+            <div class="b-pbar"><i style="width:37%"></i></div>
+          </div>
+          <div class="b-mainbtn">▶ 继续阅读 · 第 533 章</div>
+          <div class="b-grid">
+            <div class="b-item"><span class="ic dark">i</span><div><div class="bt">书籍详情</div><div class="bs">简介 · 来源 · 文件路径</div></div></div>
+            <div class="b-item"><span class="ic">图</span><div><div class="bt">更换封面</div><div class="bs">本地图片 / 恢复原封面</div></div></div>
+            <div class="b-item"><span class="ic">♡</span><div><div class="bt">喜爱与收藏夹</div><div class="bs">加入喜爱 · 选择收藏夹</div></div></div>
+            <div class="b-item"><span class="ic">#</span><div><div class="bt">分类与标记</div><div class="bs">设置分类 · 已读 / 未读</div></div></div>
+            <div class="b-item"><span class="ic">↓</span><div><div class="bt">缓存管理</div><div class="bs">离线缓存 · 清理本书缓存</div></div></div>
+            <div class="b-item"><span class="ic">✎</span><div><div class="bt">编辑信息</div><div class="bs">修正书名与作者</div></div></div>
+            <div class="b-item"><span class="ic">↥</span><div><div class="bt">移出书架</div><div class="bs">保留原文件与阅读进度</div></div></div>
+            <div class="b-item danger"><span class="ic dark">!</span><div><div class="bt">删除书籍</div><div class="bs">删除本地文件与缓存，不可恢复</div></div></div>
+          </div>
+          <div class="b-cancel">取消</div>
+        </div>
+      </div></div>
+      <div class="notes">
+        <b>适合</b>：功能最多、每个选项都有副说明，新用户最不容易误点。<br>
+        <b>层级</b>：大封面与进度置顶，继续阅读独占一行；危险操作固定在右下角。<br>
+        <b>注意</b>：弹窗较高，但一屏能看全 8 个入口；「书籍详情」也可直接点左侧封面/信息区进入。
+      </div>
+    </div>
+
+    <!-- C -->
+    <div class="case">
+      <h2>方案 C · 紧凑底部弹层（双列）</h2>
+      <div class="tag">沿用现有底部弹层高度：四枚快捷按钮 + 双列分组，改动最小、单手可达</div>
+      <div class="frame"><div class="screen">
+        <div class="chips2"><span class="chip on">在读</span><span class="chip">书库</span></div><div class="ham"><i></i><i></i><i></i></div>
+        <div class="bg-hero"><div class="bg-cover">诡秘之主</div><div><div class="bg-t">诡秘之主</div><div class="bg-s">爱潜水的乌贼 · 读至 第 533 章 · 已读 37%</div></div></div>
+        <div class="bg-sec">最近阅读</div>
+        <div class="bg-grid">
+          <div class="bg-card"><div class="c">剑来</div><div class="n">剑来</div><div class="a">烽火戏诸侯</div></div>
+          <div class="bg-card"><div class="c">凡人修仙传</div><div class="n">凡人修仙传</div><div class="a">忘语</div></div>
+          <div class="bg-card"><div class="c">庆余年</div><div class="n">庆余年</div><div class="a">猫腻</div></div>
+          <div class="bg-card"><div class="c">雪中悍刀行</div><div class="n">雪中悍刀行</div><div class="a">烽火戏诸侯</div></div>
+        </div>
+        <div class="sheetC">
+          <div class="c-head"><div class="c-name">《诡秘之主》</div><div class="c-cancel">取消</div></div>
+          <div class="c-quick">
+            <div class="c-q solid">▶ 继续阅读</div>
+            <div class="c-q ghost">详情</div>
+            <div class="c-q ghost">换封面</div>
+            <div class="c-q ghost">♡ 已喜爱</div>
+          </div>
+          <div class="c-label">整理与缓存</div>
+          <div class="c-grid">
+            <div class="c-cell"><div class="ct">收藏夹与分类</div><div class="cs">4 个收藏夹 · 未分类</div></div>
+            <div class="c-cell"><div class="ct">标记已读 / 未读</div><div class="cs">当前已读 37%</div></div>
+            <div class="c-cell"><div class="ct">清理本书缓存</div><div class="cs">已缓存 128 章 · 12.6 MB</div></div>
+            <div class="c-cell"><div class="ct">编辑书名与作者</div><div class="cs">修正导入书名</div></div>
+          </div>
+          <div class="c-label">书架与文件</div>
+          <div class="c-grid">
+            <div class="c-cell"><div class="ct">移出书架</div><div class="cs">保留原文件与阅读进度</div></div>
+            <div class="c-cell danger"><div class="ct">! 删除书籍</div><div class="cs">删除文件与缓存，需二次确认</div></div>
+          </div>
+        </div>
+      </div></div>
+      <div class="notes">
+        <b>适合</b>：保持当前书库「底部弹层」交互不变，只把内容升级成快捷区 + 双列分组。<br>
+        <b>层级</b>：四个高频动作一行搞定；整理/缓存与书架/文件用两个小标题分区。<br>
+        <b>注意</b>：删除书籍用双列里的粗框危险块，点击后仍走独立确认对话框。
+      </div>
+    </div>
+
+    <!-- D -->
+    <div class="case">
+      <h2>方案 D · 左右分栏「书籍操作台」</h2>
+      <div class="tag">左栏就是书籍详情（封面/元数据/进度/路径），右栏分组操作，适合信息与控制合一</div>
+      <div class="frame"><div class="screen">
+        <div class="chips2"><span class="chip on">在读</span><span class="chip">书库</span></div><div class="ham"><i></i><i></i><i></i></div>
+        <div class="bg-hero"><div class="bg-cover">诡秘之主</div><div><div class="bg-t">诡秘之主</div><div class="bg-s">爱潜水的乌贼 · 读至 第 533 章 · 已读 37%</div></div></div>
+        <div class="bg-sec">最近阅读</div>
+        <div class="bg-grid">
+          <div class="bg-card"><div class="c">剑来</div><div class="n">剑来</div><div class="a">烽火戏诸侯</div></div>
+          <div class="bg-card"><div class="c">凡人修仙传</div><div class="n">凡人修仙传</div><div class="a">忘语</div></div>
+          <div class="bg-card"><div class="c">庆余年</div><div class="n">庆余年</div><div class="a">猫腻</div></div>
+          <div class="bg-card"><div class="c">雪中悍刀行</div><div class="n">雪中悍刀行</div><div class="a">烽火戏诸侯</div></div>
+        </div>
+        <div class="backdrop"></div>
+        <div class="modalD">
+          <div class="d-head"><div class="t">书籍操作</div><div class="d-close">取消</div></div>
+          <div class="d-body">
+            <div class="d-left">
+              <div class="d-cover">诡秘之主</div>
+              <div class="d-title">诡秘之主</div>
+              <div class="d-author">爱潜水的乌贼</div>
+              <div class="d-meta">
+                <div><b>格式</b> EPUB · 1,438 章</div>
+                <div><b>进度</b> 第 533 章 · 已读 37%</div>
+                <div class="d-pbar"><i style="width:37%"></i></div>
+                <div><b>来源</b> 本地文件 · /mnt/us/books/诡秘之主.epub</div>
+                <div><b>加入</b> 2026-12-18 · 缓存 128 章</div>
+              </div>
+              <div class="d-detailbtn">书籍详情 ›</div>
+            </div>
+            <div class="d-right">
+              <div class="d-sec">阅读</div>
+              <div class="d-cta">▶ 继续阅读</div>
+              <div class="d-row"><div><div class="lt">更换封面</div><div class="ls">本地图片 / 提取原封面 / 恢复默认</div></div><div class="chev">›</div></div>
+              <div class="d-row"><div><div class="lt">编辑信息</div><div class="ls">修改书名与作者</div></div><div class="chev">›</div></div>
+              <div class="d-sec" style="margin-top:18px">整理与缓存</div>
+              <div class="d-tiles"><div class="d-tile">♡ 喜爱</div><div class="d-tile">收藏夹</div><div class="d-tile">分类</div></div>
+              <div class="d-tiles"><div class="d-tile">标记已读</div><div class="d-tile">清理本书缓存</div></div>
+              <div class="d-sec" style="margin-top:18px">书架与文件</div>
+              <div class="d-row"><div><div class="lt">移出书架</div><div class="ls">保留原文件与阅读进度</div></div><div class="chev">›</div></div>
+              <div class="d-row danger"><div><div class="lt">! 删除书籍</div><div class="ls">删除本地文件与缓存，需二次确认，不可恢复</div></div><div class="chev">›</div></div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+      <div class="notes">
+        <b>适合</b>：把「书籍详情」做成弹窗左栏直接可见，减少一次跳转；信息最完整。<br>
+        <b>层级</b>：左栏是书的身份，右栏按 阅读 / 整理与缓存 / 书架与文件 分组，底部危险操作独立。<br>
+        <b>注意</b>：视觉像「操作台」，横屏或大屏更舒服；竖屏也可以直接用。
+      </div>
+    </div>
+
+  </div>
+</body>
+</html>

@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::LayoutTemplate;
 
 impl App {
     pub(super) fn status_bt_w() -> i32 {
@@ -173,28 +174,31 @@ impl App {
     }
 
     /// 顶部导航栏右侧书签按钮位置（靠右对齐，不再为状态区让位）
+    /// 顶部导航栏最右侧「简繁切换」按钮
+    pub(super) fn reader_top_convert_rect(&mut self) -> (i32, i32, i32, i32) {
+        let right = sw() - 56;
+        (right - 80, (READER_TOP - 72) / 2, 80, 72)
+    }
+
     pub(super) fn reader_top_bookmark_rect(&mut self) -> (i32, i32, i32, i32) {
-        let right = SCREEN_W as i32 - 56;
-        (right - 64, (READER_TOP - 60) / 2, 64, 60)
+        let (cx, cy, _, ch) = self.reader_top_convert_rect();
+        (cx - 12 - 80, cy, 80, ch)
     }
 
     /// 顶部导航栏「换源」「离线缓存」按钮位置（位于书签按钮左侧，从右往左排列）
     pub(super) fn reader_top_action_rects(&mut self) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
         let (bx, by, _, bh) = self.reader_top_bookmark_rect();
-        let cache_w = 64;
-        let switch_w = 64;
-        let gap = 10;
+        let cache_w = 80;
+        let switch_w = 80;
+        let gap = 12;
         let cache = (bx - gap - cache_w, by, cache_w, bh);
         let sw = (cache.0 - gap - switch_w, by, switch_w, bh);
         (sw, cache)
     }
 
-    /// 切换阅读页顶部导航栏/底部工具栏；正文按新区域重排并保持当前字符位置
+    /// 切换阅读页顶部导航栏/底部工具栏：浮层显示，不重排、不挤压正文
     pub(super) fn set_reader_chrome(&mut self, on: bool) {
         if self.reader_chrome == on { return; }
-        let fallback = self.reader.as_ref().and_then(|r| r.pages.get(r.page).map(|p| p.start_char)).unwrap_or(0);
-        let anchor = if on { fallback } else { self.chrome_anchor.unwrap_or(fallback) };
-        let prev_chrome = self.reader_chrome;
         self.reader_chrome = on;
         if !on {
             if let Some(r) = self.reader.as_mut() { r.menu = false; }
@@ -202,20 +206,18 @@ impl App {
             self.bright_toolbar = false;
             self.message.clear();
         }
-        if self.reader.is_some() {
-            self.layout_keep_offset_with(Some(anchor), Some(prev_chrome));
-            self.chrome_anchor = if on { Some(anchor) } else { None };
-        }
         self.flash = false;
     }
 
     pub(super) fn reader_back_to_shelf(&mut self) {
+        self.stats_end_session();
         self.save_progress();
+        self.report_fnreader_progress(true);
+        self.report_bookorbit_progress(true);
         if let Some(r) = self.reader.as_mut() { r.menu = false; }
         self.layout_panel = false;
         self.bright_toolbar = false;
         self.reader_chrome = false;
-        self.chrome_anchor = None;
         self.screen = Screen::Shelf;
         self.flash = true;
     }
@@ -231,17 +233,21 @@ impl App {
                 self.flash = true;
             }
             1 => {
-                if let Some(r) = self.reader.as_mut() { r.menu = false; r.bookmark_page = 0; }
+                // 工具栏「记录」：直接进入阅读记录，返回时回到正文
+                if let Some(r) = self.reader.as_mut() { r.menu = false; }
                 self.layout_panel = false;
                 self.bright_toolbar = false;
                 self.set_reader_chrome(false);
-                self.screen = Screen::Bookmarks;
+                self.records_page = 0;
+                self.records_back = Screen::Reader;
+                self.screen = Screen::Records;
                 self.flash = true;
             }
             2 => {
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
                 self.bright_toolbar = false;
                 self.layout_panel = true;
+                self.layout_tab = 0;
                 self.message.clear();
                 self.flash = false;
             }
@@ -249,7 +255,7 @@ impl App {
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
                 self.layout_panel = false;
                 self.refresh_frontlight();
-                self.bright_toolbar = true;
+                self.bright_toolbar = !self.bright_toolbar;
                 self.flash = false;
             }
             _ => {
@@ -266,8 +272,17 @@ impl App {
     /// 顶部导航栏命中：返回 / 换源 / 离线缓存 / 书签切换；顶部区域内的事件一律消费
     pub(super) fn reader_top_bar_tap(&mut self, x: i32, y: i32) -> bool {
         if y >= READER_TOP { return false; }
-        if x >= 36 && x < 36 + 96 && y >= 6 && y < 90 {
+        if x >= 28 && x < 28 + 108 && y >= 6 && y < 90 {
             self.reader_back_to_shelf();
+            return true;
+        }
+        let (cv_x, cv_y, cv_w, cv_h) = self.reader_top_convert_rect();
+        if x >= cv_x && x < cv_x + cv_w && y >= cv_y && y < cv_y + cv_h {
+            self.config.chinese_convert = !self.config.chinese_convert;
+            self.store.save_config(&self.config);
+            if self.reader.is_some() { self.layout_keep_offset(None); }
+            self.message.clear();
+            self.flash = false;
             return true;
         }
         let (sw, cache) = self.reader_top_action_rects();
@@ -299,10 +314,14 @@ impl App {
     }
 
     pub(super) fn tap_reader(&mut self, x: i32, y: i32) {
-        // 1. 面板展开时先处理面板与顶部导航
+        // 1. 排版面板展开时：隐藏工具栏，仅处理居中面板；点面板外关闭
         if self.layout_panel {
-            if self.reader_top_bar_tap(x, y) { return; }
-            if y < LP_TOP { self.layout_panel = false; self.font_picker = false; self.flash = true; return; }
+            if x < LP_X() || x >= LP_X() + LP_W || y < LP_Y() || y >= LP_Y() + LP_H {
+                self.layout_panel = false;
+                self.font_picker = false;
+                self.flash = true;
+                return;
+            }
             self.tap_layout_panel(x, y);
             return;
         }
@@ -311,31 +330,25 @@ impl App {
             self.tap_sim_panel(x, y);
             return;
         }
+        if self.note_editor.is_some() { self.tap_note_editor(x, y); return; }
+        if self.sel.is_some() { self.tap_selection_toolbar(x, y); return; }
         let menu = self.reader.as_ref().map(|r| r.menu).unwrap_or(false);
         if menu {
             if self.reader_top_bar_tap(x, y) { return; }
-            let style = Self::reader_more_style();
             let mut hit: Option<i32> = None;
-            for idx in 0..10i32 {
-                let (bx, by, bw, bh) = match style {
-                    2 => { let col = idx % 2; let row = idx / 2; (60 + col * 588, 190 + row * 96, 564, 84) }
-                    3 => { let col = idx % 2; let row = idx / 2; (60 + col * 588, 970 + row * 92, 564, 84) }
-                    _ => {
-                        if idx < 6 { let col = idx % 3; let row = idx / 3; (60 + col * 384, 1022 + row * 96, 368, 84) }
-                        else { let j = idx - 6; let col = j % 2; let row = j / 2; (60 + col * 588, 1390 + row * 96, 564, 84) }
-                    }
-                };
+            for idx in 0..5i32 {
+                let col = idx % 3;
+                let row = idx / 3;
+                let bx = 60 + col * 384;
+                let by = READER_MENU_ITEM_Y0() + row * READER_MENU_ROW_STEP;
+                let (bw, bh) = (READER_MENU_ITEM_W, READER_MENU_ITEM_H);
                 if x >= bx && x < bx + bw && y >= by && y < by + bh { hit = Some(idx); break; }
             }
             if let Some(idx) = hit {
                 self.reader_menu_action(idx);
                 return;
             }
-            let outside = match style {
-                2 => y < 96 || y > 696,
-                3 => y < 880,
-                _ => y < 860,
-            };
+            let outside = y < READER_MENU_TOP() || y >= READER_MENU_BOT();
             if outside {
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
                 self.flash = true;
@@ -343,98 +356,295 @@ impl App {
             return;
         }
         if self.bright_toolbar {
-            if y >= READER_BAR_Y {
-                let in_row1 = y >= BR_ROW1_Y && y < BR_ROW1_Y + BR_ROW_H;
-                let in_row2 = y >= BR_ROW2_Y && y < BR_ROW2_Y + BR_ROW_H;
-                if (in_row1 || in_row2) && x >= BR_DONE_X && x < BR_DONE_X + BR_DONE_W {
+            if y >= BR_PANEL_TOP() && y < READER_BAR_Y() {
+                let in_row1 = y >= BR_ROW1_Y() && y < BR_ROW1_Y() + BR_ROW_H;
+                let in_row2 = y >= BR_ROW2_Y() && y < BR_ROW2_Y() + BR_ROW_H;
+                if (in_row1 || in_row2) && x >= BR_DONE_X() && x < BR_DONE_X() + BR_DONE_W {
                     self.bright_toolbar = false;
                     self.flash = false;
                     return;
                 }
                 if in_row1 {
-                    if x >= BR_QUICK_X && x < BR_QUICK_X + BR_QUICK_W { self.toggle_brightness_quick(); return; }
-                    if x >= BR_MINUS_X && x < BR_MINUS_X + BR_STEP_W { self.adjust_brightness(-1); return; }
-                    if x >= BR_PLUS_X && x < BR_PLUS_X + BR_STEP_W { self.adjust_brightness(1); return; }
+                    if x >= BR_QUICK_X() && x < BR_QUICK_X() + BR_QUICK_W { self.toggle_brightness_quick(); return; }
+                    if x >= BR_MINUS_X() && x < BR_MINUS_X() + BR_STEP_W { self.adjust_brightness(-1); return; }
+                    if x >= BR_PLUS_X() && x < BR_PLUS_X() + BR_STEP_W { self.adjust_brightness(1); return; }
                 } else if in_row2 {
-                    if x >= BR_QUICK_X && x < BR_QUICK_X + BR_QUICK_W { self.toggle_amber_quick(); return; }
-                    if x >= BR_MINUS_X && x < BR_MINUS_X + BR_STEP_W { self.adjust_amber(-1); return; }
-                    if x >= BR_PLUS_X && x < BR_PLUS_X + BR_STEP_W { self.adjust_amber(1); return; }
+                    if x >= BR_QUICK_X() && x < BR_QUICK_X() + BR_QUICK_W { self.toggle_amber_quick(); return; }
+                    if x >= BR_MINUS_X() && x < BR_MINUS_X() + BR_STEP_W { self.adjust_amber(-1); return; }
+                    if x >= BR_PLUS_X() && x < BR_PLUS_X() + BR_STEP_W { self.adjust_amber(1); return; }
                 }
                 return;
             }
             self.bright_toolbar = false;
             self.flash = false;
+            // 点击底部工具栏区域继续按工具按钮处理；点击其它区域仅关闭弹出菜单
+            if y < READER_BAR_Y() { return; }
         }
+        // 1.5 点中已有标记（反白/下划线）时打开样式面板，可改样式或清除
+        if self.tap_note_open(x, y) { return; }
         // 2. 沉浸阅读：未显示导航/工具栏时，点击屏幕中央展开
         if !self.reader_chrome {
             if self.config.show_header && y < PAGE_HEADER_H { return; }
-            if self.config.show_footer && y >= SCREEN_H as i32 - PAGE_FOOTER_H { return; }
-            if x < (SCREEN_W as i32 * 28) / 100 { self.prev_page(); }
-            else if x > (SCREEN_W as i32 * 72) / 100 { self.next_page(); }
+            if self.config.show_footer && y >= sh() - PAGE_FOOTER_H { return; }
+            if x < (sw() * 28) / 100 { self.prev_page(); }
+            else if x > (sw() * 72) / 100 { self.next_page(); }
             else { self.set_reader_chrome(true); }
             return;
         }
         // 3. 显示导航/工具栏时：顶部返回/书签，底部 5 个工具
         if self.reader_top_bar_tap(x, y) { return; }
-        if y >= READER_BAR_Y {
-            if y >= READER_TOOL_Y && y < READER_TOOL_Y + READER_TOOL_H
-                && x >= READER_TOOL_X0 && x < READER_TOOL_X0 + READER_TOOL_W * 5
+        if y >= READER_BAR_Y() {
+            if y >= READER_TOOL_Y() && y < READER_TOOL_Y() + READER_TOOL_H
+                && x >= READER_TOOL_X0() && x < READER_TOOL_X0() + READER_TOOL_W * 5
             {
-                let idx = ((x - READER_TOOL_X0) / READER_TOOL_W) as usize;
+                let idx = ((x - READER_TOOL_X0()) / READER_TOOL_W) as usize;
                 self.reader_tool_action(idx);
             }
             return;
         }
         // 4. 正文区域：左右翻页，点击中央再次收回导航/工具栏
-        if x < (SCREEN_W as i32 * 28) / 100 { self.prev_page(); }
-        else if x > (SCREEN_W as i32 * 72) / 100 { self.next_page(); }
+        if x < (sw() * 28) / 100 { self.prev_page(); }
+        else if x > (sw() * 72) / 100 { self.next_page(); }
         else { self.set_reader_chrome(false); }
     }
 
     pub(super) fn tap_layout_panel(&mut self, x: i32, y: i32) {
-        if y >= 1602 && y < 1672 && x >= 996 && x < 1216 {
+        if x < LP_X() || x >= LP_X() + LP_W || y < LP_Y() || y >= LP_Y() + LP_H {
             self.layout_panel = false;
             self.font_picker = false;
             self.flash = true;
             return;
         }
-        if y >= 920 && y < 982 && x >= 1040 && x < 1216 {
+        if x >= LP_DONE_X() && x < LP_DONE_X() + LP_DONE_W && y >= LP_DONE_Y() && y < LP_DONE_Y() + LP_DONE_H {
+            self.layout_panel = false;
+            self.font_picker = false;
+            self.flash = true;
+            return;
+        }
+        if x >= LP_RESET_X() && x < LP_RESET_X() + LP_RESET_W && y >= LP_RESET_Y() && y < LP_RESET_Y() + LP_RESET_H {
             self.reset_layout_defaults();
             return;
         }
-        let (tx1, tx2) = self.layout_header_toggles();
-        if y >= LP_HEADER_TOGGLE_Y && y < LP_HEADER_TOGGLE_Y + LP_HEADER_TOGGLE_H {
-            if x >= tx1 && x < tx1 + LP_HEADER_TOGGLE_W { self.toggle_layout_panel_flag(true); return; }
-            if x >= tx2 && x < tx2 + LP_HEADER_TOGGLE_W { self.toggle_layout_panel_flag(false); return; }
+        // 页签切换
+        if y >= LP_TAB_Y() && y < LP_TAB_Y() + LP_TAB_H {
+            for i in 0..5i32 {
+                let bx = LP_X() + LP_PAD + i * LP_TAB_STEP;
+                if x >= bx && x < bx + LP_TAB_W {
+                    self.layout_tab = i as u8;
+                    self.message.clear();
+                    self.flash = false;
+                    return;
+                }
+            }
         }
-        for i in 0..9usize {
-            let col = (i % 3) as i32;
-            let row = (i / 3) as i32;
-            let bx = 56 + col * LP_COL_STEP;
-            let by = LP_CARD_Y + row * LP_ROW_STEP;
-            if x >= bx && x < bx + LP_CARD_W && y >= by && y < by + LP_CARD_H {
-                if y >= by + 56 && y < by + 112 {
-                    if x >= bx + 14 && x < bx + 14 + 58 {
-                        self.adjust_layout_param(i as i32, -1);
-                    } else if x >= bx + LP_CARD_W - 14 - 58 && x < bx + LP_CARD_W - 14 {
-                        self.adjust_layout_param(i as i32, 1);
+        let ct = LP_CONTENT_Y();
+        match self.layout_tab {
+            0 => {
+                for i in 0..9usize {
+                    let col = (i % 3) as i32;
+                    let row = (i / 3) as i32;
+                    let bx = LP_X() + LP_PAD + col * LP_COL_STEP;
+                    let by = LP_CARD_Y() + row * LP_ROW_STEP;
+                    if x >= bx && x < bx + LP_CARD_W && y >= by && y < by + LP_CARD_H {
+                        if y >= by + 48 && y < by + 100 {
+                            if x >= bx + 12 && x < bx + 12 + 54 {
+                                self.adjust_layout_param(i as i32, -1);
+                            } else if x >= bx + LP_CARD_W - 12 - 54 && x < bx + LP_CARD_W - 12 {
+                                self.adjust_layout_param(i as i32, 1);
+                            }
+                        }
+                        return;
                     }
                 }
-                return;
+                let x0 = LP_X() + LP_PAD;
+                if y >= LP_CHIP1_Y() && y < LP_CHIP1_Y() + LP_CHIP_H {
+                    for i in 0..4i32 {
+                        let bx = x0 + i * LP_CHIP1_STEP;
+                        if x >= bx && x < bx + LP_CHIP1_W {
+                            match i {
+                                0 => self.cycle_layout_option(0),
+                                1 => self.cycle_layout_option(1),
+                                2 => self.cycle_layout_option(2),
+                                3 => { self.config.screen_orientation = (self.config.screen_orientation + 1) % 5; self.layout_after_change(true); }
+                                _ => {}
+                            }
+                            return;
+                        }
+                    }
+                }
+                if y >= LP_CHIP2_Y() && y < LP_CHIP2_Y() + LP_CHIP_H {
+                    for i in 0..4i32 {
+                        let bx = x0 + i * LP_CHIP2_STEP;
+                        if x >= bx && x < bx + LP_CHIP2_W {
+                            match i {
+                                0 => { self.config.landscape_page_mode = (self.config.landscape_page_mode + 1) % 2; self.layout_after_change(true); }
+                                1 => { self.config.hanging_punctuation = !self.config.hanging_punctuation; self.layout_after_change(true); }
+                                2 => { self.config.text_darken = (self.config.text_darken + 1) % 3; self.layout_after_change(false); }
+                                3 => { self.config.page_anim = !self.config.page_anim; self.layout_after_change(false); }
+                                _ => {}
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+            1 => {
+                // 标题位置分段
+                if y >= ct && y < ct + 64 && x >= LP_X() + LP_PAD && x < LP_X() + LP_PAD + LP_W - LP_PAD * 2 {
+                    let opt_x0 = LP_X() + LP_PAD + 122;
+                    let opt_w = (LP_W - LP_PAD * 2 - 122 - 12 - 20) / 3;
+                    for i in 0..3i32 {
+                        let ox = opt_x0 + i * (opt_w + 10);
+                        if x >= ox && x < ox + opt_w {
+                            self.config.title_mode = i as u8;
+                            self.layout_after_change(true);
+                            return;
+                        }
+                    }
+                }
+                let cards = [(LP_X() + LP_PAD, ct + 84, 0u8), (LP_X() + LP_PAD + 558, ct + 84, 1u8), (LP_X() + LP_PAD, ct + 228, 2u8), (LP_X() + LP_PAD + 558, ct + 228, 3u8)];
+                for (bx, by, kind) in cards {
+                    if x >= bx && x < bx + 538 && y >= by && y < by + 130 {
+                        if y >= by + 58 && y < by + 114 {
+                            if x >= bx + 12 && x < bx + 68 { self.adjust_layout_extra(kind, -1); }
+                            else if x >= bx + 538 - 68 && x < bx + 538 - 12 { self.adjust_layout_extra(kind, 1); }
+                        }
+                        return;
+                    }
+                }
+                if y >= ct + 384 && y < ct + 456 {
+                    for i in 0..3i32 {
+                        let bx = LP_X() + LP_PAD + i * 370;
+                        if x >= bx && x < bx + 354 {
+                            match i {
+                                0 => {
+                                    self.config.title_weight = match self.config.title_weight() { -1 => 1, 1 => 0, _ => -1 };
+                                    self.layout_after_change(true);
+                                }
+                                1 => { self.config.title_underline = !self.config.title_underline; self.layout_after_change(true); }
+                                2 => {
+                                    let opts = ["", "黑体", "宋体", "文楷"];
+                                    let cur = opts.iter().position(|o| *o == self.config.title_font).unwrap_or(0);
+                                    self.config.title_font = opts[(cur + 1) % opts.len()].to_string();
+                                    self.layout_after_change(true);
+                                }
+                                _ => {}
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+            2 => {
+                if y >= ct && y < ct + 72 {
+                    if x >= LP_X() + LP_PAD && x < LP_X() + LP_PAD + 538 {
+                        self.config.underline_body_enabled = !self.config.underline_body_enabled;
+                        self.layout_after_change(true);
+                        return;
+                    }
+                    if x >= LP_X() + LP_PAD + 558 && x < LP_X() + LP_PAD + 558 + 538 {
+                        self.config.underline_title_enabled = !self.config.underline_title_enabled;
+                        self.layout_after_change(true);
+                        return;
+                    }
+                }
+                for i in 0..6usize {
+                    let col = (i % 3) as i32;
+                    let row = (i / 3) as i32;
+                    let bx = LP_X() + LP_PAD + col * LP_COL_STEP;
+                    let by = ct + 100 + row * 118;
+                    if x >= bx && x < bx + 352 && y >= by && y < by + 104 {
+                        let mode = (i + 1) as u8;
+                        self.config.underline_mode = if self.config.underline_mode() == mode { 0 } else { mode };
+                        self.layout_after_change(true);
+                        return;
+                    }
+                }
+                let cards = [(LP_X() + LP_PAD, 4u8), (LP_X() + LP_PAD + 558, 5u8)];
+                for (bx, kind) in cards {
+                    let by = ct + 338;
+                    if x >= bx && x < bx + 538 && y >= by && y < by + 130 {
+                        if y >= by + 58 && y < by + 114 {
+                            if x >= bx + 12 && x < bx + 68 { self.adjust_layout_extra(kind, -1); }
+                            else if x >= bx + 538 - 68 && x < bx + 538 - 12 { self.adjust_layout_extra(kind, 1); }
+                        }
+                        return;
+                    }
+                }
+            }
+            3 => {
+                let cards = [(LP_X() + LP_PAD, 6u8), (LP_X() + LP_PAD + 558, 7u8)];
+                for (bx, kind) in cards {
+                    if x >= bx && x < bx + 538 && y >= ct && y < ct + 130 {
+                        if y >= ct + 58 && y < ct + 114 {
+                            if x >= bx + 12 && x < bx + 68 { self.adjust_layout_extra(kind, -1); }
+                            else if x >= bx + 538 - 68 && x < bx + 538 - 12 { self.adjust_layout_extra(kind, 1); }
+                        }
+                        return;
+                    }
+                }
+                if y >= ct + 154 && y < ct + 226 {
+                    for i in 0..4i32 {
+                        let bx = LP_X() + LP_PAD + i * 277;
+                        if x >= bx && x < bx + 263 {
+                            match i {
+                                0 => self.config.show_header = !self.config.show_header,
+                                1 => self.config.show_footer = !self.config.show_footer,
+                                2 => self.config.show_header_line = !self.config.show_header_line,
+                                3 => self.config.show_footer_line = !self.config.show_footer_line,
+                                _ => {}
+                            }
+                            self.layout_after_change(true);
+                            return;
+                        }
+                    }
+                }
+                for (row_y, base) in [(ct + 250, 0u8), (ct + 346, 3u8)] {
+                    if y >= row_y && y < row_y + 72 {
+                        for i in 0..3i32 {
+                            let bx = LP_X() + LP_PAD + i * 370;
+                            if x >= bx && x < bx + 354 {
+                                let idx = base + i as u8;
+                                match idx {
+                                    0 => self.config.tip_header_left = (self.config.tip_header_left + 1) % 10,
+                                    1 => self.config.tip_header_middle = (self.config.tip_header_middle + 1) % 10,
+                                    2 => self.config.tip_header_right = (self.config.tip_header_right + 1) % 10,
+                                    3 => self.config.tip_footer_left = (self.config.tip_footer_left + 1) % 10,
+                                    4 => self.config.tip_footer_middle = (self.config.tip_footer_middle + 1) % 10,
+                                    5 => self.config.tip_footer_right = (self.config.tip_footer_right + 1) % 10,
+                                    _ => {}
+                                }
+                                self.layout_after_change(true);
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {
+                for i in 0..4usize {
+                    let col = (i % 2) as i32;
+                    let row = (i / 2) as i32;
+                    let bx = LP_X() + LP_PAD + col * 558;
+                    let by = ct + 48 + row * 196;
+                    if x >= bx && x < bx + 538 && y >= by && y < by + 180 {
+                        if i < self.config.layout_templates.len() {
+                            self.layout_apply_template(i);
+                        } else if i == self.config.layout_templates.len() {
+                            self.layout_save_template(i);
+                        }
+                        return;
+                    }
+                }
             }
         }
-        if y >= LP_CHIP1_Y && y < LP_CHIP1_Y + LP_CHIP_H {
-            for i in 0..4i32 {
-                let bx = 56 + i * 293;
-                if x >= bx && x < bx + 281 { self.cycle_layout_option(i); return; }
-            }
-        }
-        if y >= LP_CHIP2_Y && y < LP_CHIP2_Y + LP_CHIP_H {
-            for i in 0..3i32 {
-                let bx = 56 + i * 390;
-                if x >= bx && x < bx + 378 { self.cycle_layout_option(4 + i); return; }
-            }
-        }
+    }
+
+    pub(super) fn layout_after_change(&mut self, reflow: bool) {
+        self.store.save_config(&self.config);
+        if reflow && self.reader.is_some() { self.layout_keep_offset(None); }
+        self.message.clear();
+        self.flash = false;
     }
 
     pub(super) fn adjust_layout_param(&mut self, idx: i32, delta: i32) {
@@ -450,35 +660,53 @@ impl App {
                     let v = ((c.paragraph_spacing + 0.2 * delta as f32) * 10.0).round() / 10.0;
                     c.paragraph_spacing = v.clamp(0.0, 1.5);
                 }
-                3 => c.text_weight = (c.text_weight + delta * 20).clamp(0, 300),
-                4 => {
+                3 => c.margin_top = c.pad_top().saturating_add_signed(8 * delta).clamp(8, 160),
+                4 => c.margin_bottom = c.pad_bottom().saturating_add_signed(8 * delta).clamp(8, 160),
+                5 => c.text_weight = (c.text_weight + delta * 20).clamp(0, 300),
+                6 => c.margin_left = c.pad_left().saturating_add_signed(8 * delta).clamp(16, 180),
+                7 => c.margin_right = c.pad_right().saturating_add_signed(8 * delta).clamp(16, 180),
+                8 => {
                     let v = ((c.letter_spacing + 0.05 * delta as f32) * 100.0).round() / 100.0;
                     c.letter_spacing = v.clamp(-0.05, 0.30);
                 }
-                5 => c.margin_h = (c.margin_h as i32 + delta * 8).clamp(16, 180) as u32,
-                6 => c.margin_v = (c.margin_v as i32 + delta * 8).clamp(8, 160) as u32,
-                7 => c.header_font_size = (c.header_size() as i32 + delta * 2).clamp(20, 40) as u32,
-                8 => c.footer_font_size = (c.footer_size() as i32 + delta * 2).clamp(16, 40) as u32,
                 _ => {}
             }
         }
         self.store.save_config(&self.config);
-        let needs_reflow = matches!(idx, 0 | 1 | 2 | 4 | 5 | 6);
+        let needs_reflow = matches!(idx, 0 | 1 | 2 | 3 | 4 | 6 | 7 | 8);
         if needs_reflow && self.reader.is_some() { self.layout_keep_offset(None); }
         self.message.clear();
         self.flash = false;
     }
 
-    pub(super) fn layout_header_toggles(&mut self) -> (i32, i32) {
-        let tw = self.ui_font.text_width("排版", FS_H1) as i32;
-        let sw = self.ui_font.text_width("正文实时重排", FS_META) as i32;
-        let x1 = 56 + tw + 18 + sw + 26;
-        (x1, x1 + LP_HEADER_TOGGLE_W + 12)
-    }
-
-    pub(super) fn toggle_layout_panel_flag(&mut self, header: bool) {
-        if header { self.config.show_header = !self.config.show_header; }
-        else { self.config.show_footer = !self.config.show_footer; }
+    pub(super) fn adjust_layout_extra(&mut self, kind: u8, delta: i32) {
+        {
+            let c = &mut self.config;
+            match kind {
+                0 => {
+                    let cur = if c.title_size == 0 { c.font_size.round() as i32 } else { c.title_size as i32 };
+                    let nv = (cur + delta * 2).clamp(20, 72);
+                    c.title_size = nv as u32;
+                }
+                1 => {
+                    let v = ((c.title_line_spacing + 0.1 * delta as f32) * 100.0).round() / 100.0;
+                    c.title_line_spacing = v.clamp(0.0, 2.4);
+                }
+                2 => c.title_top_spacing = c.title_top_spacing.saturating_add_signed(8 * delta).min(100),
+                3 => c.title_bottom_spacing = c.title_bottom_spacing.saturating_add_signed(8 * delta).min(100),
+                4 => {
+                    let v = ((c.underline_distance + 0.5 * delta as f32) * 10.0).round() / 10.0;
+                    c.underline_distance = v.clamp(0.0, 8.0);
+                }
+                5 => {
+                    let v = ((c.underline_width + 0.5 * delta as f32) * 10.0).round() / 10.0;
+                    c.underline_width = v.clamp(0.5, 4.0);
+                }
+                6 => c.header_font_size = (c.header_size() as i32 + delta * 2).clamp(20, 40) as u32,
+                7 => c.footer_font_size = (c.footer_size() as i32 + delta * 2).clamp(16, 40) as u32,
+                _ => {}
+            }
+        }
         self.store.save_config(&self.config);
         if self.reader.is_some() { self.layout_keep_offset(None); }
         self.message.clear();
@@ -498,21 +726,64 @@ impl App {
                     self.config.indent = false;
                 }
             }
-            2 => self.config.text_justify = !self.config.text_justify,
-            3 => self.config.chinese_convert = !self.config.chinese_convert,
-            4 => self.config.punct_compress = (self.config.punct_compress + 1) % 5,
-            5 => self.config.hanging_punctuation = !self.config.hanging_punctuation,
-            6 => {
-                self.config.dark_mode = !self.config.dark_mode;
-                self.store.save_config(&self.config);
-                self.flash = false;
-                return;
-            }
+            2 => self.config.punct_compress = (self.config.punct_compress + 1) % 5,
             _ => return,
         }
         self.store.save_config(&self.config);
         if self.reader.is_some() { self.layout_keep_offset(None); }
         self.flash = false;
+    }
+
+    pub(super) fn layout_save_template(&mut self, slot: usize) {
+        let c = &self.config;
+        let t = LayoutTemplate {
+            font_size: c.font_size, line_height: c.line_height, paragraph_spacing: c.paragraph_spacing,
+            text_weight: c.text_weight, letter_spacing: c.letter_spacing,
+            margin_top: c.pad_top(), margin_bottom: c.pad_bottom(), margin_left: c.pad_left(), margin_right: c.pad_right(),
+            font_path: c.font_path.clone(), font_family: c.font_family, indent: c.indent, indent_chars: c.indent_chars,
+            text_justify: c.text_justify, chinese_convert: c.chinese_convert, punct_compress: c.punct_compress,
+            hanging_punctuation: c.hanging_punctuation, underline_mode: c.underline_mode,
+            underline_width: c.underline_width, underline_distance: c.underline_distance,
+            underline_body_enabled: c.underline_body_enabled, underline_title_enabled: c.underline_title_enabled,
+            title_mode: c.title_mode, title_size: c.title_size, title_line_spacing: c.title_line_spacing,
+            title_top_spacing: c.title_top_spacing, title_bottom_spacing: c.title_bottom_spacing,
+            title_weight: c.title_weight, title_font: c.title_font.clone(), title_underline: c.title_underline,
+            compress_empty_lines: c.compress_empty_lines,
+            text_darken: c.text_darken,
+        };
+        let mut v = self.config.layout_templates.clone();
+        if slot < v.len() {
+            v[slot] = t;
+        } else if v.len() < 4 {
+            v.push(t);
+        } else if slot < 4 {
+            v[slot] = t;
+        }
+        self.config.layout_templates = v;
+        self.layout_after_change(false);
+    }
+
+    pub(super) fn layout_apply_template(&mut self, slot: usize) {
+        let t = match self.config.layout_templates.get(slot).cloned() { Some(t) => t, None => return };
+        let fp = {
+            let c = &mut self.config;
+            c.font_size = t.font_size; c.line_height = t.line_height; c.paragraph_spacing = t.paragraph_spacing;
+            c.text_weight = t.text_weight; c.letter_spacing = t.letter_spacing;
+            c.margin_top = t.margin_top; c.margin_bottom = t.margin_bottom; c.margin_left = t.margin_left; c.margin_right = t.margin_right;
+            c.font_path = t.font_path.clone(); c.font_family = t.font_family; c.indent = t.indent; c.indent_chars = t.indent_chars;
+            c.text_justify = t.text_justify; c.chinese_convert = t.chinese_convert; c.punct_compress = t.punct_compress;
+            c.hanging_punctuation = t.hanging_punctuation; c.underline_mode = t.underline_mode;
+            c.underline_width = t.underline_width; c.underline_distance = t.underline_distance;
+            c.underline_body_enabled = t.underline_body_enabled; c.underline_title_enabled = t.underline_title_enabled;
+            c.title_mode = t.title_mode; c.title_size = t.title_size; c.title_line_spacing = t.title_line_spacing;
+            c.title_top_spacing = t.title_top_spacing; c.title_bottom_spacing = t.title_bottom_spacing;
+            c.title_weight = t.title_weight; c.title_font = t.title_font.clone(); c.title_underline = t.title_underline;
+            c.compress_empty_lines = t.compress_empty_lines;
+            c.text_darken = t.text_darken;
+            c.font_path.clone()
+        };
+        if let Ok(f) = FontCtx::load(&fp) { self.font = f; }
+        self.layout_after_change(true);
     }
 
     pub(super) fn reset_layout_defaults(&mut self) {
@@ -523,6 +794,7 @@ impl App {
             c.line_height = d.line_height;
             c.margin_h = d.margin_h;
             c.margin_v = d.margin_v;
+            c.margin_top = d.margin_top; c.margin_bottom = d.margin_bottom; c.margin_left = d.margin_left; c.margin_right = d.margin_right;
             c.font_family = d.font_family;
             c.font_path = d.font_path.clone();
             c.indent = d.indent;
@@ -538,7 +810,17 @@ impl App {
             c.footer_font_size = d.footer_font_size;
             c.show_header = d.show_header;
             c.show_footer = d.show_footer;
-            c.font_path.clone() 
+            c.underline_mode = d.underline_mode; c.underline_width = d.underline_width; c.underline_distance = d.underline_distance;
+            c.underline_body_enabled = d.underline_body_enabled; c.underline_title_enabled = d.underline_title_enabled;
+            c.title_mode = d.title_mode; c.title_size = d.title_size; c.title_line_spacing = d.title_line_spacing;
+            c.title_top_spacing = d.title_top_spacing; c.title_bottom_spacing = d.title_bottom_spacing;
+            c.title_weight = d.title_weight; c.title_font = d.title_font.clone(); c.title_underline = d.title_underline;
+            c.tip_header_left = d.tip_header_left; c.tip_header_middle = d.tip_header_middle; c.tip_header_right = d.tip_header_right;
+            c.tip_footer_left = d.tip_footer_left; c.tip_footer_middle = d.tip_footer_middle; c.tip_footer_right = d.tip_footer_right;
+            c.show_header_line = d.show_header_line; c.show_footer_line = d.show_footer_line;
+            c.compress_empty_lines = d.compress_empty_lines;
+            c.text_darken = d.text_darken;
+            c.font_path.clone()
         };
         if let Ok(f) = FontCtx::load(&font_path) { self.font = f; }
         self.store.save_config(&self.config);
@@ -551,8 +833,7 @@ impl App {
         self.layout_panel = false;
         self.bright_toolbar = false;
         match idx {
-            0 => { self.open_reader_search(); }
-            1 => {
+            0 => {
                 if !self.config.auto_page_turn {
                     self.config.auto_page_turn = true;
                     if !matches!(self.config.auto_page_interval, 15 | 30 | 60) { self.config.auto_page_interval = 15; }
@@ -571,25 +852,24 @@ impl App {
                 };
                 self.flash = false;
             }
-            2 => { self.reader_switch_source(); }
-            3 => { self.reader_refresh_chapter(); }
-            4 => { self.open_cache_screen(); }
-            5 => {
-                self.toggle_bookmark();
-                if let Some(r) = self.reader.as_mut() { r.menu = false; }
-                self.flash = true;
+            1 => {
+                self.config.compress_empty_lines = !self.config.compress_empty_lines;
+                self.store.save_config(&self.config);
+                if self.reader.is_some() { self.layout_keep_offset(None); }
+                self.message = format!("压缩空行：{}", if self.config.compress_empty_lines { "开" } else { "关" });
+                self.flash = false;
             }
-            6 => {
+            2 => {
+                if let Some(r) = self.reader.as_mut() { r.menu = false; }
+                self.reader_toggle_resegment();
+            }
+            3 => {
+                if let Some(r) = self.reader.as_mut() { r.menu = false; }
+                self.open_sim_panel();
+            }
+            4 => {
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
                 self.open_replace_screen(0, Screen::Reader);
-            }
-            7 => { self.open_sim_panel(); }
-            8 => { self.reader_toggle_resegment(); }
-            9 => {
-                self.config.page_anim = !self.config.page_anim;
-                self.store.save_config(&self.config);
-                self.message = format!("翻页动画：{}", if self.config.page_anim { "开" } else { "关" });
-                self.flash = false;
             }
             _ => {}
         }
@@ -597,7 +877,7 @@ impl App {
 
 
     pub(super) fn tap_cache(&mut self, x: i32, y: i32) {
-        if x >= CACHE_BACK.0 && x < CACHE_BACK.0 + CACHE_BACK.2 && y >= CACHE_BACK.1 && y < CACHE_BACK.1 + CACHE_BACK.3 {
+        if self.bottom_back_hit(x, y) {
             self.screen = Screen::Reader;
             self.flash = true;
             return;
@@ -681,8 +961,8 @@ impl App {
     }
 
     pub(super) fn tap_toc(&mut self, x: i32, y: i32) {
-        // 顶部返回阅读
-        if x >= 44 && x < 44 + 68 && y >= 14 && y < 14 + 68 {
+        // 底部返回阅读
+        if self.bottom_back_hit(x, y) {
             self.screen = Screen::Reader;
             self.flash = true;
             return;
@@ -691,7 +971,7 @@ impl App {
         let pages = ((total + TOC_ROWS - 1) / TOC_ROWS).max(1);
         let tp = toc_page.min(pages.saturating_sub(1));
         // 章节行
-        if y >= TOC_TOP && y < TOC_TOP + TOC_ROWS as i32 * TOC_ROW_H && x >= 40 && x < SCREEN_W as i32 - 40 {
+        if y >= TOC_TOP && y < TOC_TOP + TOC_ROWS as i32 * TOC_ROW_H && x >= 40 && x < sw() - 40 {
             let i = ((y - TOC_TOP) / TOC_ROW_H) as usize;
             let idx = tp * TOC_ROWS + i;
             if idx < total {
@@ -707,8 +987,8 @@ impl App {
         }
         // 底部分页按钮
         if y >= TOC_PAGER_Y && y < TOC_PAGER_Y + TOC_BTN_H {
-            let prev_x = SCREEN_W as i32 - 56 - TOC_BTN_W * 2 - 16;
-            let next_x = SCREEN_W as i32 - 56 - TOC_BTN_W;
+            let prev_x = sw() - 56 - TOC_BTN_W * 2 - 16;
+            let next_x = sw() - 56 - TOC_BTN_W;
             if x >= prev_x && x < prev_x + TOC_BTN_W {
                 if let Some(r) = self.reader.as_mut() { if r.toc_page > 0 { r.toc_page -= 1; } }
                 self.flash = true;
@@ -794,12 +1074,6 @@ impl App {
     }
 
     pub(super) fn tap_reader_search(&mut self, x: i32, y: i32) {
-        if x >= 44 && x < 44 + 68 && y >= 14 && y < 14 + 68 {
-            self.keyboard.close();
-            self.screen = Screen::Reader;
-            self.flash = true;
-            return;
-        }
         if y >= 104 && y <= 188 && x >= 40 && x <= 944 {
             let kw = if !self.reader_search_keyword.is_empty() { self.reader_search_keyword.clone() } else { self.ime.display() };
             if !kw.trim().is_empty() && x >= 820 && x <= 936 {
@@ -813,7 +1087,7 @@ impl App {
                 return;
             }
             self.ime.clear();
-            if !self.reader_search_keyword.is_empty() { self.ime.text = self.reader_search_keyword.clone(); }
+            if !self.reader_search_keyword.is_empty() { self.ime.set_text(self.reader_search_keyword.clone()); }
             self.open_keyboard(KeyboardTarget::ReaderSearch);
             return;
         }
@@ -829,7 +1103,7 @@ impl App {
         let rows = RSEARCH_ROWS;
         let pages = ((results.len() + rows - 1) / rows).max(1);
         let page = self.reader_search_page.min(pages - 1);
-        if y >= RSEARCH_TOP && y < RSEARCH_TOP + rows as i32 * RSEARCH_STEP && x >= 40 && x < SCREEN_W as i32 - 40 {
+        if y >= RSEARCH_TOP && y < RSEARCH_TOP + rows as i32 * RSEARCH_STEP && x >= 40 && x < sw() - 40 {
             let i = ((y - RSEARCH_TOP) / RSEARCH_STEP) as usize;
             let ry = RSEARCH_TOP + i as i32 * RSEARCH_STEP;
             if i < rows && y < ry + RSEARCH_CARD_H {

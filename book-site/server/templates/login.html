@@ -1,0 +1,25 @@
+{{define "content"}}
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-side">
+      <span class="brand-seal">拾页</span>
+      <h2>拾页书库</h2>
+      <p>登录后可同步书架、阅读进度与书签。免注册也能直接阅读与下载全部公版图书。</p>
+      <blockquote>“读书之乐何处寻，数点梅花天地心。”</blockquote>
+    </div>
+    <div class="auth-main">
+      <div class="auth-tabs">
+        <button class="{{if eq .Tab "login"}}active{{end}}" data-tab="login">登录</button>
+        <button class="{{if eq .Tab "register"}}active{{end}}" data-tab="register">注册</button>
+      </div>
+      <form id="authForm" data-tab="{{.Tab}}" data-next="{{.Next}}">
+        <label>用户名<input name="username" autocomplete="username" placeholder="2–24 个字符" required></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" placeholder="至少 6 位" required></label>
+        <p class="form-error" id="authError"></p>
+        <button class="btn btn-primary btn-block" type="submit" id="authSubmit">{{if eq .Tab "register"}}注册并登录{{else}}登录{{end}}</button>
+      </form>
+      <p class="auth-hint">管理员账号 <code>admin</code> 可进入 <a href="/admin">管理后台</a> 导入书籍。</p>
+    </div>
+  </div>
+</div>
+{{end}}

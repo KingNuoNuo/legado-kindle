@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page scheme-c">
+  <header class="hdr">
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="title">网络设置</div>
+    <div class="right">本机网络</div>
+  </header>
+  <div class="rule"></div>
+  <div class="net-row" style="top:152px"><div class="lb">代理模式</div><div class="vl">跟随系统</div><div class="sb">点击切换：跟随系统 / 手动代理 / 直连</div></div>
+  <div class="net-row" style="top:280px"><div class="lb">代理地址</div><div class="vl">未设置</div><div class="sb">手动代理地址，如 http://127.0.0.1:7890</div></div>
+  <div class="net-row" style="top:408px"><div class="lb">默认 User-Agent</div><div class="vl">默认（Chrome 120）</div><div class="sb">留空恢复内置默认 UA，对书源与 HTTP 请求生效</div></div>
+  <div class="net-row" style="top:536px"><div class="lb">校验超时</div><div class="vl">25 秒</div><div class="sb">点击切换：10 / 15 / 20 / 25 / 30 / 45 / 60 秒</div></div>
+  <div class="net-row" style="top:664px"><div class="lb">搜索线程</div><div class="vl">2 线程</div><div class="sb">点击切换：1 / 2 / 4 / 8 线程；书源搜索并发数</div></div>
+  <div class="net-row" style="top:792px"><div class="lb">Web 服务</div><div class="vl">http://192.168.1.23:1122 · 运行中</div><div class="sb">点击开启 / 关闭 Web 传送服务（端口 1122）</div></div>
+
+  <div class="sheet-top"></div>
+  <div class="sheet"></div>
+  <div class="inputcard">
+    <div class="ib-label">Web 访问密码</div>
+    <div class="ib-close">收起</div>
+    <div class="ib-value">k3ndle-2026<span class="cursor"></span></div>
+  </div>
+  <div id="cands"></div>
+  <div id="keys"></div>
+</div>
+<script>
+const CFG = {
+  "rowY": [
+    1150,
+    1282,
+    1414,
+    1546
+  ],
+  "keyH": 124,
+  "candY": 1078,
+  "candH": 60,
+  "hints": true,
+  "hintsRow1": true,
+  "hintsRow2": true,
+  "hintsRow3": true,
+  "upper": true,
+  "enOn": true,
+  "candMode": "hint",
+  "candHint": "英文直输模式 · 输入完成后点「保存」",
+  "primary": "保存"
+};
+const SHIFT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 4l7 8h-4v7H9v-7H5z"/></svg>';
+const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 5h11v14H9l-6-7z"/><path d="M12 9l5 6M17 9l-5 6"/></svg>';
+const R1 = [['1','Q'],['2','W'],['3','E'],['4','R'],['5','T'],['6','Y'],['7','U'],['8','I'],['9','O'],['0','P']];
+const R2 = [['-','A'],['/','S'],[':','D'],[';','F'],['(','G'],[')','H'],['~','J'],['“','K'],['”','L']];
+const R3 = [['@','Z'],['.','X'],['#','C'],['`','V'],['?','B'],['!','N'],['…','M']];
+const rowY = CFG.rowY, kh = CFG.keyH;
+let keys = '';
+function key(x, y, w, h, inner, cls) {
+  keys += '<div class="key ' + (cls || '') + '" style="left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px">' + inner + '</div>';
+}
+function letter(x, y, w, h, hint, ch) {
+  const showHint = CFG.hints && hint !== '';
+  const c = CFG.upper ? ch : ch.toLowerCase();
+  const inner = (showHint ? '<div class="hint">' + hint + '</div>' : '') + '<div class="ch">' + c + '</div>';
+  key(x, y, w, h, inner, showHint ? 'has-hint' : '');
+}
+R1.forEach((p, i) => letter(20 + i * 124, rowY[0], 116, kh, CFG.hintsRow1 ? p[0] : '', p[1]));
+R2.forEach((p, i) => letter(82 + i * 124, rowY[1], 116, kh, CFG.hintsRow2 ? p[0] : '', p[1]));
+key(20, rowY[2], 180, kh, SHIFT, 'fn');
+R3.forEach((p, i) => letter(216 + i * 124, rowY[2], 116, kh, CFG.hintsRow3 ? p[0] : '', p[1]));
+key(1092, rowY[2], 160, kh, BACK, 'fn');
+const y4 = rowY[3];
+key(20, y4, 160, kh, '<div class="lbl">符号</div>', 'fn');
+key(192, y4, 150, kh, '<span class="zh">中</span><span class="slash">/</span><span class="en">英</span>', 'lang fn' + (CFG.enOn ? ' en-on' : ''));
+letter(354, y4, 100, kh, '', '，');
+key(466, y4, 380, kh, '<div class="lbl">空格</div>', 'space');
+letter(858, y4, 100, kh, '', '。');
+key(970, y4, 120, kh, '<div class="lbl">123</div>', 'fn');
+key(1102, y4, 150, kh, '<div class="lbl">' + CFG.primary + '</div>', 'primary');
+document.getElementById('keys').innerHTML = keys;
+
+let cands = '';
+const chars = ['说','硕','烁','朔','铄','搠','槊','蒴','妁'];
+if (CFG.candMode === 'chips') {
+  chars.forEach((ch, i) => {
+    cands += '<div class="cand" style="position:absolute;left:' + (20 + i * 124) + 'px;top:' + CFG.candY + 'px">' + ch + '</div>';
+  });
+  cands += '<div class="cand more" style="position:absolute;left:1140px;top:' + CFG.candY + 'px">更</div>';
+} else if (CFG.candMode === 'flat') {
+  cands = '<div class="candbar"><span class="c">' + chars.join('</span><span class="c">') + '</span><span class="more">更 ›</span></div>';
+} else {
+  cands = '<div style="position:absolute;left:20px;top:' + CFG.candY + 'px;width:1232px;height:' + CFG.candH + 'px;display:flex;align-items:center;justify-content:center;font-size:24px;color:#555">' + CFG.candHint + '</div>';
+}
+document.getElementById('cands').innerHTML = cands;
+</script>
+</body></html>

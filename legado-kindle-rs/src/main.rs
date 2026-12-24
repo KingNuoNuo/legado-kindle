@@ -2,6 +2,7 @@ mod backup;
 mod chinese;
 mod device;
 mod draw;
+mod feedback;
 mod fb;
 mod frontlight;
 mod fsutil;
@@ -127,13 +128,14 @@ fn script_step(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Framebuffer
     let before_page = app.page_key();
     app.handle_event(ev);
     if app.quit { return; }
-    framebuffer.set_page_animation(app.config.page_anim);
+    framebuffer.set_page_animation(app.effective_page_anim());
     app.drive_cache();
     pump_worker(app);
     if app.quit { return; }
     // 测试脚本也触发与主循环相同的离线缓存 / 下一章预取 / 发现页封面调度
     app.maybe_request_prefetch();
     app.maybe_request_explore_cover();
+    app.maybe_request_bookorbit_cover();
     pump_worker(app);
     if app.quit { return; }
     app.drive_cache();
@@ -148,7 +150,7 @@ fn script_step(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Framebuffer
     app.render(canvas);
     let t2 = std::time::Instant::now();
     framebuffer.partial_refresh = true;
-    framebuffer.refresh_mode = app.config.refresh_mode;
+    framebuffer.refresh_mode = app.effective_refresh_mode();
     framebuffer.skip_wait = app.skip_wait_once;
     app.skip_wait_once = false;
     framebuffer.present(&canvas.buf, clean, page_turn, overlay, page_dir);
@@ -165,7 +167,7 @@ fn apply_ui_event(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Framebuf
     let before_page = app.page_key();
     app.handle_event(ev);
     if app.quit { return true; }
-    framebuffer.set_page_animation(app.config.page_anim);
+    framebuffer.set_page_animation(app.effective_page_anim());
     let menu_after = app.reader_menu_open();
     let clean = before_clean != app.clean_key();
     let overlay = app.overlay_open();
@@ -177,7 +179,7 @@ fn apply_ui_event(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Framebuf
     app.render(canvas);
     let t2 = std::time::Instant::now();
     framebuffer.partial_refresh = true;
-    framebuffer.refresh_mode = app.config.refresh_mode;
+    framebuffer.refresh_mode = app.effective_refresh_mode();
     framebuffer.skip_wait = app.skip_wait_once;
     app.skip_wait_once = false;
     framebuffer.present(&canvas.buf, clean, page_turn, overlay, page_dir);
@@ -198,7 +200,7 @@ fn apply_ui_events(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Framebu
         app.handle_event(ev.clone());
         if app.quit { return true; }
     }
-    framebuffer.set_page_animation(app.config.page_anim);
+    framebuffer.set_page_animation(app.effective_page_anim());
     let menu_after = app.reader_menu_open();
     let clean = before_clean != app.clean_key();
     let overlay = app.overlay_open();
@@ -210,7 +212,7 @@ fn apply_ui_events(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Framebu
     app.render(canvas);
     let t2 = std::time::Instant::now();
     framebuffer.partial_refresh = true;
-    framebuffer.refresh_mode = app.config.refresh_mode;
+    framebuffer.refresh_mode = app.effective_refresh_mode();
     framebuffer.skip_wait = app.skip_wait_once;
     app.skip_wait_once = false;
     framebuffer.present(&canvas.buf, clean, page_turn, overlay, page_dir);
@@ -226,15 +228,17 @@ fn poll_script_import(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Fram
     pump_worker(app);
     app.maybe_request_prefetch();
     app.maybe_request_explore_cover();
+    app.maybe_request_bookorbit_cover();
     pump_worker(app);
     app.drive_cache();
     if app.quit { return; }
     let imported = app.poll_import();
+    app.tick_cover_flash();
     if imported || app.flash {
         let overlay = app.overlay_open();
         app.render(canvas);
         framebuffer.partial_refresh = true;
-        framebuffer.refresh_mode = app.config.refresh_mode;
+        framebuffer.refresh_mode = app.effective_refresh_mode();
         framebuffer.present(&canvas.buf, false, false, overlay, 0);
         app.flash = false;
     }
@@ -307,7 +311,9 @@ fn enter_sleep_screen(
     splash_buf: &mut Option<Vec<u8>>,
     screensaver_active: &mut bool,
 ) {
-    if *screensaver_active { return; }
+    // 每一轮新的休眠都必须重画开屏图。这里不再用 screensaver_active 做提前 return：
+    // 该标记可能因子唤醒去抖等路径残留为 true，导致再次休眠时跳过开屏图。
+    // 幂等由调用方（GoingToSuspend / 合盖）多次触发时重画同一张图来兜底。
     *screensaver_active = true;
     if !*splash_loaded {
         *splash_loaded = true;
@@ -316,7 +322,7 @@ fn enter_sleep_screen(
     if let Some(buf) = splash_buf.as_ref() {
         let t0 = std::time::Instant::now();
         framebuffer.partial_refresh = true;
-        framebuffer.refresh_mode = app.config.refresh_mode;
+        framebuffer.refresh_mode = app.effective_refresh_mode();
         framebuffer.present(buf, true, false, false, 0);
         eprintln!("power: screensaver shown {}ms", t0.elapsed().as_millis());
     } else {
@@ -336,6 +342,7 @@ fn resume_redraw(
     input_path: &str,
     profile: &device::DeviceProfile,
     screensaver_active: &mut bool,
+    splash_buf: &Option<Vec<u8>>,
     last_resume_redraw: &mut Option<std::time::Instant>,
     suspend_started_at: &mut Option<std::time::Instant>,
     frontlight_restore_at: &mut Option<std::time::Instant>,
@@ -345,27 +352,12 @@ fn resume_redraw(
     let recent = last_resume_redraw.map(|t| t.elapsed() < std::time::Duration::from_millis(1500)).unwrap_or(false);
     if recent { return; }
     let suspend_secs = suspend_started_at.take().map(|t| t.elapsed().as_secs()).unwrap_or(0);
-    if *screensaver_active {
-        *screensaver_active = false;
-        eprintln!("power: screensaver dismissed");
-    }
     input.reopen(input_path);
     keys.reopen();
     hall.reopen();
     app.invalidate_battery_cache();
-    let t0 = std::time::Instant::now();
-    app.render(canvas);
-    let t1 = std::time::Instant::now();
-    framebuffer.partial_refresh = true;
-    framebuffer.refresh_mode = app.config.refresh_mode;
-    framebuffer.present(&canvas.buf, true, false, false, 0);
-    let t2 = std::time::Instant::now();
-    eprintln!("power: resume redraw render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
-    app.flash = false;
-    *last_resume_redraw = Some(std::time::Instant::now());
-    if profile.frontlight {
-        *frontlight_restore_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(300));
-    }
+    // 深度睡眠（hibernate）判定：MTK 新机型从休眠恢复后 tracker 文件在 90s 内被更新，
+    // 且休眠时长足够长或计时起点丢失（重启式恢复）。该判定同时用于决定是否补刷底部横幅。
     let hib = std::path::Path::new("/var/local/system/powerd/hibernate_session_tracker");
     let tracker_recent = std::fs::metadata(hib)
         .and_then(|md| md.modified())
@@ -375,10 +367,51 @@ fn resume_redraw(
         .unwrap_or(false);
     let deep_wake = can_deep_sleep && tracker_recent && (suspend_secs >= 3300 || suspend_secs == 0);
     eprintln!("power: resume suspend_secs={} deep_sleep={} tracker_recent={}", suspend_secs, can_deep_sleep, tracker_recent);
+    // 唤醒一律直接进入界面：不再有「已唤醒 · 轻触进入」的探测窗口。
+    // 之前依赖探测窗口区分后台自唤醒，但会让深度睡眠唤醒后也停在提示上；
+    // 改为直接清掉屏保状态并渲染界面，下次休眠由 enter_sleep_screen 重新显示开屏图。
+    if *screensaver_active {
+        *screensaver_active = false;
+        eprintln!("power: screensaver dismissed on resume");
+    }
+    let t0 = std::time::Instant::now();
+    app.render(canvas);
+    let t1 = std::time::Instant::now();
+    framebuffer.partial_refresh = true;
+    framebuffer.refresh_mode = app.effective_refresh_mode();
+    framebuffer.present(&canvas.buf, true, false, false, 0);
+    let t2 = std::time::Instant::now();
+    eprintln!("power: resume redraw render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
+    app.flash = false;
+    *last_resume_redraw = Some(std::time::Instant::now());
+    if profile.frontlight {
+        *frontlight_restore_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(300));
+    }
     if deep_wake {
         eprintln!("power: woke from hibernation, schedule banner clear");
         *banner_clear_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(1500));
     }
+}
+
+/// 首次触摸/按键/开盖：关闭开屏锁屏并整屏恢复阅读界面
+fn dismiss_splash(
+    app: &mut App,
+    canvas: &mut Canvas,
+    framebuffer: &mut Framebuffer,
+    screensaver_active: &mut bool,
+    last_resume_redraw: &mut Option<std::time::Instant>,
+) {
+    if !*screensaver_active { return; }
+    *screensaver_active = false;
+    let t0 = std::time::Instant::now();
+    app.render(canvas);
+    let t1 = std::time::Instant::now();
+    framebuffer.partial_refresh = true;
+    framebuffer.refresh_mode = app.effective_refresh_mode();
+    framebuffer.present(&canvas.buf, true, false, false, 0);
+    app.flash = false;
+    *last_resume_redraw = Some(std::time::Instant::now());
+    eprintln!("power: splash dismissed render={}ms present={}ms", (t1 - t0).as_millis(), t1.elapsed().as_millis());
 }
 
 fn main() {
@@ -474,8 +507,11 @@ fn main() {
     }
     let store = Store::new(data_dir);
     let mut config = store.load_config();
-    if let Some(f) = font_override { config.font_path = f; }
-    let font_path = resolve_font(&config.font_path);
+    // --font 仅作为本次运行的临时覆盖，不写回用户配置，避免启动脚本覆盖已选字体
+    let font_path = match font_override.as_deref() {
+        Some(f) => resolve_font(f),
+        None => resolve_font(&config.font_path),
+    };
 
     if let Some(p) = import_path {
         match store.import_path(std::path::Path::new(&p)) {
@@ -606,9 +642,9 @@ fn main() {
             Err(e) => { eprintln!("{}", e); std::process::exit(1); }
         },
     };
-    framebuffer.set_page_animation(app.config.page_anim);
+    framebuffer.set_page_animation(app.effective_page_anim());
     framebuffer.partial_refresh = true;
-    framebuffer.refresh_mode = app.config.refresh_mode;
+    framebuffer.refresh_mode = app.effective_refresh_mode();
     eprintln!("legado-kindle started: books={} at {}ms", app.books.len(), boot_t0.elapsed().as_millis());
     if let Some(at) = splash_shown_at {
         let min = std::time::Duration::from_millis(splash_min_ms);
@@ -639,6 +675,21 @@ fn main() {
                         script_step(&mut app, &mut canvas, &mut framebuffer, UiEvent::LongPress(x, y));
                         if app.quit { break; }
                         eprintln!("script longpress {},{}", x, y);
+                    }
+                    "drag" if parts.len() >= 5 => {
+                        let x1: i32 = parts[1].parse().unwrap_or(0);
+                        let y1: i32 = parts[2].parse().unwrap_or(0);
+                        let x2: i32 = parts[3].parse().unwrap_or(0);
+                        let y2: i32 = parts[4].parse().unwrap_or(0);
+                        script_step(&mut app, &mut canvas, &mut framebuffer, UiEvent::DragStart(x1, y1));
+                        for k in 1..=4i32 {
+                            let x = x1 + (x2 - x1) * k / 4;
+                            let y = y1 + (y2 - y1) * k / 4;
+                            script_step(&mut app, &mut canvas, &mut framebuffer, UiEvent::DragMove(x, y));
+                        }
+                        script_step(&mut app, &mut canvas, &mut framebuffer, UiEvent::DragEnd(x2, y2));
+                        if app.quit { break; }
+                        eprintln!("script drag {},{},{},{}", x1, y1, x2, y2);
                     }
                     "swipe" if parts.len() >= 2 => {
                         let ev = if parts[1] == "right" { UiEvent::SwipeRight } else { UiEvent::SwipeLeft };
@@ -688,7 +739,7 @@ fn main() {
     };
     // 实体翻页键（Voyage/Oasis 1/2/3）与霍尔合盖传感器（Oasis 2/3 的 SW_LID、Voyage/Oasis 1 的 sysfs）
     let mut keys = KeyWatcher::discover();
-    keys.set_bt_enabled(app.config.bt_page_turner);
+    keys.set_bt_enabled(true);
     let mut hall = HallWatcher::discover();
     let mut cover_closed = hall.is_closed();
 
@@ -719,9 +770,9 @@ fn main() {
 
     loop {
         if app.quit { eprintln!("quit requested"); break; }
-        framebuffer.set_page_animation(app.config.page_anim);
+        framebuffer.set_page_animation(app.effective_page_anim());
         // 蓝牙翻页器热插拔：周期扫描 /dev/input，连接/断开自动增删监听设备
-        keys.set_bt_enabled(app.config.bt_page_turner);
+        keys.set_bt_enabled(true);
         keys.rescan_if_due();
         // 电源事件监听子进程可能在长休眠后退出：发现停止时重新拉起，失败按指数退避重试
         if power.as_ref().map(|p| !p.is_alive()).unwrap_or(true) {
@@ -739,6 +790,8 @@ fn main() {
                 }
             }
         }
+        // Web 服务空闲自动关闭（10 分钟无请求且未充电）
+        app.web_idle_check();
         // 休眠唤醒横幅清除：到点后对屏幕底部区域补一次 GC16 刷新
         if let Some(at) = banner_clear_at {
             if std::time::Instant::now() >= at {
@@ -765,14 +818,16 @@ fn main() {
             app.maybe_request_prefetch();
             // 发现页封面：轮询后台抓取结果，有新封面时重绘
             app.maybe_request_explore_cover();
+            app.maybe_request_bookorbit_cover();
         }
+        app.tick_cover_flash();
         if app.flash && !screensaver_active {
             let overlay = app.overlay_open();
             let t0 = std::time::Instant::now();
             app.render(&mut canvas);
             let t1 = std::time::Instant::now();
             framebuffer.partial_refresh = true;
-            framebuffer.refresh_mode = app.config.refresh_mode;
+            framebuffer.refresh_mode = app.effective_refresh_mode();
             framebuffer.present(&canvas.buf, false, false, overlay, 0);
             app.flash = false;
             let t2 = std::time::Instant::now();
@@ -797,21 +852,40 @@ fn main() {
         for &fd in &key_fds {
             fds.push(libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
         }
+        // 翻页键热插拔（/dev/input inotify）与霍尔 sysfs 事件（inotify）：事件驱动，不再靠短间隔轮询
+        let key_hot_fd = keys.hotplug_fd();
+        let key_hot_idx = if key_hot_fd >= 0 {
+            fds.push(libc::pollfd { fd: key_hot_fd, events: libc::POLLIN, revents: 0 });
+            Some(fds.len() - 1)
+        } else { None };
+        let hall_notify_fd = hall.notify_fd();
+        let hall_notify_idx = if hall_notify_fd >= 0 {
+            fds.push(libc::pollfd { fd: hall_notify_fd, events: libc::POLLIN, revents: 0 });
+            Some(fds.len() - 1)
+        } else { None };
         // 事件驱动：没有异步任务时阻塞等待输入/电源事件；worker 空闲时按 120s 回收截止时间精确唤醒。
         let mut timeout: i32 = if worker_pending {
-            app.client.as_ref().map(|c| c.remaining_ms()).unwrap_or(500).clamp(1, 500)
+            // worker fd 已在 poll 集合中，结果到达会立即唤醒；有 fd 时直接睡到截止时间，没有 fd 才短轮询兜底
+            let rem = app.client.as_ref().map(|c| c.remaining_ms()).unwrap_or(500).max(1);
+            if worker_fd >= 0 { rem } else { rem.min(200) }
         } else if import_active {
-            100
+            250
         } else if app.cover_poll_needed() {
-            200
+            1000
         } else if let Some(c) = app.client.as_ref() {
-            let ms = c.idle_remaining_ms(std::time::Duration::from_secs(120));
+            let ms = c.idle_remaining_ms(std::time::Duration::from_secs(crate::worker::WORKER_IDLE_SECS));
             if ms >= 0 { ms.max(1) } else { -1 }
         } else {
             -1
         };
         if let Some(ms) = app.next_cache_wake_ms() {
             let ms = ms.clamp(1, 1000);
+            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+        }
+        if let Some(ms) = app.web_idle_wake_ms() {
+            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+        }
+        if let Some(ms) = app.cover_flash_wake_ms() {
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
         if power.as_ref().map(|p| !p.is_alive()).unwrap_or(true) {
@@ -831,7 +905,8 @@ fn main() {
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
         if hall.sysfs_poll_needed() {
-            timeout = if timeout < 0 { 500 } else { timeout.min(500) };
+            let ms = input::HALL_SYSFS_POLL_MS;
+            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
         if let Some(ms) = keys.next_scan_ms() {
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
@@ -844,7 +919,7 @@ fn main() {
             let now = std::time::Instant::now();
             let interval = std::time::Duration::from_secs(app.config.auto_page_interval.max(1) as u64);
             let due = *auto_turn_next.get_or_insert(now + interval);
-            let ms = if due <= now { 1 } else { due.duration_since(now).as_millis().min(1000).max(1) as i32 };
+            let ms = if due <= now { 1 } else { due.duration_since(now).as_millis().min(i32::MAX as u128).max(1) as i32 };
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         } else {
             auto_turn_next = None;
@@ -878,6 +953,27 @@ fn main() {
             }
         }
         if key_error { keys.reopen(); }
+        let mut hotplug_changed = false;
+        if let Some(idx) = key_hot_idx {
+            if idx < fds.len() {
+                let rev = fds[idx].revents;
+                if (rev & libc::POLLIN) != 0 { hotplug_changed = keys.drain_hotplug(); }
+                if (rev & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL)) != 0 {
+                    eprintln!("keys: hotplug watcher error revents=0x{:x}, fallback to periodic scan", rev);
+                    keys.close_hotplug();
+                }
+            }
+        }
+        if let Some(idx) = hall_notify_idx {
+            if idx < fds.len() {
+                let rev = fds[idx].revents;
+                if (rev & libc::POLLIN) != 0 { hall.drain_notify(); }
+                if (rev & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL)) != 0 {
+                    eprintln!("hall: notify watcher error revents=0x{:x}, fallback to polling", rev);
+                    hall.close_notify();
+                }
+            }
+        }
         if hall_fd >= 0 && (fds[4].revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL)) != 0 {
             eprintln!("hall device error revents=0x{:x}, reopening", fds[4].revents);
             hall.reopen();
@@ -922,7 +1018,7 @@ fn main() {
                 app.render(&mut canvas);
                 let t2 = std::time::Instant::now();
                 framebuffer.partial_refresh = true;
-                framebuffer.refresh_mode = app.config.refresh_mode;
+                framebuffer.refresh_mode = app.effective_refresh_mode();
                 framebuffer.present(&canvas.buf, clean, page_turn, overlay, page_dir);
                 app.flash = false;
                 let t3 = std::time::Instant::now();
@@ -934,7 +1030,7 @@ fn main() {
             if let Some(c) = app.client.as_mut() { let _ = c.poll_async_ready(); }
         }
         if !app.has_pending() {
-            if let Some(c) = app.client.as_mut() { c.maybe_stop_idle(std::time::Duration::from_secs(120)); }
+            if let Some(c) = app.client.as_mut() { c.maybe_stop_idle(std::time::Duration::from_secs(crate::worker::WORKER_IDLE_SECS)); }
         }
         if app.poll_import() && !screensaver_active {
             let overlay = app.overlay_open();
@@ -942,7 +1038,7 @@ fn main() {
             app.render(&mut canvas);
             let t1 = std::time::Instant::now();
             framebuffer.partial_refresh = true;
-            framebuffer.refresh_mode = app.config.refresh_mode;
+            framebuffer.refresh_mode = app.effective_refresh_mode();
             framebuffer.present(&canvas.buf, false, false, overlay, 0);
             app.flash = false;
             let t2 = std::time::Instant::now();
@@ -985,7 +1081,7 @@ fn main() {
                         power::PowerEvent::OutOfSuspend | power::PowerEvent::WakeupFromSuspend => {
                             // outOfScreenSaver 与 wakeupFromSuspend 可能先后到达（相隔可达 1 秒），窗口内只重绘一次
                             resume_redraw(&mut app, &mut canvas, &mut framebuffer, &mut input, &mut keys, &mut hall, &input_path, &profile,
-                                &mut screensaver_active, &mut last_resume_redraw, &mut suspend_started_at,
+                                &mut screensaver_active, &splash_buf, &mut last_resume_redraw, &mut suspend_started_at,
                                 &mut frontlight_restore_at, &mut banner_clear_at, can_deep_sleep);
                         }
                         power::PowerEvent::Charging | power::PowerEvent::NotCharging => {
@@ -996,7 +1092,7 @@ fn main() {
                             app.render(&mut canvas);
                             let t1 = std::time::Instant::now();
                             framebuffer.partial_refresh = true;
-                            framebuffer.refresh_mode = app.config.refresh_mode;
+                            framebuffer.refresh_mode = app.effective_refresh_mode();
                             let overlay = app.overlay_open();
                             framebuffer.present(&canvas.buf, false, false, overlay, 0);
                             app.flash = false;
@@ -1011,6 +1107,8 @@ fn main() {
 
         // Web 页面增删书籍/书源后，经自管道唤醒并刷新当前界面
         if web_fd >= 0 && (fds[3].revents & libc::POLLIN) != 0 {
+            // 先处理 Web 发起的截图请求：主循环持有当前真实画面
+            crate::feedback::process_capture_request(&app.store.root, &canvas);
             let before = app.clean_key();
             app.on_web_change();
             if app.screen != Screen::Reader && !screensaver_active {
@@ -1018,7 +1116,7 @@ fn main() {
                 app.render(&mut canvas);
                 let t1 = std::time::Instant::now();
                 framebuffer.partial_refresh = true;
-                framebuffer.refresh_mode = app.config.refresh_mode;
+                framebuffer.refresh_mode = app.effective_refresh_mode();
                 let clean = before != app.clean_key();
                 let overlay = app.overlay_open();
                 framebuffer.present(&canvas.buf, clean, false, overlay, 0);
@@ -1031,22 +1129,31 @@ fn main() {
         if (fds[0].revents & libc::POLLIN) != 0 {
             // 一次取干已排队的触摸事件，连续点击逐条生效后再统一刷新
             let events = input.drain_events();
-            // 休眠屏保/合盖期间忽略触摸，保持开屏画面，唤醒后再恢复交互
-            if !events.is_empty() && !(screensaver_active || cover_closed) {
-                auto_turn_next = None;
-                if apply_ui_events(&mut app, &mut canvas, &mut framebuffer, &events) { eprintln!("quit requested"); break; }
+            // 休眠屏保/合盖期间不操作界面；唤醒锁屏状态下首次触摸先解除锁屏
+            if !events.is_empty() {
+                if screensaver_active || cover_closed {
+                    if screensaver_active && !cover_closed {
+                        dismiss_splash(&mut app, &mut canvas, &mut framebuffer, &mut screensaver_active, &mut last_resume_redraw);
+                    }
+                } else {
+                    auto_turn_next = None;
+                    if apply_ui_events(&mut app, &mut canvas, &mut framebuffer, &events) { eprintln!("quit requested"); break; }
+                }
             }
         }
 
         // 实体翻页键与蓝牙翻页器（多设备）：按下即翻页，休眠/合盖期间忽略
-        if !key_error {
+        // 本轮刚发生设备热插拔时跳过读取，避免旧 fd 列表与新设备索引错位，下一轮 poll 再处理
+        if !key_error && !hotplug_changed {
             let mut quit_from_key = false;
             for idx in 0..key_fds.len() {
                 let pidx = 5 + idx;
                 if pidx >= fds.len() { break; }
                 if (fds[pidx].revents & libc::POLLIN) != 0 {
                     if let Some(ev) = keys.read_event_at(idx) {
-                        if !(screensaver_active || cover_closed) {
+                        if screensaver_active && !cover_closed {
+                            dismiss_splash(&mut app, &mut canvas, &mut framebuffer, &mut screensaver_active, &mut last_resume_redraw);
+                        } else if !(screensaver_active || cover_closed) {
                             auto_turn_next = None;
                             if apply_ui_event(&mut app, &mut canvas, &mut framebuffer, ev) {
                                 eprintln!("quit requested");
@@ -1075,9 +1182,13 @@ fn main() {
                 HallEvent::CoverOpened => {
                     cover_closed = false;
                     eprintln!("hall: cover opened");
-                    resume_redraw(&mut app, &mut canvas, &mut framebuffer, &mut input, &mut keys, &mut hall, &input_path, &profile,
-                        &mut screensaver_active, &mut last_resume_redraw, &mut suspend_started_at,
-                        &mut frontlight_restore_at, &mut banner_clear_at, can_deep_sleep);
+                    if screensaver_active {
+                        dismiss_splash(&mut app, &mut canvas, &mut framebuffer, &mut screensaver_active, &mut last_resume_redraw);
+                    } else {
+                        resume_redraw(&mut app, &mut canvas, &mut framebuffer, &mut input, &mut keys, &mut hall, &input_path, &profile,
+                            &mut screensaver_active, &splash_buf, &mut last_resume_redraw, &mut suspend_started_at,
+                            &mut frontlight_restore_at, &mut banner_clear_at, can_deep_sleep);
+                    }
                 }
             }
         }

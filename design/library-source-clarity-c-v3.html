@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>书库方案 C · 去主区顶部分类按钮（左侧来源树驱动）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 30px 34px 40px; background: #ededeb; color: #141414; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  .lede { font-size: 15px; color: #555; margin: 0 0 22px; max-width: 1200px; line-height: 1.65; }
+  .case { width: 1226px; background: #fff; border: 1px solid #d4d4d1; border-radius: 18px; padding: 18px 22px 20px; }
+  .casehead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 2px; }
+  .tag { display: inline-block; background: #fff; color: #111; border: 2px solid #111; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .case h2 { font-size: 20px; margin: 0; }
+  .sub { font-size: 13px; color: #666; margin: 6px 0 12px; line-height: 1.55; max-width: 1160px; }
+  .shots { display: flex; gap: 18px; align-items: flex-start; }
+  .shot { width: 560px; }
+  .shotlabel { font-size: 12px; font-weight: 700; color: #444; margin: 0 0 6px; }
+  .frame { width: 560px; height: 746px; border: 1px solid #c9c9c6; border-radius: 12px; overflow: hidden; background: #fff; box-shadow: 0 8px 24px -16px rgba(0,0,0,.35); }
+  .screen { position: relative; width: 1272px; height: 1696px; background: #fff; overflow: hidden; transform: scale(.44025); transform-origin: 0 0; font-size: 28px; color: #111; }
+  .abs { position: absolute; }
+  .chip { position: absolute; height: 64px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 600; }
+  .chip.off { background: #f1f1ef; border: 2px solid #b6b6b3; color: #333; }
+  .chip.on { background: #111; color: #fff; }
+  .hamb { position: absolute; right: 56px; top: 40px; width: 42px; height: 38px; }
+  .hamb i { display: block; height: 4px; background: #222; margin-bottom: 9px; border-radius: 2px; }
+  .nav { position: absolute; left: 0; top: 1540px; width: 1272px; height: 156px; border-top: 2px solid #dcdcd8; background: #fff; display: flex; }
+  .navi { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #8a8a86; font-size: 23px; }
+  .navi .ic { width: 34px; height: 34px; border: 4px solid currentColor; border-radius: 6px; }
+  .navi.on { color: #111; font-weight: 700; }
+  .navi.on .ic { background: #111; }
+  .side { position: absolute; left: 0; top: 110px; width: 310px; height: 1430px; background: #f4f4f1; border-right: 2px solid #dededa; }
+  .shead { position: absolute; display: flex; justify-content: space-between; align-items: baseline; width: 274px; font-size: 22px; color: #666; letter-spacing: 1px; }
+  .shead b { font-weight: 600; }
+  .shead span { font-size: 19px; color: #888; }
+  .sitem { position: absolute; left: 14px; width: 282px; height: 62px; border-radius: 13px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; font-size: 27px; }
+  .sitem.on { background: #111; color: #fff; font-weight: 700; }
+  .sitem .cnt { font-size: 22px; color: #777; font-weight: 400; }
+  .sitem.on .cnt { color: #efefef; }
+  .sitem.muted { color: #666; font-size: 25px; }
+  .sitem.sub { left: 32px; width: 256px; height: 54px; font-size: 24px; padding: 0 16px; border-radius: 11px; }
+  .sitem.sub.on { background: #fff; color: #111; border: 2px solid #111; font-weight: 700; }
+  .sdiv { position: absolute; left: 20px; width: 270px; height: 2px; background: #d8d8d4; }
+  .mainh { position: absolute; left: 342px; font-size: 34px; font-weight: 700; }
+  .maind { position: absolute; left: 342px; font-size: 22px; color: #666; }
+  .search { position: absolute; left: 336px; width: 880px; height: 66px; border-radius: 16px; background: #f3f3f0; border: 2px solid #c9c9c5; display: flex; align-items: center; padding: 0 24px; font-size: 24px; color: #8a8a86; }
+  .btn2 { position: absolute; height: 60px; border: 2px solid #bdbdb9; border-radius: 14px; background: #f4f4f1; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #222; white-space: nowrap; }
+  .row { position: absolute; left: 336px; width: 880px; height: 200px; border: 2px solid #cfcfcb; border-radius: 16px; background: #fff; }
+  .row .cov { position: absolute; left: 22px; top: 24px; width: 84px; height: 116px; border: 2px solid #c7c7c3; border-radius: 6px; background: #e9e9e6; display: flex; align-items: center; justify-content: center; font-size: 20px; color: #777; text-align: center; line-height: 1.25; }
+  .row .cov.fnr { background: #f1f1ef; color: #444; }
+  .row .rt { position: absolute; top: 18px; font-size: 30px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .row .rm { position: absolute; left: 130px; top: 68px; font-size: 22px; color: #666; white-space: nowrap; }
+  .row .rm2 { position: absolute; left: 130px; top: 104px; font-size: 20px; color: #777; white-space: nowrap; }
+  .row .bar { position: absolute; left: 130px; top: 124px; width: 200px; height: 8px; background: #e3e3e0; border-radius: 4px; overflow: hidden; }
+  .row .bar i { display: block; height: 100%; background: #111; }
+  .row .pl { position: absolute; left: 344px; top: 114px; font-size: 22px; color: #666; }
+  .row .rd { position: absolute; right: 22px; top: 124px; width: 120px; height: 52px; border-radius: 12px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 600; }
+  .row .rd.out { background: #fff; color: #111; border: 2px solid #111; }
+  .row .fav { position: absolute; right: 24px; top: 24px; font-size: 30px; color: #999; }
+  .badge { display: inline-flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 20px; font-weight: 700; letter-spacing: .5px; white-space: nowrap; }
+  .badge.dark { background: #111; color: #fff; }
+  .badge.line { background: #fff; color: #222; border: 2px solid #555; }
+  .bottom { position: absolute; top: 1436px; display: flex; align-items: center; justify-content: center; height: 80px; border-radius: 14px; border: 2px solid #bdbdb9; background: #f4f4f1; font-size: 24px; color: #222; }
+  .pageinfo { position: absolute; top: 1452px; font-size: 24px; color: #777; }
+  .svc { position: absolute; left: 14px; width: 282px; height: 84px; border: 2px solid #b9b9b5; border-radius: 16px; background: #fff; }
+  .svc .ico { position: absolute; left: 14px; top: 15px; width: 50px; height: 50px; border-radius: 13px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; }
+  .svc .t { position: absolute; left: 76px; top: 22px; font-size: 25px; font-weight: 700; }
+  .svc .chev { position: absolute; right: 16px; top: 22px; font-size: 28px; color: #333; }
+  .pros { display: flex; gap: 14px; margin-top: 14px; font-size: 12px; color: #555; }
+  .pros span { flex: 1; background: #f6f6f4; border: 1px solid #e0e0dc; border-radius: 8px; padding: 8px 11px; line-height: 1.6; }
+  .pros b { color: #111; display: block; margin-bottom: 2px; font-size: 11px; letter-spacing: .5px; }
+  .sname { display: flex; align-items: center; gap: 10px; }
+  .sright { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .stic { width: 27px; height: 27px; flex: 0 0 27px; color: #111; }
+  .stic .cloud { fill: currentColor; }
+  .stic .chk { fill: none; stroke: #fff; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .sitem.on .stic .chk { stroke: #111; }
+  .stic.off .cloud { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; }
+  .stic.off .slash { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .iconspec { margin-top: 16px; border-top: 1px solid #e4e4e0; padding-top: 14px; }
+  .is-title { font-size: 13px; font-weight: 700; color: #111; margin-bottom: 10px; }
+  .is-row { display: flex; gap: 26px; align-items: flex-start; }
+  .is-item { display: flex; align-items: center; gap: 14px; background: #f6f6f4; border: 1px solid #e0e0dc; border-radius: 12px; padding: 12px 16px; min-width: 265px; }
+  .is-item .big { width: 56px; height: 56px; flex: 0 0 56px; }
+  .is-item b { display: block; font-size: 14px; color: #111; }
+  .is-item span { display: block; font-size: 11.5px; color: #666; line-height: 1.45; margin-top: 2px; max-width: 210px; }
+  .is-examples { flex: 1; display: flex; gap: 10px; align-items: stretch; }
+  .ex-col { flex: 1; background: #f4f4f1; border: 1px solid #ddd; border-radius: 10px; padding: 8px 10px; font-size: 11.5px; color: #555; }
+  .ex-col b { display: block; color: #111; font-size: 11px; margin-bottom: 5px; letter-spacing: .3px; }
+  .ex-row { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 6px; border-radius: 7px; font-size: 13px; color: #222; }
+  .ex-row.on { background: #111; color: #fff; font-weight: 700; }
+  .ex-row .sname { gap: 7px; }
+  .ex-row .stic { width: 22px; height: 22px; flex: 0 0 22px; }
+  .ex-row .cnt { font-size: 12px; color: #777; }
+  .ex-row.on .cnt { color: #eee; }
+  .ex-row .dash { color: #999; }
+</style>
+</head>
+<body>
+<h1>方案 C · 去掉主区顶部「来源/分类」切换按钮（改由左侧来源 + 远端分类驱动）</h1>
+<p class="lede">主区去掉标题与所有胶囊按钮，恢复与现在书库一致的骨架：搜索框 + 排序/筛选/管理 + 书目列表；当前来源/分类只由左侧选中项表达。所有来源筛选、远端分类筛选都在左侧栏完成：选中「BookOrbit」时下方缩进展开「远端分类（来自 BookOrbit）」，选中「本机」时显示本机分类；「全部」混排时每行用来源徽标区分。远端书库的「已连接 / 未连接」改用云朵状态图标（实心云+对勾 = 已连接；空心云+斜杠 = 未连接）。</p>
+<div class="case">
+  <div class="casehead"><span class="tag">方案 C · 改</span><h2>左栏唯一筛选区：来源 → 远端分类 / 本机分类；主区无额外按钮</h2></div>
+  <div class="sub">左栏结构固定：来源组（全部/本机/飞牛/OPDS/BookOrbit）→ 当前来源下的分类（本机显示本机分类，BookOrbit 显示书库/收藏夹/系列/作者，OPDS 显示服务端目录树，飞牛只有「全部书架」）→ 底部远程库管理。</div>
+  <div class="shots">
+    <div class="shot"><div class="shotlabel">① 全部来源（本机 + 远程混排，行内来源徽标）</div>
+    <div class="frame"><div class="screen">
+      <div class="chip off" style="left:56px;top:28px;width:136px">在读</div>
+      <div class="chip on" style="left:208px;top:28px;width:136px">书库</div>
+      <div class="hamb"><i></i><i></i><i></i></div>
+      <div class="side"></div>
+      <div class="shead" style="left:24px;top:130px"><b>来源</b><span>10 本</span></div>
+      <div class="sitem on" style="top:166px">全部<span class="cnt">10</span></div>
+      <div class="sitem" style="top:232px">本机<span class="cnt">5</span></div>
+      <div class="sitem" style="top:298px">飞牛书库<span class="sright"><svg class="stic" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg><span class="cnt">3</span></span></div>
+      <div class="sitem" style="top:364px">OPDS 书库<span class="sright"><svg class="stic" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg><span class="cnt">2</span></span></div>
+      <div class="sitem" style="top:430px">BookOrbit<span class="sright"><svg class="stic" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg><span class="cnt">2</span></span></div>
+      <div class="sdiv" style="top:516px"></div>
+      <div class="shead" style="left:24px;top:532px"><b>本机分类</b><span>仅本机</span></div>
+      <div class="sitem muted" style="top:570px">喜爱<span class="cnt">1</span></div>
+      <div class="sitem muted" style="top:636px">收藏夹<span class="cnt">0</span></div>
+      <div class="sitem muted" style="top:702px">玄幻<span class="cnt">2</span></div>
+      <div class="sitem muted" style="top:768px">未分类<span class="cnt">3</span></div>
+      <div class="sitem muted" style="top:834px">分类管理…<span class="cnt">›</span></div>
+      
+      <div class="svc" style="top:1340px">
+        <div class="ico">设</div><div class="t">远程库管理</div><div class="chev">›</div>
+      </div>
+
+      <div class="search" style="top:122px">搜索全部来源 / 书名 / 作者</div>
+      <div class="btn2" style="left:336px;top:210px;width:270px">排序 · 最近阅读</div>
+      <div class="btn2" style="left:622px;top:210px;width:220px">筛选 · 全部</div>
+      <div class="btn2" style="left:1076px;top:210px;width:140px">管理</div>
+
+      <div class="row" style="top:292px">
+        <div class="cov">本地<br>EPUB</div>
+        <div style="position:absolute;left:130px;top:18px"><span class="badge dark">本机</span></div>
+        <div class="rt" style="left:244px">凡人修仙之仙界篇</div>
+        <div class="rm">忘语 · 本地文件 · EPUB · 1200 章</div>
+        <div class="bar"><i style="width:35%"></i></div><div class="pl">已读 35%</div><div class="fav">☆</div><div class="rd">阅读</div>
+      </div>
+      <div class="row" style="top:514px">
+        <div class="cov fnr">FNNAS</div>
+        <div style="position:absolute;left:130px;top:18px"><span class="badge line">飞牛书库</span></div>
+        <div class="rt" style="left:286px">1984</div>
+        <div class="rm">轻语江湖 · 已缓存 30 章 · 60%</div>
+        <div class="bar"><i style="width:60%"></i></div><div class="pl">已读 60%</div><div class="fav">☆</div><div class="rd">阅读</div>
+      </div>
+      <div class="row" style="top:736px">
+        <div class="cov">OPDS</div>
+        <div style="position:absolute;left:130px;top:18px"><span class="badge line">OPDS 书库</span></div>
+        <div class="rt" style="left:308px">OPDS Example TXT</div>
+        <div class="rm">Txt Author · TXT · 需下载</div>
+        <div class="rm2">目录分类：书库 / 收藏夹 / 系列 / 作者</div>
+        <div class="fav">☆</div><div class="rd out">下载</div>
+      </div>
+      <div class="row" style="top:958px">
+        <div class="cov">EPUB</div>
+        <div style="position:absolute;left:130px;top:18px"><span class="badge line">BookOrbit</span></div>
+        <div class="rt" style="left:316px">BookOrbit 测试书：副标题（精校版）</div>
+        <div class="rm">测试作者 · 主书库 · 科幻精选 · 三体</div>
+        <div class="rm2">EPUB · 2 章 · 需下载</div>
+        <div class="fav">☆</div><div class="rd out">下载</div>
+      </div>
+      <div class="bottom" style="left:336px;width:216px">导入书籍</div>
+      <div class="bottom" style="left:820px;width:184px">上一页</div>
+      <div class="bottom" style="left:1020px;width:184px">下一页</div>
+      <div class="pageinfo" style="left:600px">第 1 / 2 页</div>
+      <div class="nav"><div class="navi on"><span class="ic"></span>书架</div><div class="navi"><span class="ic"></span>发现</div><div class="navi"><span class="ic"></span>搜索</div><div class="navi"><span class="ic"></span>我的</div></div>
+    </div></div></div>
+
+    <div class="shot"><div class="shotlabel">② 来源 = BookOrbit：左栏展开远端分类，主区无胶囊按钮</div>
+    <div class="frame"><div class="screen">
+      <div class="chip off" style="left:56px;top:28px;width:136px">在读</div>
+      <div class="chip on" style="left:208px;top:28px;width:136px">书库</div>
+      <div class="hamb"><i></i><i></i><i></i></div>
+      <div class="side"></div>
+      <div class="shead" style="left:24px;top:130px"><b>来源</b><span>10 本</span></div>
+      <div class="sitem" style="top:166px">全部<span class="cnt">10</span></div>
+      <div class="sitem" style="top:232px">本机<span class="cnt">5</span></div>
+      <div class="sitem" style="top:298px">飞牛书库<span class="sright"><svg class="stic" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg><span class="cnt">3</span></span></div>
+      <div class="sitem" style="top:364px">OPDS 书库<span class="sright"><svg class="stic" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg><span class="cnt">2</span></span></div>
+      <div class="sitem on" style="top:430px">BookOrbit<span class="sright"><svg class="stic" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg><span class="cnt">2</span></span></div>
+      <div class="sdiv" style="top:510px"></div>
+      <div class="shead" style="left:24px;top:520px"><b>BookOrbit 分类</b><span>服务端</span></div>
+      <div class="sitem sub on" style="top:562px">全部<span class="cnt">2</span></div>
+      <div class="sitem sub" style="top:620px">书库 · 主书库<span class="cnt">2</span></div>
+      <div class="sitem sub" style="top:678px">收藏夹 · 科幻精选<span class="cnt">1</span></div>
+      <div class="sitem sub" style="top:736px">系列 · 三体<span class="cnt">1</span></div>
+      <div class="sitem sub" style="top:794px">作者 · 测试作者<span class="cnt">2</span></div>
+      
+      <div class="svc" style="top:1340px">
+        <div class="ico">设</div><div class="t">远程库管理</div><div class="chev">›</div>
+      </div>
+
+      <div class="search" style="top:122px">搜索 BookOrbit / 当前分类 / 书名 / 作者</div>
+      <div class="btn2" style="left:336px;top:210px;width:150px">同步</div>
+      <div class="btn2" style="left:502px;top:210px;width:150px">设置</div>
+      <div class="abs" style="left:674px;top:222px;display:flex;align-items:center;gap:10px;font-size:23px;color:#666">2 本 · 需下载 1<svg class="stic" style="width:28px;height:28px;flex:0 0 28px" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg></div>
+      <div class="btn2" style="left:1076px;top:210px;width:140px">管理</div>
+
+      <div class="row" style="top:292px">
+        <div class="cov">EPUB</div>
+        <div class="rt" style="left:130px">BookOrbit 测试书：副标题（精校版）</div>
+        <div class="rm">测试作者 · 主书库 · 科幻精选 · 三体</div>
+        <div class="rm2">EPUB · 2 章 · 需下载</div>
+        <div class="fav">☆</div><div class="rd out">下载</div>
+      </div>
+      <div class="row" style="top:514px">
+        <div class="cov">CBZ</div>
+        <div class="rt" style="left:130px">无格式漫画</div>
+        <div class="rm">作者B · 主书库 · 不可读格式</div>
+        <div class="rm2">CBZ · 不可阅读格式</div>
+        <div class="fav">☆</div><div class="rd out" style="opacity:.4">下载</div>
+      </div>
+      
+      <div class="bottom" style="left:336px;width:216px">同步书架</div>
+      <div class="bottom" style="left:820px;width:184px">上一页</div>
+      <div class="bottom" style="left:1020px;width:184px">下一页</div>
+      <div class="pageinfo" style="left:600px">第 1 / 1 页</div>
+      <div class="nav"><div class="navi on"><span class="ic"></span>书架</div><div class="navi"><span class="ic"></span>发现</div><div class="navi"><span class="ic"></span>搜索</div><div class="navi"><span class="ic"></span>我的</div></div>
+    </div></div></div>
+  </div>
+  <div class="pros">
+    <span><b>改动要点</b>删除主区两行胶囊与主区标题；主区恢复「搜索 + 排序/筛选/管理 + 列表」标准结构；左栏来源与分类树是唯一筛选入口，选中项即当前位置。</span>
+    <span><b>切换行为</b>点来源：本机显示本机分类；飞牛只显示「全部书架」；OPDS 显示目录树；BookOrbit 显示书库/收藏夹/系列/作者。点「全部」混排并保留每行来源徽标。</span>
+  </div>
+  <div class="iconspec">
+    <div class="is-title">远端书库连接状态图标（替代「已连接 / 未连接」文字；统一放在行右侧、本数前）</div>
+    <div class="is-row">
+      <div class="is-item">
+        <svg class="stic big" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg>
+        <div><b>已连接</b><span>实心云 + 白色对勾；黑底选中行反白为白色云 + 黑色对勾</span></div>
+      </div>
+      <div class="is-item">
+        <svg class="stic off big" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="slash" d="M4.2 20.2 19.8 3.8"/></svg>
+        <div><b>未连接</b><span>空心云 + 斜杠；统一表示未配置 / 已关闭 / 连接失败，不显示文字</span></div>
+      </div>
+      <div class="is-examples">
+        <div class="ex-col">
+          <b>左栏来源行（28px）</b>
+          <div class="ex-row">飞牛书库<span class="sright"><svg class="stic" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg><span class="cnt">3</span></span></div>
+          <div class="ex-row">OPDS 书库<span class="sright"><svg class="stic off" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="slash" d="M4.2 20.2 19.8 3.8"/></svg><span class="dash">—</span></span></div>
+          <div class="ex-row on">BookOrbit<span class="sright"><svg class="stic" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg><span class="cnt">2</span></span></div>
+        </div>
+        <div class="ex-col">
+          <b>状态行 / 我的页卡片</b>
+          <div class="ex-row">2 本 · 需下载 1<span class="sright"><svg class="stic" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="chk" d="m9.4 12.6 2 2 3.6-4.1"/></svg></span></div>
+          <div class="ex-row">飞牛书库<span class="sright"><svg class="stic off" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="slash" d="M4.2 20.2 19.8 3.8"/></svg><span class="dash">—</span></span></div>
+          <div class="ex-row">OPDS 书库<span class="sright"><svg class="stic off" viewBox="0 0 24 24"><path class="cloud" d="M6.4 18.5h11.2a4.1 4.1 0 0 0 .6-8.16 6.3 6.3 0 0 0-12.05-1.2A4.8 4.8 0 0 0 6.4 18.5Z"/><path class="slash" d="M4.2 20.2 19.8 3.8"/></svg><span class="dash">—</span></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

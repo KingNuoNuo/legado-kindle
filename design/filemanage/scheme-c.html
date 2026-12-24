@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page">
+  <header class="hdr">
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="title">文件管理</div>
+    <div class="hdr-right">
+      <div class="btn sm" style="width:120px;height:56px;font-size:22px">刷新</div>
+    </div>
+  </header>
+  <div class="rule"></div>
+
+  <section style="position:absolute;left:56px;top:112px;width:1160px;height:300px;border:2px solid #b5b5b5;border-radius:16px;padding:24px 32px">
+    <div style="font-size:24px;color:#666">存储空间</div>
+    <div style="display:flex;align-items:baseline;margin-top:6px">
+      <span style="font-size:76px;font-weight:600;line-height:1.1">11.0</span>
+      <span style="font-size:28px;font-weight:600;margin-left:10px">GB 可用</span>
+      <span style="margin-left:auto;font-size:24px;color:#555;align-self:center">共 14.2 GB · 已用 3.2 GB（23%）</span>
+    </div>
+    <div style="display:flex;gap:4px;height:26px;margin-top:22px">
+      <div style="width:62px;background:#000;border-radius:6px"></div>
+      <div style="width:14px;background:#666;border-radius:6px"></div>
+      <div style="width:140px;background:#999;border-radius:6px"></div>
+      <div style="width:546px;background:#c4c4c4;border-radius:6px"></div>
+      <div style="flex:1;background:#ececec;border:1px solid #d5d5d5;border-radius:6px"></div>
+    </div>
+    <div style="display:flex;gap:16px;margin-top:14px;font-size:20px;color:#444;white-space:nowrap">
+      <span style="display:flex;align-items:center;gap:8px"><i style="display:inline-block;width:16px;height:16px;background:#000;border-radius:3px"></i>书籍 186 MB</span>
+      <span style="display:flex;align-items:center;gap:8px"><i style="display:inline-block;width:16px;height:16px;background:#666;border-radius:3px"></i>字体 28 MB</span>
+      <span style="display:flex;align-items:center;gap:8px"><i style="display:inline-block;width:16px;height:16px;background:#999;border-radius:3px"></i>应用数据 420 MB</span>
+      <span style="display:flex;align-items:center;gap:8px"><i style="display:inline-block;width:16px;height:16px;background:#c4c4c4;border-radius:3px"></i>缓存 1.6 GB</span>
+      <span style="display:flex;align-items:center;gap:8px"><i style="display:inline-block;width:16px;height:16px;background:#ececec;border:1px solid #ccc;border-radius:3px"></i>其他 966 MB</span>
+    </div>
+  </section>
+
+  <div style="position:absolute;left:56px;right:56px;top:444px;display:flex;align-items:center">
+    <div style="font-size:28px;font-weight:600">常用位置</div>
+    <div style="margin-left:auto;font-size:21px;color:#777">轻点卡片进入目录</div>
+  </div>
+  <div id="cards" style="position:absolute;left:56px;top:496px;width:1160px;height:356px"></div>
+
+  <div style="position:absolute;left:56px;right:56px;top:892px;display:flex;align-items:center">
+    <div style="font-size:28px;font-weight:600">最近改动</div>
+    <div style="margin-left:auto;font-size:21px;color:#555">查看全部 ›</div>
+  </div>
+  <div id="recent" style="position:absolute;left:56px;right:56px;top:944px"></div>
+
+  <div class="pager-rule"></div>
+  <div class="bottombar">
+    <div class="info">存储根目录 /mnt/us · 长按文件可多选</div>
+    <div class="spacer"></div>
+    <div class="btn" style="width:220px">进入根目录</div>
+    <div class="btn primary" style="width:200px">管理文件</div>
+  </div>
+</div>
+<script>
+const ICON = {
+  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  font:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 20L12 4l7 16"/><path d="M8 14h8"/></svg>',
+  storage:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/><circle cx="8" cy="14.5" r="1"/></svg>',
+  file:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>',
+  book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/></svg>'
+};
+const cards = [
+  {ic:ICON.folder, t:'书库', m:'16 项 · 186 MB'},
+  {ic:ICON.font, t:'字体', m:'4 个 · 28 MB'},
+  {ic:ICON.storage, t:'应用数据', m:'data / 备份 · 420 MB'},
+  {ic:ICON.file, t:'导入', m:'6 个 JSON 文件'},
+  {ic:ICON.file, t:'备份', m:'3 个 · 42.6 MB'},
+  {ic:ICON.storage, t:'缓存', m:'1.6 GB · 可清理', badge:'可清理'}
+];
+document.getElementById('cards').innerHTML = cards.map((c, i) => {
+  const x = (i % 3) * 392, y = Math.floor(i / 3) * 188;
+  return '<div style="position:absolute;left:' + x + 'px;top:' + y + 'px;width:376px;height:172px;border:2px solid #c8c8c8;border-radius:16px;padding:24px">' +
+    (c.badge ? '<span class="tag dark" style="position:absolute;right:20px;top:22px;height:32px;font-size:17px">' + c.badge + '</span>' : '') +
+    '<div style="display:flex;align-items:center">' +
+      '<div style="width:52px;height:52px;flex:none;border:2px solid #bdbdbd;border-radius:10px;display:flex;align-items:center;justify-content:center">' +
+        '<span style="display:block;width:30px;height:30px">' + c.ic + '</span></div>' +
+      '<div style="font-size:28px;font-weight:600;margin-left:16px">' + c.t + '</div>' +
+    '</div>' +
+    '<div style="position:absolute;left:24px;bottom:22px;font-size:20px;color:#666">' + c.m + '</div>' +
+    '<div style="position:absolute;right:24px;bottom:22px;font-size:20px;color:#555">进入 ›</div>' +
+  '</div>';
+}).join('');
+
+const recent = [
+  {t:'book', name:'诡秘之主 1-8 部合集.epub', sub:'书库 / books', size:'48.6 MB', time:'今天 14:20'},
+  {t:'book', name:'剑来（第一千二百章更新）.txt', sub:'书库 / books', size:'15.2 MB', time:'今天 12:05'},
+  {t:'font', name:'霞鹜文楷-Regular.ttf', sub:'字体 / fonts', size:'25.6 MB', time:'昨天 21:40'},
+  {t:'file', name:'backup-2026-12-21.zip', sub:'备份 / backup', size:'14.2 MB', time:'昨天 03:00'},
+  {t:'file', name:'知轩藏书.json', sub:'导入 / booksources', size:'18 KB', time:'12/19 16:22'}
+];
+document.getElementById('recent').innerHTML = recent.map((r) => {
+  return '<div style="height:110px;display:flex;align-items:center;border-bottom:2px solid #ececec">' +
+    '<div style="width:44px;height:44px;flex:none;border:2px solid #bdbdbd;border-radius:9px;display:flex;align-items:center;justify-content:center">' +
+      '<span style="display:block;width:26px;height:26px">' + ICON[r.t] + '</span></div>' +
+    '<div style="flex:1;min-width:0;margin-left:16px">' +
+      '<div style="font-size:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + r.name + '</div>' +
+      '<div style="font-size:19px;color:#777;margin-top:7px">' + r.sub + '</div>' +
+    '</div>' +
+    '<div style="text-align:right;margin-left:16px;flex:none">' +
+      '<div style="font-size:22px;color:#333">' + r.size + '</div>' +
+      '<div style="font-size:19px;color:#666;margin-top:7px">' + r.time + '</div>' +
+    '</div>' +
+  '</div>';
+}).join('');
+</script>
+</body></html>

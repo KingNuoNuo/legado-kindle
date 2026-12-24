@@ -1,0 +1,75 @@
+{{define "header"}}
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="/">
+      <span class="brand-seal">拾页</span>
+      <span class="brand-text"><b>拾页书库</b><small>PUBLIC DOMAIN LIBRARY</small></span>
+    </a>
+    <nav class="main-nav">
+      <a href="/" class="{{if eq .Active "home"}}active{{end}}">首页</a>
+      <a href="/category/全部" class="{{if eq .Active "category"}}active{{end}}">分类</a>
+      <a href="/shelf" class="{{if eq .Active "shelf"}}active{{end}}">书架</a>
+      <a href="/source" class="{{if eq .Active "source"}}active{{end}}">书源</a>
+      <a href="/about" class="{{if eq .Active "about"}}active{{end}}">关于</a>
+    </nav>
+    <div class="header-right">
+      <form class="header-search" action="/search" method="get">
+        <input type="search" name="q" value="{{.Query}}" placeholder="搜索书名、作者、正文…" aria-label="搜索">
+        <button type="submit" aria-label="搜索">⌕</button>
+      </form>
+      <button class="icon-btn theme-toggle" id="themeToggle" title="切换日间/夜间" aria-label="切换主题">◐</button>
+      {{if .User}}
+        {{if .User.IsAdmin}}<a class="header-link" href="/admin">管理</a>{{end}}
+        <a class="header-user" href="/shelf" title="我的书架">{{.User.Username}}</a>
+        <button class="header-link" id="logoutBtn">退出</button>
+      {{else}}
+        <a class="btn btn-sm btn-primary" href="/login">登录</a>
+      {{end}}
+    </div>
+  </div>
+</header>
+{{end}}
+
+{{define "footer"}}
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <a class="brand" href="/"><span class="brand-seal">拾页</span><span class="brand-text"><b>拾页书库</b></span></a>
+      <p>公共领域经典图书在线阅读<br>收录 Project Gutenberg 中外公版图书，仅供阅读与书源测试。</p>
+    </div>
+    <div class="footer-col"><b>浏览</b><a href="/">首页</a><a href="/category/全部">全部图书</a><a href="/shelf">我的书架</a></div>
+    <div class="footer-col"><b>说明</b><a href="/about">版权说明</a><a href="/source">legado 书源</a><a href="/source.json">书源 JSON</a></div>
+  </div>
+  <div class="footer-bottom">© 2026 拾页书库 · 仅收录公共领域作品 · Powered by Go + SQLite</div>
+</footer>
+{{end}}
+
+{{define "bookcard"}}
+<a class="book-card" href="/book/{{.ID}}">
+  <div class="book-cover-wrap"><img class="book-cover" src="/cover/{{.ID}}.svg" data-cover="{{jpgcover .}}" alt="{{.Title}}" loading="lazy"></div>
+  <div class="book-card-body">
+    <h3 class="book-card-title">{{.Title}}</h3>
+    <p class="book-card-author">{{if .Author}}{{.Author}}{{else}}佚名{{end}}</p>
+    <span class="chip chip-cat">{{.Category}}</span>
+  </div>
+</a>
+{{end}}
+
+{{define "bookitem"}}
+<div class="book-item">
+  <a class="book-cover-link" href="/book/{{.Book.ID}}">
+    <img class="book-cover" src="/cover/{{.Book.ID}}.svg" data-cover="{{jpgcover .Book}}" alt="{{.Book.Title}}" loading="lazy">
+  </a>
+  <div class="book-item-main">
+    <h3 class="book-title"><a href="/book/{{.Book.ID}}">{{.Book.Title}}</a></h3>
+    <p class="book-meta">
+      <span class="book-author">{{if .Book.Author}}{{.Book.Author}}{{else}}佚名{{end}}</span>
+      <span class="book-kind">{{.Book.Category}}</span>
+      {{if .Hits}}<span class="book-hit">正文命中 {{.Hits}} 处</span>{{end}}
+    </p>
+    <p class="book-intro">{{.Book.Description}}</p>
+    {{if .Snippet}}<p class="book-snippet">{{.Snippet}}</p>{{end}}
+    <p class="book-latest">全书 {{.Book.ChapterCount}} 章 · {{num .Book.WordCount}} 字 · {{.Book.Format}}</p>
+  </div>
+</div>
+{{end}}

@@ -1,0 +1,44 @@
+@font-face { font-family: 'UI'; src: url('file:///D:/deepseek/legado-kindle/kindle-legado-0.7.1/fonts/AlibabaPuHuiTi-3-55-Regular.ttf'); }
+@font-face { font-family: 'WK'; src: url('file:///D:/deepseek/legado-kindle/kindle-legado-0.7.1/fonts/LXGWWenKai-Regular.ttf'); }
+@font-face { font-family: 'Georgia'; src: url('file:///C:/Windows/Fonts/georgia.ttf'); }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1272px; height: 1696px; overflow: hidden; background: #fff; }
+body { position: relative; font-family: 'UI', sans-serif; color: #111; }
+.abs { position: absolute; }
+.wk { font-family: 'WK', serif; }
+.g { font-family: 'Georgia', serif; }
+.muted { color: #555; } .m2 { color: #666; } .m3 { color: #999; }
+.b { font-weight: 600; }
+.track { letter-spacing: 3px; font-size: 15px; color: #555; }
+.reader-bg { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; background: #fff; }
+.reader-bg .phead { position: absolute; left: 56px; top: 46px; font-size: 24px; color: #555; }
+.reader-bg .ptime { position: absolute; right: 56px; top: 46px; font-size: 24px; color: #555; }
+.reader-bg .body { position: absolute; left: 76px; top: 120px; width: 1120px; font-family: 'WK', serif; font-size: 31px; line-height: 54px; color: #222; }
+.sheet { position: absolute; left: 0; width: 1272px; background: #fff; border-top: 3px solid #111; }
+.shadow-up { position: absolute; left: 0; width: 1272px; height: 16px; background: #ddd; }
+.btn { position: absolute; display: flex; align-items: center; justify-content: center; border: 2px solid #999; border-radius: 14px; background: #fff; font-size: 26px; color: #111; }
+.btn.primary { background: #111; border-color: #111; color: #fff; }
+.btn.sm { border-radius: 10px; font-size: 22px; }
+.btn.dis { border-color: #ddd; color: #bbb; }
+.pill { display: inline-block; border: 2px solid #999; border-radius: 999px; padding: 4px 16px; font-size: 20px; color: #333; background: #fff; }
+.pill.on { background: #111; border-color: #111; color: #fff; }
+.card { position: absolute; border: 2px solid #bbb; border-radius: 14px; background: #fff; }
+.card .lab { position: absolute; left: 18px; top: 12px; font-size: 21px; color: #666; }
+.card .val { position: absolute; right: 18px; top: 8px; font-size: 26px; color: #111; }
+.card .minus, .card .plus { position: absolute; top: 48px; width: 56px; height: 52px; border: 2px solid #999; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 30px; }
+.card .minus { left: 12px; } .card .plus { right: 12px; }
+.card .track { position: absolute; left: 82px; right: 82px; top: 70px; height: 10px; background: #ddd; border-radius: 5px; }
+.card .fill { position: absolute; left: 0; top: 0; height: 10px; background: #111; border-radius: 5px; }
+.chip { position: absolute; height: 64px; border: 2px solid #999; border-radius: 14px; display: flex; align-items: center; padding: 0 16px; font-size: 23px; }
+.chip .k { color: #666; margin-right: 10px; }
+.chip .v { color: #111; }
+.chip.on { background: #111; border-color: #111; color: #fff; }
+.chip.on .k, .chip.on .v { color: #fff; }
+.divider { position: absolute; height: 2px; background: #ddd; }
+.tpl { position: absolute; border: 2px solid #bbb; border-radius: 14px; padding: 10px 14px; background: #fff; }
+.tpl.saved { border-color: #111; }
+.tpl .name { font-size: 22px; font-weight: 600; }
+.tpl .sum { font-size: 17px; color: #666; line-height: 24px; margin-top: 6px; }
+.tpl .empty { font-size: 22px; color: #666; }
+.tpl .tag { display: inline-block; font-size: 16px; border: 2px solid #bbb; border-radius: 999px; padding: 1px 10px; color: #555; margin-left: 8px; vertical-align: middle; }
+.skel { position: absolute; background: #ddd; border-radius: 6px; }

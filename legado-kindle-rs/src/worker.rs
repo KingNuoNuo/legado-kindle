@@ -234,6 +234,9 @@ impl WorkerClient {
         None
     }
 
+    /// 立即取消当前异步请求：杀掉后台 worker，下一次请求会自动重启进程。
+    pub fn cancel_async(&mut self) { self.cleanup(); }
+
     /// 发起异步请求，立即返回；结果由 poll_async_ready / check_timeout 取回。
     pub fn start_async(&mut self, req: WorkerRequest, timeout: Duration) -> Result<(), String> {
         if self.pending { return Err("后台任务尚未完成".to_string()); }
@@ -321,7 +324,8 @@ impl Drop for WorkerClient {
 }
 
 const WORKER_POOL_THREADS: usize = 2;
-const WORKER_POOL_IDLE_SECS: u64 = 120;
+/// worker 子进程空闲回收时间（秒）：无请求超过该时长即停止引擎进程，释放内存并减少常驻唤醒。
+pub const WORKER_IDLE_SECS: u64 = 60;
 
 struct PoolJob {
     dir: PathBuf,
@@ -349,17 +353,27 @@ fn worker_pool() -> &'static WorkerPool {
             let _ = std::thread::Builder::new().name(format!("legado-worker-pool-{}", i)).spawn(move || {
                 let mut client: Option<(PathBuf, WorkerClient)> = None;
                 loop {
-                    let job = match rx.recv_timeout(Duration::from_secs(30)) {
-                        Ok(job) => job,
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            if let Some((_, c)) = client.as_mut() {
-                                if c.maybe_stop_idle(Duration::from_secs(WORKER_POOL_IDLE_SECS)) {
+                    // 没有常驻 worker 时直接阻塞等任务（零周期唤醒）；有 worker 时按回收截止时间等待
+                    let job = if client.is_some() {
+                        match rx.recv_timeout(Duration::from_secs(WORKER_IDLE_SECS)) {
+                            Ok(job) => job,
+                            Err(mpsc::RecvTimeoutError::Timeout) => {
+                                let stopped = client.as_mut()
+                                    .map(|(_, c)| c.maybe_stop_idle(Duration::from_secs(WORKER_IDLE_SECS)))
+                                    .unwrap_or(false);
+                                if stopped {
                                     eprintln!("worker idle, stopping to free memory");
+                                    client = None;
                                 }
+                                continue;
                             }
-                            continue;
+                            Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         }
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    } else {
+                        match rx.recv() {
+                            Ok(job) => job,
+                            Err(_) => break,
+                        }
                     };
                     let need_new = match client.as_ref() {
                         Some((dir, _)) => dir != &job.dir,

@@ -1,0 +1,61 @@
+{{define "content"}}
+<div class="container page-admin">
+  <header class="list-head"><div><span class="eyebrow">管理后台</span><h1>书籍管理</h1><p>导入 EPUB / MOBI / AZW3 / TXT，自动解包章节并生成阅读页。</p></div></header>
+
+  <div class="stat-cards">
+    <div class="stat-card"><b>{{.Stats.Books}}</b><span>图书</span></div>
+    <div class="stat-card"><b>{{.Stats.Chapters}}</b><span>章节</span></div>
+    <div class="stat-card"><b>{{num .Stats.Words}}</b><span>总字数</span></div>
+    <div class="stat-card"><b>{{.Stats.Users}}</b><span>用户</span></div>
+    <div class="stat-card"><b>{{.Stats.Views}}</b><span>阅读次数</span></div>
+    <div class="stat-card"><b>{{.Stats.Downloads}}</b><span>下载次数</span></div>
+  </div>
+
+  <section class="admin-panel">
+    <h2>导入新书</h2>
+    <form id="importForm">
+      <div class="form-grid">
+        <label class="file-drop span-2"><span>书籍文件（必选）</span><input type="file" name="file" accept=".epub,.mobi,.azw3,.azw,.txt" required><em>支持 EPUB · MOBI · AZW3 · TXT，自动解包并切分章节</em></label>
+        <label>书名<input name="title" placeholder="留空则读取文件内元数据"></label>
+        <label>作者<input name="author" placeholder="留空则读取文件内元数据"></label>
+        <label>分类<select name="category">{{range .Categories}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
+        <label>语言<select name="lang"><option value="zh">中文</option><option value="en">English</option></select></label>
+        <label>来源<input name="source" placeholder="如：Project Gutenberg"></label>
+        <label>来源链接<input name="source_url" placeholder="https://…"></label>
+        <label>版权说明<input name="license" value="公共领域"></label>
+        <label class="span-2">简介<textarea name="description" rows="2" placeholder="一句话介绍"></textarea></label>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit" id="importBtn">上传并解包导入</button>
+        <span id="importStatus" class="import-status"></span>
+      </div>
+    </form>
+  </section>
+
+  <section class="admin-panel">
+    <div class="admin-panel-head"><h2>全部图书（{{len .Books}}）</h2><button class="btn btn-sm btn-ghost" id="coversRefreshBtn">补全缺失封面</button></div>
+    <div class="table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>ID</th><th>封面</th><th>书名</th><th>作者</th><th>分类</th><th>章节</th><th>字数</th><th>阅读</th><th>下载</th><th>格式</th><th>操作</th></tr></thead>
+        <tbody>
+        {{range .Books}}
+        <tr>
+          <td>{{.ID}}</td>
+          <td><img class="thumb" src="/cover/{{.ID}}.svg" alt=""></td>
+          <td><a href="/book/{{.ID}}" target="_blank">{{.Title}}</a></td>
+          <td>{{.Author}}</td>
+          <td>{{.Category}}</td>
+          <td>{{.ChapterCount}}</td>
+          <td>{{num .WordCount}}</td>
+          <td>{{.Views}}</td>
+          <td>{{.Downloads}}</td>
+          <td>{{.Format}}</td>
+          <td><button class="btn btn-sm btn-danger admin-del" data-id="{{.ID}}" data-title="{{.Title}}">删除</button></td>
+        </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{{end}}

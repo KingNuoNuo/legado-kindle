@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>键盘顶部按钮 · 放大重设计方案</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; padding:28px 32px 36px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; }
+h1.page { font-size:32px; margin:0 0 8px; letter-spacing:.4px; }
+.sub.page { font-size:16px; color:#555; line-height:1.65; margin:0 0 18px; max-width:1580px; }
+.sub.page b { color:#111; }
+.card { background:#fff; border:2px solid #d6d6d6; border-radius:18px; padding:16px 18px 18px; margin-bottom:18px; }
+.opt-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:4px; }
+.opt-name { font-size:23px; font-weight:800; letter-spacing:.2px; }
+.badge { display:inline-flex; align-items:center; height:26px; padding:0 10px; border-radius:13px; background:#111; color:#fff; font-size:13px; font-weight:700; }
+.badge.ghost { background:#fff; color:#333; border:2px solid #bdbdbd; }
+.opt-desc { font-size:15px; color:#444; line-height:1.6; margin-bottom:12px; }
+.opt-row { display:flex; gap:22px; align-items:flex-start; }
+.preview-col { flex:0 0 1272px; width:1272px; }
+.plab { font-size:13px; color:#777; margin-bottom:5px; display:flex; justify-content:space-between; }
+.frame { width:1272px; height:340px; overflow:hidden; border:2px solid #c9c9c9; border-radius:12px; background:#fff; position:relative; }
+.kb { position:relative; width:1272px; height:340px; overflow:hidden; background:#fff; color:#000; }
+.notes-col { flex:1; min-width:0; font-size:14.5px; color:#444; line-height:1.72; }
+.notes-col b { color:#111; }
+.notes-col ul { margin:4px 0 10px; padding-left:18px; }
+.notes-col li { margin:2px 0; }
+.specs { display:grid; grid-template-columns:1fr 1fr; gap:6px 10px; margin:8px 0 10px; }
+.spec { background:#f4f4f4; border:1px solid #e0e0e0; border-radius:9px; padding:6px 8px; font-size:13px; line-height:1.35; }
+.spec b { display:block; font-size:14px; }
+.pros { font-size:13.5px; color:#333; background:#f7f7f7; border-left:4px solid #111; padding:8px 10px; border-radius:0 8px 8px 0; line-height:1.55; }
+/* preview primitives */
+.panel { position:absolute; left:0; top:10px; width:1272px; height:330px; }
+.ptop { position:absolute; left:0; top:10px; width:1272px; height:6px; background:#d0d0d0; }
+.h-title { position:absolute; font-size:24px; color:#000; white-space:nowrap; }
+.h-hint { position:absolute; font-size:20px; color:#666; white-space:nowrap; }
+.btn { position:absolute; display:flex; align-items:center; justify-content:center; font-size:24px; white-space:nowrap; }
+.btn svg { display:block; }
+.cand { position:absolute; display:flex; align-items:center; justify-content:center; background:#fff; border:2px solid #c6c6c6; border-radius:10px; }
+.cand.more { background:#c8c8c8; border-color:#b4b4b4; font-size:22px; }
+.key { position:absolute; background:#fff; border:2px solid #c6c6c6; border-radius:14px; box-shadow:0 4px 0 #bcbcbc; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+.key .hint { font-size:18px; line-height:1; height:18px; color:#8a8a8a; }
+.key .ch { font-size:38px; line-height:1; margin-top:8px; }
+/* baseline */
+.cur .btn { background:#f0f0f0; border:2px solid #c6c6c6; border-radius:8px; }
+.cur .cand { border-color:#c6c6c6; }
+/* A paper */
+.a .panel { background:#e7e7e7; }
+.a .ptop { background:#d0d0d0; height:6px; }
+.a .btn { background:#f8f8f8; border:2px solid #bcbcbc; border-radius:12px; box-shadow:0 3px 0 #c4c4c4; }
+.a .btn.close { background:#d8d8d8; border-color:#b6b6b6; box-shadow:0 3px 0 #b0b0b0; font-size:24px; }
+/* B capsule */
+.b .panel { background:#e7e7e7; }
+.b .ptop { background:#d0d0d0; height:6px; }
+.b .cap { position:absolute; display:flex; background:#f8f8f8; border:2px solid #bcbcbc; border-radius:28px; box-shadow:0 3px 0 #c4c4c4; overflow:hidden; }
+.b .cap .half { flex:1; display:flex; align-items:center; justify-content:center; }
+.b .cap .div { width:2px; background:#d2d2d2; margin:10px 0; }
+.b .btn.close { background:#d8d8d8; border:2px solid #b6b6b6; border-radius:28px; box-shadow:0 3px 0 #b0b0b0; font-size:24px; }
+/* C ink */
+.c .panel { background:#fff; }
+.c .ptop { background:#000; height:4px; }
+.c .btn { background:#fff; border:3px solid #000; border-radius:9px; }
+.c .btn.close { background:#e3e3e3; font-size:26px; }
+.c .cand { border:2.5px solid #000; border-radius:8px; }
+.c .cand.more { background:#e3e3e3; border-color:#000; }
+.c .key { border:2.5px solid #000; border-radius:8px; box-shadow:none; }
+.c .key .hint { color:#444; font-size:18px; }
+.c .key .ch { font-size:38px; }
+/* D toolbar card */
+.d .panel { background:#e7e7e7; }
+.d .ptop { background:#d0d0d0; height:6px; }
+.d .toolbar { position:absolute; left:16px; width:1240px; background:#fff; border:2px solid #c6c6c6; border-radius:16px; }
+.d .btn { background:#f4f4f4; border:2px solid #bdbdbd; border-radius:12px; }
+.d .btn.close { background:#dcdcdc; border-color:#b4b4b4; font-size:23px; }
+/* comparison table */
+.cmp { background:#fff; border:2px solid #d6d6d6; border-radius:18px; padding:14px 18px 16px; }
+.cmp h2 { font-size:20px; margin:0 0 10px; }
+table { width:100%; border-collapse:collapse; font-size:14.5px; }
+th, td { border-bottom:1px solid #e3e3e3; padding:8px 10px; text-align:left; vertical-align:top; line-height:1.5; }
+th { background:#f4f4f4; font-weight:700; color:#222; }
+td:first-child, th:first-child { color:#555; width:150px; }
+.note-bottom { font-size:14px; color:#555; margin-top:10px; line-height:1.6; }
+</style>
+</head>
+<body>
+
+<h1 class="page">键盘顶部按钮 · 放大重设计</h1>
+<div class="sub page">现状顶栏只有 <b>44px 高</b>：光标键 <b>48×44</b>、收起 <b>96×44</b>，实际点按偏小。下面 4 个方案都把顶栏加高到 <b>68px</b>，按钮高度提升到 <b>52–56px</b>，同时微调候选行与键高，保证整个键盘面板仍收在 1010..1696 内。预览均为 <b>1:1 实际像素</b>（键盘面板顶部 340px 裁切）。<b>当前仅方案展示，未改代码。</b></div>
+
+<!-- baseline -->
+<div class="card cur">
+  <div class="opt-head"><span class="opt-name">现状（参考）</span><span class="badge ghost">44px 顶栏</span></div>
+  <div class="opt-desc">光标键 48×44、收起 96×44，图标偏细小；顶栏与候选栏之间只有 10px 间距。</div>
+  <div class="opt-row">
+    <div class="preview-col">
+      <div class="plab"><span>1:1 实际像素 · 键盘顶部裁切</span><span>y = 1000..1340</span></div>
+      <div class="frame"><div class="kb cur" id="kb-cur"></div></div>
+    </div>
+    <div class="notes-col">
+      <div class="specs">
+        <div class="spec"><b>顶栏</b>44px 高</div>
+        <div class="spec"><b>光标键</b>48×44</div>
+        <div class="spec"><b>收起</b>96×44</div>
+        <div class="spec"><b>候选 / 键高</b>52 / 112</div>
+      </div>
+      <div class="pros">问题：按钮高度低于 48px 舒适热区，箭头与文字都偏小，点「收起」和移动光标时容易误触到候选栏。</div>
+    </div>
+  </div>
+</div>
+
+<!-- A -->
+<div class="card a">
+  <div class="opt-head"><span class="opt-name">方案 A · 独立大键（纸感键帽）</span><span class="badge">推荐 · 改动最直观</span></div>
+  <div class="opt-desc">沿用现有纸感灰底与圆角键帽，顶栏加高到 68px；左右光标键放大为 76×56 独立键，收起 128×56，按钮间距 10–12px。</div>
+  <div class="opt-row">
+    <div class="preview-col">
+      <div class="plab"><span>1:1 实际像素 · 键盘顶部裁切</span><span>顶栏 68 / 光标 76×56 / 收起 128×56</span></div>
+      <div class="frame"><div class="kb a" id="kb-a"></div></div>
+    </div>
+    <div class="notes-col">
+      <div class="specs">
+        <div class="spec"><b>顶栏</b>68px</div>
+        <div class="spec"><b>光标键</b>76×56（×2）</div>
+        <div class="spec"><b>收起</b>128×56</div>
+        <div class="spec"><b>图标 / 文字</b>26px / 24px</div>
+        <div class="spec"><b>候选行</b>48+48</div>
+        <div class="spec"><b>键高</b>108</div>
+      </div>
+      <div class="pros"><b>优点：</b>保持现有视觉语言，只放大按钮与图标；每个键独立，误触最少；灰色收起键与白色光标键层级清楚。<br><b>代价：</b>候选行 52→48，键高 112→108。</div>
+    </div>
+  </div>
+</div>
+
+<!-- B -->
+<div class="card b">
+  <div class="opt-head"><span class="opt-name">方案 B · 分段胶囊（左右合一）</span><span class="badge ghost">视觉最整体</span></div>
+  <div class="opt-desc">左右光标合并为一个 200×56 胶囊，中间分隔为两个 100×56 大热区；收起也改为同圆角语言的 128×56 胶囊，三个按钮更成组。</div>
+  <div class="opt-row">
+    <div class="preview-col">
+      <div class="plab"><span>1:1 实际像素 · 键盘顶部裁切</span><span>顶栏 68 / 胶囊 200×56（每半 100×56） / 收起 128×56</span></div>
+      <div class="frame"><div class="kb b" id="kb-b"></div></div>
+    </div>
+    <div class="notes-col">
+      <div class="specs">
+        <div class="spec"><b>顶栏</b>68px</div>
+        <div class="spec"><b>光标胶囊</b>200×56（每半 100×56）</div>
+        <div class="spec"><b>收起</b>128×56 胶囊</div>
+        <div class="spec"><b>图标 / 文字</b>26px / 24px</div>
+        <div class="spec"><b>候选行</b>48+48</div>
+        <div class="spec"><b>键高</b>108</div>
+      </div>
+      <div class="pros"><b>优点：</b>左右光标键热区最大（每半 100×56），单指在胶囊左右两端点按很稳；胶囊造型与键盘圆角键帽协调。<br><b>代价：</b>左右键没有物理间隙，需靠中间 2px 分隔线区分；连续快速点按方向时边界感稍弱。</div>
+    </div>
+  </div>
+</div>
+
+<!-- C -->
+<div class="card c">
+  <div class="opt-head"><span class="opt-name">方案 C · 墨线高对比（大图标）</span><span class="badge ghost">强光 / 长辈友好</span></div>
+  <div class="opt-desc">切到墨线方键风格：白面板 + 3px 黑顶线，光标键 80×56 白底黑框，收起 132×56 灰底黑框，箭头 28px 粗描边，远看更清楚。</div>
+  <div class="opt-row">
+    <div class="preview-col">
+      <div class="plab"><span>1:1 实际像素 · 键盘顶部裁切</span><span>顶栏 68 / 光标 80×56 / 收起 132×56</span></div>
+      <div class="frame"><div class="kb c" id="kb-c"></div></div>
+    </div>
+    <div class="notes-col">
+      <div class="specs">
+        <div class="spec"><b>顶栏</b>68px</div>
+        <div class="spec"><b>光标键</b>80×56（×2）</div>
+        <div class="spec"><b>收起</b>132×56</div>
+        <div class="spec"><b>图标 / 文字</b>28px / 26px</div>
+        <div class="spec"><b>候选行</b>50+50</div>
+        <div class="spec"><b>键高</b>106</div>
+      </div>
+      <div class="pros"><b>优点：</b>黑框高对比、箭头最粗最大，强光下和长辈用户都更容易辨认；与页面线框语言统一。<br><b>代价：</b>键盘整体风格从「纸感键帽」变为「墨线方键」，与现有键盘差异最大。</div>
+    </div>
+  </div>
+</div>
+
+<!-- D -->
+<div class="card d">
+  <div class="opt-head"><span class="opt-name">方案 D · 白色工具条卡片</span><span class="badge ghost">分区最清楚</span></div>
+  <div class="opt-desc">把顶栏做成一块 1240×68 的白色圆角工具条卡片浮在灰色面板上，标题/提示与三个大按钮都收进卡片里；按钮 76×52 / 收起 120×52。</div>
+  <div class="opt-row">
+    <div class="preview-col">
+      <div class="plab"><span>1:1 实际像素 · 键盘顶部裁切</span><span>工具条卡片 1240×68 / 光标 76×52 / 收起 120×52</span></div>
+      <div class="frame"><div class="kb d" id="kb-d"></div></div>
+    </div>
+    <div class="notes-col">
+      <div class="specs">
+        <div class="spec"><b>工具条</b>1240×68 卡片</div>
+        <div class="spec"><b>光标键</b>76×52（×2）</div>
+        <div class="spec"><b>收起</b>120×52</div>
+        <div class="spec"><b>图标 / 文字</b>24px / 23px</div>
+        <div class="spec"><b>候选行</b>48+48</div>
+        <div class="spec"><b>键高</b>108</div>
+      </div>
+      <div class="pros"><b>优点：</b>工具条卡片把「标题/提示」与「按钮」包成独立区域，视觉边界最清楚；白底卡片在灰色键盘上更醒目。<br><b>代价：</b>比方案 A 多一层卡片边框，按钮高度 52 略低于 A/B/C 的 56。</div>
+    </div>
+  </div>
+</div>
+
+<div class="cmp">
+  <h2>规格对比</h2>
+  <table>
+    <tr><th>项目</th><th>现状</th><th>A 独立大键</th><th>B 分段胶囊</th><th>C 墨线高对比</th><th>D 工具条卡片</th></tr>
+    <tr><td>顶栏高度</td><td>44px</td><td>68px</td><td>68px</td><td>68px</td><td>68px（卡片）</td></tr>
+    <tr><td>光标键</td><td>48×44</td><td>76×56 ×2</td><td>200×56 胶囊（每半 100×56）</td><td>80×56 ×2</td><td>76×52 ×2</td></tr>
+    <tr><td>收起按钮</td><td>96×44</td><td>128×56</td><td>128×56 胶囊</td><td>132×56</td><td>120×52</td></tr>
+    <tr><td>候选行 / 键高</td><td>52 / 112</td><td>48 / 108</td><td>48 / 108</td><td>50 / 106</td><td>48 / 108</td></tr>
+    <tr><td>键盘底边</td><td>1664</td><td>1666</td><td>1666</td><td>1662</td><td>1662</td></tr>
+    <tr><td>风格关键词</td><td>纸感小按钮</td><td>纸感 · 独立大键</td><td>胶囊 · 整体成组</td><td>墨线 · 高对比</td><td>卡片 · 分区清楚</td></tr>
+  </table>
+  <div class="note-bottom">四种方案的触控热区均 ≥ 52px 高，光标键宽度 ≥ 76px（B 每半 100px）；图标描边 4–4.5px，视觉尺寸比现状明显放大。候选栏仍保持「联想推荐 / 单字」两行。选定方案后再改 <code>keyboard.rs</code> 坐标与绘制。</div>
+</div>
+
+<script>
+const CHEV_L = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 4.5L8 12l7.5 7.5"/></svg>';
+const CHEV_R = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5L16 12l-7.5 7.5"/></svg>';
+const CHEV_L_BIG = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 4.5L8 12l7.5 7.5"/></svg>';
+const CHEV_R_BIG = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5L16 12l-7.5 7.5"/></svg>';
+
+function keyRow(cfg, y, h, rowIdx) {
+  const R = [
+    [['1','Q'],['2','W'],['3','E'],['4','R'],['5','T'],['6','Y'],['7','U'],['8','I'],['9','O'],['0','P']],
+    [['-','A'],['/','S'],[':','D'],[';','F'],['(','G'],[')','H'],['~','J'],['“','K'],['”','L']]
+  ];
+  const start = rowIdx === 0 ? 20 : 82;
+  let s = '';
+  R[rowIdx].forEach((p, i) => {
+    s += '<div class="key" style="left:' + (start + i * 124) + 'px;top:' + y + 'px;width:116px;height:' + h + 'px">'
+      + '<div class="hint">' + p[0] + '</div><div class="ch">' + p[1] + '</div></div>';
+  });
+  return s;
+}
+
+function cands(cfg) {
+  const y1 = cfg.candY1, y2 = cfg.candY2, h = cfg.candH;
+  const f1 = cfg.candAssocFont || 28, f2 = cfg.candCharFont || 30;
+  let s = '';
+  s += '<div class="cand" style="left:20px;top:' + y1 + 'px;width:116px;height:' + h + 'px;font-size:' + f1 + 'px">三体</div>';
+  s += '<div class="cand" style="left:144px;top:' + y1 + 'px;width:240px;height:' + h + 'px;font-size:' + f1 + 'px">三体全集</div>';
+  ['三','伞','叁','散'].forEach((ch, i) => {
+    s += '<div class="cand" style="left:' + (20 + i * 124) + 'px;top:' + y2 + 'px;width:116px;height:' + h + 'px;font-size:' + f2 + 'px">' + ch + '</div>';
+  });
+  return s;
+}
+
+function titleBlock(x, cy, titleSize, hintSize) {
+  const top1 = cy - titleSize / 2 - 2;
+  return '<div class="h-title" style="left:' + x + 'px;top:' + top1 + 'px;font-size:' + titleSize + 'px">搜索输入</div>'
+    + '<div class="h-hint" style="left:' + (x + titleSize * 4 + 18) + 'px;top:' + (cy - hintSize / 2 - 1) + 'px;font-size:' + hintSize + 'px">拼音输入：连打拼音后点候选字上屏</div>';
+}
+
+function renderCur() {
+  const y0 = 1000;
+  const h = 44, y = 1020 - y0;
+  let s = '<div class="panel" style="background:#e7e7e7;top:10px;height:330px"></div><div class="ptop"></div>';
+  s += titleBlock(24, y + h / 2, 24, 20);
+  s += '<div class="btn" style="left:1044px;top:' + y + 'px;width:48px;height:44px">' + CHEV_L + '</div>';
+  s += '<div class="btn" style="left:1100px;top:' + y + 'px;width:48px;height:44px">' + CHEV_R + '</div>';
+  s += '<div class="btn" style="left:1156px;top:' + y + 'px;width:96px;height:44px">收起</div>';
+  s += cands({candY1: 1074 - y0, candY2: 1132 - y0, candH: 52, candAssocFont: 28, candCharFont: 30});
+  s += keyRow({}, 1192 - y0, 112, 0);
+  s += keyRow({}, 1312 - y0, 112, 1);
+  document.getElementById('kb-cur').innerHTML = s;
+}
+
+function renderOpt(id, cfg) {
+  const y0 = 1000;
+  let s = '';
+  s += '<div class="panel" style="top:' + (1010 - y0) + 'px;height:330px"></div>';
+  s += '<div class="ptop" style="top:' + (1010 - y0) + 'px;height:' + cfg.topLine + 'px"></div>';
+  if (cfg.toolbar) {
+    s += '<div class="toolbar" style="left:16px;top:' + (1016 - y0) + 'px;height:68px"></div>';
+    s += titleBlock(36, 1016 - y0 + 34, cfg.titleSize, cfg.hintSize);
+  } else {
+    s += titleBlock(24, 1020 - y0 + 34, cfg.titleSize, cfg.hintSize);
+  }
+  const by = cfg.btnY - y0, bh = cfg.btnH;
+  if (cfg.capsule) {
+    s += '<div class="cap" style="left:' + cfg.capX + 'px;top:' + by + 'px;width:200px;height:' + bh + 'px">'
+      + '<div class="half">' + (cfg.bigIcon ? CHEV_L_BIG : CHEV_L) + '</div><div class="div"></div>'
+      + '<div class="half">' + (cfg.bigIcon ? CHEV_R_BIG : CHEV_R) + '</div></div>';
+    s += '<div class="btn close" style="left:' + cfg.closeX + 'px;top:' + by + 'px;width:' + cfg.closeW + 'px;height:' + bh + 'px">收起</div>';
+  } else {
+    s += '<div class="btn" style="left:' + cfg.leftX + 'px;top:' + by + 'px;width:' + cfg.btnW + 'px;height:' + bh + 'px">' + (cfg.bigIcon ? CHEV_L_BIG : CHEV_L) + '</div>';
+    s += '<div class="btn" style="left:' + cfg.rightX + 'px;top:' + by + 'px;width:' + cfg.btnW + 'px;height:' + bh + 'px">' + (cfg.bigIcon ? CHEV_R_BIG : CHEV_R) + '</div>';
+    s += '<div class="btn close" style="left:' + cfg.closeX + 'px;top:' + by + 'px;width:' + cfg.closeW + 'px;height:' + bh + 'px">收起</div>';
+  }
+  s += cands({candY1: cfg.candY1 - y0, candY2: cfg.candY2 - y0, candH: cfg.candH, candAssocFont: cfg.candAssocFont, candCharFont: cfg.candCharFont});
+  s += keyRow({}, cfg.keyY - y0, cfg.keyH, 0);
+  s += keyRow({}, cfg.keyY + cfg.keyH + 8 - y0, cfg.keyH, 1);
+  document.getElementById('kb-' + id).innerHTML = s;
+}
+
+renderCur();
+renderOpt('a', { topLine: 6, titleSize: 24, hintSize: 20, btnY: 1026, btnH: 56, leftX: 950, btnW: 76, rightX: 1036, closeX: 1124, closeW: 128, candY1: 1098, candY2: 1152, candH: 48, candAssocFont: 28, candCharFont: 30, keyY: 1210, keyH: 108 });
+renderOpt('b', { topLine: 6, titleSize: 24, hintSize: 20, btnY: 1026, btnH: 56, capsule: true, capX: 910, closeX: 1124, closeW: 128, candY1: 1098, candY2: 1152, candH: 48, candAssocFont: 28, candCharFont: 30, keyY: 1210, keyH: 108 });
+renderOpt('c', { topLine: 4, titleSize: 26, hintSize: 20, btnY: 1026, btnH: 56, leftX: 940, btnW: 80, rightX: 1030, closeX: 1120, closeW: 132, bigIcon: true, candY1: 1098, candY2: 1154, candH: 50, candAssocFont: 28, candCharFont: 30, keyY: 1214, keyH: 106 });
+renderOpt('d', { topLine: 6, toolbar: true, titleSize: 23, hintSize: 18, btnY: 1024, btnH: 52, leftX: 954, btnW: 76, rightX: 1038, closeX: 1124, closeW: 120, candY1: 1094, candY2: 1148, candH: 48, candAssocFont: 28, candCharFont: 30, keyY: 1206, keyH: 108 });
+</script>
+</body>
+</html>

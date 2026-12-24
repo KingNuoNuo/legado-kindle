@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>shelf real render</title>
+<style>
+* { box-sizing: border-box; }
+html,body { margin:0; padding:0; background:#fff; }
+.screen { position:relative; width:1272px; height:1696px; overflow:hidden; background:#fff; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; color:#000; }
+.chip { position:absolute; top:30px; height:64px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:32px; font-weight:600; }
+.chip.on { left:56px; width:120px; background:#000; color:#fff; }
+.chip.off { left:190px; width:120px; background:#eee; outline:3px solid #aaa; outline-offset:-3px; color:#444; }
+.menu { position:absolute; left:1172px; top:40px; width:44px; height:44px; display:flex; flex-direction:column; justify-content:center; gap:9px; }
+.menu i { display:block; height:5px; background:#000; border-radius:2px; }
+.hero { position:absolute; left:56px; top:118px; width:1160px; height:224px; border-radius:12px; background:#eee; outline:3px solid #aaa; outline-offset:-3px; }
+.hero-back { position:absolute; left:20px; top:26px; width:130px; height:178px; border-radius:12px; background:#fff; }
+.hero-cover { position:absolute; left:26px; top:32px; width:118px; height:166px; border-radius:12px; overflow:hidden; background:#ddd; }
+.hero-tile { position:absolute; right:6px; bottom:6px; height:26px; min-width:40px; padding:0 7px; border-radius:6px; background:#fff; border:2px solid #999; display:flex; align-items:center; justify-content:center; font-size:16px; font-weight:700; letter-spacing:1px; }
+.hero-title { position:absolute; left:170px; top:22px; font-size:40px; font-weight:700; }
+.hero-meta { position:absolute; left:170px; top:106px; font-size:28px; color:#555; }
+.hero-bar { position:absolute; left:170px; top:150px; width:698px; height:8px; background:#ddd; }
+.hero-bar i { display:block; height:8px; background:#000; }
+.hero-foot { position:absolute; left:170px; top:170px; font-size:24px; color:#555; }
+.hero-btn { position:absolute; left:894px; top:136px; width:240px; height:62px; border-radius:10px; background:#000; color:#fff; font-size:32px; font-weight:600; display:flex; align-items:center; justify-content:center; }
+.sec { position:absolute; left:56px; font-size:36px; font-weight:700; }
+.page { position:absolute; right:56px; font-size:24px; color:#555; }
+.card { position:absolute; width:272px; border-radius:18px; background:#eee; outline:3px solid #aaa; outline-offset:-3px; }
+.back { position:absolute; border-radius:14px; background:#fff; }
+.cover { position:absolute; border-radius:12px; overflow:hidden; background:#ddd; }
+.cover .frame { position:absolute; inset:0; border:2px solid #999; border-radius:12px; pointer-events:none; }
+.art { position:absolute; left:0; top:0; width:195px; height:319px; transform-origin:top left; filter:grayscale(1) contrast(1.04); }
+.art .t { position:absolute; }
+.art .dark { position:absolute; inset:0; background:radial-gradient(circle at 30% 20%, #4a4f58, #14161a 70%); }
+.art .dark .t { left:18px; top:46px; width:160px; color:#e8e2cf; font-size:34px; font-weight:700; letter-spacing:4px; line-height:44px; }
+.art .dark .l { position:absolute; left:20px; bottom:34px; width:70px; height:2px; background:#c9b98d; }
+.art .dark .a { position:absolute; left:20px; bottom:12px; color:#b9b3a4; font-size:15px; }
+.art .light { position:absolute; inset:0; background:#f5f2e8; }
+.art .light .t { left:24px; top:54px; width:150px; color:#1b1b1b; font-size:30px; font-weight:700; line-height:42px; font-family:"SimSun","Songti SC",serif; }
+.art .light .o { position:absolute; left:24px; top:30px; width:40px; height:4px; background:#b23a2e; }
+.art .light .a { position:absolute; left:24px; bottom:18px; color:#555; font-size:15px; }
+.art .busy { position:absolute; inset:0; background:linear-gradient(135deg, #d94a2b 0 28%, #f2c230 28% 52%, #2f7fbf 52% 76%, #1d1d1d 76% 100%); }
+.art .busy .b1 { position:absolute; left:18px; top:26px; width:96px; height:96px; border-radius:50%; background:rgba(255,255,255,.78); }
+.art .busy .b2 { position:absolute; right:-18px; bottom:70px; width:110px; height:110px; background:rgba(0,0,0,.72); transform:rotate(18deg); }
+.art .busy .t { left:20px; bottom:58px; width:160px; color:#fff; font-size:32px; font-weight:800; text-shadow:0 2px 0 #000; line-height:40px; }
+.art .photo { position:absolute; inset:0; background:linear-gradient(#9aa3ad 0 38%, #5c646d 38% 62%, #2b3036 62% 100%); }
+.art .photo .sun { position:absolute; left:120px; top:30px; width:44px; height:44px; border-radius:50%; background:#e9e9e9; opacity:.85; }
+.art .photo .hill { position:absolute; left:0; bottom:0; width:195px; height:110px; background:#171a1d; clip-path:polygon(0 62%, 32% 20%, 58% 58%, 78% 34%, 100% 70%, 100% 100%, 0 100%); }
+.art .photo .t { left:18px; top:150px; color:#fff; font-size:28px; font-weight:700; letter-spacing:3px; }
+.art .photo .a { position:absolute; left:18px; top:190px; color:#d8d8d8; font-size:14px; }
+.badge { position:absolute; display:flex; align-items:center; justify-content:center; font-weight:700; white-space:nowrap; }
+.A { right:12px; bottom:12px; height:30px; padding:0 11px; border-radius:15px; background:#000; color:#fff; font-size:20px; letter-spacing:1px; box-shadow:inset 0 0 0 2px #fff; }
+.C { right:0; bottom:0; height:34px; padding:0 14px 0 12px; border-radius:10px 0 0 0; background:#000; color:#fff; font-size:20px; letter-spacing:1px; }
+.title { position:absolute; left:21px; width:230px; font-size:28px; line-height:35px; font-weight:600; white-space:nowrap; overflow:hidden; }
+.meta { position:absolute; left:21px; width:190px; font-size:21px; color:#666; white-space:nowrap; overflow:hidden; }
+.pct { position:absolute; right:21px; font-size:21px; }
+.bar { position:absolute; left:21px; width:230px; height:4px; background:#ddd; }
+.bar i { display:block; height:4px; background:#000; }
+.nav { position:absolute; left:0; top:1540px; width:1272px; height:156px; background:#eee; border-top:3px solid #aaa; }
+.nav .pill { position:absolute; left:59px; top:25px; width:160px; height:112px; border-radius:20px; background:#fff; outline:3px solid #aaa; outline-offset:-3px; box-shadow:0 3px 0 #ccc; }
+.nav .ind { position:absolute; left:102px; top:0; width:76px; height:6px; background:#000; }
+.nav .tab { position:absolute; top:22px; width:318px; height:120px; display:flex; flex-direction:column; align-items:center; }
+.nav .tab svg { width:46px; height:46px; margin-top:12px; }
+.nav .tab span { font-size:28px; margin-top:10px; color:#666; }
+.nav .tab.on span { color:#000; font-weight:600; }
+</style></head><body><div id="root"></div>
+<script>
+(function(){
+var q = new URLSearchParams(location.search);
+var v = parseInt(q.get("v") || "1", 10);
+var OPT = {
+  1: { cardH:516, gridTop:432, back:[20,14,232,375], cover:[24,18,224,367], title:398, meta:466, bar:500, badge:"A", clip:false, cr:"" },
+  2: { cardH:540, gridTop:424, back:[10,10,252,407], cover:[14,14,244,399], title:426, meta:494, bar:524, badge:"A", clip:false, cr:"" },
+  3: { cardH:540, gridTop:424, back:null, cover:[12,12,248,406], title:430, meta:496, bar:526, badge:"A", clip:false, cr:"" },
+  4: { cardH:540, gridTop:424, back:null, cover:[0,0,266,420], title:436, meta:500, bar:528, badge:"C", clip:true, cr:"border-radius:15px 15px 0 0;" }
+};
+var o = OPT[v] || OPT[1];
+var books = [
+  { t:"夜航船", a:"张岱", f:"EPUB", p:42, k:"dark" },
+  { t:"月亮与六便士", a:"毛姆", f:"PDF", p:18, k:"light" },
+  { t:"山海经", a:"佚名", f:"TXT", p:73, k:"busy" },
+  { t:"瓦尔登湖", a:"梭罗", f:"MOBI", p:100, k:"photo" },
+  { t:"人间词话", a:"王国维", f:"EPUB", p:65, k:"light" },
+  { t:"小王子", a:"圣埃克苏佩里", f:"PDF", p:12, k:"dark" },
+  { t:"史记", a:"司马迁", f:"TXT", p:88, k:"photo" },
+  { t:"呐喊", a:"鲁迅", f:"MOBI", p:37, k:"busy" },
+  { t:"朝花夕拾", a:"鲁迅", f:"EPUB", p:54, k:"dark" }
+];
+function artHTML(k, s) {
+  var inner = "";
+  if (k === "dark") inner = '<div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div>';
+  else if (k === "light") inner = '<div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div>';
+  else if (k === "busy") inner = '<div class="b1"></div><div class="b2"></div><div class="t">山海经</div>';
+  else inner = '<div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div>';
+  return '<div class="art" style="transform:scale(' + s + ')"><div class="' + k + '">' + inner + '</div></div>';
+}
+function cardHTML(b, i) {
+  var x = 56 + (i % 4) * 296;
+  var y = o.gridTop + Math.floor(i / 4) * (o.cardH + 28);
+  var s = (o.cover[2] / 195).toFixed(3);
+  var back = o.back ? '<div class="back" style="left:' + o.back[0] + 'px;top:' + o.back[1] + 'px;width:' + o.back[2] + 'px;height:' + o.back[3] + 'px"></div>' : "";
+  var badge = o.badge === "C" ? '<div class="badge C">' + b.f + '</div>' : '<div class="badge A">' + b.f + '</div>';
+  var frame = o.badge === "C" ? "" : '<div class="frame"></div>';
+  var coverCss = "left:" + o.cover[0] + "px;top:" + o.cover[1] + "px;width:" + o.cover[2] + "px;height:" + o.cover[3] + "px;" + o.cr;
+  return '<div class="card" style="left:' + x + 'px;top:' + y + 'px;height:' + o.cardH + 'px;' + (o.clip ? "overflow:hidden;" : "") + '">'
+    + back
+    + '<div class="cover" style="' + coverCss + '">' + artHTML(b.k, s) + frame + badge + '</div>'
+    + '<div class="title" style="top:' + o.title + 'px">' + b.t + '</div>'
+    + '<div class="meta" style="top:' + o.meta + 'px">' + b.a + '</div>'
+    + '<div class="pct" style="top:' + o.meta + 'px">' + b.p + '%</div>'
+    + '<div class="bar" style="top:' + o.bar + 'px"><i style="width:' + Math.round(230 * b.p / 100) + 'px"></i></div>'
+    + '</div>';
+}
+var icons = [
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="16" rx="1"/><rect x="13" y="4" width="7" height="16" rx="1"/><path d="M13 10h7"/></svg>',
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M15 9l-2 4-4 2 2-4z"/></svg>',
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>',
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></svg>'
+];
+var labels = ["书架","发现","搜索","我的"];
+var tabs = "";
+for (var i = 0; i < 4; i++) {
+  tabs += '<div class="tab' + (i === 0 ? " on" : "") + '" style="left:' + (i * 318) + 'px">' + icons[i] + '<span>' + labels[i] + '</span></div>';
+}
+var hero = '<div class="hero">'
+  + '<div class="hero-back"></div>'
+  + '<div class="hero-cover">' + artHTML("dark", "0.605") + '<div class="hero-tile">EPUB</div></div>'
+  + '<div class="hero-title">夜航船</div>'
+  + '<div class="hero-meta">张岱 · 读至 第 12 章</div>'
+  + '<div class="hero-bar"><i style="width:293px"></i></div>'
+  + '<div class="hero-foot">已读 42% · 共 28 章</div>'
+  + '<div class="hero-btn">继续阅读</div>'
+  + '</div>';
+var cards = "";
+for (var j = 0; j < 8; j++) cards += cardHTML(books[j + 1], j);
+var screen = '<div class="screen">'
+  + '<div class="chip on">在读</div><div class="chip off">书库</div>'
+  + '<div class="menu"><i></i><i></i><i></i></div>'
+  + hero
+  + '<div class="sec" style="top:360px">最近阅读</div>'
+  + '<div class="page" style="top:368px">1/2</div>'
+  + cards
+  + '<div class="nav"><div class="pill"></div><div class="ind"></div>' + tabs + '</div>'
+  + '</div>';
+document.getElementById("root").innerHTML = screen;
+})();
+</script></body></html>

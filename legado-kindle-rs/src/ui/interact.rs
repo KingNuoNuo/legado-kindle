@@ -7,7 +7,7 @@ impl App {
             ExploreView::Kinds => {
                 for i in 0..rows {
                     let ry = 130 + i as i32 * 150;
-                    if y >= ry && y < ry + 142 && x >= 40 && x < SCREEN_W as i32 - 40 {
+                    if y >= ry && y < ry + 142 && x >= 40 && x < sw() - 40 {
                         let idx = self.explore_kind_page * rows + i;
                         if let Some(k) = self.explore_kinds.get(idx).cloned() {
                             if let Some(url) = k.url.clone().filter(|u| !u.trim().is_empty()) {
@@ -20,9 +20,9 @@ impl App {
                         return;
                     }
                 }
-                if y >= SUB_BOTTOM_Y100 && y <= SUB_BOTTOM_Y100 + 100 {
+                if y >= SUB_BOTTOM_Y80 && y <= SUB_BOTTOM_Y80 + BOTTOM_ROW_H {
                     let pages = (self.explore_kinds.len() + rows - 1) / rows;
-                    if x >= 56 && x <= 376 {
+                    if x >= 56 && x < 316 {
                         self.open_sources_screen();
                     } else if x >= 560 && x <= 880 {
                         if self.explore_kind_page > 0 { self.explore_kind_page -= 1; self.flash = false; }
@@ -34,7 +34,7 @@ impl App {
             ExploreView::Books => {
                 for i in 0..rows {
                     let ry = 130 + i as i32 * 150;
-                    if y >= ry && y < ry + 142 && x >= 40 && x < SCREEN_W as i32 - 40 {
+                    if y >= ry && y < ry + 142 && x >= 40 && x < sw() - 40 {
                         let idx = self.explore_book_page * rows + i;
                         if let Some(sb) = self.explore_books.get(idx).cloned() {
                             let base = self.explore_source_url.clone();
@@ -46,8 +46,8 @@ impl App {
                         return;
                     }
                 }
-                if y >= SUB_BOTTOM_Y100 && y <= SUB_BOTTOM_Y100 + 100 {
-                    if x >= 56 && x <= 376 {
+                if y >= SUB_BOTTOM_Y80 && y <= SUB_BOTTOM_Y80 + BOTTOM_ROW_H {
+                    if x >= 56 && x < 316 {
                         self.explore_view = ExploreView::Kinds; self.flash = false;
                     } else if x >= 560 && x <= 880 {
                         if self.explore_page > 1 {
@@ -111,8 +111,7 @@ impl App {
             KeyboardTarget::CacheStart => self.submit_cache_num(false),
             KeyboardTarget::CacheEnd => self.submit_cache_num(true),
             KeyboardTarget::ShelfSearch => self.submit_shelf_search(),
-            KeyboardTarget::ShelfNewCat => self.submit_shelf_new_name(true),
-            KeyboardTarget::ShelfNewCol => self.submit_shelf_new_name(false),
+            KeyboardTarget::ShelfNewCat => self.submit_shelf_new_name(),
             KeyboardTarget::WebDav => self.submit_webdav_field(),
             KeyboardTarget::SourceSearch => self.submit_source_search(),
             KeyboardTarget::SourceField => self.submit_source_field(),
@@ -122,6 +121,13 @@ impl App {
             KeyboardTarget::SourceCookie => self.submit_source_cookie(),
             KeyboardTarget::SourceCheckKey => self.submit_source_check_key(),
             KeyboardTarget::NetworkInput => self.submit_network_input(),
+            KeyboardTarget::FnReaderBase | KeyboardTarget::FnReaderToken => self.submit_fnreader_input(),
+            KeyboardTarget::OpdsUrl | KeyboardTarget::OpdsUser | KeyboardTarget::OpdsPass => self.submit_opds_input(),
+            KeyboardTarget::BookOrbitUrl | KeyboardTarget::BookOrbitApiKey | KeyboardTarget::BookOrbitUser | KeyboardTarget::BookOrbitPass => self.submit_bookorbit_input(),
+            KeyboardTarget::BookTitle | KeyboardTarget::BookAuthor => self.submit_book_title_or_author(),
+            KeyboardTarget::FileRename | KeyboardTarget::FileNewFolder => self.submit_file_name(),
+            KeyboardTarget::NoteText => self.submit_note_text(),
+            KeyboardTarget::RuleField => self.submit_rule_field(),
         }
     }
 
@@ -145,12 +151,44 @@ impl App {
         self.flash = true;
     }
 
+    pub(super) fn keyboard_uses_dialog(&self) -> bool {
+        matches!(self.keyboard_target,
+            KeyboardTarget::ShelfNewCat
+            | KeyboardTarget::WebDav
+            | KeyboardTarget::SourceField | KeyboardTarget::SourceGroup | KeyboardTarget::SourceUrl
+            | KeyboardTarget::SourceCookie | KeyboardTarget::SourceCheckKey | KeyboardTarget::NetworkInput
+            | KeyboardTarget::FnReaderBase | KeyboardTarget::FnReaderToken
+            | KeyboardTarget::OpdsUrl | KeyboardTarget::OpdsUser | KeyboardTarget::OpdsPass
+            | KeyboardTarget::BookOrbitUrl | KeyboardTarget::BookOrbitApiKey | KeyboardTarget::BookOrbitUser | KeyboardTarget::BookOrbitPass
+            | KeyboardTarget::BookTitle | KeyboardTarget::BookAuthor
+            | KeyboardTarget::FileRename | KeyboardTarget::FileNewFolder | KeyboardTarget::NoteText
+            | KeyboardTarget::RuleField)
+    }
+
     pub(super) fn tap_keyboard_popup(&mut self, x: i32, y: i32) {
         self.message.clear();
+        if self.keyboard_uses_dialog() {
+            let action = if self.keyboard_target == KeyboardTarget::WebDav {
+                keyboard::dialog_tap(x, y, &mut self.keyboard, &mut self.webdav_ime, &mut self.font)
+            } else {
+                keyboard::dialog_tap(x, y, &mut self.keyboard, &mut self.ime, &mut self.font)
+            };
+            match action {
+                KeyboardAction::Close => { self.close_keyboard(); return; }
+                KeyboardAction::Submit => return,
+                KeyboardAction::None => {}
+            }
+        }
         let action = match self.keyboard_target {
-            KeyboardTarget::Search | KeyboardTarget::ReaderSearch | KeyboardTarget::ShelfSearch | KeyboardTarget::ShelfNewCat | KeyboardTarget::ShelfNewCol
+            KeyboardTarget::Search | KeyboardTarget::ReaderSearch | KeyboardTarget::ShelfSearch | KeyboardTarget::ShelfNewCat
             | KeyboardTarget::SourceSearch | KeyboardTarget::SourceField | KeyboardTarget::SourceGroup | KeyboardTarget::SourceUrl
-            | KeyboardTarget::SourceDebug | KeyboardTarget::SourceCookie | KeyboardTarget::SourceCheckKey | KeyboardTarget::NetworkInput => keyboard::tap(x, y, &mut self.keyboard, &mut self.ime),
+            | KeyboardTarget::SourceDebug | KeyboardTarget::SourceCookie | KeyboardTarget::SourceCheckKey | KeyboardTarget::NetworkInput
+            | KeyboardTarget::FnReaderBase | KeyboardTarget::FnReaderToken
+            | KeyboardTarget::OpdsUrl | KeyboardTarget::OpdsUser | KeyboardTarget::OpdsPass
+            | KeyboardTarget::BookOrbitUrl | KeyboardTarget::BookOrbitApiKey | KeyboardTarget::BookOrbitUser | KeyboardTarget::BookOrbitPass
+            | KeyboardTarget::BookTitle | KeyboardTarget::BookAuthor
+            | KeyboardTarget::FileRename | KeyboardTarget::FileNewFolder | KeyboardTarget::NoteText
+            | KeyboardTarget::RuleField => keyboard::tap(x, y, &mut self.keyboard, &mut self.ime),
             KeyboardTarget::CacheStart | KeyboardTarget::CacheEnd => keyboard::tap(x, y, &mut self.keyboard, &mut self.cache_ime),
             KeyboardTarget::WebDav => keyboard::tap(x, y, &mut self.keyboard, &mut self.webdav_ime),
         };
@@ -175,7 +213,7 @@ impl App {
                 self.search_done = 0;
                 self.search_ok = 0;
                 self.search_fail = 0;
-                if self.search_searching { self.search_cancel = true; }
+                if self.search_searching { self.cancel_search_now(); }
                 self.search_searching = false;
                 self.search_source_states = self.enabled_source_values().iter().map(|v| SearchSourceState {
                     url: v.get("bookSourceUrl").and_then(|x| x.as_str()).unwrap_or("").to_string(),
@@ -188,12 +226,12 @@ impl App {
                 return;
             }
             self.ime.clear();
-            if !self.search_keyword.is_empty() { self.ime.text = self.search_keyword.clone(); }
+            if !self.search_keyword.is_empty() { self.ime.set_text(self.search_keyword.clone()); }
             self.open_keyboard(KeyboardTarget::Search);
             return;
         }
         if y >= 104 && y <= 188 && x >= 976 && x <= 1232 {
-            self.submit_search();
+            if self.search_searching { self.cancel_search_now(); } else { self.submit_search(); }
             return;
         }
         // 底部操作栏：搜索中可取消，上一页/下一页在最右
@@ -202,19 +240,15 @@ impl App {
                 .filter(|h| self.search_filter_url.as_deref().map(|u| h.source_url == u).unwrap_or(true))
                 .cloned().collect();
             let pages = ((filtered.len() + 5 - 1) / 5).max(1);
-            if self.search_searching && x >= 40 && x < 240 {
-                self.search_cancel = true;
-                self.message = "正在取消搜索…".to_string();
-                self.flash = true;
+            if self.search_searching && x >= 344 && x < 544 {
+                self.cancel_search_now();
                 return;
             }
-            let next_x = SCREEN_W as i32 - 40 - 170;
-            let prev_x = next_x - 16 - 170;
-            if x >= prev_x && x < prev_x + 170 {
+            if x >= 624 && x < 784 {
                 if self.search_page > 0 { self.search_page -= 1; self.flash = false; }
                 return;
             }
-            if x >= next_x && x < next_x + 170 {
+            if x >= 1072 && x < 1232 {
                 if self.search_page + 1 < pages { self.search_page += 1; self.flash = false; }
                 return;
             }
@@ -233,11 +267,11 @@ impl App {
             let pages = ((states.len() + per - 1) / per).max(1);
             let py = BOTTOM_ROW_Y + (BOTTOM_ROW_H - 64) / 2;
             if pages > 1 && y >= py && y <= py + 64 {
-                if x >= 16 && x <= 146 {
+                if x >= 16 && x < 80 {
                     if self.search_src_page > 0 { self.search_src_page -= 1; self.flash = true; }
                     return;
                 }
-                if x >= 174 && x <= 304 {
+                if x >= 240 && x < 304 {
                     if self.search_src_page + 1 < pages { self.search_src_page += 1; self.flash = true; }
                     return;
                 }
@@ -254,7 +288,7 @@ impl App {
             return;
         }
         // 右侧结果列表
-        if x >= 344 && x <= SCREEN_W as i32 - 40 {
+        if x >= 344 && x <= sw() - 40 {
             let filtered: Vec<SearchHit> = self.search_hits.iter()
                 .filter(|h| self.search_filter_url.as_deref().map(|u| h.source_url == u).unwrap_or(true))
                 .cloned().collect();
@@ -278,7 +312,7 @@ impl App {
             let rows = 6usize;
             for i in 0..rows {
                 let ry = 130 + i as i32 * 150;
-                if y >= ry && y < ry + 142 && x >= 40 && x < SCREEN_W as i32 - 40 {
+                if y >= ry && y < ry + 142 && x >= 40 && x < sw() - 40 {
                     let idx = self.detail.as_ref().map(|d| d.switch_page * rows + i).unwrap_or(0);
                     if let Some(hit) = self.detail.as_ref().and_then(|d| d.switch_hits.get(idx)).cloned() {
                         self.switch_to_hit(&hit);
@@ -286,9 +320,9 @@ impl App {
                     return;
                 }
             }
-            if y >= SUB_BOTTOM_Y100 && y <= SUB_BOTTOM_Y100 + 100 {
+            if y >= SUB_BOTTOM_Y80 && y <= SUB_BOTTOM_Y80 + BOTTOM_ROW_H {
                 let pages = self.detail.as_ref().map(|d| (d.switch_hits.len() + rows - 1) / rows).unwrap_or(1);
-                if x >= 56 && x <= 376 {
+                if x >= 56 && x < 316 {
                     if let Some(d) = self.detail.as_mut() { d.switching = false; d.switch_hits.clear(); }
                     self.flash = false;
                 } else if x >= 560 && x <= 880 {
@@ -301,22 +335,85 @@ impl App {
             }
             return;
         }
-        if y >= SUB_BOTTOM_Y100 && y <= SUB_BOTTOM_Y100 + 100 {
-            if x >= 728 && x <= 1216 {
-                let d = match self.detail.clone() { Some(d) => d, None => return };
-                if let Some(id) = d.book_id.clone() {
-                    self.open_book(&id);
-                } else {
-                    let sb = OnlineSearchBook { name: d.title.clone(), author: d.author.clone(), book_url: d.book_url.clone(), origin: d.source_url.clone(), cover_url: None, intro: Some(d.intro.clone()), kind: None, last_chapter: Some(d.latest.clone()), update_time: None, word_count: None, book_source_urls: None };
-                    self.request_save_online_book(&d.source_url, &sb, true);
+        let Some(d) = self.detail.clone() else { return };
+        // 底部返回
+        if self.bottom_back_hit(x, y) {
+            self.detail = None;
+            self.screen = back;
+            self.flash = false;
+            return;
+        }
+        // 底部翻页
+        if y >= SUB_BOTTOM_Y80 && y < SUB_BOTTOM_Y80 + BOTTOM_ROW_H {
+            if x >= 800 && x < 1000 {
+                if let Some(dd) = self.detail.as_mut() { if dd.chapter_page > 0 { dd.chapter_page -= 1; self.flash = true; } }
+            } else if x >= 1016 && x < 1216 {
+                let pages = ((d.toc.len() + 9) / 10).max(1);
+                if let Some(dd) = self.detail.as_mut() { if dd.chapter_page + 1 < pages { dd.chapter_page += 1; self.flash = true; } }
+            }
+            return;
+        }
+        // 目录排序切换
+        if y >= 462 && y < 510 && x >= 1106 && x < 1216 {
+            if d.toc_loaded && !d.toc.is_empty() {
+                if let Some(dd) = self.detail.as_mut() { dd.chapter_desc = !dd.chapter_desc; dd.chapter_page = 0; }
+                self.flash = true;
+            }
+            return;
+        }
+        // 目录加载失败：重试
+        if !d.toc_loading && !d.toc_error.is_empty() && !d.toc_loaded {
+            if y >= 820 && y < 884 && x >= 710 && x < 910 {
+                self.request_detail_toc();
+                return;
+            }
+        }
+        // 章节行：点击直接跳到该章
+        if d.toc_loaded && !d.toc.is_empty() && y >= 536 && y < 536 + 10 * 92 && x >= 404 && x < 1216 {
+            let row = ((y - 536) / 92) as usize;
+            let ry = 536 + row as i32 * 92;
+            if row < 10 && y < ry + 86 {
+                let pages = ((d.toc.len() + 9) / 10).max(1);
+                let page = d.chapter_page.min(pages - 1);
+                let pos = page * 10 + row;
+                if pos < d.toc.len() {
+                    let idx = if d.chapter_desc { d.toc.len() - 1 - pos } else { pos };
+                    self.open_detail_chapter(idx);
                 }
-            } else if x >= 392 && x <= 712 {
-                if let Some(d) = self.detail.as_mut() { d.switching = true; d.switch_hits.clear(); d.switch_page = 0; }
-                self.run_switch_search();
-            } else if x >= 56 && x <= 376 {
-                self.detail = None;
-                self.screen = back;
-                self.flash = false;
+            }
+            return;
+        }
+        // 左栏操作按钮
+        if x >= 56 && x < 356 {
+            if y >= 904 && y < 988 {
+                self.read_from_detail();
+                return;
+            }
+            if y >= 1004 && y < 1088 {
+                if let Some(id) = d.book_id.clone() {
+                    let title = format!("移出书架《{}》？", truncate(&d.title, 18));
+                    self.dialog = Some(Dialog { text: title, detail: "仅从书架移除，不会删除原文件".to_string(), action: DialogAction::DeleteBook(id) });
+                    self.flash = true;
+                } else if d.toc_loading {
+                    self.message = "目录加载中，请稍候".to_string();
+                    self.flash = true;
+                } else if d.toc_loaded && !d.toc.is_empty() {
+                    self.save_detail_book(false);
+                } else {
+                    self.request_detail_toc();
+                }
+                return;
+            }
+            if y >= 1104 && y < 1188 {
+                let can_switch = !d.source_url.trim().is_empty() && d.source_name != "未知书源";
+                if can_switch {
+                    if let Some(dd) = self.detail.as_mut() { dd.switching = true; dd.switch_hits.clear(); dd.switch_page = 0; }
+                    self.run_switch_search();
+                } else {
+                    self.message = "本地书籍不支持换源".to_string();
+                    self.flash = true;
+                }
+                return;
             }
         }
     }
@@ -338,7 +435,6 @@ impl App {
     }
 
     pub(super) fn tap_replace(&mut self, x: i32, y: i32) {
-        if y < 96 && x < 130 { self.screen = self.replace_back; self.flash = true; return; }
         let tab = (self.replace_tab as usize).min(3);
         // 左侧分类栏
         if x >= 12 && x < 288 && y >= 120 && y < 120 + 4 * 124 {
@@ -351,39 +447,47 @@ impl App {
             return;
         }
         let rx = 324i32;
-        let rw = SCREEN_W as i32 - 40 - rx;
-        // 右侧顶部操作按钮
+        let rw = sw() - 40 - rx;
+        // 右侧顶部操作按钮：新建 / 导入具体规则文件 / 本地词典 / 全部启停
         if y >= 116 && y < 196 {
-            if x >= rx && x < rx + 284 {
-                match tab {
-                    0 => self.import_replace_rules(),
-                    1 => self.import_highlight_rules(),
-                    2 => self.import_dict_rules(),
-                    _ => self.import_txt_toc_rules(),
+            for (_label, action, bx, bw) in super::rules::rule_top_buttons(tab as u8, rx) {
+                if x >= bx && x < bx + bw {
+                    match action {
+                        0 => self.open_rule_new(tab as u8),
+                        1 => {
+                            let kind = match tab {
+                                0 => PickKind::Replace,
+                                1 => PickKind::Highlight,
+                                2 => PickKind::Dict,
+                                _ => PickKind::TxtToc,
+                            };
+                            self.open_file_picker(kind, Screen::Replace);
+                        }
+                        2 => { self.open_file_picker(PickKind::LocalDict, Screen::Replace); }
+                        3 => {
+                            match tab {
+                                0 => { for r in self.replace_rules.iter_mut() { r.is_enabled = true; } self.store.save_replace_rules(&self.replace_rules); }
+                                1 => { for r in self.highlight_rules.iter_mut() { r.is_enabled = true; } self.store.save_highlight_rules(&self.highlight_rules); }
+                                2 => { for r in self.dict_rules.iter_mut() { r.enabled = true; } self.store.save_dict_rules(&self.dict_rules); }
+                                _ => { for r in self.txt_toc_rules.iter_mut() { r.enable = true; } self.store.save_txt_toc_rules(&self.txt_toc_rules); }
+                            }
+                            self.message = "已全部启用".to_string();
+                            self.flash = true;
+                        }
+                        4 => {
+                            match tab {
+                                0 => { for r in self.replace_rules.iter_mut() { r.is_enabled = false; } self.store.save_replace_rules(&self.replace_rules); }
+                                1 => { for r in self.highlight_rules.iter_mut() { r.is_enabled = false; } self.store.save_highlight_rules(&self.highlight_rules); }
+                                2 => { for r in self.dict_rules.iter_mut() { r.enabled = false; } self.store.save_dict_rules(&self.dict_rules); }
+                                _ => { for r in self.txt_toc_rules.iter_mut() { r.enable = false; } self.store.save_txt_toc_rules(&self.txt_toc_rules); }
+                            }
+                            self.message = "已全部停用".to_string();
+                            self.flash = true;
+                        }
+                        _ => {}
+                    }
+                    return;
                 }
-                return;
-            }
-            if x >= rx + 304 && x < rx + 588 {
-                match tab {
-                    0 => { for r in self.replace_rules.iter_mut() { r.is_enabled = true; } self.store.save_replace_rules(&self.replace_rules); }
-                    1 => { for r in self.highlight_rules.iter_mut() { r.is_enabled = true; } self.store.save_highlight_rules(&self.highlight_rules); }
-                    2 => { for r in self.dict_rules.iter_mut() { r.enabled = true; } self.store.save_dict_rules(&self.dict_rules); }
-                    _ => { for r in self.txt_toc_rules.iter_mut() { r.enable = true; } self.store.save_txt_toc_rules(&self.txt_toc_rules); }
-                }
-                self.message = "已全部启用".to_string();
-                self.flash = true;
-                return;
-            }
-            if x >= rx + 608 && x < rx + 892 {
-                match tab {
-                    0 => { for r in self.replace_rules.iter_mut() { r.is_enabled = false; } self.store.save_replace_rules(&self.replace_rules); }
-                    1 => { for r in self.highlight_rules.iter_mut() { r.is_enabled = false; } self.store.save_highlight_rules(&self.highlight_rules); }
-                    2 => { for r in self.dict_rules.iter_mut() { r.enabled = false; } self.store.save_dict_rules(&self.dict_rules); }
-                    _ => { for r in self.txt_toc_rules.iter_mut() { r.enable = false; } self.store.save_txt_toc_rules(&self.txt_toc_rules); }
-                }
-                self.message = "已全部停用".to_string();
-                self.flash = true;
-                return;
             }
         }
         let rows = 7usize;
@@ -395,7 +499,7 @@ impl App {
         };
         let pages = ((total + rows - 1) / rows).max(1);
         let page = page.min(pages - 1);
-        // 规则卡片：点右侧状态胶囊切换启用/停用
+        // 规则卡片：点右侧状态胶囊切换启用/停用；点卡片其余区域进入自定义编辑
         if y >= 280 && y < 280 + rows as i32 * 150 && x >= rx && x < rx + rw {
             let i = ((y - 280) / 150) as usize;
             let ry = 280 + i as i32 * 150;
@@ -412,13 +516,15 @@ impl App {
                     }
                     self.message.clear();
                     self.flash = true;
+                } else {
+                    self.open_rule_edit(tab as u8, idx);
                 }
                 return;
             }
         }
         // 底部操作栏：返回设置靠左，上一页/下一页靠右
         if y >= SUB_BOTTOM_Y80 && y < SUB_BOTTOM_Y80 + BOTTOM_ROW_H {
-            if x >= rx && x < rx + 260 {
+            if x >= rx && x < rx + BACK_BTN_W {
                 self.screen = self.replace_back;
                 self.flash = true;
             } else if x >= 800 && x < 1000 {
@@ -432,6 +538,17 @@ impl App {
     }
 
     pub fn handle_event(&mut self, ev: UiEvent) {
+        // 横屏阅读：触摸坐标从竖屏逻辑坐标换算到 1696×1272 横屏坐标
+        let ev = if is_landscape() && self.screen == Screen::Reader {
+            match ev {
+                UiEvent::Tap(x, y) => UiEvent::Tap(SCREEN_H as i32 - 1 - y, x),
+                UiEvent::LongPress(x, y) => UiEvent::LongPress(SCREEN_H as i32 - 1 - y, x),
+                UiEvent::DragStart(x, y) => UiEvent::DragStart(SCREEN_H as i32 - 1 - y, x),
+                UiEvent::DragMove(x, y) => UiEvent::DragMove(SCREEN_H as i32 - 1 - y, x),
+                UiEvent::DragEnd(x, y) => UiEvent::DragEnd(SCREEN_H as i32 - 1 - y, x),
+                other => other,
+            }
+        } else { ev };
         if self.font_picker {
             if let UiEvent::Tap(x, y) = &ev { self.tap_font_picker(*x, *y); }
             return;
@@ -439,36 +556,33 @@ impl App {
         match ev {
             UiEvent::Tap(x, y) => self.handle_tap(x, y),
             UiEvent::LongPress(x, y) => self.handle_longpress(x, y),
-            UiEvent::SwipeLeft => {
-                if self.screen == Screen::Reader {
-                    if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar { return; }
-                    self.next_page();
-                } else if self.screen == Screen::Shelf {
-                    self.shelf_change_page(1);
-                }
-            }
-            UiEvent::SwipeRight => {
-                if self.screen == Screen::Reader {
-                    if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar { return; }
-                    self.prev_page();
-                } else if self.screen == Screen::Shelf {
-                    self.shelf_change_page(-1);
-                }
-            }
+            UiEvent::DragStart(x, y) => self.handle_drag_start(x, y),
+            UiEvent::DragMove(x, y) => self.handle_drag_move(x, y),
+            UiEvent::DragEnd(x, y) => self.handle_drag_end(x, y),
+            UiEvent::SwipeLeft => self.handle_swipe(true),
+            UiEvent::SwipeRight => self.handle_swipe(false),
             UiEvent::PageNext => {
                 if self.screen == Screen::Reader {
-                    if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar { return; }
+                    if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some() || self.note_editor.is_some() { return; }
                     self.next_page();
                 } else if self.screen == Screen::Shelf {
                     self.shelf_change_page(1);
+                } else if self.screen == Screen::Stats {
+                    self.stats_step_day(1);
+                } else if self.screen == Screen::FileManage {
+                    self.fm_change_page(1);
                 }
             }
             UiEvent::PagePrev => {
                 if self.screen == Screen::Reader {
-                    if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar { return; }
+                    if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some() || self.note_editor.is_some() { return; }
                     self.prev_page();
                 } else if self.screen == Screen::Shelf {
                     self.shelf_change_page(-1);
+                } else if self.screen == Screen::Stats {
+                    self.stats_step_day(-1);
+                } else if self.screen == Screen::FileManage {
+                    self.fm_change_page(-1);
                 }
             }
         }
@@ -476,13 +590,13 @@ impl App {
 
     pub(super) fn nav_tap(&mut self, x: i32) -> bool {
         match self.screen {
-            Screen::Shelf | Screen::Discover | Screen::Search | Screen::Library | Screen::Settings => {}
+            Screen::Shelf | Screen::Discover | Screen::Search | Screen::Settings => {}
             _ => return false,
         }
         let prev = self.screen;
         self.keyboard.close();
         self.shelf_menu = false;
-        let w = SCREEN_W as i32 / 4;
+        let w = sw() / 4;
         let idx = (x / w).clamp(0, 3) as usize;
         self.screen = match idx { 0 => Screen::Shelf, 1 => Screen::Discover, 2 => Screen::Search, _ => Screen::Settings };
         if self.screen == Screen::Settings { self.refresh_frontlight(); }
@@ -526,10 +640,60 @@ impl App {
         true
     }
 
+    pub(super) fn handle_swipe(&mut self, left: bool) {
+        if self.screen == Screen::Reader {
+            if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some() { return; }
+            if left { self.next_page(); } else { self.prev_page(); }
+        } else if self.screen == Screen::Shelf {
+            self.shelf_change_page(if left { 1 } else { -1 });
+        } else if self.screen == Screen::Stats {
+            self.stats_step_day(if left { 1 } else { -1 });
+        } else if self.screen == Screen::FileManage {
+            self.fm_change_page(if left { 1 } else { -1 });
+        }
+    }
+
+    /// 触摸按下后进入拖拽：阅读页选区存在时先判断是否抓到了开头/结尾手柄。
+    pub(super) fn handle_drag_start(&mut self, x: i32, y: i32) {
+        self.drag_start = Some((x, y));
+        self.drag_handle = None;
+        if self.screen == Screen::Reader && self.sel.is_some() && self.note_editor.is_none() && !self.layout_panel && !self.bright_toolbar {
+            self.drag_handle = self.sel_handle_at(x, y);
+        }
+    }
+
+    pub(super) fn handle_drag_move(&mut self, x: i32, y: i32) {
+        if self.drag_handle.is_some() {
+            self.sel_drag_to(x, y);
+        }
+    }
+
+    /// 抬起：若松开了选区手柄则保留选区；否则按横向大位移当作翻页/切页手势。
+    pub(super) fn handle_drag_end(&mut self, x: i32, y: i32) {
+        if self.drag_handle.take().is_some() {
+            self.drag_start = None;
+            self.flash = true;
+            return;
+        }
+        let Some((sx, sy)) = self.drag_start.take() else { return; };
+        let dx = x - sx;
+        let dy = y - sy;
+        if dx.abs() > 140 && dx.abs() > dy.abs() * 2 {
+            self.handle_swipe(dx < 0);
+        }
+    }
+
     pub(super) fn handle_tap(&mut self, x: i32, y: i32) {
         if self.keyboard.open {
-            if y >= keyboard::PANEL_TOP && y < SCREEN_H as i32 {
+            if y >= keyboard::PANEL_TOP && y < sh() {
                 self.tap_keyboard_popup(x, y);
+                return;
+            }
+            if self.keyboard_uses_dialog() && y >= keyboard::DIALOG_Y && y < keyboard::DIALOG_Y + keyboard::DIALOG_H {
+                self.tap_keyboard_popup(x, y);
+                return;
+            }
+            if self.tap_inline_input_cursor(x, y) {
                 return;
             }
             // 点弹层外区域先收起键盘，后续页面逻辑照常处理（如重点输入框会再次弹出）
@@ -537,6 +701,7 @@ impl App {
             self.message.clear();
         }
         if self.dialog.is_some() { self.handle_dialog_tap(x, y); return; }
+        if self.book_actions.is_some() { self.tap_book_actions(x, y); return; }
         if self.shelf_sheet.is_some() {
             if y >= NAV_Y {
                 self.shelf_sheet = None;
@@ -562,7 +727,7 @@ impl App {
             Screen::Shelf => self.tap_shelf(x, y),
             Screen::Discover => self.tap_discover(x, y),
             Screen::Search => self.tap_search(x, y),
-            Screen::Library => self.tap_library(x, y),
+            Screen::Library => self.tap_library_page(x, y),
             Screen::Sources => self.tap_sources(x, y),
             Screen::Settings => self.tap_settings(x, y),
             Screen::Reader => self.tap_reader(x, y),
@@ -572,6 +737,7 @@ impl App {
             Screen::Explore => self.tap_explore(x, y),
             Screen::BookDetail => self.tap_book_detail(x, y),
             Screen::Replace => self.tap_replace(x, y),
+            Screen::RuleEdit => self.tap_rule_edit(x, y),
             Screen::Cache => self.tap_cache(x, y),
             Screen::SourceEdit => self.tap_source_edit(x, y),
             Screen::SourceGroups => self.tap_source_groups(x, y),
@@ -579,63 +745,127 @@ impl App {
             Screen::SourceDebug => self.tap_source_debug(x, y),
             Screen::SourceLogin => self.tap_source_login(x, y),
             Screen::NetworkSettings => self.tap_network_settings(x, y),
+            Screen::FnReaderSettings => self.tap_fnreader_settings(x, y),
+            Screen::OpdsSettings => self.tap_opds_settings(x, y),
+            Screen::BookOrbitSettings => self.tap_bookorbit_settings(x, y),
+            Screen::Stats => self.tap_stats(x, y),
+            Screen::FilePicker => self.tap_file_picker(x, y),
+            Screen::FileManage => self.tap_file_manage(x, y),
+            Screen::Notes => self.tap_notes_page(x, y),
+            Screen::Records => self.tap_records_page(x, y),
+            Screen::FeedbackHint => self.tap_feedback_hint(x, y),
+            Screen::CategoryManage => self.tap_category_manage(x, y),
+        }
+    }
+
+    /// 键盘打开时点击当前页面的内联输入框：按点击位置移动光标，保持键盘不收起。
+    fn tap_inline_input_cursor(&mut self, x: i32, y: i32) -> bool {
+        match (self.screen, self.keyboard_target) {
+            (Screen::Search, KeyboardTarget::Search) => {
+                if y < 104 || y > 188 || x < 40 || x > 944 { return false; }
+                let has_text = !self.ime.display().trim().is_empty();
+                if has_text && x >= 820 {
+                    self.ime.clear();
+                    self.search_keyword.clear();
+                    return true;
+                }
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, 32);
+                true
+            }
+            (Screen::ReaderSearch, KeyboardTarget::ReaderSearch) => {
+                if y < 104 || y > 188 || x < 40 || x > 944 { return false; }
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, 32);
+                true
+            }
+            (Screen::Shelf, KeyboardTarget::ShelfSearch) => {
+                if y < 122 || y > 194 || x < SHELF_MAIN_X || x > SHELF_MAIN_R { return false; }
+                let has_text = !self.ime.display().trim().is_empty();
+                if has_text && x >= SHELF_MAIN_R - 110 {
+                    self.ime.clear();
+                    self.shelf_search.clear();
+                    self.shelf_page = 0;
+                    return true;
+                }
+                let max_w = (SHELF_MAIN_R - SHELF_MAIN_X) - 64 - 100;
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, SHELF_MAIN_X + 64, max_w, FS_BODY);
+                true
+            }
+            (Screen::Sources, KeyboardTarget::SourceSearch) => {
+                if y < 112 || y > 196 || x < 344 || x > 344 + 872 { return false; }
+                let has_text = !self.ime.display().trim().is_empty() || !self.src_search.is_empty();
+                if has_text && x >= 344 + 872 - 140 {
+                    self.ime.clear();
+                    self.src_search.clear();
+                    self.src_page = 0;
+                    return true;
+                }
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 412, 650, 28);
+                true
+            }
+            (Screen::SourceDebug, KeyboardTarget::SourceDebug) => {
+                if y < 112 || y > 192 || x < 56 || x > 916 { return false; }
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 780, 28);
+                true
+            }
+            (Screen::Cache, KeyboardTarget::CacheStart) | (Screen::Cache, KeyboardTarget::CacheEnd) => {
+                let row_y = if self.keyboard_target == KeyboardTarget::CacheStart { CACHE_ROW_START_Y } else { CACHE_ROW_END_Y };
+                let bx = CACHE_STEP_X[2];
+                let bw = CACHE_STEP_W[2];
+                if y < row_y || y >= row_y + CACHE_ROW_H || x < bx || x >= bx + bw { return false; }
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.cache_ime, x, bx + 12, bw - 24, FS_BUTTON);
+                true
+            }
+            _ => false,
         }
     }
 
     pub(super) fn handle_longpress(&mut self, x: i32, y: i32) {
-        if self.dialog.is_some() || self.shelf_menu { return; }
+        if self.keyboard.open {
+            if y >= keyboard::PANEL_TOP && y < sh() {
+                match self.keyboard_target {
+                    KeyboardTarget::CacheStart | KeyboardTarget::CacheEnd => { keyboard::long_press(x, y, &mut self.keyboard, &mut self.cache_ime); }
+                    KeyboardTarget::WebDav => { keyboard::long_press(x, y, &mut self.keyboard, &mut self.webdav_ime); }
+                    _ => { keyboard::long_press(x, y, &mut self.keyboard, &mut self.ime); }
+                }
+            }
+            return;
+        }
+        if self.dialog.is_some() || self.shelf_menu || self.book_actions.is_some() { return; }
         match self.screen {
             Screen::Shelf => {
-                if let Some(b) = self.shelf_card_at(x, y) {
-                    if self.shelf_filter == 0 {
-                        self.shelf_sheet = Some(ShelfSheet::Actions(b.id));
-                        self.flash = true;
-                    } else {
-                        self.dialog = Some(Dialog {
-                            text: format!("删除《{}》？", truncate(&b.title, 18)),
-                            detail: "仅从书架移除，不会删除原文件".to_string(),
-                            action: DialogAction::DeleteBook(b.id),
-                        });
-                        self.flash = true;
+                let mut picked: Option<Book> = None;
+                if self.shelf_filter == 0 {
+                    if let Some(row) = self.shelf_lib_row_at(x, y) {
+                        let books = match self.shelf_cat_kind {
+                            6 => self.fnreader_lib_books(),
+                            7 => self.opds_lib_books(),
+                            8 => self.bookorbit_lib_books(),
+                            _ => self.shelf_lib_books(),
+                        };
+                        let idx = self.shelf_page * SHELF_LIB_ROWS + row;
+                        picked = books.get(idx).cloned();
                     }
+                } else if let Some(b) = self.shelf_card_at(x, y) {
+                    picked = Some(b);
                 }
-            }
-            Screen::Library => {
-                if self.lib_manage { return; }
-                if self.import_job.is_some() {
-                    self.message = "正在后台导入中，暂不可删除文件".to_string();
+                if let Some(b) = picked {
+                    self.open_book_actions(&b.id);
                     self.flash = true;
-                    return;
-                }
-                if y >= LIB_LIST_TOP && y < LIB_LIST_TOP + LIB_ROWS as i32 * LIB_ROW_STEP && x >= 40 && x < SCREEN_W as i32 - 40 {
-                    let row = ((y - LIB_LIST_TOP) / LIB_ROW_STEP) as usize;
-                    let ry = LIB_LIST_TOP + row as i32 * LIB_ROW_STEP;
-                    if row < LIB_ROWS && y < ry + LIB_ROW_H {
-                        let entries = self.lib_entries();
-                        let idx = self.lib_page * LIB_ROWS + row;
-                        if let Some((p, _)) = entries.get(idx).cloned() {
-                            let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("?").to_string();
-                            self.dialog = Some(Dialog {
-                                text: format!("删除文件 {}？", truncate(&name, 18)),
-                                detail: "同时移出书架，删除后不可恢复".to_string(),
-                                action: DialogAction::DeleteFile(p.display().to_string()),
-                            });
-                            self.flash = true;
-                        }
-                    }
                 }
             }
+            Screen::Library => self.library_longpress(x, y),
             Screen::Sources => self.tap_source_longpress(x, y),
+            Screen::FileManage => self.longpress_file_manage(x, y),
             Screen::Reader => {
                 let menu = self.reader.as_ref().map(|r| r.menu).unwrap_or(false);
-                let (top, bot) = if self.reader_chrome { (READER_TOP, READER_BAR_Y) } else { (0, SCREEN_H as i32) };
-                if !menu && !self.layout_panel && !self.bright_toolbar && y >= top && y < bot {
-                    self.toggle_bookmark();
+                let (top, bot) = if self.reader_chrome { (READER_TOP, READER_BAR_Y()) } else { (0, sh()) };
+                if self.sel.is_none() && self.note_editor.is_none() && !menu && !self.layout_panel && !self.bright_toolbar && y >= top && y < bot {
+                    self.reader_select_at(x, y);
                 }
             }
             Screen::Replace => {
                 let rx = 324i32;
-                let rw = SCREEN_W as i32 - 40 - rx;
+                let rw = sw() - 40 - rx;
                 let rows = 7usize;
                 if y >= 280 && y < 280 + rows as i32 * 150 && x >= rx && x < rx + rw {
                     let i = ((y - 280) / 150) as usize;
@@ -710,6 +940,10 @@ impl App {
                             self.store.delete_book(&b.id);
                         }
                         self.books = self.store.load_library();
+                        self.lib_files = None;
+                        self.lib_selected.remove(&path);
+                        let pages = self.lib_page_count();
+                        if self.lib_page >= pages { self.lib_page = pages.saturating_sub(1); }
                         self.message = format!("已删除文件 {}", truncate(&name, 20));
                     }
                     Err(e) => self.message = format!("删除失败: {}", e),
@@ -767,16 +1001,45 @@ impl App {
                     if self.txt_toc_page > max_page { self.txt_toc_page = max_page; }
                 }
             }
+            DialogAction::DeleteCategory(name) => { self.delete_category(&name); }
             DialogAction::RemoveBooks(ids) => {
                 let n = ids.len();
                 for id in &ids { self.store.delete_book(id); }
                 self.books = self.store.load_library();
                 self.cover_cache_clear();
                 self.lib_selected.clear();
+                self.shelf_selected.clear();
                 if self.reader.as_ref().map(|r| ids.contains(&r.book_id)).unwrap_or(false) { self.reader = None; self.screen = Screen::Library; }
                 let pages = self.lib_page_count();
                 if self.lib_page >= pages { self.lib_page = pages.saturating_sub(1); }
+                let spages = self.shelf_lib_page_count();
+                if self.shelf_page >= spages { self.shelf_page = spages.saturating_sub(1); }
                 self.message = format!("已移出书架 {} 本", n);
+            }
+            DialogAction::DeleteShelfSelected { ids, paths } => {
+                let n = ids.len();
+                let mut deleted = 0usize;
+                let mut failed = 0usize;
+                for p in &paths {
+                    match fs::remove_file(p) {
+                        Ok(_) => deleted += 1,
+                        Err(_) => failed += 1,
+                    }
+                }
+                for id in &ids { self.store.delete_book(id); }
+                self.books = self.store.load_library();
+                self.lib_files = None;
+                self.cover_cache_clear();
+                self.shelf_selected.clear();
+                self.shelf_manage = false;
+                if self.reader.as_ref().map(|r| ids.contains(&r.book_id)).unwrap_or(false) { self.reader = None; }
+                let spages = self.shelf_lib_page_count();
+                if self.shelf_page >= spages { self.shelf_page = spages.saturating_sub(1); }
+                self.message = if failed == 0 {
+                    format!("已移出书架 {} 本，删除本地文件 {} 个", n, deleted)
+                } else {
+                    format!("已移出书架 {} 本，删除文件 {} 个，失败 {} 个", n, deleted, failed)
+                };
             }
             DialogAction::DeleteFiles(paths) => {
                 let mut ok = 0usize;
@@ -821,7 +1084,27 @@ impl App {
                     }
                 }
             }
-            DialogAction::Exit => { self.save_progress(); self.store.save_config_now(&self.config); self.quit = true; return; }
+            DialogAction::DeleteBookDeep(id) => {
+                let book = self.books.iter().find(|b| b.id == id).cloned();
+                let mut removed_file = false;
+                if let Some(b) = &book {
+                    if !b.source_path.trim().is_empty() && b.source_path.starts_with("/mnt/us/") {
+                        let p = std::path::Path::new(&b.source_path);
+                        if p.is_file() && fs::remove_file(p).is_ok() { removed_file = true; }
+                    }
+                }
+                self.store.delete_book(&id);
+                self.books = self.store.load_library();
+                if self.reader.as_ref().map(|r| r.book_id == id).unwrap_or(false) {
+                    self.reader = None;
+                    self.screen = Screen::Shelf;
+                }
+                self.cover_cache_remove(&id);
+                let title = book.map(|b| b.title).unwrap_or_default();
+                self.message = if removed_file { format!("已删除《{}》及本地文件", truncate(&title, 14)) } else { format!("已删除《{}》", truncate(&title, 16)) };
+            }
+            DialogAction::ClearCache => { self.settings_clear_cache(); }
+            DialogAction::Exit => { self.flush_fnreader_progress_blocking(); self.stats_flush(); self.save_progress(); self.store.save_config_now(&self.config); self.quit = true; return; }
         }
         self.dialog = None;
         self.flash = true;
@@ -837,7 +1120,7 @@ impl App {
         let books = self.shelf_books();
         if books.is_empty() { return None; }
         if self.config.shelf_style == 1 {
-            if y < SHELF_LIST_TOP || x < 56 || x > SCREEN_W as i32 - 56 { return None; }
+            if y < SHELF_LIST_TOP || x < 56 || x > sw() - 56 { return None; }
             let row = ((y - SHELF_LIST_TOP) / SHELF_LIST_STEP) as usize;
             if row >= SHELF_PER_PAGE { return None; }
             let top = SHELF_LIST_TOP + row as i32 * SHELF_LIST_STEP;
@@ -846,7 +1129,7 @@ impl App {
             return books.get(idx).cloned();
         }
         // 继续阅读大卡片整块可点
-        if x >= 56 && x <= SCREEN_W as i32 - 56 && y >= SHELF_HERO_Y && y <= SHELF_HERO_Y + SHELF_HERO_H {
+        if x >= 56 && x <= sw() - 56 && y >= SHELF_HERO_Y && y <= SHELF_HERO_Y + SHELF_HERO_H {
             return books.get(0).cloned();
         }
         if y < SHELF_GRID_TOP || y >= NAV_Y { return None; }
@@ -867,7 +1150,7 @@ impl App {
 
     pub(super) fn tap_shelf(&mut self, x: i32, y: i32) {
         // 顶部右侧菜单按钮
-        if y >= 20 && y <= 104 && x >= SCREEN_W as i32 - 56 - 132 && x <= SCREEN_W as i32 - 56 {
+        if y >= 20 && y <= 104 && x >= sw() - 56 - 132 && x <= sw() - 56 {
             self.shelf_menu = !self.shelf_menu;
             self.message.clear();
             self.flash = false;
@@ -882,6 +1165,8 @@ impl App {
                 if x >= cx && x <= cx + cw {
                     self.shelf_filter = *filter;
                     self.shelf_page = 0;
+                    self.shelf_manage = false;
+                    self.shelf_selected.clear();
                     self.message.clear();
                     self.flash = true;
                     return;
@@ -945,7 +1230,6 @@ impl App {
     }
 
     pub(super) fn tap_library(&mut self, x: i32, y: i32) {
-        if y < 96 && x < 130 { self.screen = self.library_back; self.flash = true; return; }
         // 第一行：状态筛选 + 管理开关
         if let Some(f) = self.lib_chip_at(&LIB_STATUS_FILTERS, LIB_STATUS_Y, x, y) {
             if self.lib_status != f {
@@ -956,7 +1240,7 @@ impl App {
             }
             return;
         }
-        if y >= LIB_STATUS_Y && y <= LIB_STATUS_Y + LIB_CHIP_H && x >= SCREEN_W as i32 - 56 - 168 && x <= SCREEN_W as i32 - 56 {
+        if y >= LIB_STATUS_Y && y <= LIB_STATUS_Y + LIB_CHIP_H && x >= sw() - 56 - 168 && x <= sw() - 56 {
             self.lib_manage = !self.lib_manage;
             if !self.lib_manage { self.lib_selected.clear(); }
             self.message.clear();
@@ -973,7 +1257,7 @@ impl App {
             }
             return;
         }
-        if y >= LIB_FORMAT_Y && y <= LIB_FORMAT_Y + LIB_CHIP_H && x >= SCREEN_W as i32 - 56 - 224 && x <= SCREEN_W as i32 - 56 {
+        if y >= LIB_FORMAT_Y && y <= LIB_FORMAT_Y + LIB_CHIP_H && x >= sw() - 56 - 224 && x <= sw() - 56 {
             if self.lib_manage {
                 let entries = self.lib_entries();
                 let start = self.lib_page * LIB_ROWS;
@@ -1054,7 +1338,7 @@ impl App {
             }
         }
         // 文件行
-        if y >= LIB_LIST_TOP && y < LIB_LIST_TOP + LIB_ROWS as i32 * LIB_ROW_STEP && x >= 40 && x <= SCREEN_W as i32 - 40 {
+        if y >= LIB_LIST_TOP && y < LIB_LIST_TOP + LIB_ROWS as i32 * LIB_ROW_STEP && x >= 40 && x <= sw() - 40 {
             let row = ((y - LIB_LIST_TOP) / LIB_ROW_STEP) as usize;
             let ry = LIB_LIST_TOP + row as i32 * LIB_ROW_STEP;
             if row < LIB_ROWS && y < ry + LIB_ROW_H {
@@ -1302,10 +1586,10 @@ impl App {
     }
 
     pub(super) fn tap_discover_source_picker(&mut self, x: i32, y: i32) {
-        if y < 96 && x >= 30 && x < 140 { self.discover_source_picker = false; self.message.clear(); self.flash = true; return; }
+        if y >= DISC_PAGER_Y && y < DISC_PAGER_Y + BOTTOM_ROW_H && x >= 56 && x < 316 { self.discover_source_picker = false; self.message.clear(); self.flash = true; return; }
         let list = self.discover_sources();
         let pages = ((list.len() + PICK_ROWS - 1) / PICK_ROWS).max(1);
-        if y >= PICK_LIST_Y && x >= 40 && x < SCREEN_W as i32 - 40 {
+        if y >= PICK_LIST_Y && x >= 40 && x < sw() - 40 {
             let i = ((y - PICK_LIST_Y) / PICK_ROW_STEP) as usize;
             if i < PICK_ROWS {
                 let ry = PICK_LIST_Y + i as i32 * PICK_ROW_STEP;
@@ -1330,10 +1614,10 @@ impl App {
     }
 
     pub(super) fn tap_discover_kind_picker(&mut self, x: i32, y: i32) {
-        if y < 96 && x >= 30 && x < 140 { self.discover_kind_picker = false; self.message.clear(); self.flash = true; return; }
+        if y >= DISC_PAGER_Y && y < DISC_PAGER_Y + BOTTOM_ROW_H && x >= 56 && x < 316 { self.discover_kind_picker = false; self.message.clear(); self.flash = true; return; }
         let total = self.explore_kinds.len();
         let pages = ((total + PICK_ROWS - 1) / PICK_ROWS).max(1);
-        if y >= PICK_LIST_Y && x >= 40 && x < SCREEN_W as i32 - 40 {
+        if y >= PICK_LIST_Y && x >= 40 && x < sw() - 40 {
             let i = ((y - PICK_LIST_Y) / PICK_ROW_STEP) as usize;
             if i < PICK_ROWS {
                 let ry = PICK_LIST_Y + i as i32 * PICK_ROW_STEP;

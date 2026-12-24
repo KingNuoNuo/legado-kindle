@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>我的 · 远程书库卡片改版</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 34px 40px 36px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 34px; margin: 0 0 8px; letter-spacing: .5px; }
+  .sub { font-size: 19px; color: #555; margin-bottom: 24px; line-height: 1.6; }
+  .board { display: flex; gap: 24px; align-items: flex-start; }
+  .case { width: 404px; background: #fff; border: 2px solid #d6d6d6; border-radius: 18px; padding: 18px 18px 22px; }
+  .chead { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .ctitle { font-size: 24px; font-weight: 700; }
+  .badge { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 15px; background: #111; color: #fff; font-size: 15px; font-weight: 700; letter-spacing: .5px; }
+  .tag { font-size: 16px; color: #444; margin-bottom: 14px; line-height: 1.6; height: 104px; overflow: hidden; }
+  .rail { width: 364px; margin: 0 auto; background: #fff; }
+  .sec { font-size: 22px; color: #666; margin: 6px 2px 12px; }
+  .card { position: relative; display: flex; align-items: center; height: 102px; border: 2px solid #000; border-radius: 12px; background: #fff; margin-bottom: 14px; box-shadow: 0 4px 0 #ccc; padding: 0 18px; }
+  .card:last-child { margin-bottom: 0; }
+  .name { font-size: 25px; font-weight: 500; color: #000; line-height: 1; white-space: nowrap; display: flex; align-items: center; }
+  .chev { font-size: 30px; color: #666; margin-left: 6px; line-height: 1; position: relative; top: -2px; }
+  .right { display: flex; align-items: center; gap: 14px; margin-left: auto; }
+  .left { display: flex; align-items: center; gap: 20px; }
+  .ico { display: block; }
+  .tog { flex: 0 0 92px; width: 92px; height: 48px; border-radius: 24px; position: relative; }
+  .tog.on { background: #000; }
+  .tog.on::after { content: ""; position: absolute; width: 40px; height: 40px; border-radius: 50%; background: #fff; right: 4px; top: 4px; }
+  .tog.off { background: #fff; border: 2px solid #999; }
+  .tog.off::after { content: ""; position: absolute; width: 40px; height: 40px; border-radius: 50%; background: #666; left: 4px; top: 2px; }
+  .notes { margin-top: 22px; background: #fff; border: 2px solid #d6d6d6; border-radius: 18px; padding: 18px 22px; font-size: 17px; color: #333; line-height: 1.75; }
+  .notes b { color: #111; }
+  .notes .row { display: flex; gap: 26px; align-items: center; flex-wrap: wrap; }
+  .notes .chip { display: inline-flex; align-items: center; gap: 8px; border: 2px solid #ddd; border-radius: 12px; padding: 6px 12px; background: #fafafa; }
+  .notes .chip span { font-size: 16px; color: #444; }
+</style>
+</head>
+<body>
+  <h1>我的 · 远程书库卡片改版</h1>
+  <div class="sub">去掉左侧 logo 与右侧「N 本」计数；连接状态云图标放大；名称后加「›」引导进入设置。卡片 364×102，开关 92×48 仍右对齐。</div>
+  <div class="board">
+    
+  <div class="case ">
+    <div class="chead"><span class="ctitle">方案 A</span><span class="badge">推荐</span></div>
+    <div class="tag">名称 + «›» 靠左；放大的云图标（38px，视觉约 33×23）紧邻开关左侧，作为右侧状态徽标；开关位置不动。名称与图标之间留白充足，最长「OPDS 书库」也不拥挤。</div>
+    <div class="rail">
+      <div class="sec">远程书库</div>
+      <div class="card"><div class="name">飞牛书库<span class="chev">›</span></div><div class="right"><svg class="ico" width="38" height="38" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="#000"/><polyline points="7.98,12.07 10.80,14.89 16.58,8.27" fill="none" stroke="#fff" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="tog on"></div></div></div><div class="card"><div class="name">OPDS 书库<span class="chev">›</span></div><div class="right"><svg class="ico" width="38" height="38" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="none" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><line x1="1.2" y1="22.4" x2="22.8" y2="1.6" stroke="#000" stroke-width="2.1" stroke-linecap="round"/></svg><div class="tog off"></div></div></div><div class="card"><div class="name">BookOrbit<span class="chev">›</span></div><div class="right"><svg class="ico" width="38" height="38" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="none" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><line x1="1.2" y1="22.4" x2="22.8" y2="1.6" stroke="#000" stroke-width="2.1" stroke-linecap="round"/></svg><div class="tog off"></div></div></div>
+    </div>
+  </div>
+    
+  <div class="case ">
+    <div class="chead"><span class="ctitle">方案 B</span></div>
+    <div class="tag">名称 + «›» + 云图标（38px）左对齐成组，强调「名称—状态」一体；但图标位置随名称长度左右浮动，右侧到开关的留白偏大。</div>
+    <div class="rail">
+      <div class="sec">远程书库</div>
+      <div class="card"><div class="left"><div class="name">飞牛书库<span class="chev">›</span></div><svg class="ico" width="38" height="38" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="#000"/><polyline points="7.98,12.07 10.80,14.89 16.58,8.27" fill="none" stroke="#fff" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="tog on"></div></div><div class="card"><div class="left"><div class="name">OPDS 书库<span class="chev">›</span></div><svg class="ico" width="38" height="38" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="none" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><line x1="1.2" y1="22.4" x2="22.8" y2="1.6" stroke="#000" stroke-width="2.1" stroke-linecap="round"/></svg></div><div class="tog off"></div></div><div class="card"><div class="left"><div class="name">BookOrbit<span class="chev">›</span></div><svg class="ico" width="38" height="38" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="none" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><line x1="1.2" y1="22.4" x2="22.8" y2="1.6" stroke="#000" stroke-width="2.1" stroke-linecap="round"/></svg></div><div class="tog off"></div></div>
+    </div>
+  </div>
+    
+  <div class="case ">
+    <div class="chead"><span class="ctitle">方案 C</span></div>
+    <div class="tag">同方案 A 的右置，但云图标放大到 44px（视觉约 38×27），更醒目，接近卡片高度一半；适合希望状态一眼可见。</div>
+    <div class="rail">
+      <div class="sec">远程书库</div>
+      <div class="card"><div class="name">飞牛书库<span class="chev">›</span></div><div class="right"><svg class="ico" width="42" height="42" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="#000"/><polyline points="7.98,12.07 10.80,14.89 16.58,8.27" fill="none" stroke="#fff" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="tog on"></div></div></div><div class="card"><div class="name">OPDS 书库<span class="chev">›</span></div><div class="right"><svg class="ico" width="42" height="42" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="none" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><line x1="1.2" y1="22.4" x2="22.8" y2="1.6" stroke="#000" stroke-width="2.1" stroke-linecap="round"/></svg><div class="tog off"></div></div></div><div class="card"><div class="name">BookOrbit<span class="chev">›</span></div><div class="right"><svg class="ico" width="42" height="42" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="none" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><line x1="1.2" y1="22.4" x2="22.8" y2="1.6" stroke="#000" stroke-width="2.1" stroke-linecap="round"/></svg><div class="tog off"></div></div></div>
+    </div>
+  </div>
+  </div>
+  <div class="notes">
+    <div class="row" style="margin-bottom:10px;">
+      <div class="chip"><svg class="ico" width="38" height="38" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="#000"/><polyline points="7.98,12.07 10.80,14.89 16.58,8.27" fill="none" stroke="#fff" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/></svg><span>已连接：实心云 + 对勾</span></div>
+      <div class="chip"><svg class="ico" width="38" height="38" viewBox="0 0 24 24"><polygon points="4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68" fill="none" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><line x1="1.2" y1="22.4" x2="22.8" y2="1.6" stroke="#000" stroke-width="2.1" stroke-linecap="round"/></svg><span>未连接 / 未启用：空心云 + 斜杠</span></div>
+      <div class="chip"><span>名称 25px</span></div>
+      <div class="chip"><span>引导箭头 «›» 30px 灰</span></div>
+      <div class="chip"><span>开关 92×48</span></div>
+    </div>
+    <div>• 云朵路径与左栏 / 列表状态行共用同一 <b>draw_conn_icon</b>，只是尺寸不同；已归一化填满图标盒，所以同样尺寸下视觉更饱满。<br>• 去掉「N 本」后，书本数量仍可在左栏书库来源行与书库列表看到，卡片只保留「启用开关 + 连接状态 + 进入设置」三件事。</div>
+  </div>
+</body>
+</html>

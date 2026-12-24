@@ -7,6 +7,8 @@ pub mod html;
 pub mod image;
 pub mod local_book;
 
+fn default_search_threads() -> u8 { 2 }
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BookSource {
@@ -156,7 +158,7 @@ pub enum WorkerRequest {
     Search { source: Value, key: String, page: i32 },
     Explore { source: Value, url_rule: String, page: i32 },
     ExploreKinds { source: Value },
-    SearchAll { sources: Vec<Value>, key: String },
+    SearchAll { sources: Vec<Value>, key: String, #[serde(default = "default_search_threads")] threads: u8 },
     PrefetchContent {
         source: Value,
         chapter_url: String,
@@ -208,6 +210,29 @@ pub enum WorkerRequest {
         referer: String,
         timeout: u32,
     },
+    /// 本地图片更换封面：读取图片文件并写入 cover.bin / cover.v2。
+    CoverFromFile {
+        book_id: String,
+        path: String,
+    },
+    /// 网络封面搜索：按书名/作者搜索 Google Books / 豆瓣读书 / Open Library 并写入 cover.bin。
+    CoverOnline {
+        book_id: String,
+        title: String,
+        #[serde(default)]
+        author: String,
+        timeout: u32,
+    },
+    /// 封面候选：收集网络候选与本地图片候选，并生成预览图（explore-covers/<hash>.bin）。
+    CoverCandidates {
+        title: String,
+        #[serde(default)]
+        author: String,
+        #[serde(default)]
+        paths: Vec<String>,
+        #[serde(default)]
+        timeout: u32,
+    },
     /// 将灰度 raw 缓存（YDR1）编码为 PNG，返回 base64（Web 封面接口使用）。
     ImagePng {
         path: String,
@@ -223,6 +248,76 @@ pub enum WorkerRequest {
         zip_path: String,
         #[serde(default)]
         files: Vec<String>,
+    },
+    /// 反馈提交代理：POST JSON 到反馈服务端，返回 {status, body}。
+    FeedbackSubmit {
+        url: String,
+        body: String,
+        #[serde(default)]
+        device_id: String,
+        timeout: u32,
+    },
+    /// 反馈查询代理：GET 反馈服务端（历史/单条状态），返回 {status, body}。
+    FeedbackQuery {
+        url: String,
+        #[serde(default)]
+        device_id: String,
+        #[serde(default)]
+        token: String,
+        timeout: u32,
+    },
+    /// 反馈删除代理：DELETE 反馈服务端（软删除），返回 {status, body}。
+    FeedbackDelete {
+        url: String,
+        #[serde(default)]
+        device_id: String,
+        #[serde(default)]
+        token: String,
+        timeout: u32,
+    },
+    /// 飞牛书库（FnReader）客户端：`action` = `info` | `shelf` | `progress`。
+    /// `params` 透传动作参数（`progress` 传 `{bookUrl, index, pos, title}`）。
+    #[serde(rename = "fnreader")]
+    FnReader {
+        action: String,
+        base: String,
+        #[serde(default)]
+        token: String,
+        #[serde(default)]
+        params: Value,
+        #[serde(default)]
+        timeout: u32,
+    },
+    /// BookOrbit 书库：`action` = `info` | `shelf` | `download` | `cover` | `progress_get` | `progress_put`。
+    #[serde(rename = "bookorbit")]
+    BookOrbit {
+        action: String,
+        base: String,
+        #[serde(default)]
+        api_key: String,
+        #[serde(default)]
+        koreader_user: String,
+        #[serde(default)]
+        koreader_key: String,
+        #[serde(default)]
+        params: Value,
+        #[serde(default)]
+        timeout: u32,
+    },
+    /// OPDS 书库（Atom 目录）：`action` = `info` | `shelf` | `download`。
+    /// `params`：`download` 传 `{url, name}`（文件名，落盘到 import/opds/）。
+    #[serde(rename = "opds")]
+    Opds {
+        action: String,
+        base: String,
+        #[serde(default)]
+        username: String,
+        #[serde(default)]
+        password: String,
+        #[serde(default)]
+        params: Value,
+        #[serde(default)]
+        timeout: u32,
     },
 }
 
@@ -247,9 +342,18 @@ impl WorkerRequest {
             WorkerRequest::UpgradeLocalBook { .. } => "upgrade_local_book",
             WorkerRequest::ExtractEpubCover { .. } => "extract_epub_cover",
             WorkerRequest::CoverFromUrl { .. } => "cover_from_url",
+            WorkerRequest::CoverFromFile { .. } => "cover_from_file",
+            WorkerRequest::CoverOnline { .. } => "cover_online",
+            WorkerRequest::CoverCandidates { .. } => "cover_candidates",
             WorkerRequest::ImagePng { .. } => "image_png",
             WorkerRequest::BackupCreate { .. } => "backup_create",
             WorkerRequest::BackupRestore { .. } => "backup_restore",
+            WorkerRequest::FeedbackSubmit { .. } => "feedback_submit",
+            WorkerRequest::FeedbackQuery { .. } => "feedback_query",
+            WorkerRequest::FeedbackDelete { .. } => "feedback_delete",
+            WorkerRequest::FnReader { .. } => "fnreader",
+            WorkerRequest::Opds { .. } => "opds",
+            WorkerRequest::BookOrbit { .. } => "bookorbit",
         }
     }
 
@@ -259,6 +363,80 @@ impl WorkerRequest {
             obj.remove("op");
         }
         v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn fnreader_op_is_fnreader_and_fields_drop_op() {
+        let req = WorkerRequest::FnReader {
+            action: "shelf".to_string(),
+            base: "http://192.168.1.10:1122".to_string(),
+            token: "tok-123".to_string(),
+            params: json!({"bookUrl": "https://example.com/b/1", "index": 3}),
+            timeout: 20,
+        };
+        assert_eq!(req.op(), "fnreader");
+        let fields = req.fields();
+        assert!(fields.get("op").is_none(), "fields 不应带 op：{fields}");
+        assert_eq!(fields["action"], "shelf");
+        assert_eq!(fields["base"], "http://192.168.1.10:1122");
+        assert_eq!(fields["token"], "tok-123");
+        assert_eq!(fields["params"]["index"], 3);
+        assert_eq!(fields["timeout"], 20);
+    }
+
+    #[test]
+    fn bookorbit_op_is_bookorbit_and_defaults() {
+        let v = json!({"op": "bookorbit", "action": "shelf", "base": "http://h:3000", "api_key": "bok_x"});
+        let req: WorkerRequest = serde_json::from_value(v).expect("反序列化 BookOrbit");
+        assert_eq!(req.op(), "bookorbit");
+        let fields = req.fields();
+        assert_eq!(fields["action"], "shelf");
+        assert_eq!(fields["api_key"], "bok_x");
+        assert_eq!(fields["timeout"], 0);
+        assert_eq!(fields["koreader_user"], "");
+        assert!(fields.get("op").is_none());
+    }
+
+    #[test]
+    fn opds_op_is_opds_and_defaults() {
+        let v = json!({"op": "opds", "action": "shelf", "base": "http://h:8080/opds"});
+        let req: WorkerRequest = serde_json::from_value(v).expect("反序列化 Opds");
+        assert_eq!(req.op(), "opds");
+        let fields = req.fields();
+        assert!(fields.get("op").is_none());
+        match req {
+            WorkerRequest::Opds { action, base, username, password, params, timeout } => {
+                assert_eq!(action, "shelf");
+                assert_eq!(base, "http://h:8080/opds");
+                assert_eq!(username, "");
+                assert_eq!(password, "");
+                assert!(params.is_null());
+                assert_eq!(timeout, 0);
+            }
+            other => panic!("期望 Opds，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn fnreader_deserializes_with_defaults() {
+        let v = json!({"op": "fnreader", "action": "info", "base": "http://192.168.1.10:1122"});
+        let req: WorkerRequest = serde_json::from_value(v).expect("反序列化 FnReader");
+        match req {
+            WorkerRequest::FnReader { action, base, token, params, timeout } => {
+                assert_eq!(action, "info");
+                assert_eq!(base, "http://192.168.1.10:1122");
+                assert_eq!(token, "");
+                assert!(params.is_null());
+                assert_eq!(timeout, 0);
+            }
+            other => panic!("期望 FnReader，实际 {other:?}"),
+        }
     }
 }
 

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page">
+  <header class="hdr">
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="title">文件管理</div>
+    <div class="hdr-right">可用 11.0 GB</div>
+  </header>
+  <div class="rule"></div>
+
+  <div class="pathbar" style="top:108px">
+    <div class="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>上级</div>
+    <div class="pathtext"><span class="dim">/mnt/us</span><span class="sep">/</span>books</div>
+    <div class="pathbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>刷新</div>
+  </div>
+
+  <div class="chips" style="top:186px;height:60px">
+    <div class="chip on">书库</div>
+    <div class="chip">字体</div>
+    <div class="chip">应用数据</div>
+    <div class="chip">导入</div>
+    <div class="chip">备份</div>
+    <div class="chip">缓存</div>
+    <div class="chip">根目录</div>
+    <div class="sort"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6v12M5 9l3-3 3 3"/><path d="M16 18V6M13 15l3 3 3-3"/></svg>名称 ↑</div>
+  </div>
+
+  <div class="list" id="list" style="left:56px;right:56px;top:266px"></div>
+
+  <div class="pager-rule"></div>
+  <div class="bottombar">
+    <div class="info">第 1 / 2 页 · 共 16 项</div>
+    <div class="spacer"></div>
+    <div class="btn" style="width:160px">管理</div>
+    <div class="btn off" style="width:160px">上一页</div>
+    <div class="btn" style="width:160px">下一页</div>
+    <div class="btn primary" style="width:220px">＋ 新建文件夹</div>
+  </div>
+</div>
+<script>
+const ICON = {
+  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>'
+};
+const rows = [
+  {t:'folder', name:'完结精选', meta:'文件夹 · 6 项 · 12/18 14:20', rt:'6 项'},
+  {t:'folder', name:'待整理', meta:'文件夹 · 3 项 · 12/20 09:12', rt:'3 项'},
+  {t:'book', name:'凡人修仙传（精校全本）.txt', meta:'TXT · 12.4 MB · 12/18 14:20', tag:'已导入', done:true},
+  {t:'book', name:'诡秘之主 1-8 部合集.epub', meta:'EPUB · 48.6 MB · 12/18 14:20', tag:'已导入', done:true},
+  {t:'book', name:'雪中悍刀行.txt', meta:'TXT · 8.9 MB · 12/17 22:05', tag:'已导入', done:true},
+  {t:'book', name:'剑来（第一千二百章更新）.txt', meta:'TXT · 15.2 MB · 12/21 12:05', tag:'未导入', done:false},
+  {t:'book', name:'庆余年.epub', meta:'EPUB · 6.3 MB · 12/21 11:40', tag:'未导入', done:false},
+  {t:'book', name:'我在修仙世界开书店的那些年（校对版）.txt', meta:'TXT · 2.1 MB · 12/20 18:30', tag:'未导入', done:false},
+  {t:'book', name:'旧书肆谈异录.html', meta:'HTML · 0.8 MB · 12/19 08:15', tag:'未导入', done:false},
+  {t:'book', name:'穿越者生存手册（残卷）.txt', meta:'TXT · 1.4 MB · 12/18 20:44', tag:'未导入', done:false}
+];
+const list = document.getElementById('list');
+list.innerHTML = rows.map((r, i) => {
+  const ic = r.t === 'folder' ? ICON.folder : ICON.book;
+  const rt = r.t === 'folder'
+    ? '<span>' + r.rt + '</span><span class="chev">' + ICON.chev + '</span>'
+    : '<span class="tag' + (r.done ? ' fill' : '') + '">' + r.tag + '</span><span class="chev">' + ICON.chev + '</span>';
+  return '<div class="row" style="height:120px;margin-bottom:8px">' +
+    '<div class="ic ' + (r.t === 'folder' ? 'folder' : '') + '">' + ic + '</div>' +
+    '<div class="tx"><div class="nm">' + r.name + '</div><div class="meta">' + r.meta + '</div></div>' +
+    '<div class="rt">' + rt + '</div></div>';
+}).join('');
+</script>
+</body></html>

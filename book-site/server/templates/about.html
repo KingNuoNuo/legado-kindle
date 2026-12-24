@@ -1,0 +1,25 @@
+{{define "content"}}
+<div class="container page-about">
+  <header class="list-head"><div><span class="eyebrow">关于本站</span><h1>关于与版权</h1><p>一个只收录公共领域作品的简易图书网站。</p></div></header>
+  <div class="about-grid">
+    <section class="about-card">
+      <h2>本站是什么</h2>
+      <p>拾页书库是一个公益性质的公版书阅读站，收录来自 Project Gutenberg 的中外经典名著，提供分类浏览、全文搜索、在线阅读、书架同步与多格式下载。目前收录 {{.Stats.Books}} 本图书、{{.Stats.Chapters}} 个章节、约 {{num .Stats.Words}} 字正文。</p>
+    </section>
+    <section class="about-card">
+      <h2>版权说明</h2>
+      <p>本站仅收录已进入公共领域（Public Domain）的作品：中文古籍作者均已逝世逾百年；外文作品取自 Project Gutenberg 公共领域书库。每本书详情页均标注来源与版权状态。</p>
+      <p>本站不提供任何仍在版权保护期内的作品。如权利人认为内容有误，请联系服务器管理员处理。</p>
+    </section>
+    <section class="about-card">
+      <h2>内容来源</h2>
+      <p>图书原文来自 <a href="https://www.gutenberg.org/" target="_blank" rel="noopener">Project Gutenberg</a>，通过其提供的 EPUB、MOBI、TXT 版本导入。正文保持原文，未做删改。</p>
+    </section>
+    <section class="about-card">
+      <h2>技术说明</h2>
+      <p>后端为单个 Go 二进制程序 + SQLite 数据库，内存占用低，适合 1GB 内存的小型服务器运行。支持解包 EPUB、MOBI、AZW3、TXT 格式并自动切分章节、生成封面。</p>
+      <p>站点同时为 <b>legado-kindle</b> 提供书源测试页面：搜索页、详情页、目录页与正文页均使用稳定的 HTML 结构，可直接配合「<a href="/source">书源</a>」使用。</p>
+    </section>
+  </div>
+</div>
+{{end}}

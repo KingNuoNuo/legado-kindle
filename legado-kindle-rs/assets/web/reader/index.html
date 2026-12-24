@@ -115,8 +115,6 @@
               line-height:var(--lh); margin-bottom:var(--lh);
               border-bottom:1px solid var(--line); }
 
-  /* 朗读高亮：灰底，墨水屏友好 */
-    .s.hl { background:var(--hl); box-shadow:0 0 0 2px var(--hl); border-radius:2px; }
 
   /* ---------- 底部导航 ---------- */
   .nav { position:fixed; bottom:0; left:0; right:0; background:var(--panel); border-top:2px solid var(--ink);
@@ -161,8 +159,6 @@
   body:not([data-theme="eink"]) .hd .btn .ico { color: inherit; }
 
   body:not([data-theme="eink"]) #btnTheme  { color:#4361ee; border-color:#c3cdf8; background:#eef1ff; }
-  body:not([data-theme="eink"]) #btnSpeak  { color:#22a06b; border-color:#b6e3ce; background:#e6f7ef; }
-  body:not([data-theme="eink"]) #btnTimer  { color:#8b5cf6; border-color:#d8c9f8; background:#f3e8ff; }
   body:not([data-theme="eink"]) #btnCache  { color:#0891b2; border-color:#a8dcea; background:#e0f5fa; }
   body:not([data-theme="eink"]) #btnMode   { color:#5a7089; border-color:#c8d5e2; background:#eef3f8; }
   body:not([data-theme="eink"]) #btnToc    { color:#4361ee; border-color:#c3cdf8; background:#eef1ff; }
@@ -176,14 +172,6 @@
   body:not([data-theme="eink"]) .hd .btn.on {
     background:#4361ee; border-color:#4361ee; color:#fff;
     box-shadow:0 2px 6px rgba(67,97,238,.3);
-  }
-  body:not([data-theme="eink"]) #btnSpeak.on {
-    background:#22a06b; border-color:#22a06b;
-    box-shadow:0 2px 6px rgba(34,160,107,.3);
-  }
-  body:not([data-theme="eink"]) #btnTimer.on {
-    background:#8b5cf6; border-color:#8b5cf6;
-    box-shadow:0 2px 6px rgba(139,92,246,.3);
   }
   body:not([data-theme="eink"]) #btnCache.on {
     background:#0891b2; border-color:#0891b2;
@@ -222,20 +210,6 @@
              border-radius:4px; z-index:50; pointer-events:none; opacity:0;
              max-width:80vw; text-align:center; }
   .tapHint.show { opacity:1; }
-
-  /* ---------- 定时面板 ---------- */
-  .timerMask { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:60;
-               display:none; align-items:center; justify-content:center; }
-  .timerMask.show { display:flex; }
-  .timerBox { background:var(--panel); border:2px solid var(--ink); border-radius:6px;
-              width:min(86vw,320px); padding:16px; }
-  .timerBox h4 { font-size:15px; margin-bottom:12px; font-weight:bold; }
-  .timerOpts { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
-  .timerOpts .btn { flex:0 0 calc(50% - 4px); text-align:center; padding:10px 6px; }
-  .timerOpts .btn.on { background:var(--ink); color:var(--bg); }
-  .timerFoot { display:flex; gap:8px; }
-  .timerFoot .btn { flex:1; padding:10px; text-align:center; }
-  .timerCnt { font-size:12px; color:#666; margin-bottom:10px; text-align:center; }
 
   /* ---------- 字号面板 ---------- */
   .fontMask { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:60;
@@ -542,8 +516,6 @@ body.bm2[data-flip="scroll"] .bm2-card .ch-title::after { display:none; }
   <div class="tools">
     <button class="btn sm" id="btnFont" onclick="openFont()" title="字号"><span class="ico" data-ico="fontInc"></span><span class="lbl">字号</span></button>
     <button class="btn sm" id="btnTheme" onclick="openTheme()" title="配色"><span class="ico" data-ico="palette"></span><span class="lbl">配色</span></button>
-    <button class="btn sm" id="btnSpeak" onclick="toggleSpeak()" title="朗读"><span class="ico" data-ico="play"></span><span class="lbl">朗读</span></button>
-    <button class="btn sm" id="btnTimer" onclick="openTimer()" title="定时停止"><span class="ico" data-ico="clock"></span><span class="lbl">定时</span></button>
     <button class="btn sm" id="btnCache" onclick="toggleCache()" title="缓存"><span class="ico" data-ico="down"></span><span class="lbl">缓存</span></button>
     <button class="btn sm" id="btnMode" onclick="toggleMobileMode()" title="手机模式"><span class="ico" data-ico="phone"></span><span class="lbl">手机模式</span></button>
   </div>
@@ -583,17 +555,6 @@ body.bm2[data-flip="scroll"] .bm2-card .ch-title::after { display:none; }
   </div>
 </div>
 
-<div class="timerMask" id="timerMask" onclick="if(event.target===this)closeTimer()">
-  <div class="timerBox">
-    <h4>定时停止朗读</h4>
-    <div class="timerCnt" id="timerCnt">未设定</div>
-    <div class="timerOpts" id="timerOpts"></div>
-    <div class="timerFoot">
-      <button class="btn" onclick="clearTimer()">取消定时</button>
-      <button class="btn" onclick="closeTimer()">关闭</button>
-    </div>
-  </div>
-</div>
 <div class="fontMask" id="fontMask" onclick="if(event.target===this)closeFont()">
   <div class="fontBox">
     <h4>文字大小</h4>
@@ -673,12 +634,6 @@ function toggleMobileMode() {
 
 /* ==================== 状态 ==================== */
 var chapters = [], cur = -1, bookName = '', tocPulled = false;
-var pieces = [], spanRefs = [], curPiece = -1;
-// follow 恒为 true：朗读时自动翻到当前朗读位置，不提供开关
-var speaking = false, follow = true, followPaused = 0, followLock = false;
-var audioCtx = null, audioSrc = null, ttsCfg = null;
-var audioCacheMap = {};          // text -> ArrayBuffer，避免重复取
-var AUDIO_CACHE_MAX = 60;
 var cacheTimer = null, autoCacheAt = 0, autoCachePending = false;
 var menuOpen = false, tocOpen = false, touchStart = null;
 var AUTO_CACHE_AHEAD = 30;
@@ -779,7 +734,6 @@ function upPgBar() {
 }
 window.addEventListener('scroll', function () {
   upPgBar();
-  if (!followLock && speaking) followPaused = Date.now() + 6000;  // 用户手动滚动时暂停跟随
 }, { passive: true });
 
 /* ==================== 加载书籍详情 ==================== */
@@ -871,47 +825,20 @@ function renderToc(curIdx) {
       if (el.getAttribute('data-vol') === '1') return;
       var i = parseInt(el.getAttribute('data-i'), 10);
       closeToc();
-      if (speaking) stopSpeak();
       openChapter(i, 0, true);
     };
   });
 }
 
-/* ==================== 正文渲染（带句子切分，供高亮用） ==================== */
-var SENT_END = '。！？!?；;…\n';
-
-function splitPiece(text) {
-  if (text.length <= 160) return [text];
-  var out = [], buf = '';
-  for (var i = 0; i < text.length; i++) {
-    buf += text[i];
-    if (SENT_END.indexOf(text[i]) >= 0 && buf.length >= 40) { out.push(buf); buf = ''; }
-  }
-  if (buf) out.push(buf);
-  return out.length ? out : [text];
-}
-
-/* 把整章切成「段落 → 句子」，同时建立 pieces 与 spanRefs 的对应 */
+/* ==================== 正文渲染 ==================== */
 function renderContent(text, title) {
   var paras = String(text || '').split(/\n+/)
       .map(function (s) { return s.replace(/\s+$/, '').replace(/^[\s　]+/, ''); })
       .filter(function (s) { return s.length > 0; });
-
-  pieces = [];
   var html = (title ? '<div class="ch-title">' + esc(title) + '</div>' : '') +
-    paras.map(function (para) {
-      var segs = splitPiece(para);
-      return '<p>' + segs.map(function (t) {
-        var idx = pieces.length;
-        pieces.push(t);
-        return '<span class="s" data-i="' + idx + '">' + esc(t) + '</span>';
-      }).join('') + '</p>';
-    }).join('');
-
+    paras.map(function (para) { return '<p>' + esc(para) + '</p>'; }).join('');
   var box = document.getElementById('content');
   box.innerHTML = html;
-  spanRefs = Array.prototype.slice.call(box.querySelectorAll('.s'));
-  curPiece = -1;
   snapToLine();          // 章节起点对齐行边界，翻页才准
 }
 
@@ -976,15 +903,11 @@ function openChapter(index, pos, push, cb) {
     });
 }
 
-function go(delta, keepSpeaking) {
+function go(delta) {
   var i = cur + delta;
   while (i >= 0 && i < chapters.length && chapters[i].isVolume) i += delta;
   if (i < 0 || i >= chapters.length) { showHint('已是最后一章'); return; }
-  var wasSpeaking = speaking;
-  if (wasSpeaking) stopSpeak();
-  openChapter(i, 0, true, function () {
-    if (keepSpeaking || wasSpeaking) startSpeak();
-  });
+  openChapter(i, 0, true);
 }
 
 /* ==================== 自动缓存 ==================== */
@@ -1077,334 +1000,6 @@ function loadDetailQuiet() {
     updateStat(d.cache);
   });
 }
-
-/* ==================== 朗读 ==================== */
-/* 用 Web Audio API 播放：不创建 <audio> 元素，因此不会注册 MediaSession，
-   安卓 Chrome 就不会弹媒体通知/播放控制面板 */
-function getAudioCtx() {
-  if (!audioCtx) {
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    audioCtx = new AC();
-  }
-  if (audioCtx.state === 'suspended') audioCtx.resume();
-  return audioCtx;
-}
-
-/* 用户手势内调用，解锁 AudioContext */
-function unlockAudio() {
-  var ctx = getAudioCtx();
-  if (!ctx) return null;
-  if (ctx.state === 'suspended') {
-    var p = ctx.resume();
-    if (p && p.catch) p.catch(function () {});
-  }
-  return ctx;
-}
-
-/* 停止当前播放 */
-function stopAudioNode() {
-  if (audioSrc) {
-    try {
-      audioSrc.onended = null;
-      audioSrc.stop();
-    } catch (e) {}
-    audioSrc = null;
-  }
-}
-
-/* 播放一段音频数据（ArrayBuffer），播完回调 done */
-function playBuffer(buf, done, fail) {
-  var ctx = unlockAudio();
-  if (!ctx) { if (fail) fail('浏览器不支持 Web Audio'); return; }
-  stopAudioNode();
-  ctx.decodeAudioData(buf.slice(0), function (decoded) {
-    if (!speaking) return;
-    var src = ctx.createBufferSource();
-    src.buffer = decoded;
-    src.connect(ctx.destination);
-    src.onended = function () {
-      if (audioSrc === src) audioSrc = null;
-      if (done) done();
-    };
-    audioSrc = src;
-    try {
-      src.start(0);
-    } catch (e) {
-      if (fail) fail('播放失败');
-    }
-  }, function () {
-    if (fail) fail('音频解码失败');
-  });
-}
-
-var AUDIO_RETRY_MAX = 3;      // 单段最多重试次数
-var AUDIO_FAIL_LIMIT = 3;     // 连续失败多少段就整体停下
-var audioFailStreak = 0;      // 连续失败计数（成功一段清零）
-
-/* 判断拿到的字节是不是真音频：引擎抽风时可能返回 HTML 错误页或空体，
-   只看长度会把 HTML 当音频缓存下来，后面解码必炸 */
-function looksLikeAudio(buf) {
-  if (!buf || buf.byteLength < 512) return false;
-  var b = new Uint8Array(buf, 0, Math.min(16, buf.byteLength));
-  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return true;          // ID3
-  if (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0) return true;                  // MPEG sync
-  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46) return true; // RIFF
-  if (b[0] === 0x4F && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return true; // OggS
-  if (b[0] === 0x66 && b[1] === 0x4C && b[2] === 0x61 && b[3] === 0x43) return true; // fLaC
-  return false;
-}
-
-/* 取音频数据：缓存 → 直连引擎（带重试） → 服务端代理（带重试） */
-function fetchAudioData(text, done, fail) {
-  fetchAudioTry(text, done, fail, 0);
-}
-
-function fetchAudioTry(text, done, fail, attempt) {
-  if (audioCacheMap[text]) { done(audioCacheMap[text]); return; }
-  var url = buildTtsUrl(ttsCfg, text);
-  fetch(url, {mode: 'cors', credentials: 'omit'}).then(function (r) {
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.arrayBuffer();
-  }).then(function (buf) {
-    if (!looksLikeAudio(buf)) throw new Error('音频为空或格式不对');
-    cacheAudio(text, buf);
-    done(buf);
-  }).catch(function () {
-    // 直连不行 → 服务端代理；代理也失败就退避重试
-    proxyAudioBuffer(text, done, function (msg) {
-      if (attempt < AUDIO_RETRY_MAX) {
-        showHint('音频重试 ' + (attempt + 1) + '/' + AUDIO_RETRY_MAX);
-        setTimeout(function () {
-          if (speaking) fetchAudioTry(text, done, fail, attempt + 1);
-        }, 350 * (attempt + 1));
-      } else {
-        fail(msg);
-      }
-    });
-  });
-}
-
-function cacheAudio(text, buf) {
-  var keys = Object.keys(audioCacheMap);
-  if (keys.length >= AUDIO_CACHE_MAX) delete audioCacheMap[keys[0]];
-  audioCacheMap[text] = buf;
-}
-
-function loadTtsConfig(cb) {
-  if (ttsCfg) { cb(ttsCfg); return; }
-  api('/tts/config', { url: URL_ }).then(function (res) {
-    if (res.errorMsg) { showHint(res.errorMsg); cb(null); return; }
-    ttsCfg = unwrap(res);
-    cb(ttsCfg);
-  }).catch(function () { showHint('取 TTS 配置失败'); cb(null); });
-}
-
-function buildTtsUrl(cfg, text) {
-  var u = cfg.url;
-  u = u.replace(/\{\{\s*java\.encodeURI\(\s*speakText\s*\)\s*\}\}/g, encodeURIComponent(text));
-  u = u.replace(/\{\{\s*java\.encodeURIComponent\(\s*speakText\s*\)\s*\}\}/g, encodeURIComponent(text));
-  u = u.replace(/\{\{\s*speakText\s*\}\}/g, encodeURIComponent(text));
-  u = u.replace(/\{\{\s*speakSpeed\s*\*\s*(\d+)\s*\}\}/g, function (_, n) {
-    return String(cfg.speechRate * parseInt(n, 10));
-  });
-  u = u.replace(/\{\{\s*speakSpeed\s*\}\}/g, String(cfg.speechRate));
-  return u;
-}
-
-function setBtn(id, iconName, lbl, on) {
-  var b = document.getElementById(id);
-  if (!b) return;
-  b.classList.toggle('on', !!on);
-  if (iconName) setIcon(id, iconName);
-  var l = b.querySelector('.lbl');
-  if (l && lbl) l.textContent = lbl;
-}
-
-function updateSpeakBtn() {
-  setBtn('btnSpeak', speaking ? 'stop' : 'play', speaking ? '停止' : '朗读', speaking);
-}
-
-
-function startSpeak() {
-  unlockAudio();
-  if (!pieces.length) { showHint('正文未加载'); return; }
-  loadTtsConfig(function (cfg) {
-    if (!cfg) return;
-    if (!cfg.direct) {
-      alert('该 TTS 引擎带 header 或登录脚本，浏览器无法直连；请换纯 URL 模板型引擎');
-      return;
-    }
-    speaking = true;
-    audioFailStreak = 0;
-    playPiece._attempt = 0;
-    updateSpeakBtn();
-    if (curPiece < 0 || curPiece >= pieces.length) curPiece = 0;
-    playPiece(curPiece);
-  });
-}
-
-function setHighlight(i) {
-  if (curPiece >= 0 && spanRefs[curPiece]) spanRefs[curPiece].classList.remove('hl');
-  curPiece = i;
-  if (spanRefs[i]) {
-    spanRefs[i].classList.add('hl');
-    followSpan(spanRefs[i]);
-  }
-}
-
-/* 跟随：把高亮句滚到屏幕中上部 */
-function followSpan(el) {
-  if (!follow || !el) return;
-  if (Date.now() < followPaused) return;
-  followLock = true;
-  var rect = el.getBoundingClientRect();
-  var target = window.scrollY + rect.top - window.innerHeight * 0.35;
-  window.scrollTo(0, Math.max(0, target));   // 瞬时跳转，无滚动动画
-  setTimeout(function () { followLock = false; upPgBar(); }, 60);
-}
-
-function playPiece(i) {
-  if (!speaking) return;
-  if (i >= pieces.length) {
-    // 本章读完
-    if (timerBlockNextChapter()) return;   // 设了「本章读完就停」
-    if (cur < chapters.length - 1) {
-      showHint('继续下一章');
-      go(1, true);
-    } else {
-      showHint('全书读完');
-      stopSpeak();
-    }
-    return;
-  }
-  // 每段开始前检查「当前这段读完就停」——在上一段 ended 回调里已判，这里兜底
-  if (timerMode === -2 && i > 0 && i > (window.__timerStartPiece || 0)) {
-    doTimerStop();
-    return;
-  }
-  setHighlight(i);
-  var text = pieces[i];
-  var next = i + 1;
-  var attempt = playPiece._attempt || 0;
-
-  /* 一段彻底失败后的兜底：连续失败到阈值才整体停，
-     否则跳过这一段继续读，避免整篇朗读因为一段空音频卡死 */
-  function giveUp(msg) {
-    if (!speaking) return;
-    delete audioCacheMap[text];
-    audioFailStreak++;
-    if (audioFailStreak >= AUDIO_FAIL_LIMIT) {
-      showHint('连续 ' + audioFailStreak + ' 段失败，停止朗读：' + msg);
-      stopSpeak();
-      return;
-    }
-    showHint('第 ' + (i + 1) + ' 段失败，跳过：' + msg);
-    playPiece._attempt = 0;
-    if (next < pieces.length) {
-      setTimeout(function () { if (speaking) playPiece(next); }, 200);
-    } else {
-      playPiece(next);        // 走章末逻辑
-    }
-  }
-
-  /* 单段重试：清掉坏缓存，退避后再来一次 */
-  function retry(msg) {
-    if (!speaking || curPiece !== i) return;
-    if (attempt < AUDIO_RETRY_MAX) {
-      delete audioCacheMap[text];
-      playPiece._attempt = attempt + 1;
-      showHint('重试第 ' + (i + 1) + ' 段 ' + (attempt + 1) + '/' + AUDIO_RETRY_MAX);
-      setTimeout(function () {
-        if (speaking && curPiece === i) playPiece(i);
-      }, 400 * (attempt + 1));
-    } else {
-      playPiece._attempt = 0;
-      giveUp(msg);
-    }
-  }
-
-  fetchAudioData(text, function (buf) {
-    if (!speaking || curPiece !== i) return;
-    playBuffer(buf, function () {
-      if (!speaking) return;
-      playPiece._attempt = 0;
-      audioFailStreak = 0;
-      if (timerMode === -2) { doTimerStop(); return; }   // 当前这段读完就停
-      playPiece(next);
-    }, function (msg) {
-      retry(msg);            // 解码/播放失败也重试，不再直接停
-    });
-    prefetch(next);          // 播当前段时预取下一段
-  }, function (msg) {
-    retry(msg);
-  });
-}
-
-/* 预取下一段音频，减少段间停顿；失败静默重试，不打扰阅读 */
-function prefetch(i, attempt) {
-  if (!speaking || i >= pieces.length) return;
-  attempt = attempt || 0;
-  var t = pieces[i];
-  if (audioCacheMap[t]) return;
-  var url = buildTtsUrl(ttsCfg, t);
-  fetch(url, {mode: 'cors', credentials: 'omit'}).then(function (r) {
-    if (!r.ok) throw new Error('x');
-    return r.arrayBuffer();
-  }).then(function (buf) {
-    if (!looksLikeAudio(buf)) throw new Error('empty');
-    cacheAudio(t, buf);
-  }).catch(function () {
-    if (attempt < 2 && speaking) {
-      setTimeout(function () { prefetch(i, attempt + 1); }, 500 * (attempt + 1));
-    }
-  });
-}
-
-/* 服务端代理：触发合成 → 轮询 → 取字节 → 播放 */
-function proxyAudioBuffer(text, done, fail) {
-  api('/tts/audio', {url: URL_, text: text}).then(function (res) {
-    if (!speaking) return;
-    if (res.errorMsg) { fail(res.errorMsg); return; }
-    pollBuffer(text, done, fail, 0);
-  }).catch(function () { fail('合成失败'); });
-}
-
-function pollBuffer(text, done, fail, tries) {
-  if (!speaking) return;
-  if (tries > 40) { fail('合成超时'); return; }
-  api('/tts/check', {url: URL_, text: text}).then(function (res) {
-    if (!speaking) return;
-    if (res.errorMsg) { fail(res.errorMsg); return; }
-    if (unwrap(res) === 'ready') {
-      fetch('/tts/get', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                         body: JSON.stringify({url: URL_, text: text})})
-        .then(function (r) {
-          var ct = r.headers.get('content-type') || '';
-          if (ct.indexOf('audio') === 0) return r.arrayBuffer();
-          return r.json().then(function (j) { throw new Error(j.errorMsg || '取音频失败'); });
-        })
-        .then(function (buf) { cacheAudio(text, buf); done(buf); })
-        .catch(function (e) { fail(e && e.message ? e.message : '取音频失败'); });
-    } else {
-      setTimeout(function () { pollBuffer(text, done, fail, tries + 1); }, 400);
-    }
-  }).catch(function () {
-    setTimeout(function () { pollBuffer(text, done, fail, tries + 1); }, 600);
-  });
-}
-
-function stopSpeak() {
-  speaking = false;
-  audioFailStreak = 0;
-  playPiece._attempt = 0;
-  stopAudioNode();
-  if (curPiece >= 0 && spanRefs[curPiece]) spanRefs[curPiece].classList.remove('hl');
-  curPiece = -1;
-  updateSpeakBtn();
-}
-
-function toggleSpeak() { if (speaking) stopSpeak(); else startSpeak(); }
 
 /* ==================== 矢量图标 ==================== */
 /* 设备 WebView 缺 emoji 字体，emoji 会渲染成豆腐块，统一用内联 SVG */
@@ -1529,111 +1124,6 @@ function closeTheme() {
   document.getElementById('themeMask').classList.remove('show');
 }
 
-/* ==================== 定时停止 ==================== */
-var TIMER_OPTS = [
-  {label: '5 分钟', min: 5},
-  {label: '15 分钟', min: 15},
-  {label: '30 分钟', min: 30},
-  {label: '60 分钟', min: 60},
-  {label: '本章读完', min: -1},
-  {label: '当前这段', min: -2}
-];
-var timerEndAt = 0, timerTick = null, timerMode = null;
-
-function renderTimerOpts() {
-  document.getElementById('timerOpts').innerHTML = TIMER_OPTS.map(function (o, i) {
-    var on = (timerMode === o.min) ? ' on' : '';
-    return '<button class="btn' + on + '" onclick="setTimer(' + o.min + ')">' + o.label + '</button>';
-  }).join('');
-}
-
-function openTimer() {
-  renderTimerOpts();
-  upTimerCnt();
-  document.getElementById('timerMask').classList.add('show');
-}
-function closeTimer() {
-  document.getElementById('timerMask').classList.remove('show');
-}
-
-function setTimer(min) {
-  timerMode = min;
-  if (min > 0) {
-    timerEndAt = Date.now() + min * 60000;
-  } else {
-    timerEndAt = 0;
-  }
-  if (min === -2) window.__timerStartPiece = curPiece;
-  if (timerTick) { clearInterval(timerTick); timerTick = null; }
-  timerTick = setInterval(upTimerCnt, 1000);
-  upTimerCnt();
-  renderTimerOpts();
-  updateTimerBtn();
-  if (min > 0) showHint('将在 ' + min + ' 分钟后停止朗读');
-  else if (min === -1) showHint('本章读完后停止');
-  else showHint('当前这段读完就停');
-  closeTimer();
-}
-
-function clearTimer() {
-  timerMode = null;
-  timerEndAt = 0;
-  if (timerTick) { clearInterval(timerTick); timerTick = null; }
-  updateTimerBtn();
-  upTimerCnt();
-  renderTimerOpts();
-  showHint('已取消定时');
-  closeTimer();
-}
-
-function upTimerCnt() {
-  var el = document.getElementById('timerCnt');
-  if (!el) return;
-  if (timerEndAt > 0) {
-    var left = timerEndAt - Date.now();
-    if (left <= 0) {
-      el.textContent = '已到时间，正在停止…';
-      doTimerStop();
-      return;
-    }
-    var m = Math.floor(left / 60000), sec = Math.floor((left % 60000) / 1000);
-    el.textContent = '剩余 ' + m + ' 分 ' + (sec < 10 ? '0' : '') + sec + ' 秒';
-  } else if (timerMode === -1) {
-    el.textContent = '本章读完后停止';
-  } else if (timerMode === -2) {
-    el.textContent = '当前这段读完后停止';
-  } else {
-    el.textContent = '未设定';
-  }
-}
-
-function updateTimerBtn() {
-  var btn = document.getElementById('btnTimer');
-  if (!btn) return;
-  var active = timerEndAt > 0 || timerMode === -1 || timerMode === -2;
-  btn.classList.toggle('on', active);
-  btn.textContent = active ? '定时中' : '定时';
-}
-
-function doTimerStop() {
-  if (timerTick) { clearInterval(timerTick); timerTick = null; }
-  timerEndAt = 0;
-  timerMode = null;
-  updateTimerBtn();
-  if (speaking) stopSpeak();
-  showHint('定时到，已停止朗读');
-}
-
-/* 每段播完检查一次「按段/按章」定时 */
-function timerBlockNext() {
-  if (timerMode === -2) { doTimerStop(); return true; }
-  return false;
-}
-function timerBlockNextChapter() {
-  if (timerMode === -1) { doTimerStop(); return true; }
-  return false;
-}
-
 /* ==================== 触控翻页 ==================== */
 /* ==================== 分页 ==================== */
 /* 墨水屏阅读器要「翻页」而不是「滚动」，所以必须严格按行切。
@@ -1695,7 +1185,7 @@ function curLine() {
 function pageDown() {
   var lh = lineH();
   var atBottom = window.scrollY >= scrollLimit() - 2;
-  if (atBottom) { if (speaking) stopSpeak(); showHint('下一章'); go(1); return; }
+  if (atBottom) { showHint('下一章'); go(1); return; }
 
   var next = (curLine() + linesPerPage()) * lh;
   if (next > maxScroll()) next = maxScroll();
@@ -1707,7 +1197,7 @@ function pageDown() {
 function pageUp() {
   var lh = lineH();
   var atTop = window.scrollY <= 2;
-  if (atTop) { if (speaking) stopSpeak(); showHint('上一章'); go(-1); return; }
+  if (atTop) { showHint('上一章'); go(-1); return; }
 
   var prev = (curLine() - linesPerPage()) * lh;
   if (prev < 0) prev = 0;
@@ -1765,7 +1255,6 @@ function onScreenTap(x) {
     var dt = Date.now() - touchStart.t;
     touchStart = null;
     if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 600) {
-      if (speaking) stopSpeak();
       if (dx < 0) { showHint('下一章'); go(1); } else { showHint('上一章'); go(-1); }
     }
   }, { passive: true });
@@ -1789,16 +1278,10 @@ document.addEventListener('keydown', function (e) {
 /* 视口尺寸变化（旋转/浏览器栏收放）后重算行网格与遮罩 */
 window.addEventListener('resize', function () { snapToLine(); });
 
-/* 页面隐藏时保持计时，回到前台刷新显示 */
-document.addEventListener('visibilitychange', function () {
-  if (!document.hidden) { upTimerCnt(); updateTimerBtn(); }
-});
-
 /* ==================== 启动 ==================== */
 paintIcons();        // 再统一绘制图标
 fontApply();
 snapToLine();
-updateSpeakBtn();
 updateCacheBtn();
 loadDetail();
 
@@ -1839,6 +1322,7 @@ function bm2SyncMeta() {
   bm2Txt('bm2FS', FS + 'px');
   bm2Txt('bm2SheetFS', FS + 'px');
   bm2Txt('bm2LHR', BM2_LHR.toFixed(2));
+  bm2Txt('bm2SheetCache', cacheRunning ? '缓存中' : '未缓存');
 }
 
 /* 顶栏加一个副标题节点（纯追加，不动原 .hd 子节点） */
@@ -1849,44 +1333,6 @@ function bm2AddHdSub() {
   var s = document.createElement('span');
   s.className = 'bm2-hd-sub'; s.id = 'bm2HdSub'; s.textContent = '–';
   hd.appendChild(s);
-}
-
-/* 朗读按钮：直接调原版 toggleSpeak()，并同步抽屉状态 */
-function bm2Speak() {
-  toggleSpeak();
-  bm2SyncSpeak();
-}
-function bm2SyncSpeak() {
-  bm2Txt('bm2SheetSpeak', speaking ? '朗读中' : '未开启');
-  var r = document.getElementById('bm2SheetSpeakRow');
-  if (r) r.classList.toggle('on', speaking);
-  bm2Txt('bm2SheetCache', cacheRunning ? '缓存中' : '未缓存');
-  // 右侧竖排的朗读按钮：播放后变「停止」+ 换图标 + 高亮
-  var rb = document.getElementById('bm2RailSpeak');
-  if (rb) {
-    rb.classList.toggle('on', speaking);
-    var lbl = rb.querySelector('.bm2-rail-lbl');
-    if (lbl) lbl.textContent = speaking ? '停止' : '朗读';
-    var ico = rb.querySelector('.ico');
-    if (ico) {
-      var name = speaking ? 'stop' : 'play';
-      if (ico.getAttribute('data-painted') !== name) {
-        ico.setAttribute('data-ico', name);
-        if (typeof iconSvg === 'function') ico.innerHTML = iconSvg(name);
-        ico.setAttribute('data-painted', name);
-      }
-    }
-  }
-  // 抽屉里朗读行的图标也一起换
-  var si = document.querySelector('#bm2SheetSpeakRow .ico');
-  if (si) {
-    var sn = speaking ? 'stop' : 'play';
-    if (si.getAttribute('data-painted') !== sn) {
-      si.setAttribute('data-ico', sn);
-      if (typeof iconSvg === 'function') si.innerHTML = iconSvg(sn);
-      si.setAttribute('data-painted', sn);
-    }
-  }
 }
 
 /* 行距：调原版 fontApply() 之后补写倍率（fontApply 内部用 FS*1.95，
@@ -1926,7 +1372,7 @@ function bm2SetFlip(mode) {
 
 /* ============================================================
    无缝滚动流：章节首尾相接，滚到章末自动续下一章
-   - 只往白卡里追加 .bm2-chunk，不改 #content / pieces / spanRefs
+   - 只往白卡里追加 .bm2-chunk，不改 #content 原有内容
    - 用原版 api() 拉正文，esc() 转义，段落按换行切
    - IntersectionObserver 观测末尾哨兵，进入视口即续章
    ============================================================ */
@@ -2084,7 +1530,6 @@ function bm2FlipMode() { return document.body.getAttribute('data-flip') || 'page
     if (!atBottom()) return false;
     cooling = true;
     setTimeout(function () { cooling = false; }, 800);   // 一次到底只翻一章
-    if (typeof speaking !== 'undefined' && speaking) stopSpeak();
     showHint('下一章');
     go(1);
     return true;
@@ -2146,79 +1591,6 @@ fontDelta = function (d) {
   bm2Txt('bm2FS', FS + 'px');
 };
 
-/* 朗读从「当前停留页面」开始，而不是每次从头。
-   原版 renderContent() 把 curPiece 重置为 -1，startSpeak() 里
-   `if (curPiece < 0) curPiece = 0` 就永远从第一句播。
-   这里在调用原版 startSpeak 之前，把 curPiece 设成视口顶部之后
-   第一个仍可见的句子，原版就会从那里接着播。不改动任何原函数体。 */
-function bm2FirstVisiblePiece() {
-  if (!spanRefs || !spanRefs.length) return -1;
-  // 顶栏下沿：手机用 M2 的 HUD，桌面用原版 .hd
-  var head = document.querySelector('body.bm2.mobile .bm2-hud') ||
-             document.querySelector('body.bm2:not(.mobile) .hd');
-  var headBottom = 0;
-  if (head && getComputedStyle(head).display !== 'none') {
-    headBottom = head.getBoundingClientRect().bottom;
-  }
-  for (var i = 0; i < spanRefs.length; i++) {
-    var el = spanRefs[i];
-    if (!el) continue;
-    var r = el.getBoundingClientRect();
-    // 元素不可见（平滑滚动模式下 #content 被隐藏）→ 放弃，交回原版从头播
-    if (r.width === 0 && r.height === 0) return -1;
-    // 第一个「底部还在可见区里」的句子，就是当前页看到的第一句
-    if (r.bottom > headBottom + 4) return i;
-  }
-  return -1;
-}
-var bm2OrigStartSpeak = startSpeak;
-startSpeak = function () {
-  // 平滑滚动：正文在 .bm2-chunk 里，#content 被隐藏，spanRefs 测不到可见位置。
-  // 先找出屏幕上正在看的那一章，切回按章滚动并打开该章，再走「从当前页朗读」。
-  if (bm2FlipMode && bm2FlipMode() === 'scroll' && bm2Flow && bm2Flow.on) {
-    var chunks = document.querySelectorAll('.bm2-chunk');
-    var visIdx = -1, visTop = 1e9, visChunk = null;
-    for (var ci = 0; ci < chunks.length; ci++) {
-      var r = chunks[ci].getBoundingClientRect();
-      if (r.bottom > 60 && r.top < window.innerHeight) {
-        // 取最靠近视口顶部的那一块（滚到中段时就是正在看的下一章）
-        var dist = r.top < 0 ? -r.top * 0.3 : r.top;
-        if (dist < visTop) { visTop = dist; visIdx = parseInt(chunks[ci].getAttribute('data-idx'), 10); visChunk = chunks[ci]; }
-      }
-    }
-    // 估算当前看到的段落在该章里的序号，切回按章滚动后据此定位朗读起点
-    var paraOffset = 0;
-    if (visChunk) {
-      var ps = visChunk.querySelectorAll('p');
-      for (var pi = 0; pi < ps.length; pi++) {
-        if (ps[pi].getBoundingClientRect().bottom > 60) { paraOffset = pi; break; }
-      }
-    }
-    var startFn = function () {
-      var idx = bm2FirstVisiblePiece();
-      if (idx <= 0 && paraOffset > 0 && pieces.length) {
-        // 平滑滚动切回来后句子网格重建，用段落比例近似定位
-        idx = Math.min(pieces.length - 1, Math.round(paraOffset / Math.max(1, (visChunk ? visChunk.querySelectorAll('p').length : 1)) * pieces.length));
-      }
-      if (idx > 0) curPiece = idx;
-      bm2OrigStartSpeak();
-    };
-    bm2SetFlip('page');
-    if (visIdx >= 0 && visIdx !== cur) {
-      openChapter(visIdx, 0, false, startFn);
-    } else {
-      setTimeout(startFn, 120);
-    }
-    return;
-  }
-  var idx = bm2FirstVisiblePiece();
-  if (idx > 0) {
-    curPiece = idx;
-    if (typeof showHint === 'function') showHint('从当前页开始朗读');
-  }
-  bm2OrigStartSpeak();
-};
-
 /* 设置面板显隐 */
 function bm2TogglePanel() {
   if (IS_MOBILE) { bm2OpenSheet(); return; }
@@ -2227,7 +1599,6 @@ function bm2TogglePanel() {
 /* 底部抽屉 */
 function bm2OpenSheet() {
   document.body.classList.add('bm2-sheet-open');
-  bm2SyncSpeak();
   bm2SyncMeta();
 }
 function bm2CloseSheet() { document.body.classList.remove('bm2-sheet-open'); }
@@ -2273,14 +1644,11 @@ function bm2Boot() {
   bm2SetFlip(m);
   bm2ApplyLh();
   bm2SyncMeta();
-  bm2SyncSpeak();
   // 每次 renderContent 之后同步元信息：用 MutationObserver 监听 #content
   var c = document.getElementById('content');
   if (c && window.MutationObserver) {
     new MutationObserver(function () { bm2SyncMeta(); }).observe(c, { childList: true });
   }
-  // 定时面板/字号面板变化后刷新（兜底轮询，轻量）
-  setInterval(function () { bm2SyncSpeak(); }, 1500);
 
   /* 滚动流统一驱动：所有启动/重建都在这里，避免与正文加载竞态 */
   setInterval(function () {
@@ -2309,64 +1677,6 @@ if (document.readyState === 'loading') {
 }
 
 
-/* ============================================================
-   屏幕常亮（Wake Lock API）：朗读期间防止「打开网页的手机」休眠。
-   - 支持 navigator.wakeLock 的浏览器：申请 screen lock，stopSpeak 时释放
-   - 不支持的浏览器（如旧版 WebView）：静默跳过，不影响朗读
-   - 页面切到后台浏览器会自动释放；回前台且仍在朗读时重新申请
-   纯追加，不覆盖原版 startSpeak/stopSpeak，用包装方式在其前后挂钩。
-   ============================================================ */
-var bm2WakeLock = null;
-
-function bm2AcquireWakeLock() {
-  try {
-    if (!('wakeLock' in navigator) || !navigator.wakeLock.request) return;
-    if (bm2WakeLock) return;
-    navigator.wakeLock.request('screen').then(function (lock) {
-      bm2WakeLock = lock;
-      // 浏览器可能在任意时刻主动释放（切后台/电量低），清空引用
-      if (lock.addEventListener) {
-        lock.addEventListener('release', function () { bm2WakeLock = null; });
-      }
-    }).catch(function () { /* 用户拒绝或浏览器不支持：忽略 */ });
-  } catch (e) {}
-}
-
-function bm2ReleaseWakeLock() {
-  try {
-    if (bm2WakeLock) {
-      var l = bm2WakeLock; bm2WakeLock = null;
-      if (l.release) l.release();
-    }
-  } catch (e) {}
-}
-
-/* 包装原版 startSpeak：真正开始朗读后申请常亮。
-   原版 startSpeak 里有 loadTtsConfig 异步回调，speaking 在回调里才置 true，
-   这里用轮询等 speaking 变 true 再申请（最多等 3 秒）。 */
-var bm2OrigStartSpeakWL = startSpeak;
-startSpeak = function () {
-  bm2OrigStartSpeakWL();
-  var tries = 0;
-  var t = setInterval(function () {
-    if (speaking) { bm2AcquireWakeLock(); clearInterval(t); }
-    else if (++tries > 30) clearInterval(t);
-  }, 100);
-};
-
-/* 包装原版 stopSpeak：停止朗读即释放常亮 */
-var bm2OrigStopSpeakWL = stopSpeak;
-stopSpeak = function () {
-  bm2ReleaseWakeLock();
-  bm2OrigStopSpeakWL();
-};
-
-/* 页面可见性：切后台释放、回前台若仍在朗读则重申请 */
-document.addEventListener('visibilitychange', function () {
-  if (document.hidden) bm2ReleaseWakeLock();
-  else if (speaking) bm2AcquireWakeLock();
-});
-
 </script>
 
 <!-- B+M2 v2 附加层：原版 DOM 一行未动，下面是纯新增节点 -->
@@ -2388,9 +1698,7 @@ document.addEventListener('visibilitychange', function () {
 
   <div class="bm2-rail">
     <button id="bm2RailToc" onclick="toggleToc()"><span class="ico" data-ico="list"></span>目录</button>
-    <button id="bm2RailSpeak" onclick="bm2Speak()"><span class="ico" data-ico="play"></span><span class="bm2-rail-lbl">朗读</span></button>
     <button onclick="toggleCache()"><span class="ico" data-ico="down"></span>缓存</button>
-    <button onclick="openTimer()"><span class="ico" data-ico="clock"></span>定时</button>
     <button onclick="bm2TogglePanel()"><span class="ico" data-ico="palette"></span>设置</button>
   </div>
 
@@ -2420,9 +1728,8 @@ document.addEventListener('visibilitychange', function () {
 </div>
 
 <div class="bm2-sheet" id="bm2Sheet">
-  <div class="st"><b>菜单</b>目录 / 朗读 / 缓存 / 字号 / 配色 / 定时</div>
+  <div class="st"><b>菜单</b>目录 / 缓存 / 字号 / 配色</div>
   <div class="row" onclick="bm2CloseSheet();toggleToc()"><span class="ico" data-ico="list"></span>目录<span class="sp"></span><span class="v" id="bm2SheetCh">–</span></div>
-  <div class="row" id="bm2SheetSpeakRow" onclick="bm2CloseSheet();bm2Speak()"><span class="ico" data-ico="play"></span>朗读<span class="sp"></span><span class="v" id="bm2SheetSpeak">未开启</span></div>
   <div class="row" onclick="toggleCache()"><span class="ico" data-ico="down"></span>缓存<span class="sp"></span><span class="v" id="bm2SheetCache">未缓存</span></div>
   <div class="row"><span class="ico" data-ico="fontInc"></span>字号<span class="sp"></span><span class="v" id="bm2SheetFS">17px</span><span class="b" onclick="fontDelta(-1)">−</span><span class="b" onclick="fontDelta(1)">+</span></div>
   <div class="row"><span class="ico" data-ico="palette"></span>配色<span class="sp"></span><span class="sw">
@@ -2432,7 +1739,6 @@ document.addEventListener('visibilitychange', function () {
       <i style="background:#272727" onclick="applyTheme('dark')"></i>
       <i style="background:#fff;border-color:#000" onclick="applyTheme('eink')"></i>
     </span></div>
-  <div class="row" onclick="bm2CloseSheet();openTimer()"><span class="ico" data-ico="clock"></span>定时<span class="sp"></span><span class="v" id="bm2SheetTimer">未设定</span></div>
 </div>
 
 </body>

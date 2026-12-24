@@ -1,0 +1,240 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bug 反馈</title>
+<style>
+:root{--bg:#f4f6fb;--bg2:#eef1f8;--card:#fff;--ink:#1f2430;--ink2:#5b6478;--ink3:#98a1b3;--line:#e4e8f0;--accent:#4361ee;--accent-d:#3449c9;--accent-soft:#eef1ff;--ok:#22a06b;--warn:#e8590c;--danger:#e03131;--shadow:0 1px 2px rgba(24,39,75,.04),0 8px 24px rgba(24,39,75,.06);--radius:14px}
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:linear-gradient(160deg,var(--bg),var(--bg2));color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.55;min-height:100vh}
+.wrap{width:100%;max-width:680px;margin:0 auto;padding:22px 16px 40px}
+.topbar{display:flex;align-items:center;gap:10px;margin-bottom:16px}.back{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;background:#fff;box-shadow:var(--shadow);font-size:18px;color:var(--ink);text-decoration:none}.topbar h1{font-size:21px;font-weight:700;margin:0;flex:1;letter-spacing:-.3px}.ver{font-size:12px;color:var(--ink2);background:#fff;border-radius:999px;padding:4px 10px;box-shadow:var(--shadow)}
+.card{background:#fff;border-radius:14px;box-shadow:var(--shadow);padding:16px;margin-bottom:14px}.card h2{font-size:15px;font-weight:700;margin:0 0 10px;display:flex;align-items:center;gap:8px}.card h2 .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block}.tiny{font-size:11.5px;color:var(--ink3)}.muted{font-size:12.5px;color:var(--ink2)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.chip{border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12.5px;color:var(--ink2);background:#fbfcfe;cursor:pointer;transition:all .16s}.chip:hover{border-color:var(--accent);color:var(--accent)}.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+label.fl{display:block;font-size:12px;color:var(--ink2);margin:10px 0 5px}textarea,input[type=text]{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--ink);background:#fbfcfe;font-family:inherit;outline:none;transition:border-color .16s,box-shadow .16s}textarea{min-height:82px;resize:vertical;line-height:1.55}input[type=text]{height:40px}textarea:focus,input[type=text]:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}.bad-input{border-color:var(--danger)!important}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.shot{border:1px solid var(--line);border-radius:12px;background:#f8f9fc;padding:8px}.shot img{width:100%;height:126px;object-fit:cover;object-position:top;border-radius:8px;border:1px solid #cfd5e2;display:block;background:#fff}.shot .meta{display:flex;align-items:center;justify-content:space-between;margin-top:6px;font-size:11.5px;color:var(--ink2)}.shot .del{color:var(--danger);font-weight:600;cursor:pointer}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}.btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 13px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;transition:all .16s}.btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}.btn:disabled{opacity:.45;cursor:not-allowed}.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn.primary:hover:not(:disabled){background:var(--accent-d);border-color:var(--accent-d);color:#fff}.btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}.btn.danger{color:var(--danger)}
+.diag{background:#f8f9fc;border-radius:10px;padding:10px 12px;font-size:12px;color:var(--ink2);line-height:1.8}.chk{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--ink2)}.chk input{width:15px;height:15px;accent-color:var(--accent)}
+.submit{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:16px}.submit .btn{padding:12px 26px;font-size:14px}
+.msg{margin-top:10px;font-size:12.5px;color:var(--ink2);min-height:18px;word-break:break-all}.msg.err{color:var(--danger)}.msg.ok{color:var(--ok)}
+.badge{display:inline-block;border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:700}.badge.blue{background:var(--accent-soft);color:var(--accent)}.badge.green{background:#e6f7ef;color:var(--ok)}.badge.gray{background:#f0f2f6;color:var(--ink2)}.badge.warn{background:#fff1e6;color:var(--warn)}
+.list{border:1px solid var(--line);border-radius:12px;overflow:hidden}.item{padding:10px 12px;border-bottom:1px solid var(--line);background:#fff;cursor:pointer}.item:last-child{border-bottom:0}.item:hover{background:#fafbff}.item .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px}.item.deleted{background:#f7f8fa}.item.deleted .hd strong{color:var(--ink3);text-decoration:line-through}.item.deleted .ds{color:var(--ink3)}.badge.red{background:#fdecec;color:var(--danger)}.item .act{display:flex;align-items:center;gap:8px;margin-top:6px}.item .act .btn{white-space:nowrap}.empty{color:var(--ink3);font-size:12.5px;padding:18px 12px;text-align:center}.kv{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;font-size:13px}.kv .k{color:var(--ink3);font-size:12px}.kv .v{word-break:break-word;white-space:pre-wrap}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;word-break:break-all}
+</style></head><body><div class="wrap">
+<div class="topbar"><a class="back" href="/" title="返回">‹</a><h1>Bug 反馈</h1><span class="ver" id="ver">legado-kindle</span></div>
+
+<div class="card"><h2><span class="dot"></span>问题信息</h2>
+<div class="chips" id="cats"><span class="chip on" data-cat="display">显示 / 排版</span><span class="chip" data-cat="crash">闪退 / 崩溃</span><span class="chip" data-cat="source_search">书源 / 搜索</span><span class="chip" data-cat="transfer_file">传书 / 文件</span><span class="chip" data-cat="other">其他</span></div>
+<label class="fl">问题描述（必填，10–1000 字）<span class="tiny" id="descCount" style="float:right">0 / 1000</span></label>
+<textarea id="description" data-field="description" maxlength="1000" placeholder="请尽量具体描述遇到的问题"></textarea>
+<label class="fl">复现步骤（选填，≤1000 字）</label>
+<textarea id="steps" data-field="steps" maxlength="1000" placeholder="1. … 2. … 3. …"></textarea>
+<label class="fl">联系方式（选填，≤120 字）</label><input id="contact" data-field="contact" type="text" maxlength="120" placeholder="邮箱 / QQ / 微信，方便我们联系你">
+</div>
+
+<div class="card"><h2 style="justify-content:space-between"><span style="display:flex;align-items:center;gap:8px"><span class="dot"></span>截图与附件</span><span class="tiny" id="shotCount">0 / 4 张</span></h2>
+<div class="shots" id="shots"></div>
+<div class="btn-row"><button class="btn primary" id="captureBtn" type="button">截取 Kindle 当前画面</button><button class="btn" id="pickBtn" type="button">上传图片</button><span class="tiny">支持 PNG / JPG / WebP，单张 ≤2 MB，最多 4 张</span></div>
+<input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" multiple style="display:none">
+<div class="tiny" style="margin-top:8px">可多次截取 Kindle 画面，也可从手机/电脑选择图片；提交前可预览、删除或重新截取。</div>
+<div id="imgMsg" class="msg"></div>
+</div>
+
+<div class="card"><h2><span class="dot"></span>诊断信息</h2>
+<div class="diag" id="diag">正在读取设备信息…</div>
+<label class="chk"><input type="checkbox" id="includeLog" checked>附带运行日志（最近 200 行，自动脱敏，≤64 KB）<span class="tiny" id="logSize"></span></label>
+<div class="tiny" style="margin-top:6px">不包含书源 Cookie、Web 密码、代理地址与正文内容。</div>
+</div>
+
+<div class="card"><div class="submit"><span class="tiny">提交后会生成反馈编号，可在下方「我的反馈」查看进度。</span><button class="btn primary" id="submitBtn" type="button">提交反馈</button></div>
+<div id="msg" class="msg"></div></div>
+
+<div class="card" id="resultCard" style="display:none"><h2><span class="dot"></span>提交结果</h2><div class="kv" id="resultKv"></div><div class="btn-row"><button class="btn sm" id="copyToken" type="button">复制查询凭证</button><span class="tiny" id="resultHint"></span></div></div>
+
+<div class="card"><h2><span class="dot"></span>我的反馈</h2><div id="history"><div class="empty">正在加载…</div></div><div id="histMsg" class="msg"></div></div>
+</div><script>
+const CAT_LABEL={crash:'闪退 / 崩溃',display:'显示 / 排版',source_search:'书源 / 搜索',transfer_file:'传书 / 文件',other:'其他'};
+const STATUS={new:'待处理',triaged:'已分诊',in_progress:'处理中',resolved:'已解决',closed:'已关闭',wontfix:'不处理'};
+const STATUS_CLS={new:'blue',triaged:'warn',in_progress:'warn',resolved:'green',closed:'gray',wontfix:'gray'};
+const TRACK_KEY='fb_bug_tracks_v1';
+const $=id=>document.getElementById(id);
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;}
+function fmt(ts){if(!ts)return '-';const d=new Date(ts*1000);const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
+function genKey(){const b=new Uint8Array(16);if(crypto.getRandomValues)crypto.getRandomValues(b);else for(let i=0;i<b.length;i++)b[i]=Math.floor(Math.random()*256);return Array.from(b).map(x=>x.toString(16).padStart(2,'0')).join('');}
+let ctx=null,category='display',shots=[],idemKey=genKey(),capturing=false,submitting=false;
+const MAX_IMAGES=4,MAX_IMAGE_BYTES=2*1024*1024,MAX_TOTAL_BYTES=6*1024*1024;
+
+$('cats').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;document.querySelectorAll('#cats .chip').forEach(x=>x.classList.remove('on'));c.classList.add('on');category=c.dataset.cat;});
+$('description').addEventListener('input',()=>{$('descCount').textContent=$('description').value.length+' / 1000';});
+
+async function loadContext(){
+  try{
+    const r=await fetch('/api/feedback/context');ctx=await r.json();
+    $('ver').textContent='legado-kindle v'+(ctx.app_version||'');
+    const lines=[];
+    lines.push('legado-kindle v'+(ctx.app_version||'')+' · '+(ctx.device_model||'未知设备')+' · 固件 '+(ctx.firmware||'未知'));
+    lines.push((ctx.screen||'-')+' · 刷新模式：'+(ctx.refresh_mode||'-')+' · 字体：'+(ctx.font||'-'));
+    $('diag').textContent=lines.join('\n');
+    $('diag').style.whiteSpace='pre-line';
+    const kb=Math.max(1,Math.round((ctx.log_bytes||0)/1024));
+    $('logSize').textContent=ctx.log_available?('（当前约 '+kb+' KB）'):'（未找到日志文件）';
+    if(!ctx.log_available){$('includeLog').checked=false;$('includeLog').disabled=true;}
+    if(ctx.server_configured===false){$('msg').className='msg err';$('msg').textContent='设备尚未配置反馈服务端地址，提交可能失败。';}
+  }catch(e){$('diag').textContent='读取设备信息失败';}
+}
+
+function renderShots(){
+  const box=$('shots');box.innerHTML='';
+  shots.forEach((s,i)=>{
+    const c=el('div','shot');const im=el('img');im.src=s.kind==='capture'?s.url:s.dataUrl;im.alt='截图 '+(i+1);c.appendChild(im);
+    const mt=el('div','meta');mt.appendChild(el('span','',s.kind==='capture'?('Kindle 画面 '+(i+1)):'手动上传'));
+    const del=el('span','del','删除');del.addEventListener('click',()=>{shots.splice(i,1);renderShots();});mt.appendChild(del);c.appendChild(mt);box.appendChild(c);
+  });
+  $('shotCount').textContent=shots.length+' / '+MAX_IMAGES+' 张';
+}
+function setImgMsg(t,cls){const m=$('imgMsg');m.className='msg'+(cls?' '+cls:'');m.textContent=t||'';}
+function totalBytes(){return shots.reduce((n,s)=>n+(s.kind==='capture'?(s.bytes||0):(s.bytes||0)),0);}
+
+$('captureBtn').addEventListener('click',async()=>{
+  if(capturing)return;
+  if(shots.length>=MAX_IMAGES){setImgMsg('最多 '+MAX_IMAGES+' 张图片，请先删除部分图片','err');return;}
+  capturing=true;const btn=$('captureBtn');const old=btn.textContent;btn.disabled=true;btn.textContent='截取中…';setImgMsg('');
+  try{
+    const r=await fetch('/api/feedback/capture',{method:'POST'});const j=await r.json();
+    if(r.ok&&j.id){shots.push({kind:'capture',id:j.id,url:j.url,width:j.width,height:j.height,captured_at:j.captured_at});renderShots();setImgMsg('已截取 Kindle 当前画面','ok');}
+    else if(r.status===504||j.code==='CAPTURE_TIMEOUT'){setImgMsg('截图超时，请确认设备屏幕已亮起后重试','err');}
+    else if(r.status===409||j.code==='CAPTURE_BUSY'){setImgMsg('正在截取上一张画面，请稍候重试','err');}
+    else {setImgMsg(j.message||'截图失败，请重试','err');}
+  }catch(e){setImgMsg('网络错误，截图失败','err');}
+  capturing=false;btn.disabled=false;btn.textContent=old;
+});
+
+$('pickBtn').addEventListener('click',()=>$('fileInput').click());
+$('fileInput').addEventListener('change',async e=>{await addFiles(Array.from(e.target.files||[]));e.target.value='';});
+async function addFiles(files){
+  setImgMsg('');const allowed=['image/png','image/jpeg','image/webp'];
+  for(const f of files){
+    if(shots.length>=MAX_IMAGES){setImgMsg('最多 '+MAX_IMAGES+' 张图片，已忽略多余文件','err');break;}
+    if(!allowed.includes(f.type)){setImgMsg((f.name||'文件')+' 格式不支持，仅支持 PNG / JPG / WebP','err');continue;}
+    if(f.size>MAX_IMAGE_BYTES){setImgMsg((f.name||'文件')+' 超过 2 MB，已跳过','err');continue;}
+    if(totalBytes()+f.size>MAX_TOTAL_BYTES){setImgMsg('图片总大小超过 6 MB，已跳过 '+(f.name||'文件'),'err');continue;}
+    try{
+      const dataUrl=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result||''));r.onerror=()=>rej(new Error('read'));r.readAsDataURL(f);});
+      const b64=dataUrl.slice(dataUrl.indexOf(',')+1);
+      shots.push({kind:'upload',name:(f.name||'image').slice(0,80),mime:f.type,size:f.size,bytes:f.size,data_base64:b64,dataUrl});
+    }catch(e){setImgMsg((f.name||'文件')+' 读取失败','err');}
+  }
+  renderShots();
+}
+
+function setMsg(t,cls){const m=$('msg');m.className='msg'+(cls?' '+cls:'');m.textContent=t||'';}
+function clearErrors(){document.querySelectorAll('.bad-input').forEach(x=>x.classList.remove('bad-input'));}
+function markField(field){if(!field)return;const e=document.querySelector('[data-field="'+field+'"]');if(e){e.classList.add('bad-input');try{e.focus();}catch(_){}}}
+function loadTracks(){try{const a=JSON.parse(localStorage.getItem(TRACK_KEY)||'[]');return Array.isArray(a)?a:[];}catch(_){return [];}}
+function saveTrack(t){if(!t.id)return;const list=loadTracks().filter(x=>x.id!==t.id);list.unshift(t);try{localStorage.setItem(TRACK_KEY,JSON.stringify(list.slice(0,30)));}catch(_){}}
+
+function showResult(j,queued){
+  const kv=$('resultKv');kv.innerHTML='';
+  const add=(k,v,mono)=>{kv.appendChild(el('div','k',k));kv.appendChild(el('div','v'+(mono?' mono':''),v||'-'));};
+  if(queued){
+    add('提交状态','已保存，等待重试');add('说明',j.message||'当前网络不可用，反馈已保存在设备本地，联网后会自动重试。');
+    $('resultHint').textContent='';$('copyToken').style.display='none';
+  }else{
+    add('反馈编号',j.id);add('当前状态',STATUS[j.status]||j.status||'new');add('提交时间',fmt(j.created_at));add('查询凭证',j.tracking_token||'(重复提交，请使用首次凭证)',true);
+    $('copyToken').style.display=(j.tracking_token?'':'none');
+    $('resultHint').textContent='请保存编号与查询凭证，可在下方「我的反馈」查看处理进度。';
+  }
+  $('resultCard').style.display='';
+}
+$('copyToken').addEventListener('click',async()=>{
+  const vals=$('resultKv').querySelectorAll('.v');const tok=vals.length>=4?vals[vals.length-1].textContent:'';
+  try{await navigator.clipboard.writeText(tok);$('copyToken').textContent='已复制';setTimeout(()=>$('copyToken').textContent='复制查询凭证',1500);}catch(_){setMsg('复制失败，请手动选择凭证文本','err');}
+});
+
+$('submitBtn').addEventListener('click',async()=>{
+  if(submitting)return;
+  clearErrors();setMsg('');
+  if(!category){setMsg('请选择问题类型','err');return;}
+  const desc=$('description').value.trim();
+  if(desc.length<10){setMsg('问题描述至少需要 10 个字','err');markField('description');return;}
+  if(desc.length>1000){setMsg('问题描述最多 1000 个字','err');markField('description');return;}
+  const steps=$('steps').value.trim();
+  if(steps.length>1000){setMsg('复现步骤最多 1000 个字','err');markField('steps');return;}
+  const contact=$('contact').value.trim();
+  if(contact.length>120){setMsg('联系方式最多 120 个字','err');markField('contact');return;}
+  const captureIds=shots.filter(s=>s.kind==='capture').map(s=>s.id);
+  const uploads=shots.filter(s=>s.kind==='upload').map(s=>({name:s.name,mime:s.mime,data_base64:s.data_base64}));
+  if(captureIds.length+uploads.length>MAX_IMAGES){setMsg('最多 4 张图片','err');return;}
+  const payload={schema_version:1,idempotency_key:idemKey,category,description:desc,steps,contact,capture_ids:captureIds,uploads,include_log:$('includeLog').checked,include_book_info:false};
+  submitting=true;$('submitBtn').disabled=true;$('submitBtn').textContent='提交中…';
+  try{
+    const r=await fetch('/api/feedback/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    let j={};try{j=await r.json();}catch(_){}
+    if(r.status===200){
+      setMsg(j.duplicate?'该反馈此前已提交成功':'提交成功，感谢反馈','ok');
+      showResult(j,false);
+      if(!j.duplicate&&j.id){saveTrack({id:j.id,token:j.tracking_token||'',category,description:desc.slice(0,80),created_at:j.created_at,status:j.status||'new'});}
+      idemKey=genKey();$('description').value='';$('steps').value='';$('contact').value='';$('descCount').textContent='0 / 1000';shots=[];renderShots();
+      await loadHistory();
+    }else if(r.status===202){
+      setMsg(j.message||'已保存，联网后自动重试','ok');showResult(j,true);
+    }else if(r.status===429){
+      const ra=j.retry_after||'';setMsg((j.message||'提交过于频繁')+(ra?('（约 '+ra+' 秒后）'):''),'err');
+    }else{
+      setMsg((j.message||'提交失败')+(j.code?('（'+j.code+'）'):''),'err');markField(j.field);
+    }
+  }catch(e){setMsg('网络错误，请稍后重试','err');}
+  submitting=false;$('submitBtn').disabled=false;$('submitBtn').textContent='提交反馈';
+});
+
+async function loadHistory(){
+  const box=$('history');const hm=$('histMsg');hm.textContent='';
+  try{
+    const r=await fetch('/api/feedback/history');const j=await r.json();
+    if(!r.ok){box.innerHTML='';box.appendChild(el('div','empty',(j.message||'加载失败')));return;}
+    const items=j.items||[];
+    box.innerHTML='';
+    if(!items.length){box.appendChild(el('div','empty','暂无反馈记录'));return;}
+    const list=el('div','list');
+    const tracks=loadTracks();
+    items.forEach(it=>{
+      const deleted=!!it.deleted;
+      const item=el('div','item'+(deleted?' deleted':''));
+      const hd=el('div','hd');hd.appendChild(el('strong','',it.id));
+      if(deleted)hd.appendChild(el('span','badge red','已删除'));
+      else hd.appendChild(el('span','badge '+(STATUS_CLS[it.status]||'gray'),STATUS[it.status]||it.status));
+      hd.appendChild(el('span','tiny',(CAT_LABEL[it.category]||it.category)+' · '+fmt(it.created_at)+(it.image_count?(' · '+it.image_count+' 图'):'')));
+      item.appendChild(hd);
+      const ds=el('div','ds','');ds.style.display='none';item.appendChild(ds);
+      if(deleted)ds.textContent='已删除 · 删除于 '+fmt(it.deleted_at);
+      item.addEventListener('click',async()=>{
+        if(deleted){ds.style.display='';ds.textContent='已删除 · 删除于 '+fmt(it.deleted_at)+(it.deleted_at?('\n记录已在服务端标记为已删除，内容仍保留。'):'');return;}
+        const tr=tracks.find(t=>t.id===it.id);
+        if(!tr||!tr.token){ds.style.display='';ds.textContent='本机未保存该反馈的查询凭证，仅显示列表状态。';return;}
+        ds.style.display='';ds.textContent='查询中…';
+        try{
+          const qr=await fetch('/api/feedback/status/'+encodeURIComponent(it.id)+'?token='+encodeURIComponent(tr.token));const qj=await qr.json();
+          if(qr.ok){ds.textContent='状态：'+(STATUS[qj.status]||qj.status)+' · 更新于 '+fmt(qj.updated_at)+(qj.admin_note?('\n处理备注：'+qj.admin_note):'');}
+          else ds.textContent=qj.message||'查询失败';
+        }catch(e){ds.textContent='网络错误，查询失败';}
+      });
+      const tr=tracks.find(t=>t.id===it.id);
+      if(!deleted&&tr&&tr.token){
+        const act=el('div','act');
+        const del=el('button','btn sm danger','删除');del.type='button';
+        del.addEventListener('click',async(e)=>{
+          e.stopPropagation();
+          if(del.disabled)return;
+          del.disabled=true;const old=del.textContent;del.textContent='删除中…';
+          try{
+            const rr=await fetch('/api/feedback/delete/'+encodeURIComponent(it.id)+'?token='+encodeURIComponent(tr.token),{method:'POST'});
+            const rj={};try{Object.assign(rj,await rr.json());}catch(_){}
+            if(rr.ok){del.textContent='已删除';$('histMsg').className='msg ok';$('histMsg').textContent='该反馈已标记为已删除';await loadHistory();}
+            else{del.disabled=false;del.textContent=old;setMsg(rj.message||'删除失败','err');}
+          }catch(_){del.disabled=false;del.textContent=old;setMsg('网络错误，删除失败','err');}
+        });
+        act.appendChild(del);
+        item.appendChild(act);
+      }
+      list.appendChild(item);
+    });
+    box.appendChild(list);
+  }catch(e){box.innerHTML='';box.appendChild(el('div','empty','网络错误，无法加载反馈记录'));}
+}
+
+loadContext();renderShots();loadHistory();
+</script></body></html>

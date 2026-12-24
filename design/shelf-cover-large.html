@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>书架卡片 · 大封面 + 右下角格式标签</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 30px 34px 40px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 32px; margin: 0 0 6px; letter-spacing: .5px; }
+  .sub { font-size: 17px; color: #555; margin-bottom: 18px; line-height: 1.6; }
+  .sub b { color: #111; }
+  .grid { display: grid; grid-template-columns: 782px 782px; gap: 26px; }
+  .case { background: #fff; border: 2px solid #d6d6d6; border-radius: 18px; padding: 16px 18px 16px; }
+  .case h2 { font-size: 24px; margin: 0 0 2px; }
+  .case .tag { font-size: 15px; color: #555; margin-bottom: 12px; }
+  .strip { width: 738px; height: 366px; overflow: hidden; border: 2px solid #cfcfcf; border-radius: 14px; background: #fff; position: relative; }
+  .screen { width: 1272px; height: 620px; transform: scale(.5802); transform-origin: top left; position: relative; background: #fff; padding: 16px 56px; }
+  .row { display: flex; gap: 24px; align-items: flex-start; }
+
+  .card { width: 272px; flex: 0 0 272px; position: relative; border-radius: 18px; background: #eee; border: 3px solid #aaa; }
+  .card516 { height: 516px; }
+  .card540 { height: 540px; }
+  .card .vt { position: absolute; left: 8px; top: 24px; font-size: 18px; color: #444; letter-spacing: 2px; writing-mode: vertical-rl; font-weight: 700; }
+  .back { position: absolute; border-radius: 14px; background: #fff; }
+  .cover { position: absolute; border-radius: 12px; overflow: hidden; background: #ddd; }
+  .cover .art { position: absolute; left: 0; top: 0; width: 195px; height: 319px; transform-origin: top left; transform: scale(var(--s,1)); filter: grayscale(1) contrast(1.04); }
+  .cover .frame { position: absolute; inset: 0; border: 2px solid #999; border-radius: 12px; pointer-events: none; }
+  .title { position: absolute; left: 21px; width: 230px; font-size: 28px; line-height: 35px; font-weight: 600; color: #000; white-space: nowrap; overflow: hidden; }
+  .meta { position: absolute; left: 21px; width: 190px; font-size: 21px; color: #666; white-space: nowrap; overflow: hidden; }
+  .pct { position: absolute; right: 21px; font-size: 21px; color: #000; }
+  .bar { position: absolute; left: 21px; width: 230px; height: 4px; background: #ddd; }
+  .bar i { display: block; height: 4px; background: #000; }
+
+  .art .dark { background: radial-gradient(circle at 30% 20%, #4a4f58, #14161a 70%); }
+  .art .dark .t { position: absolute; left: 18px; top: 46px; width: 160px; color: #e8e2cf; font-size: 34px; font-weight: 700; letter-spacing: 4px; line-height: 44px; }
+  .art .dark .l { position: absolute; left: 20px; bottom: 34px; width: 70px; height: 2px; background: #c9b98d; }
+  .art .dark .a { position: absolute; left: 20px; bottom: 12px; color: #b9b3a4; font-size: 15px; }
+  .art .light { background: #f5f2e8; }
+  .art .light .t { position: absolute; left: 24px; top: 54px; width: 150px; color: #1b1b1b; font-size: 30px; font-weight: 700; line-height: 42px; font-family: "Songti SC", "SimSun", serif; }
+  .art .light .o { position: absolute; left: 24px; top: 30px; width: 40px; height: 4px; background: #b23a2e; }
+  .art .light .a { position: absolute; left: 24px; bottom: 18px; color: #555; font-size: 15px; }
+  .art .busy { background: linear-gradient(135deg, #d94a2b 0 28%, #f2c230 28% 52%, #2f7fbf 52% 76%, #1d1d1d 76% 100%); }
+  .art .busy .b1 { position: absolute; left: 18px; top: 26px; width: 96px; height: 96px; border-radius: 50%; background: rgba(255,255,255,.78); }
+  .art .busy .b2 { position: absolute; right: -18px; bottom: 70px; width: 110px; height: 110px; background: rgba(0,0,0,.72); transform: rotate(18deg); }
+  .art .busy .t { position: absolute; left: 20px; bottom: 58px; width: 160px; color: #fff; font-size: 32px; font-weight: 800; text-shadow: 0 2px 0 #000; line-height: 40px; }
+  .art .photo { background: linear-gradient(#9aa3ad 0 38%, #5c646d 38% 62%, #2b3036 62% 100%); }
+  .art .photo .sun { position: absolute; left: 120px; top: 30px; width: 44px; height: 44px; border-radius: 50%; background: #e9e9e9; opacity: .85; }
+  .art .photo .hill { position: absolute; left: 0; bottom: 0; width: 195px; height: 110px; background: #171a1d; clip-path: polygon(0 62%, 32% 20%, 58% 58%, 78% 34%, 100% 70%, 100% 100%, 0 100%); }
+  .art .photo .t { position: absolute; left: 18px; top: 150px; color: #fff; font-size: 28px; font-weight: 700; letter-spacing: 3px; }
+  .art .photo .a { position: absolute; left: 18px; top: 190px; color: #d8d8d8; font-size: 14px; }
+
+  .badge { position: absolute; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; white-space: nowrap; }
+  .A { right: 12px; bottom: 12px; height: 30px; padding: 0 11px; border-radius: 15px; background: #000; color: #fff; font-size: 20px; letter-spacing: 1px; box-shadow: inset 0 0 0 2px #fff; }
+  .C { right: 0; bottom: 0; height: 34px; padding: 0 14px 0 12px; border-radius: 10px 0 0 0; background: #000; color: #fff; font-size: 20px; letter-spacing: 1px; }
+
+  .notes { margin-top: 10px; font-size: 15px; line-height: 1.58; color: #444; min-height: 70px; }
+  .notes b { color: #111; }
+  .metric { display: inline-block; background: #f2f2f2; border: 1px solid #ddd; border-radius: 6px; padding: 1px 6px; font-size: 14px; color: #333; margin-right: 4px; }
+</style>
+</head>
+<body>
+<h1>书架卡片 · 大封面 + 右下角格式标签</h1>
+<div class="sub">书架网格底部到导航栏还有 <b>48px</b> 余量（卡片底 1492，导航 1540），封面可以放大。卡片宽度 272 不变；四种封面（深色 / 浅色 / 花哨 / 中灰）做灰度模拟。格式徽标统一用「墨色胶囊」，方案 4 试用「贴边书签角标」。</div>
+
+<div class="grid">
+
+  <!-- 现状 -->
+  <div class="case">
+    <h2>现状（参考）</h2>
+    <div class="tag"><span class="metric">卡片 272×516</span><span class="metric">封面 195×319</span><span class="metric">占比 61%</span></div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card card516"><div class="vt">EPUB</div><div class="back" style="left:37px;top:22px;width:213px;height:337px"></div><div class="cover" style="left:46px;top:31px;width:195px;height:319px"><div class="art" style="--s:1"><div class="dark" style="position:absolute;inset:0;background:radial-gradient(circle at 30% 20%, #4a4f58, #14161a 70%)"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div></div><div class="frame"></div></div><div class="title" style="top:385px">夜航船</div><div class="meta" style="top:461px">张岱</div><div class="pct" style="top:461px">42%</div><div class="bar" style="top:499px"><i style="width:97px"></i></div></div>
+      <div class="card card516"><div class="vt">PDF</div><div class="back" style="left:37px;top:22px;width:213px;height:337px"></div><div class="cover" style="left:46px;top:31px;width:195px;height:319px"><div class="art" style="--s:1"><div class="light" style="position:absolute;inset:0;background:#f5f2e8"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div></div><div class="frame"></div></div><div class="title" style="top:385px">月亮与六便士</div><div class="meta" style="top:461px">毛姆</div><div class="pct" style="top:461px">18%</div><div class="bar" style="top:499px"><i style="width:41px"></i></div></div>
+      <div class="card card516"><div class="vt">TXT</div><div class="back" style="left:37px;top:22px;width:213px;height:337px"></div><div class="cover" style="left:46px;top:31px;width:195px;height:319px"><div class="art" style="--s:1"><div class="busy" style="position:absolute;inset:0;background:linear-gradient(135deg, #d94a2b 0 28%, #f2c230 28% 52%, #2f7fbf 52% 76%, #1d1d1d 76% 100%)"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div></div><div class="frame"></div></div><div class="title" style="top:385px">山海经</div><div class="meta" style="top:461px">佚名</div><div class="pct" style="top:461px">73%</div><div class="bar" style="top:499px"><i style="width:168px"></i></div></div>
+      <div class="card card516"><div class="vt">MOBI</div><div class="back" style="left:37px;top:22px;width:213px;height:337px"></div><div class="cover" style="left:46px;top:31px;width:195px;height:319px"><div class="art" style="--s:1"><div class="photo" style="position:absolute;inset:0;background:linear-gradient(#9aa3ad 0 38%, #5c646d 38% 62%, #2b3036 62% 100%)"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div></div><div class="frame"></div></div><div class="title" style="top:385px">瓦尔登湖</div><div class="meta" style="top:461px">梭罗</div><div class="pct" style="top:461px">100%</div><div class="bar" style="top:499px"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>基准：</b>封面 195×319，面积约 6.2 万像素²；卡片高 516，两行网格底边 1492。</div>
+  </div>
+
+  <!-- 方案 1 -->
+  <div class="case">
+    <h2>方案 1 · 卡片不动，封面放大</h2>
+    <div class="tag"><span class="metric">卡片 272×516</span><span class="metric">封面 224×367</span><span class="metric">面积 +32%</span></div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card card516"><div class="back" style="left:20px;top:14px;width:232px;height:375px"></div><div class="cover" style="left:24px;top:18px;width:224px;height:367px"><div class="art" style="--s:1.149"><div class="dark" style="position:absolute;inset:0;background:radial-gradient(circle at 30% 20%, #4a4f58, #14161a 70%)"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div></div><div class="frame"></div><div class="badge A">EPUB</div></div><div class="title" style="top:398px">夜航船</div><div class="meta" style="top:466px">张岱</div><div class="pct" style="top:466px">42%</div><div class="bar" style="top:500px"><i style="width:97px"></i></div></div>
+      <div class="card card516"><div class="back" style="left:20px;top:14px;width:232px;height:375px"></div><div class="cover" style="left:24px;top:18px;width:224px;height:367px"><div class="art" style="--s:1.149"><div class="light" style="position:absolute;inset:0;background:#f5f2e8"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div></div><div class="frame"></div><div class="badge A">PDF</div></div><div class="title" style="top:398px">月亮与六便士</div><div class="meta" style="top:466px">毛姆</div><div class="pct" style="top:466px">18%</div><div class="bar" style="top:500px"><i style="width:41px"></i></div></div>
+      <div class="card card516"><div class="back" style="left:20px;top:14px;width:232px;height:375px"></div><div class="cover" style="left:24px;top:18px;width:224px;height:367px"><div class="art" style="--s:1.149"><div class="busy" style="position:absolute;inset:0;background:linear-gradient(135deg, #d94a2b 0 28%, #f2c230 28% 52%, #2f7fbf 52% 76%, #1d1d1d 76% 100%)"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div></div><div class="frame"></div><div class="badge A">TXT</div></div><div class="title" style="top:398px">山海经</div><div class="meta" style="top:466px">佚名</div><div class="pct" style="top:466px">73%</div><div class="bar" style="top:500px"><i style="width:168px"></i></div></div>
+      <div class="card card516"><div class="back" style="left:20px;top:14px;width:232px;height:375px"></div><div class="cover" style="left:24px;top:18px;width:224px;height:367px"><div class="art" style="--s:1.149"><div class="photo" style="position:absolute;inset:0;background:linear-gradient(#9aa3ad 0 38%, #5c646d 38% 62%, #2b3036 62% 100%)"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div></div><div class="frame"></div><div class="badge A">MOBI</div></div><div class="title" style="top:398px">瓦尔登湖</div><div class="meta" style="top:466px">梭罗</div><div class="pct" style="top:466px">100%</div><div class="bar" style="top:500px"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>卡片、网格行高、导航都不用动，只改卡片内部尺寸；白衬底收窄成 4px 相框。<b>代价：</b>封面与书名间距从 35 压到 13，信息区更紧凑。</div>
+  </div>
+
+  <!-- 方案 2 -->
+  <div class="case">
+    <h2>方案 2 · 卡片加高，封面更大</h2>
+    <div class="tag"><span class="metric">卡片 272×540</span><span class="metric">封面 244×399</span><span class="metric">面积 +56%</span></div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card card540"><div class="back" style="left:10px;top:10px;width:252px;height:407px"></div><div class="cover" style="left:14px;top:14px;width:244px;height:399px"><div class="art" style="--s:1.251"><div class="dark" style="position:absolute;inset:0;background:radial-gradient(circle at 30% 20%, #4a4f58, #14161a 70%)"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div></div><div class="frame"></div><div class="badge A">EPUB</div></div><div class="title" style="top:426px">夜航船</div><div class="meta" style="top:494px">张岱</div><div class="pct" style="top:494px">42%</div><div class="bar" style="top:524px"><i style="width:97px"></i></div></div>
+      <div class="card card540"><div class="back" style="left:10px;top:10px;width:252px;height:407px"></div><div class="cover" style="left:14px;top:14px;width:244px;height:399px"><div class="art" style="--s:1.251"><div class="light" style="position:absolute;inset:0;background:#f5f2e8"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div></div><div class="frame"></div><div class="badge A">PDF</div></div><div class="title" style="top:426px">月亮与六便士</div><div class="meta" style="top:494px">毛姆</div><div class="pct" style="top:494px">18%</div><div class="bar" style="top:524px"><i style="width:41px"></i></div></div>
+      <div class="card card540"><div class="back" style="left:10px;top:10px;width:252px;height:407px"></div><div class="cover" style="left:14px;top:14px;width:244px;height:399px"><div class="art" style="--s:1.251"><div class="busy" style="position:absolute;inset:0;background:linear-gradient(135deg, #d94a2b 0 28%, #f2c230 28% 52%, #2f7fbf 52% 76%, #1d1d1d 76% 100%)"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div></div><div class="frame"></div><div class="badge A">TXT</div></div><div class="title" style="top:426px">山海经</div><div class="meta" style="top:494px">佚名</div><div class="pct" style="top:494px">73%</div><div class="bar" style="top:524px"><i style="width:168px"></i></div></div>
+      <div class="card card540"><div class="back" style="left:10px;top:10px;width:252px;height:407px"></div><div class="cover" style="left:14px;top:14px;width:244px;height:399px"><div class="art" style="--s:1.251"><div class="photo" style="position:absolute;inset:0;background:linear-gradient(#9aa3ad 0 38%, #5c646d 38% 62%, #2b3036 62% 100%)"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div></div><div class="frame"></div><div class="badge A">MOBI</div></div><div class="title" style="top:426px">瓦尔登湖</div><div class="meta" style="top:494px">梭罗</div><div class="pct" style="top:494px">100%</div><div class="bar" style="top:524px"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>保留白色相框衬底，封面占比最高的一版常规布局。<b>布局：</b>卡片高 516→540，网格顶部 432→424，两行底边 1524，导航前仍留 16px；标题/进度间距保持原样。</div>
+  </div>
+
+  <!-- 方案 3 -->
+  <div class="case">
+    <h2>方案 3 · 卡片加高，去白衬底</h2>
+    <div class="tag"><span class="metric">卡片 272×540</span><span class="metric">封面 248×406</span><span class="metric">面积 +62%</span></div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card card540"><div class="cover" style="left:12px;top:12px;width:248px;height:406px"><div class="art" style="--s:1.272"><div class="dark" style="position:absolute;inset:0;background:radial-gradient(circle at 30% 20%, #4a4f58, #14161a 70%)"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div></div><div class="frame"></div><div class="badge A">EPUB</div></div><div class="title" style="top:430px">夜航船</div><div class="meta" style="top:496px">张岱</div><div class="pct" style="top:496px">42%</div><div class="bar" style="top:526px"><i style="width:97px"></i></div></div>
+      <div class="card card540"><div class="cover" style="left:12px;top:12px;width:248px;height:406px"><div class="art" style="--s:1.272"><div class="light" style="position:absolute;inset:0;background:#f5f2e8"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div></div><div class="frame"></div><div class="badge A">PDF</div></div><div class="title" style="top:430px">月亮与六便士</div><div class="meta" style="top:496px">毛姆</div><div class="pct" style="top:496px">18%</div><div class="bar" style="top:526px"><i style="width:41px"></i></div></div>
+      <div class="card card540"><div class="cover" style="left:12px;top:12px;width:248px;height:406px"><div class="art" style="--s:1.272"><div class="busy" style="position:absolute;inset:0;background:linear-gradient(135deg, #d94a2b 0 28%, #f2c230 28% 52%, #2f7fbf 52% 76%, #1d1d1d 76% 100%)"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div></div><div class="frame"></div><div class="badge A">TXT</div></div><div class="title" style="top:430px">山海经</div><div class="meta" style="top:496px">佚名</div><div class="pct" style="top:496px">73%</div><div class="bar" style="top:526px"><i style="width:168px"></i></div></div>
+      <div class="card card540"><div class="cover" style="left:12px;top:12px;width:248px;height:406px"><div class="art" style="--s:1.272"><div class="photo" style="position:absolute;inset:0;background:linear-gradient(#9aa3ad 0 38%, #5c646d 38% 62%, #2b3036 62% 100%)"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div></div><div class="frame"></div><div class="badge A">MOBI</div></div><div class="title" style="top:430px">瓦尔登湖</div><div class="meta" style="top:496px">梭罗</div><div class="pct" style="top:496px">100%</div><div class="bar" style="top:526px"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>去掉白色衬底后封面更饱满，浅色封面靠 2px 描边与卡片底色分界。<b>注意：</b>浅色封面与卡片 #eee 底色接近时边界感弱于白衬底。</div>
+  </div>
+
+  <!-- 方案 4 -->
+  <div class="case">
+    <h2>方案 4 · 满幅封面卡片</h2>
+    <div class="tag"><span class="metric">卡片 272×540</span><span class="metric">封面 266×420 贴边</span><span class="metric">面积 +86%</span></div>
+    <div class="strip"><div class="screen"><div class="row">
+      <div class="card card540" style="overflow:hidden"><div class="cover" style="left:0;top:0;width:266px;height:420px;border-radius:15px 15px 0 0"><div class="art" style="--s:1.364"><div class="dark" style="position:absolute;inset:0;background:radial-gradient(circle at 30% 20%, #4a4f58, #14161a 70%)"><div class="t">夜航船</div><div class="l"></div><div class="a">张岱</div></div></div><div class="badge C">EPUB</div></div><div class="title" style="top:436px">夜航船</div><div class="meta" style="top:500px">张岱</div><div class="pct" style="top:500px">42%</div><div class="bar" style="top:528px"><i style="width:97px"></i></div></div>
+      <div class="card card540" style="overflow:hidden"><div class="cover" style="left:0;top:0;width:266px;height:420px;border-radius:15px 15px 0 0"><div class="art" style="--s:1.364"><div class="light" style="position:absolute;inset:0;background:#f5f2e8"><div class="o"></div><div class="t">月亮与六便士</div><div class="a">毛姆</div></div></div><div class="badge C">PDF</div></div><div class="title" style="top:436px">月亮与六便士</div><div class="meta" style="top:500px">毛姆</div><div class="pct" style="top:500px">18%</div><div class="bar" style="top:528px"><i style="width:41px"></i></div></div>
+      <div class="card card540" style="overflow:hidden"><div class="cover" style="left:0;top:0;width:266px;height:420px;border-radius:15px 15px 0 0"><div class="art" style="--s:1.364"><div class="busy" style="position:absolute;inset:0;background:linear-gradient(135deg, #d94a2b 0 28%, #f2c230 28% 52%, #2f7fbf 52% 76%, #1d1d1d 76% 100%)"><div class="b1"></div><div class="b2"></div><div class="t">山海经</div></div></div><div class="badge C">TXT</div></div><div class="title" style="top:436px">山海经</div><div class="meta" style="top:500px">佚名</div><div class="pct" style="top:500px">73%</div><div class="bar" style="top:528px"><i style="width:168px"></i></div></div>
+      <div class="card card540" style="overflow:hidden"><div class="cover" style="left:0;top:0;width:266px;height:420px;border-radius:15px 15px 0 0"><div class="art" style="--s:1.364"><div class="photo" style="position:absolute;inset:0;background:linear-gradient(#9aa3ad 0 38%, #5c646d 38% 62%, #2b3036 62% 100%)"><div class="sun"></div><div class="hill"></div><div class="t">瓦尔登湖</div><div class="a">梭罗</div></div></div><div class="badge C">MOBI</div></div><div class="title" style="top:436px">瓦尔登湖</div><div class="meta" style="top:500px">梭罗</div><div class="pct" style="top:500px">100%</div><div class="bar" style="top:528px"><i style="width:230px"></i></div></div>
+    </div></div></div>
+    <div class="notes"><b>优点：</b>封面贴卡片边，最像“书封卡片”，面积 +86%；配贴边书签角标最干净。<b>注意：</b>封面宽高比由 0.611 变 0.633，居中裁掉约 3.5%；卡片需 overflow 圆角裁切。</div>
+  </div>
+
+  <!-- 选型 -->
+  <div class="case">
+    <h2>怎么选</h2>
+    <div class="tag">四版都保留右下角格式徽标，卡片宽度和 4 列网格不变</div>
+    <div style="font-size:16px;line-height:1.75;color:#333;padding:6px 4px;">
+      <p style="margin:0 0 10px;"><b>方案 2</b> 最均衡：封面 244×399（+56%），保留白衬底，信息区与现在完全一致，只需卡片高度 516→540、网格顶 432→424。</p>
+      <p style="margin:0 0 10px;"><b>方案 1</b> 改动最小：所有常量不动，仅重排卡片内部；适合不想动网格节奏。</p>
+      <p style="margin:0 0 10px;"><b>方案 3</b> 更饱满，但浅色封面与 #eee 卡片底容易糊在一起。</p>
+      <p style="margin:0 0 10px;"><b>方案 4</b> 视觉冲击最强，代价是封面 3.5% 裁切与圆角裁切实现。</p>
+      <p style="margin:14px 0 0;color:#666;">网格校验：540×2 + 28（行距）+ 424（顶）= 1532 &lt; 1540（导航），余 8px；状态行在 NAV_Y-40 仍不与卡片重叠。</p>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

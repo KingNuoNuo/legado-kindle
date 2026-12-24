@@ -1,0 +1,173 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="../library-import/mock.css"><style>
+.sidebg { position:absolute; left:0; top:110px; width:320px; height:1466px; background:#f4f4f4; border-right:2px solid #ddd; }
+.side-item { position:absolute; left:0; width:320px; height:86px; display:flex; align-items:center; padding:0 28px 0 32px; font-size:28px; color:#111; }
+.side-item.on { background:#000; color:#fff; }
+.side-item .cnt { margin-left:auto; font-size:24px; color:#666; }
+.side-item.on .cnt { color:#ddd; }
+.side-divider { position:absolute; left:24px; width:272px; height:2px; background:#ddd; }
+.side-label { position:absolute; left:32px; font-size:22px; color:#777; }
+.side-link { position:absolute; left:32px; top:1508px; font-size:26px; color:#777; }
+.searchbar { position:absolute; left:344px; top:112px; width:872px; height:84px; border:2px solid #c8c8c8; border-radius:12px; background:#fff; display:flex; align-items:center; padding:0 24px; gap:14px; }
+.searchbar svg { width:32px; height:32px; color:#777; flex:none; }
+.searchbar .ph { font-size:28px; color:#999; }
+.searchbar .clr { margin-left:auto; font-size:22px; color:#666; }
+.tbtn { position:absolute; display:flex; align-items:center; justify-content:center; gap:8px; height:76px; border:2px solid #c4c4c4; border-radius:12px; background:#fff; color:#111; font-size:24px; white-space:nowrap; }
+.tbtn.primary { background:#000; border-color:#000; color:#fff; }
+.tbtn.sm { height:64px; font-size:23px; border-radius:10px; }
+.bottombar { position:absolute; left:56px; top:1592px; height:80px; width:1160px; }
+.btn { position:absolute; display:flex; align-items:center; justify-content:center; height:80px; border:2px solid #c4c4c4; border-radius:12px; background:#fff; color:#111; font-size:26px; white-space:nowrap; }
+.btn.primary { background:#000; border-color:#000; color:#fff; }
+.srow { position:absolute; left:344px; width:872px; height:152px; border:2px solid #cfcfcf; border-radius:12px; background:#fff; }
+.srow.sel { border:3px solid #000; }
+.scheck { position:absolute; left:18px; top:55px; width:38px; height:38px; border:3px solid #aaa; border-radius:8px; background:#fff; display:flex; align-items:center; justify-content:center; }
+.scheck.on { background:#000; border-color:#000; color:#fff; }
+.scheck svg { width:26px; height:26px; }
+.smain { position:absolute; left:78px; top:0; right:250px; height:152px; }
+.sname { display:flex; align-items:center; gap:10px; margin-top:13px; }
+.sname .nm { font-size:28px; color:#111; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:250px; }
+.stag { display:inline-flex; align-items:center; height:32px; padding:0 11px; border:2px solid #d4d4d4; border-radius:16px; font-size:17px; color:#555; background:#fff; white-space:nowrap; }
+.stag.dark { background:#000; border-color:#000; color:#fff; }
+.stag.gray { background:#f4f4f4; border-color:#e0e0e0; color:#777; }
+.surl { font-size:21px; color:#666; margin-top:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sdbg { font-size:19px; color:#888; margin-top:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sact { position:absolute; right:24px; top:48px; display:flex; align-items:center; gap:12px; }
+.switch { width:92px; height:48px; border-radius:24px; background:#000; position:relative; flex:none; }
+.switch.off { background:#fff; border:2px solid #bbb; }
+.switch .knob { position:absolute; right:4px; top:4px; width:40px; height:40px; border-radius:20px; background:#fff; }
+.switch.off .knob { left:4px; right:auto; background:#777; }
+.icbtn { width:60px; height:54px; border:2px solid #c8c8c8; border-radius:10px; background:#fff; display:flex; align-items:center; justify-content:center; color:#111; flex:none; }
+.icbtn svg { width:27px; height:27px; }
+.pager-row { position:absolute; left:344px; top:1466px; width:872px; height:60px; display:flex; align-items:center; }
+.pager-row .info { font-size:22px; color:#777; }
+.pager-row .sp { flex:1; }
+.pbtn { width:54px; height:54px; border:2px solid #c4c4c4; border-radius:12px; background:#fff; display:flex; align-items:center; justify-content:center; color:#111; }
+.pbtn.off { border-color:#e0e0e0; color:#bbb; background:#fafafa; }
+.pbtn svg { width:25px; height:25px; }
+.pinfo { font-size:22px; color:#444; margin:0 14px; }
+.hline { position:absolute; left:344px; width:872px; height:2px; background:#e4e4e4; }
+</style></head><body><div class="page">
+<header class="hdr"><div class="title">书源管理</div><div class="meta">启用 12 / 18</div></header><div class="rule"></div>
+<div class="sidebg"></div>
+<div class="side-item on" style="top:124px">全部<span class="cnt">18</span></div>
+<div class="side-item" style="top:214px">启用<span class="cnt">12</span></div>
+<div class="side-item" style="top:304px">禁用<span class="cnt">6</span></div>
+<div class="side-item" style="top:394px">需要登录<span class="cnt">3</span></div>
+<div class="side-item" style="top:484px">未分组<span class="cnt">4</span></div>
+<div class="side-item" style="top:574px">有发现<span class="cnt">15</span></div>
+<div class="side-divider" style="top:676px"></div>
+<div class="side-label" style="top:690px">分组</div>
+<div class="side-item" style="top:728px">精品<span class="cnt">4</span></div>
+<div class="side-item" style="top:814px">免费<span class="cnt">6</span></div>
+<div class="side-item" style="top:900px">正版<span class="cnt">5</span></div>
+<div class="side-item" style="top:986px">听书<span class="cnt">2</span></div>
+<div class="side-item" style="top:1072px">测试<span class="cnt">1</span></div>
+<div class="side-link">管理分组…</div>
+<div class="searchbar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span class="ph">搜索书源名称 / 网址 / 分组</span><span class="clr">清除</span></div>
+<div class="tbtn" style="left:344px;top:212px;width:280px">排序：手动 ↑</div>
+<div style="position:absolute;left:648px;top:232px;font-size:22px;color:#777">共 18 个 · 启用 12</div>
+<div class="tbtn" style="left:1016px;top:212px;width:200px">批量管理</div>
+<div class="srow " style="top:308px;height:152px">
+    <div class="scheck "></div>
+    <div class="smain">
+      <div class="sname"><span class="nm">知轩藏书</span><span class="stag">精品</span><span class="stag dark">发现 开</span><span class="stag">需登录</span></div>
+      <div class="surl">https://www.zxcs.me</div>
+      <div class="sdbg">校验成功 · 1.2s</div>
+    </div>
+    <div class="sact">
+      <div class="switch "><div class="knob"></div></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></div>
+    </div>
+  </div>
+<div class="srow " style="top:472px;height:152px">
+    <div class="scheck "></div>
+    <div class="smain">
+      <div class="sname"><span class="nm">笔趣阁</span><span class="stag">免费</span><span class="stag dark">发现 开</span></div>
+      <div class="surl">https://www.biquge.com</div>
+      <div class="sdbg">校验成功 · 0.8s</div>
+    </div>
+    <div class="sact">
+      <div class="switch "><div class="knob"></div></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></div>
+    </div>
+  </div>
+<div class="srow " style="top:636px;height:152px">
+    <div class="scheck "></div>
+    <div class="smain">
+      <div class="sname"><span class="nm">起点中文网</span><span class="stag">正版</span><span class="stag">需登录</span></div>
+      <div class="surl">https://www.qidian.com</div>
+      <div class="sdbg">校验失败：登录失效</div>
+    </div>
+    <div class="sact">
+      <div class="switch "><div class="knob"></div></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></div>
+    </div>
+  </div>
+<div class="srow " style="top:800px;height:152px">
+    <div class="scheck "></div>
+    <div class="smain">
+      <div class="sname"><span class="nm">番茄小说</span><span class="stag">免费</span><span class="stag gray">发现 关</span></div>
+      <div class="surl">https://fanqienovel.com</div>
+      <div class="sdbg">更新中…</div>
+    </div>
+    <div class="sact">
+      <div class="switch "><div class="knob"></div></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></div>
+    </div>
+  </div>
+<div class="srow " style="top:964px;height:152px">
+    <div class="scheck "></div>
+    <div class="smain">
+      <div class="sname"><span class="nm">晋江文学城</span><span class="stag">正版</span><span class="stag">需登录</span></div>
+      <div class="surl">https://www.jjwxc.net</div>
+      <div class="sdbg">校验成功 · 1.6s</div>
+    </div>
+    <div class="sact">
+      <div class="switch off"><div class="knob"></div></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></div>
+    </div>
+  </div>
+<div class="srow " style="top:1128px;height:152px">
+    <div class="scheck "></div>
+    <div class="smain">
+      <div class="sname"><span class="nm">微信读书</span><span class="stag">正版</span><span class="stag dark">发现 开</span></div>
+      <div class="surl">https://weread.qq.com</div>
+      <div class="sdbg">响应超时</div>
+    </div>
+    <div class="sact">
+      <div class="switch "><div class="knob"></div></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></div>
+    </div>
+  </div>
+<div class="srow " style="top:1292px;height:152px">
+    <div class="scheck "></div>
+    <div class="smain">
+      <div class="sname"><span class="nm">书趣阁</span><span class="stag gray">未分组</span></div>
+      <div class="surl">https://www.shuquge.com</div>
+      
+    </div>
+    <div class="sact">
+      <div class="switch off"><div class="knob"></div></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></div>
+      <div class="icbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></div>
+    </div>
+  </div>
+<div class="hline" style="top:1452px"></div>
+<div class="pager-row">
+  <div class="info">共 18 个书源 · 启用 12 / 禁用 6</div>
+  <div class="sp"></div>
+  <div class="pbtn off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+  <div class="pinfo">第 1 / 3 页</div>
+  <div class="pbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></div>
+</div>
+<div class="bottombar">
+  <div class="btn" style="left:0;width:260px">返回</div>
+  <div class="btn" style="left:276px;width:240px">导入 / 导出</div>
+  <div class="btn primary" style="left:924px;width:236px">＋ 新建书源</div>
+</div>
+</div></body></html>

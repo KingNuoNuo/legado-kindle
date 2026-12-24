@@ -12,18 +12,21 @@ pub fn encode_png(img: &GrayImage) -> Option<Vec<u8>> {
 }
 
 pub fn decode_bytes(bytes: &[u8]) -> Option<GrayImage> {
+    use legado_ipc::image::{linear_to_srgb, srgb_linear_lut};
     let img = image::load_from_memory(bytes).ok()?;
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     if w == 0 || h == 0 { return None; }
+    let lin = srgb_linear_lut();
     let mut px = Vec::with_capacity((w * h) as usize);
     for p in rgba.pixels() {
         let [r, g, b, a] = p.0;
-        // 标准亮度（0.299R + 0.587G + 0.114B）
-        let luma = (77u32 * r as u32 + 150u32 * g as u32 + 29u32 * b as u32 + 128) >> 8;
+        // 线性光下的 Rec.709 亮度：彩色封面（尤其是饱和色标题）转灰度后明暗更接近人眼观感，
+        // 不会像直接在 sRGB 空间加权那样把亮色压暗、丢掉与底色的反差。
+        let mut y = 0.2126 * lin[r as usize] + 0.7152 * lin[g as usize] + 0.0722 * lin[b as usize];
         // 透明像素合成到白底：PNG/WebP 的透明区域不能变黑
-        let v = if a == 255 { luma } else { (luma * a as u32 + 255u32 * (255u32 - a as u32) + 127) / 255 };
-        px.push(v.clamp(0, 255) as u8);
+        if a != 255 { let af = a as f32 / 255.0; y = y * af + (1.0 - af); }
+        px.push(linear_to_srgb(y));
     }
     Some(GrayImage { w: w as usize, h: h as usize, px })
 }

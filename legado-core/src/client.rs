@@ -308,6 +308,42 @@ impl LegadoClient {
         Ok((status, bytes))
     }
 
+    /// 反馈服务端请求代理（提交/查询）：复用引擎 HTTP 栈与代理/UA 设置。
+    /// 返回 (HTTP 状态码, 响应文本)，非 2xx 也返回状态码交给调用方处理。
+    pub fn feedback_request(
+        &self,
+        method: &str,
+        url: &str,
+        device_id: &str,
+        token: &str,
+        body: Option<String>,
+        timeout_secs: u64,
+    ) -> anyhow::Result<(u16, String)> {
+        let client = self.http.client();
+        let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| anyhow::anyhow!("bad method: {}", e))?;
+        let mut req = client.request(m, url).timeout(Duration::from_secs(timeout_secs.clamp(1, 60)));
+        req = req.header("Content-Type", "application/json");
+        if !device_id.trim().is_empty() {
+            req = req.header("X-Feedback-Device", device_id.trim());
+        }
+        if !token.trim().is_empty() {
+            req = req.header("X-Feedback-Token", token.trim());
+        }
+        if let Some(b) = body {
+            req = req.body(b);
+        }
+        let (st, text) = self.rt.block_on(async move {
+            let resp = req.send().await?;
+            let st = resp.status().as_u16();
+            let bytes = resp.bytes().await?;
+            if bytes.len() > 2 * 1024 * 1024 {
+                anyhow::bail!("反馈服务端响应过大（{} 字节）", bytes.len());
+            }
+            Ok::<(u16, String), anyhow::Error>((st, String::from_utf8_lossy(&bytes).into_owned()))
+        })?;
+        Ok((st, text))
+    }
+
     pub fn explore_kinds(&self, source: &BookSource) -> anyhow::Result<Vec<ExploreKind>> {
         let ctx = self.source_ctx(source)?;
         let info_map = HashMap::new();

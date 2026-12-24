@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://legado-kindle.example/schemas/device-feedback-submit.schema.json",
+  "title": "Web /bug -> Device /api/feedback/submit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "category",
+    "description",
+    "idempotency_key"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "category": {
+      "enum": [
+        "crash",
+        "display",
+        "source_search",
+        "transfer_file",
+        "other"
+      ]
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 1000
+    },
+    "steps": {
+      "type": "string",
+      "maxLength": 1000,
+      "default": ""
+    },
+    "contact": {
+      "type": "string",
+      "maxLength": 120,
+      "default": ""
+    },
+    "capture_ids": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "pattern": "^cap_[A-Za-z0-9_-]{8,32}$"
+      }
+    },
+    "uploads": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mime",
+          "data_base64"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "default": ""
+          },
+          "mime": {
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ]
+          },
+          "data_base64": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2800000
+          }
+        }
+      }
+    },
+    "include_log": {
+      "type": "boolean",
+      "default": true
+    },
+    "include_book_info": {
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

@@ -6,6 +6,14 @@ use std::ptr;
 /// 逻辑设计基准分辨率（UI 与 Canvas 始终按此坐标绘制），物理分辨率不同时在 present 前缩放。
 pub const SCREEN_W: usize = 1272;
 pub const SCREEN_H: usize = 1696;
+/// 阅读页横屏：逻辑画布切换为 1696×1272，提交帧缓冲时旋转 90°
+static LANDSCAPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_landscape(on: bool) { LANDSCAPE.store(on, std::sync::atomic::Ordering::Relaxed); }
+pub fn is_landscape() -> bool { LANDSCAPE.load(std::sync::atomic::Ordering::Relaxed) }
+/// 当前逻辑屏幕宽度（横屏时为 1696）
+pub fn sw() -> i32 { if is_landscape() { SCREEN_H as i32 } else { SCREEN_W as i32 } }
+/// 当前逻辑屏幕高度（横屏时为 1272）
+pub fn sh() -> i32 { if is_landscape() { SCREEN_W as i32 } else { SCREEN_H as i32 } }
 /// 旧版 KPW6 帧缓冲总长度（保留常量，供外部工具/测试引用）
 pub const FB_TOTAL: usize = 1272 * 3392;
 
@@ -287,6 +295,29 @@ fn quant16(v: i32, x: usize, y: usize) -> u8 {
     (q * 17) as u8
 }
 
+/// 统计两帧之间变化的像素数：按 8 字节块跳过相同区域，只对差异块逐字节计数。
+fn count_changed_pixels(a: &[u8], b: &[u8], w: usize, h: usize) -> u64 {
+    let mut changed = 0u64;
+    for y in 0..h {
+        let off = y * w;
+        let ra = &a[off..off + w];
+        let rb = &b[off..off + w];
+        if ra == rb { continue; }
+        let mut x = 0usize;
+        while x + 8 <= w {
+            if ra[x..x + 8] != rb[x..x + 8] {
+                for i in x..x + 8 { if ra[i] != rb[i] { changed += 1; } }
+            }
+            x += 8;
+        }
+        while x < w {
+            if ra[x] != rb[x] { changed += 1; }
+            x += 1;
+        }
+    }
+    changed
+}
+
 /// 把逐行变化信息合并为若干条竖直分开的脏区域（y0, y1, x0, x1）。
 /// 行间空白不超过 gap 行会合并；区域数超过 max_bands 时退回单个外包矩形，避免过多 ioctl。
 fn dirty_bands(rows: &[Option<(usize, usize)>], gap: usize, max_bands: usize) -> Vec<(usize, usize, usize, usize)> {
@@ -458,17 +489,18 @@ fn mxcfb_wipe_waveform_for(backend: Backend, refresh_mode: u8) -> (u32, u32, u32
 }
 
 /// 按硬件后端/刷新档位选择 i.MX mxcfb 波形（参考 KOReader framebuffer_mxcfb.lua）。
-fn mxcfb_waveform_for(backend: Backend, refresh_mode: u8, full: bool) -> (u32, u32, u32, u32, u32) {
+fn mxcfb_waveform_for(backend: Backend, refresh_mode: u8, full: bool, allow_du: bool) -> (u32, u32, u32, u32, u32) {
     let reagl = if backend == Backend::Mxcfb { WAVEFORM_REAGL_K51 } else { WAVEFORM_GLR16 };
     if full {
         return (WAVEFORM_GC16, UPDATE_MODE_FULL, WAVEFORM_DU, WAVEFORM_GC16, 0);
     }
     match refresh_mode {
-        2 => {
+        // 极速档：仅阅读翻页（纯文字）用 DU；界面局部刷新改用均衡档波形保留灰阶，避免整块区域发糊
+        2 if allow_du => {
             let hist_gray = if backend == Backend::Mxcfb { WAVEFORM_GC16_FAST } else { WAVEFORM_GC16 };
             (WAVEFORM_DU, UPDATE_MODE_PARTIAL, WAVEFORM_DU, hist_gray, EPDC_FLAG_FORCE_MONOCHROME)
         }
-        1 => match backend {
+        1 | 2 => match backend {
             Backend::Mxcfb => (WAVEFORM_GC16_FAST, UPDATE_MODE_PARTIAL, WAVEFORM_DU, WAVEFORM_GC16_FAST, 0),
             _ => (WAVEFORM_AUTO, UPDATE_MODE_PARTIAL, WAVEFORM_DU, WAVEFORM_GC16, 0),
         },
@@ -478,13 +510,14 @@ fn mxcfb_waveform_for(backend: Backend, refresh_mode: u8, full: bool) -> (u32, u
 }
 
 /// 按刷新档位选择 MTK hwtcon 波形（参考 KOReader refresh_mtk）。
-fn mtk_waveform_for(refresh_mode: u8, full: bool) -> (u32, u32, u32) {
+fn mtk_waveform_for(refresh_mode: u8, full: bool, allow_du: bool) -> (u32, u32, u32) {
     if full {
         return (WAVEFORM_GC16, UPDATE_MODE_FULL, 0);
     }
     match refresh_mode {
-        2 => (WAVEFORM_DU, UPDATE_MODE_PARTIAL, EPDC_FLAG_FORCE_MONOCHROME),
-        1 => (3, UPDATE_MODE_PARTIAL, 0), // MTK_WAVEFORM_MODE_GL16
+        // 极速档：仅阅读翻页（纯文字）用 DU；界面局部刷新改用 GL16 保留 16 级灰阶，避免竖条区域发糊
+        2 if allow_du => (WAVEFORM_DU, UPDATE_MODE_PARTIAL, EPDC_FLAG_FORCE_MONOCHROME),
+        1 | 2 => (3, UPDATE_MODE_PARTIAL, 0), // MTK_WAVEFORM_MODE_GL16
         3 => (WAVEFORM_GC16, UPDATE_MODE_FULL, 0),
         _ => (WAVEFORM_GLR16, UPDATE_MODE_FULL, 0),
     }
@@ -503,6 +536,8 @@ pub struct Framebuffer {
     last_full: Option<std::time::Instant>,
     pub partial_refresh: bool,
     pub refresh_mode: u8,
+    /// 本次局部刷新是否允许 DU 单色波形（仅阅读翻页为 true；界面局部刷新保留灰阶）
+    allow_du_partial: bool,
     /// 下一次局部刷新提交后不等待完成（连续调亮度等交互保持跟手）
     pub skip_wait: bool,
     /// 环境变量 LEGADO_WAIT 的缓存值（避免每次局部刷新都读 env）
@@ -601,7 +636,7 @@ impl Framebuffer {
             fb_name, phys_w, phys_h, stride, virt_h, bpp, backend.label(), supports_swipe, backend.supports_auto_waveform(), profile.id, view.scale, view.off_x, view.off_y);
         Ok(Framebuffer {
             fd, mem: ptr as *mut u8, len, marker: 0, partial_count: 0, reader_page_count: 0,
-            accrued_changed: 0, last_full: None, partial_refresh: false, refresh_mode: 0, skip_wait: false,
+            accrued_changed: 0, last_full: None, partial_refresh: false, refresh_mode: 0, allow_du_partial: false, skip_wait: false,
             wait_env, dither_256: false, prev, has_prev: false, swipe_on, swipe_env, prev_overlay: false, swipe_supported: supports_swipe,
             phys_w, phys_h, stride, xoff, yoff, backend, frame, xmap, ymap, view,
         })
@@ -659,6 +694,27 @@ impl Framebuffer {
     /// 向帧缓冲提交一帧画布：Canvas 已在绘制层按物理分辨率栅格化时直接提交；
     /// 传入逻辑 1272×1696 缓冲（如休眠屏保图）时再等比缩放。
     pub fn present(&mut self, canvas: &[u8], clean: bool, reader_page: bool, overlay: bool, page_dir: i8) {
+        if is_landscape() && canvas.len() == SCREEN_W * SCREEN_H {
+            // 横屏逻辑缓冲 1696×1272 → 旋转为竖屏物理布局 1272×1696
+            let mut rot = vec![255u8; SCREEN_W * SCREEN_H];
+            for v in 0..SCREEN_W {
+                for u in 0..SCREEN_H {
+                    let lx = u + v * SCREEN_H;
+                    let px = v;
+                    let py = SCREEN_H - 1 - u;
+                    rot[py * SCREEN_W + px] = canvas[lx];
+                }
+            }
+            let mut frame = std::mem::take(&mut self.frame);
+            if self.phys_w == SCREEN_W && self.phys_h == SCREEN_H {
+                frame = rot;
+            } else {
+                self.compose(&rot, &mut frame);
+            }
+            self.present_frame(&frame, clean, reader_page, overlay, page_dir);
+            self.frame = frame;
+            return;
+        }
         if canvas.len() == self.phys_w * self.phys_h {
             self.present_frame(canvas, clean, reader_page, overlay, page_dir);
             return;
@@ -703,16 +759,23 @@ impl Framebuffer {
         let n = w * h;
         if frame.len() < n { return; }
         let canvas = &frame[..n];
+        self.allow_du_partial = reader_page;
         if self.swipe_on {
             let now = std::time::Instant::now();
             if clean || !self.partial_refresh || !self.has_prev {
                 self.force_gc16(canvas, now);
                 return;
             }
-            // 浮层关闭：整屏 GLR16/REAGL + FULL 非闪覆盖，清掉浮层按钮残影且不黑闪
+            // 浮层关闭：仅当变化像素 ≥30% 屏或累计变化接近一屏时才整屏 GLR16/REAGL 清残影；
+            // 变化小（如只关了亮度条/小面板）走下方普通脏区局部刷新，避免每次关浮层都全屏刷新耗电。
             if was_overlay && !overlay {
-                if canvas != &self.prev[..n] { self.restore_full(canvas, now); }
-                return;
+                let changed = count_changed_pixels(canvas, &self.prev[..n], w, h);
+                let big = changed * 100 >= (n as u64) * 30
+                    || self.accrued_changed.saturating_add(changed) >= n as u64;
+                if big && changed > 0 {
+                    self.restore_full(canvas, now);
+                    return;
+                }
             }
             if reader_page {
                 if self.backend == Backend::MtkEbc && !self.swipe_supported {
@@ -758,12 +821,27 @@ impl Framebuffer {
                 if a == b { row_info.push(None); continue; }
                 let mut fx = w;
                 let mut lx = 0usize;
-                for x in 0..w {
+                // 8 字节块快速跳过相同区域，只对差异块逐字节统计
+                let mut x = 0usize;
+                while x + 8 <= w {
+                    if a[x..x + 8] != b[x..x + 8] {
+                        for i in x..x + 8 {
+                            if a[i] != b[i] {
+                                changed_pixels += 1;
+                                if fx == w { fx = i; }
+                                lx = i + 1;
+                            }
+                        }
+                    }
+                    x += 8;
+                }
+                while x < w {
                     if a[x] != b[x] {
                         changed_pixels += 1;
                         if fx == w { fx = x; }
                         lx = x + 1;
                     }
+                    x += 1;
                 }
                 if lx > 0 {
                     row_info.push(Some((fx, lx)));
@@ -1092,18 +1170,18 @@ impl Framebuffer {
     }
 
     fn mxcfb_waveform(&self, full: bool) -> (u32, u32, u32, u32, u32) {
-        mxcfb_waveform_for(self.backend, self.refresh_mode, full)
+        mxcfb_waveform_for(self.backend, self.refresh_mode, full, self.allow_du_partial)
     }
 
     fn mtk_waveform(&self, full: bool) -> (u32, u32, u32) {
-        mtk_waveform_for(self.refresh_mode, full)
+        mtk_waveform_for(self.refresh_mode, full, self.allow_du_partial)
     }
 
     fn send_update_mtk(&mut self, left: u32, top: u32, w: u32, h: u32, full: bool, skip_wait: bool) {
         let (mut wfm, mut update_mode, mut flags) = self.mtk_waveform(full);
         let mut hist_bw = if wfm == WAVEFORM_GLR16 || wfm == 5 { wfm } else { WAVEFORM_DU };
         let mut hist_gray = if wfm == WAVEFORM_GLR16 || wfm == 5 { wfm } else { WAVEFORM_GC16 };
-        let default_wait = self.refresh_mode != 2;
+        let default_wait = self.refresh_mode != 2 || !self.allow_du_partial;
         let wait_partial = self.wait_env.unwrap_or(default_wait) && !skip_wait;
         let mut fallback_tried = false;
         loop {
@@ -1206,7 +1284,7 @@ impl Framebuffer {
 
     #[allow(clippy::too_many_arguments)]
     fn send_update_mxcfb(&mut self, left: u32, top: u32, w: u32, h: u32, waveform: u32, update_mode: u32, hist_bw: u32, hist_gray: u32, flags: u32, full: bool, skip_wait: bool) -> bool {
-        let default_wait = self.refresh_mode != 2;
+        let default_wait = self.refresh_mode != 2 || !self.allow_du_partial;
         let wait_partial = self.wait_env.unwrap_or(default_wait) && !skip_wait;
         let mut wfm = waveform;
         let mut mode = update_mode;
@@ -1397,6 +1475,18 @@ mod tests {
     }
 
     #[test]
+    fn changed_pixel_counter_matches_byte_diff() {
+        let (w, h) = (37usize, 11usize);
+        let a: Vec<u8> = (0..w * h).map(|i| (i % 251) as u8).collect();
+        let mut b = a.clone();
+        assert_eq!(count_changed_pixels(&a, &b, w, h), 0);
+        b[0] = 255;
+        b[8 * w + 35] = a[8 * w + 35] ^ 1;
+        b[10 * w + 36] = a[10 * w + 36] ^ 1;
+        assert_eq!(count_changed_pixels(&a, &b, w, h), 3);
+    }
+
+    #[test]
     fn uniform_transform_keeps_aspect_and_centers() {
         // PW3/PW4：1072x1448 比 3:4 略窄，等比缩放后上下各留约 9px（边缘延展）
         let v = uniform_view_transform(1072, 1448);
@@ -1454,24 +1544,28 @@ mod tests {
 
     #[test]
     fn waveform_tables_differ_by_backend() {
-        // MTK：清晰=GLR16 FULL；均衡=GL16 PARTIAL；极速=DU+FORCE_MONOCHROME；全刷=GC16 FULL
-        assert_eq!(mtk_waveform_for(0, false), (WAVEFORM_GLR16, UPDATE_MODE_FULL, 0));
-        assert_eq!(mtk_waveform_for(1, false), (3, UPDATE_MODE_PARTIAL, 0));
-        assert_eq!(mtk_waveform_for(2, false), (WAVEFORM_DU, UPDATE_MODE_PARTIAL, EPDC_FLAG_FORCE_MONOCHROME));
-        assert_eq!(mtk_waveform_for(0, true), (WAVEFORM_GC16, UPDATE_MODE_FULL, 0));
+        // MTK：清晰=GLR16 FULL；均衡=GL16 PARTIAL；极速默认保留灰阶，仅阅读翻页(allow_du)用 DU；全刷=GC16 FULL
+        assert_eq!(mtk_waveform_for(0, false, false), (WAVEFORM_GLR16, UPDATE_MODE_FULL, 0));
+        assert_eq!(mtk_waveform_for(1, false, false), (3, UPDATE_MODE_PARTIAL, 0));
+        assert_eq!(mtk_waveform_for(2, false, false), (3, UPDATE_MODE_PARTIAL, 0));
+        assert_eq!(mtk_waveform_for(2, false, true), (WAVEFORM_DU, UPDATE_MODE_PARTIAL, EPDC_FLAG_FORCE_MONOCHROME));
+        assert_eq!(mtk_waveform_for(0, true, false), (WAVEFORM_GC16, UPDATE_MODE_FULL, 0));
         // i.MX6SL（k51）：清晰=REAGL(8)；均衡=GC16_FAST(3)
-        assert_eq!(mxcfb_waveform_for(Backend::Mxcfb, 0, false).0, WAVEFORM_REAGL_K51);
-        assert_eq!(mxcfb_waveform_for(Backend::Mxcfb, 1, false).0, WAVEFORM_GC16_FAST);
+        assert_eq!(mxcfb_waveform_for(Backend::Mxcfb, 0, false, false).0, WAVEFORM_REAGL_K51);
+        assert_eq!(mxcfb_waveform_for(Backend::Mxcfb, 1, false, false).0, WAVEFORM_GC16_FAST);
         // Rex/Zelda：清晰=GLR16(4)；均衡=AUTO(257)
         for b in [Backend::MxcfbRex, Backend::MxcfbZelda] {
-            assert_eq!(mxcfb_waveform_for(b, 0, false).0, WAVEFORM_GLR16);
-            assert_eq!(mxcfb_waveform_for(b, 1, false).0, WAVEFORM_AUTO);
+            assert_eq!(mxcfb_waveform_for(b, 0, false, false).0, WAVEFORM_GLR16);
+            assert_eq!(mxcfb_waveform_for(b, 1, false, false).0, WAVEFORM_AUTO);
         }
-        // 极速 DU + FORCE_MONOCHROME；整屏 GC16 FULL
+        // 极速：界面局部保留灰阶；阅读翻页(allow_du) DU + FORCE_MONOCHROME；整屏 GC16 FULL
         for b in [Backend::Mxcfb, Backend::MxcfbRex, Backend::MxcfbZelda] {
-            let w = mxcfb_waveform_for(b, 2, false);
+            let w = mxcfb_waveform_for(b, 2, false, true);
             assert_eq!((w.0, w.1, w.4), (WAVEFORM_DU, UPDATE_MODE_PARTIAL, EPDC_FLAG_FORCE_MONOCHROME));
-            let f = mxcfb_waveform_for(b, 0, true);
+            let ui = mxcfb_waveform_for(b, 2, false, false);
+            let expect_ui = if b == Backend::Mxcfb { WAVEFORM_GC16_FAST } else { WAVEFORM_AUTO };
+            assert_eq!((ui.0, ui.1), (expect_ui, UPDATE_MODE_PARTIAL));
+            let f = mxcfb_waveform_for(b, 0, true, false);
             assert_eq!((f.0, f.1), (WAVEFORM_GC16, UPDATE_MODE_FULL));
         }
     }

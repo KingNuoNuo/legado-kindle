@@ -1,0 +1,8 @@
+{{define "content"}}
+<div class="container notfound">
+  <div class="nf-code">404</div>
+  <h1>{{if .Message}}{{.Message}}{{else}}这一页被风吹走了{{end}}</h1>
+  <p>找不到你要访问的页面，可能链接有误或内容已下架。</p>
+  <div class="nf-actions"><a class="btn btn-primary" href="/">回到首页</a><a class="btn btn-ghost" href="/search">搜索图书</a></div>
+</div>
+{{end}}

@@ -1,0 +1,18 @@
+{{define "layout"}}<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · 拾页书库</title>
+<meta name="description" content="拾页书库：公共领域经典图书在线书库，收录中外公版名著，支持在线阅读、搜索、书架与书源测试。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%239a3b2e'/%3E%3Ctext x='32' y='45' font-size='34' text-anchor='middle' fill='%23fff' font-family='serif'%3E%E6%8B%BE%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="{{if .BodyClass}}{{.BodyClass}}{{end}}" data-loggedin="{{if .User}}1{{else}}0{{end}}">
+{{template "header" .}}
+<main class="site-main">{{template "content" .}}</main>
+{{template "footer" .}}
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>{{end}}

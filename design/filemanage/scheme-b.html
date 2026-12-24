@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="mock.css"></head><body>
+<div class="page">
+  <header class="hdr">
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="title">文件管理</div>
+    <div class="hdr-right">可用 11.0 GB</div>
+  </header>
+  <div class="rule"></div>
+
+  <aside style="position:absolute;left:56px;top:112px;width:300px;height:1448px;background:#f4f4f4;border-radius:16px;padding:24px;display:flex;flex-direction:column">
+    <div style="font-size:21px;color:#666">存储空间</div>
+    <div style="font-size:34px;font-weight:600;margin-top:10px;line-height:1.1">已用 3.2 GB</div>
+    <div style="font-size:19px;color:#666;margin-top:10px">共 14.2 GB · 可用 11.0 GB</div>
+    <div style="position:relative;height:14px;background:#dcdcdc;border-radius:7px;margin-top:18px;overflow:hidden">
+      <div style="position:absolute;left:0;top:0;height:14px;width:58px;background:#000;border-radius:7px"></div>
+    </div>
+    <div style="font-size:18px;color:#666;margin-top:8px;text-align:right">已用 23%</div>
+    <div style="height:2px;background:#ddd;margin:20px 0"></div>
+    <div style="font-size:21px;color:#666;margin-bottom:12px">位置</div>
+    <div id="locs" style="display:flex;flex-direction:column;gap:6px"></div>
+    <div style="flex:1"></div>
+    <div style="border-top:2px solid #ddd;padding-top:16px">
+      <div style="font-size:22px;font-weight:600">手机传书</div>
+      <div style="font-size:18px;color:#666;margin-top:8px">同一 WiFi · 浏览器打开</div>
+      <div style="font-size:22px;font-weight:600;margin-top:6px">192.168.1.23:1122</div>
+    </div>
+  </aside>
+
+  <div style="position:absolute;left:384px;top:112px;width:832px;height:64px;display:flex;align-items:center;gap:12px">
+    <div class="btn" style="width:128px;height:64px;font-size:24px">↑ 上级</div>
+    <div style="flex:1;min-width:0;font-size:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="color:#777">/mnt/us</span><span style="color:#aaa;padding:0 6px">/</span>books</div>
+    <div class="btn" style="width:100px;height:64px;font-size:24px">刷新</div>
+  </div>
+  <div style="position:absolute;left:384px;top:192px;width:832px;display:flex;align-items:center">
+    <div style="font-size:22px;color:#666">16 项 · 2 文件夹 · 14 文件</div>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:22px;color:#555">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6v12M5 9l3-3 3 3"/><path d="M16 18V6M13 15l3 3 3-3"/></svg>名称 ↑
+    </div>
+  </div>
+
+  <div class="list" id="list" style="left:384px;width:832px;top:244px"></div>
+
+  <div class="pager-rule" style="left:384px;right:56px"></div>
+  <div class="bottombar" style="left:384px;right:56px">
+    <div class="info">第 1 / 2 页</div>
+    <div class="spacer"></div>
+    <div class="btn off" style="width:140px">上一页</div>
+    <div class="btn" style="width:140px">下一页</div>
+    <div class="btn primary" style="width:160px">管理</div>
+  </div>
+</div>
+<script>
+const ICON = {
+  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>'
+};
+const locs = [
+  ['书库','16 项',true], ['字体','4 个',false], ['应用数据','420 MB',false], ['导入','6 个',false], ['备份','3 个',false], ['缓存','1.6 GB',false], ['存储根目录','/',false]
+];
+document.getElementById('locs').innerHTML = locs.map(([n,c,on]) =>
+  '<div style="height:68px;border-radius:12px;display:flex;align-items:center;padding:0 18px;font-size:26px;' + (on ? 'background:#000;color:#fff;font-weight:600' : 'color:#111') + '">' +
+  '<span>' + n + '</span><span style="margin-left:auto;font-size:19px;' + (on ? 'color:#cfcfcf' : 'color:#777') + '">' + c + '</span></div>'
+).join('');
+
+const rows = [
+  {t:'folder', name:'完结精选', meta:'文件夹 · 6 项 · 12/18 14:20', rt:'6 项'},
+  {t:'folder', name:'待整理', meta:'文件夹 · 3 项 · 12/20 09:12', rt:'3 项'},
+  {t:'book', name:'凡人修仙传（精校全本）.txt', meta:'TXT · 12.4 MB · 12/18 14:20', tag:'已导入', done:true},
+  {t:'book', name:'诡秘之主 1-8 部合集.epub', meta:'EPUB · 48.6 MB · 12/18 14:20', tag:'已导入', done:true},
+  {t:'book', name:'雪中悍刀行.txt', meta:'TXT · 8.9 MB · 12/17 22:05', tag:'已导入', done:true},
+  {t:'book', name:'剑来（第一千二百章更新）.txt', meta:'TXT · 15.2 MB · 12/21 12:05', tag:'未导入', done:false},
+  {t:'book', name:'庆余年.epub', meta:'EPUB · 6.3 MB · 12/21 11:40', tag:'未导入', done:false},
+  {t:'book', name:'我在修仙世界开书店的那些年（校对版）.txt', meta:'TXT · 2.1 MB · 12/20 18:30', tag:'未导入', done:false},
+  {t:'book', name:'旧书肆谈异录.html', meta:'HTML · 0.8 MB · 12/19 08:15', tag:'未导入', done:false},
+  {t:'book', name:'穿越者生存手册（残卷）.txt', meta:'TXT · 1.4 MB · 12/18 20:44', tag:'未导入', done:false}
+];
+document.getElementById('list').innerHTML = rows.map((r) => {
+  const ic = r.t === 'folder' ? ICON.folder : ICON.book;
+  const rt = r.t === 'folder'
+    ? '<span>' + r.rt + '</span><span class="chev">' + ICON.chev + '</span>'
+    : '<span class="tag' + (r.done ? ' fill' : '') + '">' + r.tag + '</span><span class="chev">' + ICON.chev + '</span>';
+  return '<div class="row" style="height:122px;margin-bottom:10px;padding:0 16px">' +
+    '<div class="ic ' + (r.t === 'folder' ? 'folder' : '') + '" style="width:48px;height:48px;margin-right:14px">' + ic + '</div>' +
+    '<div class="tx"><div class="nm" style="font-size:26px">' + r.name + '</div><div class="meta" style="font-size:19px;margin-top:8px">' + r.meta + '</div></div>' +
+    '<div class="rt" style="font-size:20px">' + rt + '</div></div>';
+}).join('');
+</script>
+</body></html>

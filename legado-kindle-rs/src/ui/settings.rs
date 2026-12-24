@@ -74,7 +74,7 @@ impl App {
                 for fam in 0..4u8 {
                     if font_path_for(fam).as_str() == path { self.config.font_family = fam; break; }
                 }
-                self.store.save_config(&self.config);
+                self.store.save_config_now(&self.config);
                 if self.reader.is_some() { self.layout_keep_offset(None); }
                 let name = self.current_font_name();
                 self.message = format!("字体：{}", truncate(&name, 18));
@@ -161,8 +161,8 @@ impl App {
                 canvas.fill_round_rect(128, y, 1016, FONT_ROW_H, r, G_SURFACE_ALT);
                 canvas.stroke_round_rect(128, y, 1016, FONT_ROW_H, r, 2.0, G_BORDER_SOFT);
             }
-            let shown = fit_text(&mut self.font, &item.name, 32, 700);
-            self.font.draw_text(canvas, 160, y + 34, &shown, 32, if current { 255 } else { 0 });
+            let shown = self.ui_fit_text(&item.name, 32, 700);
+            self.ui_draw_text(canvas, 160, y + 34, &shown, 32, if current { 255 } else { 0 });
             let tag = if current { "当前使用" } else if item.builtin { "内置字体" } else { "字体目录" };
             let tw = self.ui_font.text_width(tag, FS_META) as i32;
             self.ui_font.draw_text(canvas, 1144 - 28 - tw, y + 38, tag, FS_META, if current { 255 } else { G_MUTED });
@@ -173,110 +173,113 @@ impl App {
         self.ui_font.draw_text(canvas, 136, FONT_PAGER_Y + 28, &info, FS_META, G_MUTED);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 46);
-            self.font.draw_text(canvas, 136, FONT_PICKER_Y + 1236, &m, FS_BODY, 0);
+            self.ui_draw_text(canvas, 136, FONT_PICKER_Y + 1236, &m, FS_BODY, 0);
         } else {
             self.ui_font.draw_text(canvas, 136, FONT_PICKER_Y + 1240, "把 .ttf / .otf / .ttc 字体放到 /mnt/us/fonts，点「刷新」", FS_META, G_MUTED);
         }
         let cur_path = format!("当前字体：{}", self.config.font_path);
         let cur = truncate(&cur_path, 60);
-        self.font.draw_text(canvas, 136, FONT_PICKER_Y + 1292, &cur, FS_META, G_MUTED_SOFT);
+        self.ui_draw_text(canvas, 136, FONT_PICKER_Y + 1292, &cur, FS_META, G_MUTED_SOFT);
     }
 
     pub(super) fn tap_settings(&mut self, x: i32, y: i32) {
-        let lx = 40i32; let lw = 344i32;
-        // 左栏快捷开关：夜间模式 / 蓝牙翻页器 / SSH 服务 / Web 服务
-        for (i, ry) in [516i32, 636, 756, 876].iter().enumerate() {
-            if x >= lx && x <= lx + lw && y >= *ry && y < *ry + 112 {
+        // 右上角「退出软件」
+        if x >= sw() - 40 - 148 && x <= sw() - 40 && y >= 16 && y <= 72 {
+            self.dialog = Some(Dialog { text: "退出 legado-kindle？".to_string(), detail: "退出后会回到系统界面，阅读进度已自动保存".to_string(), action: DialogAction::Exit });
+            self.flash = false;
+            return;
+        }
+        let lx = 40i32; let lw = 364i32;
+        // 左栏（方案 B）：快捷开关是无边框列表行，整行只切换开关
+        for i in 0..5i32 {
+            let ry = 552 + i * 88;
+            if x >= lx && x <= lx + lw && y >= ry && y < ry + 88 {
                 match i {
                     0 => {
                         self.config.dark_mode = !self.config.dark_mode;
                         self.store.save_config(&self.config);
                         self.flash = false;
                     }
-                    1 => {
-                        self.config.bt_page_turner = !self.config.bt_page_turner;
-                        self.store.save_config(&self.config);
-                        if self.config.bt_page_turner {
-                            // 打开蓝牙翻页器时确保系统蓝牙已开启，配对过的翻页器会自动重连
-                            let _ = crate::frontlight::lipc_set("com.lab126.btfd", "BTenable", "1");
-                            self.bt_checked = None;
-                        }
-                        self.message = format!("蓝牙翻页器：{}", if self.config.bt_page_turner { "开" } else { "关" });
-                        self.flash = false;
-                    }
-                    2 => { let on = !Self::ssh_running(); self.toggle_ssh(on); }
+                    1 => { self.toggle_wifi(); }
+                    2 => { self.toggle_bt(); }
+                    3 => { let on = !Self::ssh_running(); self.toggle_ssh(on); }
                     _ => { self.toggle_web_service(); }
                 }
                 return;
             }
         }
-        // 左栏全局动作
-        if x >= lx && x <= lx + lw {
-            if y >= 1040 && y <= 1170 {
-                self.settings_panel = Some(1);
-                self.flash = true;
-                return;
-            }
-            if y >= 1184 && y <= 1314 {
-                self.settings_clear_cache();
-                return;
-            }
-            if y >= 1330 && y <= 1460 {
-                self.dialog = Some(Dialog { text: "退出 legado-kindle？".to_string(), detail: "退出后会回到系统界面，阅读进度已自动保存".to_string(), action: DialogAction::Exit });
-                self.flash = false;
+        // 左栏服务卡片：开关区只切换启用；点卡片其余区域进入配置子页（开关列与上方对齐）
+        for i in 0..3i32 {
+            let ry = 1056 + i * 112;
+            if x >= lx && x <= lx + lw && y >= ry && y < ry + 102 {
+                let tx = lx + lw - 18 - 92;
+                let on_toggle = x >= tx && x <= tx + 92 && y >= ry + 27 && y <= ry + 75;
+                if i == 0 {
+                    if on_toggle { self.toggle_fnreader_enabled(); } else { self.open_fnreader_settings(); }
+                } else if i == 1 {
+                    if on_toggle { self.toggle_opds_enabled(); } else { self.open_opds_settings(); }
+                } else if on_toggle {
+                    self.toggle_bookorbit_enabled();
+                } else {
+                    self.open_bookorbit_settings();
+                }
                 return;
             }
         }
         // 右栏设置行
-        let rx = 408i32;
+        let rx = 420i32;
         let rw = SCREEN_W as i32 - 40 - rx;
         if x < rx || x > rx + rw { return; }
-        // 阅读与显示：亮度 / 刷新模式
-        for (i, ry) in [146i32, 274].iter().enumerate() {
-            if y >= *ry && y < *ry + 124 {
-                let minus = x >= rx + rw - 236 && x <= rx + rw - 136;
-                let plus = x >= rx + rw - 124 && x <= rx + rw - 24;
-                if i == 0 {
-                    if minus { self.adjust_brightness(-1); } else if plus { self.adjust_brightness(1); }
-                } else if minus || plus {
-                    self.config.refresh_mode = (self.config.refresh_mode + if plus { 1 } else { 3 }) % 4;
-                    self.store.save_config(&self.config);
-                    self.message = format!("刷新模式：{}", refresh_mode_name(self.config.refresh_mode));
-                    self.flash = false;
+        let right = rx + rw - 24;
+        // 阅读与显示：屏幕亮度 / 暖光调节（一键开关 + 减 / 加）
+        for (i, ry) in [138i32, 248].iter().enumerate() {
+            if y >= *ry && y < *ry + 104 {
+                let sw_x = right - 212 - 16 - 92;
+                let minus_x = right - 212;
+                let plus_x = right - 100;
+                let bh = 64i32;
+                let bby = *ry + (104 - bh) / 2;
+                if x >= sw_x && x <= sw_x + 92 && y >= *ry + 28 && y <= *ry + 76 {
+                    if i == 0 { self.toggle_brightness_quick(); } else { self.toggle_amber_quick(); }
+                } else if x >= minus_x && x < minus_x + 100 && y >= bby && y < bby + bh {
+                    if i == 0 { self.adjust_brightness(-1); } else { self.adjust_amber(-1); }
+                } else if x >= plus_x && x < plus_x + 100 && y >= bby && y < bby + bh {
+                    if i == 0 { self.adjust_brightness(1); } else { self.adjust_amber(1); }
                 }
                 return;
             }
         }
-        // 内容与资源：书源管理 / 替换净化 / 本地书库 / 离线缓存
-        for (i, ry) in [446i32, 574, 702, 830].iter().enumerate() {
-            if y >= *ry && y < *ry + 124 {
+        // 刷新模式
+        if y >= 358 && y < 462 {
+            let minus = x >= right - 212 && x < right - 112;
+            let plus = x >= right - 100 && x <= right;
+            if minus || plus {
+                self.config.refresh_mode = (self.config.refresh_mode + if plus { 1 } else { 3 }) % 4;
+                self.store.save_config(&self.config);
+                self.message = format!("刷新模式：{}", refresh_mode_name(self.config.refresh_mode));
+                self.flash = false;
+            }
+            return;
+        }
+        // 内容与资源：书源管理 / 规则设置 / 文件管理 / 备份与恢复 / 阅读统计（飞牛/OPDS 配置入口在左栏服务卡片）
+        for (i, ry) in [512i32, 622, 732, 842, 952].iter().enumerate() {
+            if y >= *ry && y < *ry + 104 {
                 match i {
-                    0 => {
-                        self.open_sources_screen();
-                    }
-                    1 => {
-                        self.open_replace_screen(0, Screen::Settings);
-                    }
-                    2 => { self.open_library(); }
-                    _ => {
-                        if self.reader.is_some() {
-                            self.open_cache_screen();
-                        } else {
-                            self.message = "请先打开一本书".to_string();
-                            self.flash = false;
-                        }
-                    }
+                    0 => { self.open_sources_screen(); }
+                    1 => { self.open_replace_screen(0, Screen::Settings); }
+                    2 => { self.open_file_manage(Screen::Settings); }
+                    3 => { self.settings_panel = Some(1); self.flash = true; }
+                    _ => { self.open_stats_screen(); }
                 }
                 return;
             }
         }
-        // 系统：无线网络 / 蓝牙 / 网络设置 / 关于
-        for (i, ry) in [1002i32, 1130, 1258, 1386].iter().enumerate() {
-            if y >= *ry && y < *ry + 124 {
+        // 系统：网络设置 / 问题反馈 / 关于
+        for (i, ry) in [1106i32, 1216, 1326].iter().enumerate() {
+            if y >= *ry && y < *ry + 104 {
                 match i {
-                    0 => self.toggle_wifi(),
-                    1 => self.toggle_bt(),
-                    2 => self.open_network_settings(),
+                    0 => self.open_network_settings(),
+                    1 => { self.screen = Screen::FeedbackHint; self.flash = true; }
                     _ => { self.settings_panel = Some(2); self.flash = true; }
                 }
                 return;
@@ -337,6 +340,22 @@ impl App {
 
     pub fn invalidate_battery_cache(&mut self) {
         self.batt_checked = None;
+    }
+
+    /// 低电量省电策略：电量 ≤20% 且未在充电（读不到电量时视为正常，不干预）。
+    pub fn battery_low(&mut self) -> bool {
+        let (p, c) = self.battery_status_cached();
+        !c && p.map(|v| v <= 20).unwrap_or(false)
+    }
+
+    /// 实际生效的刷新档位：低电量时「清晰」自动降到「均衡」，减少 GC16 整屏刷新次数。
+    pub fn effective_refresh_mode(&mut self) -> u8 {
+        if self.config.refresh_mode == 0 && self.battery_low() { 1 } else { self.config.refresh_mode }
+    }
+
+    /// 实际生效的翻页动画：低电量时关闭，省掉多步波形动画。
+    pub fn effective_page_anim(&mut self) -> bool {
+        self.config.page_anim && !self.battery_low()
     }
 
     pub(super) fn toggle_wifi(&mut self) {
@@ -540,7 +559,7 @@ impl App {
         canvas.fill_rect(0, TOP, SCREEN_W as i32, NAV_Y - TOP, 255);
         canvas.fill_rect(0, TOP, SCREEN_W as i32, 3, 170);
         let title = match panel { 1 => "备份与恢复", 3 => "从备份恢复", 4 => "WebDAV 设置", _ => "关于" };
-        self.font.draw_text(canvas, 56, TOP + 26, title, 34, G_INK);
+        self.ui_draw_text(canvas, 56, TOP + 26, title, 34, G_INK);
         self.draw_button(canvas, SCREEN_W as i32 - 56 - 160, TOP + 18, 160, 60, "关闭", FS_META, false);
         let rows_y = TOP + 96;
         let rx = 56i32; let rw = SCREEN_W as i32 - 112;
@@ -551,13 +570,13 @@ impl App {
             let y0 = rows_y;
             self.draw_sheet_row(canvas, rx, y0, rw, 88, "立即备份", false);
             let t = truncate(&latest, 20);
-            let tw = self.font.text_width(&t, FS_META) as i32;
-            self.font.draw_text(canvas, rx + rw - 24 - tw, y0 + 30, &t, FS_META, G_MUTED_SOFT);
+            let tw = self.ui_text_width(&t, FS_META) as i32;
+            self.ui_draw_text(canvas, rx + rw - 24 - tw, y0 + 30, &t, FS_META, G_MUTED_SOFT);
             let y1 = rows_y + 96;
             self.draw_sheet_row(canvas, rx, y1, rw, 88, "从备份恢复…", false);
             let t2 = format!("{} 份", backups.len());
-            let tw2 = self.font.text_width(&t2, FS_META) as i32;
-            self.font.draw_text(canvas, rx + rw - 24 - tw2, y1 + 30, &t2, FS_META, G_MUTED_SOFT);
+            let tw2 = self.ui_text_width(&t2, FS_META) as i32;
+            self.ui_draw_text(canvas, rx + rw - 24 - tw2, y1 + 30, &t2, FS_META, G_MUTED_SOFT);
             // 行 2：只保留最新备份
             let y2 = rows_y + 2 * 96;
             self.draw_sheet_row(canvas, rx, y2, rw, 88, "只保留最新备份", false);
@@ -570,8 +589,8 @@ impl App {
             let y4 = rows_y + 4 * 96;
             self.draw_sheet_row(canvas, rx, y4, rw, 88, "WebDAV 设置…", false);
             let wd_t = if self.webdav_configured() { "已配置" } else { "未配置" };
-            let wd_w = self.font.text_width(wd_t, FS_META) as i32;
-            self.font.draw_text(canvas, rx + rw - 24 - wd_w, y4 + 30, wd_t, FS_META, G_MUTED_SOFT);
+            let wd_w = self.ui_text_width(wd_t, FS_META) as i32;
+            self.ui_draw_text(canvas, rx + rw - 24 - wd_w, y4 + 30, wd_t, FS_META, G_MUTED_SOFT);
             let toggles: [(&str, bool); 3] = [
                 ("恢复忽略阅读配置", self.config.restore_ignore_read),
                 ("恢复忽略书架布局", self.config.restore_ignore_shelf),
@@ -590,7 +609,7 @@ impl App {
             ];
             for (i, line) in lines.iter().enumerate() {
                 let t = truncate(line, 54);
-                self.font.draw_text(canvas, rx + 16, info_y + i as i32 * 44, &t, FS_META, G_MUTED_SOFT);
+                self.ui_draw_text(canvas, rx + 16, info_y + i as i32 * 44, &t, FS_META, G_MUTED_SOFT);
             }
         } else if panel == 3 {
             let remotes = self.webdav_backups.clone();
@@ -600,7 +619,7 @@ impl App {
             let pages = ((total + PER - 1) / PER).max(1);
             if self.backup_page >= pages { self.backup_page = pages - 1; }
             if total == 0 {
-                self.font.draw_text_box_centered(canvas, rx, rows_y, rw, (NAV_Y - rows_y - 20).max(100), "还没有备份文件，先点「立即备份」", FS_BODY, G_MUTED);
+                self.ui_draw_text_centered(canvas, rx, rows_y, rw, (NAV_Y - rows_y - 20).max(100), "还没有备份文件，先点「立即备份」", FS_BODY, G_MUTED);
             }
             for i in 0..PER {
                 let idx = self.backup_page * PER + i;
@@ -610,16 +629,16 @@ impl App {
                     let (name, size) = &remotes[idx];
                     self.draw_sheet_row(canvas, rx, y, rw, 88, &truncate(name, 28), false);
                     let meta = format!("WebDAV · {} KB", (size / 1024).max(1));
-                    let tw = self.font.text_width(&meta, FS_META) as i32;
-                    self.font.draw_text(canvas, rx + rw - 24 - tw, y + 30, &meta, FS_META, G_MUTED_SOFT);
+                    let tw = self.ui_text_width(&meta, FS_META) as i32;
+                    self.ui_draw_text(canvas, rx + rw - 24 - tw, y + 30, &meta, FS_META, G_MUTED_SOFT);
                 } else {
                     let p = &locals[idx - remotes.len()];
                     let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("backup.zip");
                     self.draw_sheet_row(canvas, rx, y, rw, 88, &truncate(name, 28), false);
                     let size = p.metadata().map(|m| m.len()).unwrap_or(0);
                     let meta = format!("本地 · {} KB", (size / 1024).max(1));
-                    let tw = self.font.text_width(&meta, FS_META) as i32;
-                    self.font.draw_text(canvas, rx + rw - 24 - tw, y + 30, &meta, FS_META, G_MUTED_SOFT);
+                    let tw = self.ui_text_width(&meta, FS_META) as i32;
+                    self.ui_draw_text(canvas, rx + rw - 24 - tw, y + 30, &meta, FS_META, G_MUTED_SOFT);
                 }
             }
             if pages > 1 {
@@ -627,7 +646,7 @@ impl App {
                 self.draw_button(canvas, rx + rw - 620, py, 300, 76, "上一页", FS_BODY, false);
                 self.draw_button(canvas, rx + rw - 300, py, 300, 76, "下一页", FS_BODY, false);
                 let info = format!("第 {} / {} 页 · 共 {} 份", self.backup_page + 1, pages, total);
-                self.font.draw_text(canvas, rx, py + 24, &info, FS_META, G_MUTED);
+                self.ui_draw_text(canvas, rx, py + 26, &info, FS_META, G_MUTED);
             }
         } else if panel == 4 {
             let fields: [(&str, String); 5] = [
@@ -641,8 +660,8 @@ impl App {
                 let y = rows_y + i as i32 * 96;
                 self.draw_sheet_row(canvas, rx, y, rw, 88, lab, false);
                 let shown = truncate(val, 26);
-                let tw = self.font.text_width(&shown, FS_META) as i32;
-                self.font.draw_text(canvas, rx + rw - 24 - tw, y + 30, &shown, FS_META, G_MUTED_SOFT);
+                let tw = self.ui_text_width(&shown, FS_META) as i32;
+                self.ui_draw_text(canvas, rx + rw - 24 - tw, y + 30, &shown, FS_META, G_MUTED_SOFT);
             }
             let y5 = rows_y + 5 * 96;
             self.draw_sheet_row(canvas, rx, y5, rw, 88, "测试连接", false);
@@ -650,9 +669,10 @@ impl App {
             let lines = [
                 "点上面各行可编辑（英文/符号键盘）；默认地址为坚果云 WebDAV",
                 "「备份到 WebDAV」打开后，立即备份会同时上传到该目录",
+                "也可在网页端「在线资源 → WebDAV」填写（需开启 Web 服务）",
             ];
             for (i, line) in lines.iter().enumerate() {
-                self.font.draw_text(canvas, rx + 16, info_y + i as i32 * 46, line, FS_META, G_MUTED_SOFT);
+                self.ui_draw_text(canvas, rx + 16, info_y + i as i32 * 46, line, FS_META, G_MUTED_SOFT);
             }
         } else {
             let enabled_rules = self.replace_rules.iter().filter(|r| r.is_enabled).count()
@@ -667,7 +687,7 @@ impl App {
                 format!("书架 {} 本 · 书源 {} 个 · 规则 {} 条", self.books.len(), self.sources.len(), enabled_rules),
             ];
             for (i, line) in lines.iter().enumerate() {
-                self.font.draw_text(canvas, 72, rows_y + 12 + i as i32 * 68, line, 28, if i == 0 { G_INK } else { G_MUTED });
+                self.ui_draw_text(canvas, 72, rows_y + 12 + i as i32 * 68, line, 28, if i == 0 { G_INK } else { G_MUTED });
             }
         }
     }
@@ -743,7 +763,7 @@ impl App {
                 self.webdav_field = row as u8;
                 self.webdav_ime.clear();
                 self.webdav_ime.ascii = true;
-                self.webdav_ime.text = cur;
+                self.webdav_ime.set_text(cur);
                 self.open_keyboard(KeyboardTarget::WebDav);
             } else if row == 5 {
                 self.webdav_test();

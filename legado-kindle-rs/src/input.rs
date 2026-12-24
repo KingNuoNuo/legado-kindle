@@ -25,8 +25,38 @@ const ABS_MT_POSITION_X: u16 = 0x35;
 const ABS_MT_POSITION_Y: u16 = 0x36;
 const ABS_MT_TRACKING_ID: u16 = 0x39;
 const EVIOCGRAB: c_ulong = 0x40044590;
+
+/// 输入设备 fd 设为 close-on-exec：避免子进程（SSH 服务、lipc-wait-event 等）继承已独占抓取的 fd。
+/// 否则应用退出后残留子进程仍持有该抓取，后续启动会 EVIOCGRAB EBUSY 且收不到触摸事件。
+fn set_cloexec(fd: libc::c_int) {
+    unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC); }
+}
 fn now_ms() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+}
+
+/// 创建非阻塞 inotify 实例并监视指定路径（事件驱动热插拔，替代定时扫描）。
+/// 返回监听 fd，失败返回 -1（调用方回退到低频轮询）。
+fn inotify_watch(path: &str, mask: u32) -> c_int {
+    let c = match std::ffi::CString::new(path) { Ok(c) => c, Err(_) => return -1 };
+    let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+    if fd < 0 { return -1; }
+    let wd = unsafe { libc::inotify_add_watch(fd, c.as_ptr(), mask) };
+    if wd < 0 { unsafe { libc::close(fd); } return -1; }
+    fd
+}
+
+/// 读干 inotify fd 里已排队的事件；返回是否有事件（不解析具体内容，调用方直接重扫/重读）。
+fn drain_inotify(fd: c_int) -> bool {
+    if fd < 0 { return false; }
+    let mut buf = [0u8; 1024];
+    let mut any = false;
+    loop {
+        let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
+        if n > 0 { any = true; continue; }
+        break;
+    }
+    any
 }
 
 #[repr(C)]
@@ -43,6 +73,11 @@ pub enum UiEvent {
     LongPress(i32, i32),
     SwipeLeft,
     SwipeRight,
+    /// 按下后移动超过阈值：发出 DragStart（按下起点），随后每次移动 DragMove（当前位置）
+    DragStart(i32, i32),
+    DragMove(i32, i32),
+    /// 拖拽结束（抬起）；未发生拖拽时仍按 Tap/LongPress 处理
+    DragEnd(i32, i32),
     PagePrev,
     PageNext,
 }
@@ -60,6 +95,8 @@ pub struct Input {
     valid_x: bool,
     valid_y: bool,
     down_at: Option<Instant>,
+    /// 本次按下是否已进入拖拽（移动超过阈值）
+    dragged: bool,
 }
 
 fn eviocgabs(abs: u16) -> c_ulong {
@@ -72,6 +109,7 @@ impl Input {
         let cpath = std::ffi::CString::new(path).map_err(|e| e.to_string())?;
         let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY) };
         if fd < 0 { return Err(format!("open input {} failed: {}", path, std::io::Error::last_os_error())); }
+        set_cloexec(fd);
         let mut max_x = SCREEN_W as i32;
         let mut max_y = SCREEN_H as i32;
         unsafe {
@@ -88,7 +126,7 @@ impl Input {
             eprintln!("input {} grab failed: {} (继续共享读取)", path, std::io::Error::last_os_error());
         }
         eprintln!("input {} opened: abs max {}x{}", path, max_x, max_y);
-        Ok(Input { fd, max_x, max_y, view, down: false, x: 0, y: 0, start_x: 0, start_y: 0, valid_x: false, valid_y: false, down_at: None })
+        Ok(Input { fd, max_x, max_y, view, down: false, x: 0, y: 0, start_x: 0, start_y: 0, valid_x: false, valid_y: false, down_at: None, dragged: false })
     }
 
     /// 重新打开触摸设备：长休眠唤醒后驱动可能重置，旧 fd 不再产生事件时恢复读取。
@@ -100,6 +138,7 @@ impl Input {
             eprintln!("input reopen {} failed: {} (keep old fd)", path, std::io::Error::last_os_error());
             return;
         }
+        set_cloexec(fd);
         let mut max_x = SCREEN_W as i32;
         let mut max_y = SCREEN_H as i32;
         unsafe {
@@ -121,6 +160,7 @@ impl Input {
         self.start_x = 0; self.start_y = 0;
         self.valid_x = false; self.valid_y = false;
         self.down_at = None;
+        self.dragged = false;
         eprintln!("input {} reopened: abs max {}x{} grab={}", path, max_x, max_y, if grab == 0 { "ok" } else { "shared" });
     }
 
@@ -143,9 +183,25 @@ impl Input {
             self.start_y = self.y;
             self.valid_x = false;
             self.valid_y = false;
+            self.dragged = false;
             self.down_at = Some(Instant::now());
             eprintln!("press t={} x={} y={}", now_ms(), self.x, self.y);
         }
+    }
+
+    /// 按下后移动超过 28px 进入拖拽：首次返回 DragStart(按下起点)，之后每次移动返回 DragMove。
+    fn maybe_drag_event(&mut self) -> Option<UiEvent> {
+        if !self.down { return None; }
+        let dx = self.x - self.start_x;
+        let dy = self.y - self.start_y;
+        if !self.dragged {
+            if dx.abs() > 28 || dy.abs() > 28 {
+                self.dragged = true;
+                return Some(UiEvent::DragStart(self.start_x, self.start_y));
+            }
+            return None;
+        }
+        Some(UiEvent::DragMove(self.x, self.y))
     }
 
     fn finish_press(&mut self) -> Option<UiEvent> {
@@ -163,6 +219,10 @@ impl Input {
         let (sx, sy) = (self.start_x, self.start_y);
         eprintln!("release t={} sx={} sy={} x={} y={} held={}ms", now_ms(), sx, sy, self.x, self.y, held);
         self.start_x = 0; self.start_y = 0; self.valid_x = false; self.valid_y = false;
+        if self.dragged {
+            self.dragged = false;
+            return Some(UiEvent::DragEnd(self.x, self.y));
+        }
         if dx.abs() > 140 && dx.abs() > dy.abs() * 2 {
             return Some(if dx < 0 { UiEvent::SwipeLeft } else { UiEvent::SwipeRight });
         }
@@ -195,6 +255,7 @@ impl Input {
                 } else {
                     self.start_x = self.x;
                 }
+                if let Some(e) = self.maybe_drag_event() { return Some(e); }
             }
             (EV_ABS, ABS_MT_POSITION_Y) | (EV_ABS, ABS_Y) => {
                 self.y = self.scale_y(ev.value);
@@ -203,6 +264,7 @@ impl Input {
                 } else {
                     self.start_y = self.y;
                 }
+                if let Some(e) = self.maybe_drag_event() { return Some(e); }
             }
             (EV_ABS, ABS_MT_TRACKING_ID) => {
                 if ev.value >= 0 { self.start_press(); } else { return self.finish_press(); }
@@ -328,6 +390,7 @@ fn open_key_device(path: &str, bt_enabled: bool) -> Option<KeyDev> {
     let cpath = std::ffi::CString::new(path).ok()?;
     let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK) };
     if fd < 0 { return None; }
+    set_cloexec(fd);
     let mut bits = [0u8; 96];
     let r = unsafe { libc::ioctl(fd, eviocgbit(EV_KEY, bits.len()) as _, bits.as_mut_ptr()) };
     if r < 0 {
@@ -353,20 +416,47 @@ fn open_key_device(path: &str, bt_enabled: bool) -> Option<KeyDev> {
     Some(KeyDev { fd, path: path.to_string(), name, grabbed: grab == 0, has_prev, has_next, is_bt })
 }
 
-/// 翻页键监听：支持多个设备同时工作并每 2 秒热插拔扫描，
+/// 翻页键监听：支持多个设备同时工作，热插拔优先用 /dev/input 的 inotify 事件驱动
+/// （不可用时回退到 10 秒周期扫描），避免待机时每 2 秒唤醒一次 CPU。
 /// 覆盖内置实体键（fsr_keypad/gpiokey/gpio-keys/kindle-input-pt）与蓝牙翻页器
 /// （通过 HID/UHID 暴露的键盘或媒体遥控设备）；独占读取避免框架重复响应。
 pub struct KeyWatcher {
     devs: Vec<KeyDev>,
     last_scan: Option<Instant>,
     bt_enabled: bool,
+    /// /dev/input inotify 监听 fd（-1 表示不可用，回退到 10s 周期扫描）
+    hot_fd: c_int,
 }
+
+const KEY_SCAN_FALLBACK_SECS: u64 = 10;
 
 impl KeyWatcher {
     pub fn discover() -> Self {
-        let mut w = KeyWatcher { devs: Vec::new(), last_scan: None, bt_enabled: true };
+        let hot_fd = inotify_watch(
+            "/dev/input",
+            libc::IN_CREATE | libc::IN_DELETE | libc::IN_ATTRIB | libc::IN_MOVED_TO | libc::IN_MOVED_FROM,
+        );
+        if hot_fd < 0 { eprintln!("keys: inotify unavailable, fallback to {}s hotplug scan", KEY_SCAN_FALLBACK_SECS); }
+        let mut w = KeyWatcher { devs: Vec::new(), last_scan: None, bt_enabled: true, hot_fd };
         w.rescan(true);
         w
+    }
+
+    pub fn hotplug_fd(&self) -> c_int { self.hot_fd }
+
+    /// 主循环收到 inotify 可读：读干事件并立即重扫设备（新插入的蓝牙翻页器无需等周期扫描）。
+    pub fn drain_hotplug(&mut self) -> bool {
+        if self.hot_fd < 0 { return false; }
+        if drain_inotify(self.hot_fd) { self.rescan(false); true } else { false }
+    }
+
+    /// inotify fd 异常（极少见）：关闭并回退到周期扫描，避免 poll 空转。
+    pub fn close_hotplug(&mut self) {
+        if self.hot_fd >= 0 {
+            unsafe { libc::close(self.hot_fd); }
+            self.hot_fd = -1;
+            self.last_scan = Some(Instant::now());
+        }
     }
 
     /// 运行时开关蓝牙翻页器监听：关闭时释放并忽略蓝牙/HID 键盘设备，保留内置实体翻页键。
@@ -410,19 +500,19 @@ impl KeyWatcher {
         }
     }
 
-    /// 主循环周期调用：发现蓝牙翻页器连接/断开并自动增删设备。
+    /// 主循环周期调用：仅在 inotify 不可用时做低频兜底扫描（发现蓝牙翻页器连接/断开）。
     pub fn rescan_if_due(&mut self) {
-        if !self.bt_enabled { return; }
-        let due = self.last_scan.map(|t| t.elapsed() >= std::time::Duration::from_secs(2)).unwrap_or(true);
+        if !self.bt_enabled || self.hot_fd >= 0 { return; }
+        let due = self.last_scan.map(|t| t.elapsed() >= std::time::Duration::from_secs(KEY_SCAN_FALLBACK_SECS)).unwrap_or(true);
         if due { self.rescan(false); }
     }
 
-    /// 距离下一次热插拔扫描的毫秒数，供主循环 poll 超时使用。
+    /// 距离下一次兜底扫描的毫秒数，供主循环 poll 超时使用；inotify 可用时不产生定时唤醒。
     pub fn next_scan_ms(&self) -> Option<i32> {
-        if !self.bt_enabled { return None; }
+        if !self.bt_enabled || self.hot_fd >= 0 { return None; }
         let t = self.last_scan?;
-        let remain = 2000i64 - t.elapsed().as_millis() as i64;
-        Some(remain.clamp(100, 2000) as i32)
+        let remain = (KEY_SCAN_FALLBACK_SECS * 1000) as i64 - t.elapsed().as_millis() as i64;
+        Some(remain.clamp(100, (KEY_SCAN_FALLBACK_SECS * 1000) as i64) as i32)
     }
 
     pub fn fds(&self) -> Vec<c_int> {
@@ -450,6 +540,14 @@ impl KeyWatcher {
             if d.grabbed { unsafe { let _ = libc::ioctl(d.fd, EVIOCGRAB as _, 0i32); } }
             unsafe { libc::close(d.fd); }
         }
+        if self.hot_fd < 0 {
+            self.hot_fd = inotify_watch(
+                "/dev/input",
+                libc::IN_CREATE | libc::IN_DELETE | libc::IN_ATTRIB | libc::IN_MOVED_TO | libc::IN_MOVED_FROM,
+            );
+        } else {
+            drain_inotify(self.hot_fd);
+        }
         self.rescan(true);
     }
 }
@@ -460,6 +558,7 @@ impl Drop for KeyWatcher {
             if d.grabbed { unsafe { let _ = libc::ioctl(d.fd, EVIOCGRAB as _, 0i32); } }
             unsafe { libc::close(d.fd); }
         }
+        if self.hot_fd >= 0 { unsafe { libc::close(self.hot_fd); } }
     }
 }
 
@@ -516,6 +615,9 @@ fn find_hall_input() -> Option<(String, c_int, String, Option<bool>)> {
 /// - Voyage / Oasis 1 等只有 wario_hall sysfs 的机型：首次读到的值视为“开盖”基线，
 ///   之后偏离基线视为合盖（兼容不同主板的 GPIO 极性），恢复基线视为开盖。
 /// 支持 LEGADO_HALL_FILE 环境变量覆盖 sysfs 路径，便于测试。
+/// 仅支持 sysfs 霍尔传感器的机型：改为 5 秒兜底轮询 + inotify 即时感知（原先每 500ms 唤醒一次）。
+pub const HALL_SYSFS_POLL_MS: i32 = 5000;
+
 pub struct HallWatcher {
     fd: c_int,
     path: String,
@@ -524,11 +626,13 @@ pub struct HallWatcher {
     sysfs_baseline: Option<String>,
     closed: bool,
     is_input: bool,
+    /// sysfs 文件的 inotify 监听 fd（-1 表示不可用，仅靠兜底轮询）
+    notify_fd: c_int,
 }
 
 impl HallWatcher {
     pub fn discover() -> Self {
-        let mut w = HallWatcher { fd: -1, path: String::new(), name: String::new(), sysfs_path: None, sysfs_baseline: None, closed: false, is_input: false };
+        let mut w = HallWatcher { fd: -1, path: String::new(), name: String::new(), sysfs_path: None, sysfs_baseline: None, closed: false, is_input: false, notify_fd: -1 };
         if let Ok(envp) = std::env::var("LEGADO_HALL_FILE") {
             let p = envp.trim();
             if !p.is_empty() {
@@ -537,6 +641,7 @@ impl HallWatcher {
                     eprintln!("hall: sysfs {} baseline={} (treated as open)", p, base);
                     w.sysfs_path = Some(p.to_string());
                     w.sysfs_baseline = Some(base);
+                    w.notify_fd = inotify_watch(p, libc::IN_MODIFY | libc::IN_ATTRIB | libc::IN_CLOSE_WRITE);
                     return w;
                 }
             }
@@ -558,6 +663,7 @@ impl HallWatcher {
                 eprintln!("hall: sysfs {} baseline={} (treated as open)", cand, base);
                 w.sysfs_path = Some(cand.to_string());
                 w.sysfs_baseline = Some(base);
+                w.notify_fd = inotify_watch(cand, libc::IN_MODIFY | libc::IN_ATTRIB | libc::IN_CLOSE_WRITE);
                 return w;
             }
         }
@@ -568,6 +674,13 @@ impl HallWatcher {
     pub fn fd(&self) -> c_int { if self.is_input { self.fd } else { -1 } }
     pub fn is_closed(&self) -> bool { self.closed }
     pub fn sysfs_poll_needed(&self) -> bool { self.sysfs_path.is_some() }
+    pub fn notify_fd(&self) -> c_int { self.notify_fd }
+    /// 读干 sysfs inotify 事件（具体状态由下一轮 poll_sysfs 统一读取判断）。
+    pub fn drain_notify(&mut self) { if self.notify_fd >= 0 { drain_inotify(self.notify_fd); } }
+    /// inotify fd 异常：关闭并只保留 5s 兜底轮询。
+    pub fn close_notify(&mut self) {
+        if self.notify_fd >= 0 { unsafe { libc::close(self.notify_fd); } self.notify_fd = -1; }
+    }
 
     pub fn read_event(&mut self) -> Option<HallEvent> {
         if self.fd < 0 { return None; }
@@ -620,6 +733,9 @@ impl Drop for HallWatcher {
     fn drop(&mut self) {
         if self.fd >= 0 {
             unsafe { libc::close(self.fd); }
+        }
+        if self.notify_fd >= 0 {
+            unsafe { libc::close(self.notify_fd); }
         }
     }
 }

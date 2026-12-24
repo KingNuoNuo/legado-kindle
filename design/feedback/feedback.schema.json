@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://legado-kindle.example/schemas/feedback.schema.json",
+  "title": "Legado Kindle Bug Feedback Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "category",
+    "description",
+    "idempotency_key",
+    "app_version",
+    "platform"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "app_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{1,31}$",
+      "default": "legado-kindle",
+      "description": "接入应用标识，对应服务端 app 注册表；缺省为 legado-kindle 以兼容一期客户端"
+    },
+    "meta": {
+      "type": "object",
+      "default": {},
+      "description": "应用自定义扩展字段（JSON 对象，序列化后不超过 8 KB），供多应用接入预留"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "category": {
+      "enum": [
+        "crash",
+        "display",
+        "source_search",
+        "transfer_file",
+        "other"
+      ]
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 1000
+    },
+    "steps": {
+      "type": "string",
+      "maxLength": 1000,
+      "default": ""
+    },
+    "contact": {
+      "type": "string",
+      "maxLength": 120,
+      "default": ""
+    },
+    "app_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "platform": {
+      "enum": [
+        "kindle",
+        "android",
+        "ios",
+        "desktop",
+        "other"
+      ]
+    },
+    "device_model": {
+      "type": "string",
+      "maxLength": 64,
+      "default": ""
+    },
+    "firmware": {
+      "type": "string",
+      "maxLength": 64,
+      "default": ""
+    },
+    "screen": {
+      "type": "string",
+      "maxLength": 32,
+      "default": ""
+    },
+    "refresh_mode": {
+      "type": "string",
+      "maxLength": 32,
+      "default": ""
+    },
+    "log_text": {
+      "type": "string",
+      "maxLength": 65536,
+      "default": ""
+    },
+    "images": {
+      "type": "array",
+      "maxItems": 4,
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "mime",
+          "data_base64"
+        ],
+        "properties": {
+          "source": {
+            "enum": [
+              "capture",
+              "upload"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "default": ""
+          },
+          "mime": {
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ]
+          },
+          "data_base64": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2800000
+          }
+        }
+      }
+    },
+    "include_book_info": {
+      "type": "boolean",
+      "default": false
+    },
+    "book_title": {
+      "type": "string",
+      "maxLength": 200,
+      "default": ""
+    },
+    "chapter_title": {
+      "type": "string",
+      "maxLength": 200,
+      "default": ""
+    },
+    "source_name": {
+      "type": "string",
+      "maxLength": 120,
+      "default": ""
+    }
+  }
+}

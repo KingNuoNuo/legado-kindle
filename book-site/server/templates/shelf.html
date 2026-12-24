@@ -1,0 +1,61 @@
+{{define "content"}}
+<div class="container page-shelf">
+  {{if .NeedLogin}}
+  <div class="empty-state tall">
+    <div class="empty-icon">书</div>
+    <b>登录后即可使用书架</b>
+    <p>收藏图书、同步阅读进度与书签。游客也能直接阅读与下载全部公版图书。</p>
+    <div class="empty-actions"><a class="btn btn-primary" href="/login?next=/shelf">登录</a><a class="btn btn-ghost" href="/login?tab=register">注册账号</a></div>
+  </div>
+  {{else}}
+  <header class="list-head">
+    <div><span class="eyebrow">我的阅读</span><h1>{{.User.Username}} 的书架</h1>
+    <p>书架 {{len .Books}} 本 · 最近阅读 {{len .Recent}} 条 · 书签 {{len .Marks}} 个</p></div>
+  </header>
+
+  <section class="shelf-section">
+    <div class="section-head"><div><h2>最近阅读</h2></div></div>
+    {{if .Recent}}
+    <div class="recent-list">
+      {{range .Recent}}
+      <a class="recent-item" href="/read/{{.Book.ID}}/{{.ChapterIdx}}">
+        <img src="/cover/{{.Book.ID}}.svg" alt="{{.Book.Title}}">
+        <div><b>{{.Book.Title}}</b><span>读到：{{.ChapterTitle}}</span><small>{{.UpdatedAt}}</small></div>
+        <em>继续 →</em>
+      </a>
+      {{end}}
+    </div>
+    {{else}}<p class="muted">还没有阅读记录，<a href="/">去挑一本书</a>。</p>{{end}}
+  </section>
+
+  <section class="shelf-section">
+    <div class="section-head"><div><h2>我的书架</h2></div></div>
+    {{if .Books}}
+    <div class="book-grid shelf-grid">
+      {{range .Books}}
+      <div class="shelf-cell">
+        {{template "bookcard" .}}
+        <button class="shelf-remove" data-id="{{.ID}}" title="移出书架">移出</button>
+      </div>
+      {{end}}
+    </div>
+    {{else}}<p class="muted">书架还是空的，在书籍详情页点「加入书架」。</p>{{end}}
+  </section>
+
+  <section class="shelf-section">
+    <div class="section-head"><div><h2>书签</h2></div></div>
+    {{if .Marks}}
+    <div class="marks-list">
+      {{range .Marks}}
+      <div class="mark-item">
+        <a href="/read/{{.BookID}}/{{.ChapterIdx}}"><b>{{.BookTitle}}</b><span>{{.ChapterTitle}}</span></a>
+        <small>{{.CreatedAt}}</small>
+        <button class="mark-del" data-id="{{.ID}}" title="删除书签">✕</button>
+      </div>
+      {{end}}
+    </div>
+    {{else}}<p class="muted">阅读时点右上角 ☆ 可添加书签。</p>{{end}}
+  </section>
+  {{end}}
+</div>
+{{end}}

@@ -131,6 +131,15 @@ impl App {
         };
         self.store.save_library(&books);
         self.books = books;
+        if let Some(d) = self.detail.as_mut() {
+            if d.source_url == source.book_source_url && absolute_url(&source.book_source_url, &d.book_url) == book_url {
+                d.book_id = Some(book.clone());
+                if let Some(c) = info.cover_url.clone().filter(|s| !s.trim().is_empty()) { d.cover_url = c; }
+                d.toc_url = toc_url.clone();
+                d.intro = intro.clone();
+                d.latest = latest.clone();
+            }
+        }
         // 在线书封面走独立后台线程下载，不阻塞当前加书/打开书籍流程
         if let Some(cu) = info.cover_url.as_deref() {
             crate::web::download_cover_in_background(self.store.root.clone(), id.clone(), cu.to_string(), source.book_source_url.clone());
@@ -165,7 +174,7 @@ impl App {
         let sources = self.enabled_source_values();
         self.message = if switch.is_some() { "正在搜索可换书源...".to_string() } else { "正在搜索...".to_string() };
         self.flash = true;
-        let req = WorkerRequest::SearchAll { sources, key: key.clone() };
+        let req = WorkerRequest::SearchAll { sources, key: key.clone(), threads: self.config.search_threads.clamp(1, 8) };
         let origin = self.screen;
         self.send_job(PendingJob::SearchAll { key, switch, origin }, req, Duration::from_secs(75));
     }
@@ -219,10 +228,22 @@ impl App {
         }
     }
 
+    /// 立即打断当前搜索：杀掉后台任务并立刻结束搜索态
+    pub(super) fn cancel_search_now(&mut self) {
+        if matches!(self.pending, Some(PendingJob::SearchOne { .. })) {
+            if let Some(c) = self.client.as_mut() { c.cancel_async(); }
+            self.pending = None;
+        }
+        self.search_cancel = true;
+        self.search_searching = false;
+        self.search_current.clear();
+        self.message = "已取消搜索".to_string();
+        self.flash = true;
+    }
+
     pub(super) fn finish_search_one(&mut self, key: String, sources: Vec<serde_json::Value>, idx: usize, mut ok: usize, mut fail: usize, mut hits: Vec<SearchHit>, res: Result<serde_json::Value, String>) {
-        if key != self.search_keyword {
+        if self.search_cancel || !self.search_searching || key != self.search_keyword {
             self.search_cancel = false;
-            self.search_searching = false;
             return;
         }
         let source = &sources[idx];
@@ -370,8 +391,19 @@ impl App {
         }
     }
 
+    fn detail_toc_from_store(&self, book: &Book) -> Vec<BookChapterLite> {
+        let chs = if book.is_online {
+            self.store.load_chapters(&book.id).unwrap_or_default()
+        } else {
+            self.store.load_chapters_lazy(&book.id).unwrap_or_default()
+        };
+        chs.into_iter().map(|c| BookChapterLite { title: c.title, url: c.url }).collect()
+    }
+
     pub(super) fn open_detail_from_hit(&mut self, hit: &SearchHit, back: Screen) {
         let existing = self.books.iter().find(|b| b.is_online && b.source_url == hit.source_url && b.book_url == hit.book.book_url).map(|b| b.id.clone());
+        let toc = existing.as_deref().and_then(|id| self.books.iter().find(|b| b.id == id)).map(|b| self.detail_toc_from_store(b)).unwrap_or_default();
+        let toc_loaded = !toc.is_empty();
         self.detail = Some(BookDetailState {
             source_url: hit.source_url.clone(),
             source_name: hit.source_name.clone(),
@@ -381,7 +413,14 @@ impl App {
             author: hit.book.author.clone(),
             intro: hit.book.intro.clone().unwrap_or_default(),
             latest: hit.book.last_chapter.clone().unwrap_or_default(),
+            cover_url: hit.book.cover_url.clone().unwrap_or_default(),
             book_id: existing,
+            toc,
+            toc_loaded,
+            toc_loading: false,
+            toc_error: String::new(),
+            chapter_page: 0,
+            chapter_desc: false,
             switching: false,
             switch_hits: Vec::new(),
             switch_page: 0,
@@ -390,21 +429,111 @@ impl App {
         self.screen = Screen::BookDetail;
         self.message.clear();
         self.flash = false;
+        if !toc_loaded { self.request_detail_toc(); }
     }
 
     pub(super) fn open_detail_for_book(&mut self, book_id: &str, back: Screen) {
         let book = match self.books.iter().find(|b| b.id == book_id) { Some(b) => b.clone(), None => return };
         let source_name = self.sources.iter().find(|s| s.get("bookSourceUrl").and_then(|v| v.as_str()) == Some(book.source_url.as_str()))
             .and_then(|s| s.get("bookSourceName")).and_then(|v| v.as_str()).unwrap_or("未知书源").to_string();
+        let toc = self.detail_toc_from_store(&book);
+        let latest = if book.latest_chapter.trim().is_empty() { toc.last().map(|c| c.title.clone()).unwrap_or_default() } else { book.latest_chapter.clone() };
+        let toc_loaded = !toc.is_empty() || !book.is_online;
+        let need_load = book.is_online && toc.is_empty();
         self.detail = Some(BookDetailState {
             source_url: book.source_url.clone(), source_name,
             book_url: book.book_url.clone(), toc_url: book.toc_url.clone(),
-            title: book.title.clone(), author: book.author.clone(), intro: book.intro.clone(), latest: book.latest_chapter.clone(),
-            book_id: Some(book.id.clone()), switching: false, switch_hits: Vec::new(), switch_page: 0, back,
+            title: book.title.clone(), author: book.author.clone(), intro: book.intro.clone(), latest,
+            cover_url: book.cover_url.clone(),
+            book_id: Some(book.id.clone()), toc, toc_loaded, toc_loading: false, toc_error: String::new(),
+            chapter_page: 0, chapter_desc: false, switching: false, switch_hits: Vec::new(), switch_page: 0, back,
         });
         self.screen = Screen::BookDetail;
         self.message.clear();
         self.flash = false;
+        if need_load { self.request_detail_toc(); }
+    }
+
+    /// 详情页从书源拉取简介与完整目录（方案 A 加载态）
+    pub(super) fn request_detail_toc(&mut self) {
+        let Some(d) = self.detail.clone() else { return };
+        if d.source_url.trim().is_empty() { return; }
+        let source = match self.source_from_json(&d.source_url) {
+            Some(s) => s,
+            None => {
+                if let Some(dd) = self.detail.as_mut() { dd.toc_loading = false; dd.toc_error = "找不到对应书源".to_string(); }
+                self.flash = true;
+                return;
+            }
+        };
+        if self.pending.is_some() {
+            if let Some(dd) = self.detail.as_mut() { dd.toc_loading = false; dd.toc_error = "正在处理其他任务，请稍后重试".to_string(); }
+            self.flash = true;
+            return;
+        }
+        let book_url = absolute_url(&source.book_source_url, &d.book_url);
+        let key = format!("{}|{}", d.source_url, absolute_url(&d.source_url, &d.book_url));
+        if let Some(dd) = self.detail.as_mut() { dd.toc_loading = true; dd.toc_error.clear(); }
+        let req = WorkerRequest::BookBundle { source: self.source_value(&source), book_url: book_url.clone() };
+        let started = self.send_job(
+            PendingJob::BookBundle { purpose: BundlePurpose::DetailLoad { key }, book_url, origin: Screen::BookDetail },
+            req,
+            Duration::from_secs(45),
+        );
+        if !started {
+            if let Some(dd) = self.detail.as_mut() {
+                dd.toc_loading = false;
+                if dd.toc_error.is_empty() { dd.toc_error = "无法启动后台任务".to_string(); }
+            }
+            self.flash = true;
+        }
+    }
+
+    /// 详情页「开始阅读」：已在书架直接打开；未入架则先保存再打开；目录未就绪时触发/等待加载
+    pub(super) fn read_from_detail(&mut self) {
+        let Some(d) = self.detail.clone() else { return };
+        if let Some(id) = d.book_id.clone() {
+            self.open_book(&id);
+            return;
+        }
+        if d.toc_loading {
+            self.message = "目录加载中，请稍候".to_string();
+            self.flash = true;
+            return;
+        }
+        if !d.toc_loaded || d.toc.is_empty() {
+            self.request_detail_toc();
+            return;
+        }
+        self.save_detail_book(true);
+    }
+
+    /// 详情页点击章节：已入架直接跳章，未入架先保存再跳到该章
+    pub(super) fn open_detail_chapter(&mut self, chapter: usize) {
+        let Some(d) = self.detail.clone() else { return };
+        let id = match d.book_id.clone() {
+            Some(id) => id,
+            None => match self.save_detail_book(false) { Some(id) => id, None => return },
+        };
+        self.open_book_at(&id, chapter);
+    }
+
+    /// 详情页「加入书架 / 开始阅读」：目录已加载时直接落盘，避免重复请求书源
+    pub(super) fn save_detail_book(&mut self, open_after: bool) -> Option<String> {
+        let d = self.detail.clone()?;
+        if d.toc.is_empty() { self.message = "目录为空，暂不能加入书架".to_string(); self.flash = true; return None; }
+        let cover = if d.cover_url.trim().is_empty() { None } else { Some(d.cover_url.clone()) };
+        let sb = OnlineSearchBook {
+            name: d.title.clone(), author: d.author.clone(), book_url: d.book_url.clone(), origin: d.source_url.clone(),
+            cover_url: cover.clone(), intro: Some(d.intro.clone()), kind: None,
+            last_chapter: Some(d.latest.clone()), update_time: None, word_count: None, book_source_urls: None,
+        };
+        let info = BookInfo {
+            name: d.title.clone(), author: d.author.clone(), intro: Some(d.intro.clone()),
+            cover_url: cover, latest_chapter_title: Some(d.latest.clone()), toc_url: Some(d.toc_url.clone()),
+        };
+        self.finish_save_online(&d.source_url, &sb, open_after, info, d.toc_url.clone(), d.toc.clone());
+        self.detail.as_ref().and_then(|x| x.book_id.clone())
     }
 
     pub(super) fn run_switch_search(&mut self) {
@@ -462,6 +591,9 @@ impl App {
             if let Some(d) = self.detail.as_mut() {
                 d.source_url = source.book_source_url.clone(); d.source_name = source.book_source_name.clone();
                 d.book_url = book_url; d.toc_url = toc_url; d.title = title; d.author = author; d.intro = intro; d.latest = latest;
+                d.cover_url = info.cover_url.clone().unwrap_or_default();
+                d.toc = toc; d.toc_loaded = true; d.toc_loading = false; d.toc_error.clear();
+                d.chapter_page = 0; d.chapter_desc = false;
                 d.switching = false; d.switch_hits.clear(); d.switch_page = 0;
             }
             self.message = "已切换书源".to_string();
@@ -888,7 +1020,18 @@ impl App {
                         self.message = match &purpose {
                             BundlePurpose::SaveOnline { .. } => format!("加载书籍信息失败: {}", e),
                             BundlePurpose::Switch { .. } => format!("切换失败: {}", e),
+                            BundlePurpose::DetailLoad { .. } => format!("目录加载失败: {}", e),
+                            BundlePurpose::OpenBook { .. } => format!("加载目录失败: {}", e),
                         };
+                        if let BundlePurpose::DetailLoad { key } = &purpose {
+                            if let Some(d) = self.detail.as_mut() {
+                                let cur_key = format!("{}|{}", d.source_url, absolute_url(&d.source_url, &d.book_url));
+                                if &cur_key == key {
+                                    d.toc_loading = false;
+                                    d.toc_error = e;
+                                }
+                            }
+                        }
                         self.flash = true;
                     }
                     Ok(v) => {
@@ -902,10 +1045,73 @@ impl App {
                                 if toc.is_empty() { self.message = "目录为空".to_string(); self.flash = true; return; }
                                 self.finish_save_online(&source_url, &sb, open_after, info, toc_url, toc);
                             }
+                            BundlePurpose::OpenBook { book_id } => {
+                                if let Some(e) = toc_err { self.message = format!("加载目录失败: {}", truncate(&e, 30)); self.flash = true; return; }
+                                if toc.is_empty() { self.message = "目录为空".to_string(); self.flash = true; return; }
+                                let chapters: Vec<Chapter> = toc.into_iter().map(|c| Chapter { title: c.title, text: String::new(), url: c.url }).collect();
+                                if let Err(e) = self.store.save_chapters(&book_id, &chapters) {
+                                    self.message = format!("保存目录失败: {}", truncate(&e, 30));
+                                    self.flash = true;
+                                    return;
+                                }
+                                // 目录落盘后刷新书目元数据（章节数 / 最新章节 / toc_url / 封面 / 简介）
+                                let mut lib = self.store.load_library();
+                                if let Some(b) = lib.iter_mut().find(|b| b.id == book_id) {
+                                    b.chapter_count = chapters.len();
+                                    if !toc_url.trim().is_empty() { b.toc_url = toc_url.clone(); }
+                                    if let Some(l) = info.latest_chapter_title.clone().filter(|s| !s.trim().is_empty()) {
+                                        b.latest_chapter = l;
+                                    } else if b.latest_chapter.trim().is_empty() {
+                                        if let Some(last) = chapters.last() { b.latest_chapter = last.title.clone(); }
+                                    }
+                                    if let Some(c) = info.cover_url.clone().filter(|s| !s.trim().is_empty()) {
+                                        if b.cover_url.trim().is_empty() { b.cover_url = c; }
+                                    }
+                                    if let Some(i) = info.intro.clone().filter(|s| !s.trim().is_empty()) {
+                                        if b.intro.trim().is_empty() { b.intro = i; }
+                                    }
+                                }
+                                self.store.save_library(&lib);
+                                self.books = lib;
+                                self.message.clear();
+                                self.open_book(&book_id);
+                            }
                             BundlePurpose::Switch { hit, book_id, cur_title } => {
                                 if let Some(e) = toc_err { self.message = format!("切换失败: {}", e); self.flash = true; return; }
                                 if toc.is_empty() { self.message = "新书源目录为空".to_string(); self.flash = true; return; }
                                 self.finish_switch_source(&hit, book_id, cur_title, info, toc_url, toc);
+                            }
+                            BundlePurpose::DetailLoad { key } => {
+                                let stale = self.detail.as_ref().map(|d| format!("{}|{}", d.source_url, absolute_url(&d.source_url, &d.book_url)) != key).unwrap_or(true);
+                                if stale { return; }
+                                let mut ok = false;
+                                if let Some(d) = self.detail.as_mut() {
+                                    d.toc_loading = false;
+                                    if let Some(e) = toc_err {
+                                        d.toc_error = e;
+                                    } else if toc.is_empty() {
+                                        d.toc_error = "目录为空".to_string();
+                                    } else {
+                                        if !info.name.trim().is_empty() { d.title = info.name.clone(); }
+                                        if !info.author.trim().is_empty() { d.author = info.author.clone(); }
+                                        if let Some(intro) = info.intro.clone().filter(|s| !s.trim().is_empty()) { d.intro = intro; }
+                                        if let Some(c) = info.cover_url.clone().filter(|s| !s.trim().is_empty()) { d.cover_url = c; }
+                                        if let Some(l) = info.latest_chapter_title.clone().filter(|s| !s.trim().is_empty()) { d.latest = l; }
+                                        d.toc_url = toc_url;
+                                        if d.latest.trim().is_empty() { if let Some(last) = toc.last() { d.latest = last.title.clone(); } }
+                                        d.toc = toc;
+                                        d.toc_loaded = true;
+                                        d.toc_error.clear();
+                                        d.chapter_page = 0;
+                                        ok = true;
+                                    }
+                                }
+                                if !ok {
+                                    if let Some(d) = self.detail.as_ref() {
+                                        self.message = format!("目录加载失败: {}", truncate(&d.toc_error, 30));
+                                    }
+                                }
+                                self.flash = true;
                             }
                         }
                     }
@@ -976,50 +1182,84 @@ impl App {
             PendingJob::SourceDebugExplore { url } => self.finish_source_debug_explore(&url, res),
             PendingJob::SourceCheck { keyword, queue, idx, ok, fail } => self.finish_source_check(&keyword, queue, idx, ok, fail, res),
             PendingJob::NetTest { started } => self.finish_net_test(started, res),
+            PendingJob::FnReaderShelf { started } => self.finish_fnreader_shelf(started, res),
+            PendingJob::FnReaderTest { started } => self.finish_fnreader_test(started, res),
+            PendingJob::OpdsShelf { started } => self.finish_opds_shelf(started, res),
+            PendingJob::OpdsTest { started } => self.finish_opds_test(started, res),
+            PendingJob::OpdsDownload { book_id, started } => self.finish_opds_download(&book_id, started, res),
+            PendingJob::BookOrbitShelf { started } => self.finish_bookorbit_shelf(started, res),
+            PendingJob::BookOrbitTest { started } => self.finish_bookorbit_test(started, res),
+            PendingJob::BookOrbitDownload { book_id, started } => self.finish_bookorbit_download(&book_id, started, res),
+            PendingJob::BookOrbitCover { book_id } => self.finish_bookorbit_cover(&book_id, res),
+            PendingJob::BookOrbitProgressGet { book_id, started, open_after } => self.finish_bookorbit_progress_get(&book_id, started, open_after, res),
+            PendingJob::CoverChange { book_id, started } => self.finish_cover_change(&book_id, started, res),
+            PendingJob::CoverExtract { book_id, started } => self.finish_cover_extract(&book_id, started, res),
+            PendingJob::CoverCandidates { started } => self.finish_cover_candidates(started, res),
         }
     }
 
-    pub(super) fn import_replace_rules(&mut self) {
-        let dirs = ["/mnt/us/legado-kindle/import/replaces", "/mnt/us/legado-kindle/import/booksources"];
-        let mut added = 0usize;
-        let mut updated = 0usize;
-        for dir in dirs {
+    fn collect_rule_files() -> Vec<std::path::PathBuf> {
+        let mut files = Vec::new();
+        for dir in ["/mnt/us/legado-kindle/import/replaces", "/mnt/us/legado-kindle/import/booksources"] {
             let rd = match fs::read_dir(dir) { Ok(r) => r, Err(_) => continue };
             for ent in rd.flatten() {
                 let p = ent.path();
-                if p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase() != "json" { continue; }
-                let s = match fs::read_to_string(&p) { Ok(s) => s, Err(_) => continue };
-                let v: serde_json::Value = match serde_json::from_str(&s) { Ok(v) => v, Err(_) => continue };
-                let items: Vec<serde_json::Value> = match v { serde_json::Value::Array(a) => a, serde_json::Value::Object(_) => vec![v], _ => continue };
-                for it in items {
-                    if it.get("bookSourceName").is_some() { continue; }
-                    let pattern = it.get("pattern").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    if pattern.is_empty() { continue; }
-                    let replacement = it.get("replacement").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    let mut rule = ReplaceRule {
-                        name: it.get("name").and_then(|x| x.as_str()).unwrap_or("未命名规则").to_string(),
-                        group: it.get("group").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                        pattern, replacement,
-                        is_regex: it.get("isRegex").and_then(|x| x.as_bool()).unwrap_or(false),
-                        is_enabled: it.get("isEnabled").and_then(|x| x.as_bool()).unwrap_or(true),
-                        order: it.get("order").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
-                    };
-                    if let Some(pos) = self.replace_rules.iter().position(|r| r.pattern == rule.pattern && r.name == rule.name) {
-                        let old_order = self.replace_rules[pos].order;
-                        rule.order = old_order;
-                        self.replace_rules[pos] = rule;
-                        updated += 1;
-                    } else {
-                        if rule.order == 0 { rule.order = (self.replace_rules.len() as i32) + 1; }
-                        self.replace_rules.push(rule);
-                        added += 1;
-                    }
+                if p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase() == "json" { files.push(p); }
+            }
+        }
+        files.sort();
+        files
+    }
+
+    pub(super) fn import_replace_rules(&mut self) {
+        let files = Self::collect_rule_files();
+        if files.is_empty() {
+            self.message = "没有找到规则文件（放到 /mnt/us/legado-kindle/import/replaces/ 后重试）".to_string();
+            self.flash = true;
+            return;
+        }
+        self.import_replace_files(&files);
+    }
+
+    pub(super) fn import_replace_files(&mut self, files: &[std::path::PathBuf]) {
+        let mut added = 0usize;
+        let mut updated = 0usize;
+        for p in files {
+            let s = match fs::read_to_string(p) { Ok(s) => s, Err(_) => continue };
+            let v: serde_json::Value = match serde_json::from_str(s.trim_start_matches('\u{feff}')) { Ok(v) => v, Err(_) => continue };
+            let items: Vec<serde_json::Value> = match v { serde_json::Value::Array(a) => a, serde_json::Value::Object(_) => vec![v], _ => continue };
+            for it in items {
+                if it.get("bookSourceName").is_some() { continue; }
+                let pattern = it.get("pattern").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                if pattern.is_empty() { continue; }
+                let replacement = it.get("replacement").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let mut rule = ReplaceRule {
+                    name: it.get("name").and_then(|x| x.as_str()).unwrap_or("未命名规则").to_string(),
+                    group: it.get("group").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                    pattern, replacement,
+                    is_regex: it.get("isRegex").and_then(|x| x.as_bool()).unwrap_or(false),
+                    is_enabled: it.get("isEnabled").and_then(|x| x.as_bool()).unwrap_or(true),
+                    order: it.get("order").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+                };
+                if let Some(pos) = self.replace_rules.iter().position(|r| r.pattern == rule.pattern && r.name == rule.name) {
+                    let old_order = self.replace_rules[pos].order;
+                    rule.order = old_order;
+                    self.replace_rules[pos] = rule;
+                    updated += 1;
+                } else {
+                    if rule.order == 0 { rule.order = (self.replace_rules.len() as i32) + 1; }
+                    self.replace_rules.push(rule);
+                    added += 1;
                 }
             }
         }
         self.replace_rules.sort_by_key(|r| r.order);
         self.store.save_replace_rules(&self.replace_rules);
-        self.message = format!("净化规则：新增 {}，更新 {}（共 {} 条）", added, updated, self.replace_rules.len());
+        self.message = if added == 0 && updated == 0 {
+            format!("未从 {} 个文件中识别到净化规则", files.len())
+        } else {
+            format!("净化规则：新增 {}，更新 {}（共 {} 条）", added, updated, self.replace_rules.len())
+        };
         self.flash = true;
     }
 
@@ -1028,38 +1268,42 @@ impl App {
     }
 
     pub(super) fn import_highlight_rules(&mut self) {
-        let dirs = ["/mnt/us/legado-kindle/import/replaces", "/mnt/us/legado-kindle/import/booksources"];
+        let files = Self::collect_rule_files();
+        if files.is_empty() {
+            self.message = "没有找到高亮规则文件（放到 /mnt/us/legado-kindle/import/replaces/ 后重试）".to_string();
+            self.flash = true;
+            return;
+        }
+        self.import_highlight_files(&files);
+    }
+
+    pub(super) fn import_highlight_files(&mut self, files: &[std::path::PathBuf]) {
         let mut added = 0usize;
         let mut updated = 0usize;
-        for dir in dirs {
-            let rd = match fs::read_dir(dir) { Ok(r) => r, Err(_) => continue };
-            for ent in rd.flatten() {
-                let p = ent.path();
-                if p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase() != "json" { continue; }
-                let s = match fs::read_to_string(&p) { Ok(s) => s, Err(_) => continue };
-                for rule in Self::parse_highlight_rules_json(&s) {
-                    let pos = self.highlight_rules.iter().position(|r| {
-                        (!rule.uuid.is_empty() && r.uuid == rule.uuid) || (r.name == rule.name && r.pattern == rule.pattern)
-                    });
-                    if let Some(pos) = pos {
-                        let old_order = self.highlight_rules[pos].order;
-                        let mut r = rule;
-                        if r.order == 0 { r.order = old_order; }
-                        self.highlight_rules[pos] = r;
-                        updated += 1;
-                    } else {
-                        let mut r = rule;
-                        if r.order == 0 { r.order = (self.highlight_rules.len() as i32) + 1; }
-                        self.highlight_rules.push(r);
-                        added += 1;
-                    }
+        for p in files {
+            let s = match fs::read_to_string(p) { Ok(s) => s, Err(_) => continue };
+            for rule in Self::parse_highlight_rules_json(&s) {
+                let pos = self.highlight_rules.iter().position(|r| {
+                    (!rule.uuid.is_empty() && r.uuid == rule.uuid) || (r.name == rule.name && r.pattern == rule.pattern)
+                });
+                if let Some(pos) = pos {
+                    let old_order = self.highlight_rules[pos].order;
+                    let mut r = rule;
+                    if r.order == 0 { r.order = old_order; }
+                    self.highlight_rules[pos] = r;
+                    updated += 1;
+                } else {
+                    let mut r = rule;
+                    if r.order == 0 { r.order = (self.highlight_rules.len() as i32) + 1; }
+                    self.highlight_rules.push(r);
+                    added += 1;
                 }
             }
         }
         self.highlight_rules.sort_by_key(|r| r.order);
         self.store.save_highlight_rules(&self.highlight_rules);
         self.message = if added == 0 && updated == 0 {
-            "没有找到高亮规则文件（放到 /mnt/us/legado-kindle/import/replaces/ 后重试）".to_string()
+            format!("未从 {} 个文件中识别到高亮规则", files.len())
         } else {
             format!("高亮规则：新增 {}，更新 {}（共 {} 条）", added, updated, self.highlight_rules.len())
         };
@@ -1067,96 +1311,244 @@ impl App {
     }
 
     pub(super) fn import_dict_rules(&mut self) {
-        let dirs = ["/mnt/us/legado-kindle/import/replaces", "/mnt/us/legado-kindle/import/booksources"];
+        let files = Self::collect_rule_files();
+        if files.is_empty() {
+            self.message = "没有找到字典规则文件（放到 /mnt/us/legado-kindle/import/replaces/ 后重试）".to_string();
+            self.flash = true;
+            return;
+        }
+        self.import_dict_files(&files);
+    }
+
+    pub(super) fn import_dict_files(&mut self, files: &[std::path::PathBuf]) {
         let mut added = 0usize;
         let mut updated = 0usize;
-        for dir in dirs {
-            let rd = match fs::read_dir(dir) { Ok(r) => r, Err(_) => continue };
-            for ent in rd.flatten() {
-                let p = ent.path();
-                if p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase() != "json" { continue; }
-                let s = match fs::read_to_string(&p) { Ok(s) => s, Err(_) => continue };
-                let v: serde_json::Value = match serde_json::from_str(s.trim_start_matches('\u{feff}')) { Ok(v) => v, Err(_) => continue };
-                let items: Vec<serde_json::Value> = match v {
-                    serde_json::Value::Array(a) => a,
-                    serde_json::Value::Object(o) => {
-                        if let Some(serde_json::Value::Array(a)) = o.get("rules") { a.clone() } else { vec![serde_json::Value::Object(o)] }
-                    }
-                    _ => continue,
-                };
-                for it in items {
-                    if it.get("urlRule").is_none() && it.get("showRule").is_none() { continue; }
-                    let rule: DictRule = match serde_json::from_value(it) { Ok(r) => r, Err(_) => continue };
-                    if rule.name.trim().is_empty() || (rule.url_rule.trim().is_empty() && rule.show_rule.trim().is_empty()) { continue; }
-                    if let Some(pos) = self.dict_rules.iter().position(|r| r.name == rule.name) {
-                        let old_sort = self.dict_rules[pos].sort_number;
-                        let mut r = rule;
-                        if r.sort_number == 0 { r.sort_number = old_sort; }
-                        self.dict_rules[pos] = r;
-                        updated += 1;
-                    } else {
-                        let mut r = rule;
-                        if r.sort_number == 0 { r.sort_number = self.dict_rules.len() as i32; }
-                        self.dict_rules.push(r);
-                        added += 1;
-                    }
+        for p in files {
+            let s = match fs::read_to_string(p) { Ok(s) => s, Err(_) => continue };
+            let v: serde_json::Value = match serde_json::from_str(s.trim_start_matches('\u{feff}')) { Ok(v) => v, Err(_) => continue };
+            let items: Vec<serde_json::Value> = match v {
+                serde_json::Value::Array(a) => a,
+                serde_json::Value::Object(o) => {
+                    if let Some(serde_json::Value::Array(a)) = o.get("rules") { a.clone() } else { vec![serde_json::Value::Object(o)] }
+                }
+                _ => continue,
+            };
+            for it in items {
+                if it.get("urlRule").is_none() && it.get("showRule").is_none() { continue; }
+                let rule: DictRule = match serde_json::from_value(it) { Ok(r) => r, Err(_) => continue };
+                if rule.name.trim().is_empty() || (rule.url_rule.trim().is_empty() && rule.show_rule.trim().is_empty()) { continue; }
+                if let Some(pos) = self.dict_rules.iter().position(|r| r.name == rule.name) {
+                    let old_sort = self.dict_rules[pos].sort_number;
+                    let mut r = rule;
+                    if r.sort_number == 0 { r.sort_number = old_sort; }
+                    self.dict_rules[pos] = r;
+                    updated += 1;
+                } else {
+                    let mut r = rule;
+                    if r.sort_number == 0 { r.sort_number = self.dict_rules.len() as i32; }
+                    self.dict_rules.push(r);
+                    added += 1;
                 }
             }
         }
         self.dict_rules.sort_by_key(|r| r.sort_number);
         self.store.save_dict_rules(&self.dict_rules);
         self.message = if added == 0 && updated == 0 {
-            "没有找到字典规则文件（放到 /mnt/us/legado-kindle/import/replaces/ 后重试）".to_string()
+            format!("未从 {} 个文件中识别到字典规则", files.len())
         } else {
             format!("字典规则：新增 {}，更新 {}（共 {} 条）", added, updated, self.dict_rules.len())
         };
         self.flash = true;
     }
 
-    pub(super) fn import_txt_toc_rules(&mut self) {
-        let dirs = ["/mnt/us/legado-kindle/import/replaces", "/mnt/us/legado-kindle/import/booksources"];
+
+    fn local_dict_meaning(v: &serde_json::Value) -> bool {
+        match v {
+            serde_json::Value::String(s) => !s.trim().is_empty(),
+            serde_json::Value::Array(a) => !a.is_empty(),
+            serde_json::Value::Object(o) => !o.is_empty(),
+            _ => false,
+        }
+    }
+
+    fn local_dict_json_entry(it: &serde_json::Value) -> bool {
+        match it {
+            serde_json::Value::Object(o) => {
+                let word = o.get("word").or_else(|| o.get("key")).or_else(|| o.get("name")).and_then(|x| x.as_str()).unwrap_or("");
+                let meaning = o.get("meaning").or_else(|| o.get("value")).or_else(|| o.get("definition"))
+                    .or_else(|| o.get("translation")).or_else(|| o.get("explain")).or_else(|| o.get("explanation"));
+                !word.trim().is_empty() && meaning.map(Self::local_dict_meaning).unwrap_or(false)
+            }
+            serde_json::Value::Array(pair) => pair.len() >= 2,
+            _ => false,
+        }
+    }
+
+    fn local_dict_count(v: &serde_json::Value) -> usize {
+        match v {
+            serde_json::Value::Array(a) => a.iter().filter(|it| Self::local_dict_json_entry(it)).count(),
+            serde_json::Value::Object(o) => {
+                const META: [&str; 7] = ["name", "title", "description", "author", "version", "count", "language"];
+                o.iter().filter(|(k, v)| !META.contains(&k.as_str()) && Self::local_dict_meaning(v)).count()
+            }
+            _ => 0,
+        }
+    }
+
+    /// 识别本地词典文件并返回 (可选词典名, 词条数)。支持 JSON 词表 / JSON 数组 / TXT / TSV。
+    pub(super) fn parse_local_dict_text(text: &str, ext: &str) -> Result<(String, usize), String> {
+        let trimmed = text.trim_start_matches('\u{feff}').trim();
+        if trimmed.is_empty() { return Err("文件内容为空".to_string()); }
+        if ext == "json" || trimmed.starts_with('{') || trimmed.starts_with('[') {
+            let v: serde_json::Value = serde_json::from_str(trimmed).map_err(|e| format!("JSON 解析失败：{}", e))?;
+            if let Some(obj) = v.as_object() {
+                let name = obj.get("name").or_else(|| obj.get("title")).and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+                for key in ["entries", "words", "dict", "data", "items"] {
+                    if let Some(ev) = obj.get(key) {
+                        let n = Self::local_dict_count(ev);
+                        if n > 0 { return Ok((name, n)); }
+                    }
+                }
+                let n = Self::local_dict_count(&v);
+                if n > 0 { return Ok((name, n)); }
+            } else {
+                let n = Self::local_dict_count(&v);
+                if n > 0 { return Ok((String::new(), n)); }
+            }
+            return Err("JSON 中未识别到词条（支持 {\"词\":\"释义\"}、词条数组或含 entries 的对象）".to_string());
+        }
+        let mut count = 0usize;
+        for line in trimmed.lines() {
+            let l = line.trim();
+            if l.is_empty() || l.starts_with('#') || l.starts_with("//") { continue; }
+            let pair: Option<(&str, &str)> = if let Some((a, b)) = l.split_once('\t') {
+                Some((a, b))
+            } else if let Some((a, b)) = l.split_once('：').or_else(|| l.split_once(':')) {
+                Some((a, b))
+            } else if let Some((a, b)) = l.split_once(char::is_whitespace) {
+                Some((a, b))
+            } else { None };
+            if let Some((w, m)) = pair {
+                if !w.trim().is_empty() && !m.trim().is_empty() { count += 1; }
+            }
+        }
+        if count == 0 { Err("未识别到词条（每行格式：词语 + 分隔符 + 释义）".to_string()) } else { Ok((String::new(), count)) }
+    }
+
+    fn sanitize_dict_filename(name: &str) -> String {
+        let cleaned: String = name.chars().map(|c| {
+            if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }
+        }).collect();
+        let cleaned = cleaned.trim_matches('.').to_string();
+        if cleaned.is_empty() { "local_dict.txt".to_string() } else { cleaned }
+    }
+
+    /// 导入本地词典文件：校验词条后复制到数据目录 dicts/ 并新增/更新本地词典规则。
+    pub(super) fn import_local_dict_files(&mut self, files: &[std::path::PathBuf]) {
         let mut added = 0usize;
         let mut updated = 0usize;
-        for dir in dirs {
-            let rd = match fs::read_dir(dir) { Ok(r) => r, Err(_) => continue };
-            for ent in rd.flatten() {
-                let p = ent.path();
-                if p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase() != "json" { continue; }
-                let s = match fs::read_to_string(&p) { Ok(s) => s, Err(_) => continue };
-                let v: serde_json::Value = match serde_json::from_str(s.trim_start_matches('\u{feff}')) { Ok(v) => v, Err(_) => continue };
-                let items: Vec<serde_json::Value> = match v {
-                    serde_json::Value::Array(a) => a,
-                    serde_json::Value::Object(o) => {
-                        if let Some(serde_json::Value::Array(a)) = o.get("rules") { a.clone() } else { vec![serde_json::Value::Object(o)] }
-                    }
-                    _ => continue,
-                };
-                for it in items {
-                    if it.get("rule").is_none() || it.get("urlRule").is_some() || it.get("pattern").is_some() || it.get("bookSourceName").is_some() { continue; }
-                    let mut rule: TxtTocRule = match serde_json::from_value(it) { Ok(r) => r, Err(_) => continue };
-                    if rule.name.trim().is_empty() || rule.rule.trim().is_empty() { continue; }
-                    if rule.id == 0 { rule.id = -(self.txt_toc_rules.len() as i64 + 100); }
-                    if let Some(pos) = self.txt_toc_rules.iter().position(|r| r.name == rule.name && r.rule == rule.rule) {
-                        let old_serial = self.txt_toc_rules[pos].serial_number;
-                        if rule.serial_number < 0 { rule.serial_number = old_serial; }
-                        self.txt_toc_rules[pos] = rule;
-                        updated += 1;
-                    } else {
-                        if rule.serial_number < 0 { rule.serial_number = self.txt_toc_rules.len() as i32; }
-                        self.txt_toc_rules.push(rule);
-                        added += 1;
-                    }
+        let mut last_err = String::new();
+        let dir = self.store.dicts_dir();
+        for p in files {
+            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            if !matches!(ext.as_str(), "json" | "txt" | "tsv") { last_err = "仅支持 .json / .txt / .tsv 本地词典".to_string(); continue; }
+            let text = match fs::read_to_string(p) { Ok(s) => s, Err(e) => { last_err = format!("读取失败：{}", e); continue; } };
+            let (parsed_name, _count) = match Self::parse_local_dict_text(&text, &ext) {
+                Ok(v) => v,
+                Err(e) => { last_err = e; continue; }
+            };
+            let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("dict.txt");
+            let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("本地词典").to_string();
+            let rule_name = if parsed_name.trim().is_empty() { stem } else { parsed_name };
+            if let Err(e) = fs::create_dir_all(&dir) { last_err = format!("创建词典目录失败：{}", e); continue; }
+            let dst = dir.join(Self::sanitize_dict_filename(fname));
+            let copied = if p == &dst { Ok(0) } else { fs::copy(p, &dst) };
+            if let Err(e) = copied { last_err = format!("保存词典失败：{}", e); continue; }
+            let dst_s = dst.display().to_string();
+            if let Some(pos) = self.dict_rules.iter().position(|r| r.is_local() && (r.local_path == dst_s || r.name == rule_name)) {
+                let old_sort = self.dict_rules[pos].sort_number;
+                let mut r = self.dict_rules[pos].clone();
+                r.name = rule_name.clone();
+                r.local_path = dst_s;
+                r.url_rule.clear();
+                r.show_rule.clear();
+                r.sort_number = old_sort;
+                self.dict_rules[pos] = r;
+                updated += 1;
+            } else {
+                let sort_number = self.dict_rules.iter().map(|r| r.sort_number).max().unwrap_or(-1) + 1;
+                self.dict_rules.push(DictRule {
+                    name: rule_name,
+                    url_rule: String::new(),
+                    show_rule: String::new(),
+                    enabled: true,
+                    sort_number,
+                    local_path: dst_s,
+                });
+                added += 1;
+            }
+        }
+        self.dict_rules.sort_by_key(|r| r.sort_number);
+        if added > 0 || updated > 0 {
+            self.store.save_dict_rules(&self.dict_rules);
+            self.dict_page = 0;
+            self.message = format!("本地词典：新增 {}，更新 {}（共 {} 个）", added, updated, self.dict_rules.len());
+        } else if !last_err.is_empty() {
+            self.message = format!("本地词典导入失败：{}", truncate(&last_err, 40));
+        } else {
+            self.message = "未选择本地词典文件".to_string();
+        }
+        self.replace_tab = 2;
+        self.flash = true;
+    }
+
+    pub(super) fn import_txt_toc_rules(&mut self) {
+        let files = Self::collect_rule_files();
+        if files.is_empty() {
+            self.message = "没有找到 TXT 目录规则文件（放到 /mnt/us/legado-kindle/import/replaces/ 后重试）".to_string();
+            self.flash = true;
+            return;
+        }
+        self.import_txt_toc_files(&files);
+    }
+
+    pub(super) fn import_txt_toc_files(&mut self, files: &[std::path::PathBuf]) {
+        let mut added = 0usize;
+        let mut updated = 0usize;
+        for p in files {
+            let s = match fs::read_to_string(p) { Ok(s) => s, Err(_) => continue };
+            let v: serde_json::Value = match serde_json::from_str(s.trim_start_matches('\u{feff}')) { Ok(v) => v, Err(_) => continue };
+            let items: Vec<serde_json::Value> = match v {
+                serde_json::Value::Array(a) => a,
+                serde_json::Value::Object(o) => {
+                    if let Some(serde_json::Value::Array(a)) = o.get("rules") { a.clone() } else { vec![serde_json::Value::Object(o)] }
+                }
+                _ => continue,
+            };
+            for it in items {
+                if it.get("rule").is_none() || it.get("urlRule").is_some() || it.get("pattern").is_some() || it.get("bookSourceName").is_some() { continue; }
+                let mut rule: TxtTocRule = match serde_json::from_value(it) { Ok(r) => r, Err(_) => continue };
+                if rule.name.trim().is_empty() || rule.rule.trim().is_empty() { continue; }
+                if rule.id == 0 { rule.id = -(self.txt_toc_rules.len() as i64 + 100); }
+                if let Some(pos) = self.txt_toc_rules.iter().position(|r| r.name == rule.name && r.rule == rule.rule) {
+                    let old_serial = self.txt_toc_rules[pos].serial_number;
+                    if rule.serial_number < 0 { rule.serial_number = old_serial; }
+                    self.txt_toc_rules[pos] = rule;
+                    updated += 1;
+                } else {
+                    if rule.serial_number < 0 { rule.serial_number = self.txt_toc_rules.len() as i32; }
+                    self.txt_toc_rules.push(rule);
+                    added += 1;
                 }
             }
         }
         self.txt_toc_rules.sort_by_key(|r| (r.serial_number, r.id));
         self.store.save_txt_toc_rules(&self.txt_toc_rules);
         self.message = if added == 0 && updated == 0 {
-            "没有找到 TXT 目录规则文件（放到 /mnt/us/legado-kindle/import/replaces/ 后重试）".to_string()
+            format!("未从 {} 个文件中识别到 TXT 目录规则", files.len())
         } else {
             format!("TXT 目录规则：新增 {}，更新 {}（共 {} 条）", added, updated, self.txt_toc_rules.len())
         };
         self.flash = true;
     }
 }
-
