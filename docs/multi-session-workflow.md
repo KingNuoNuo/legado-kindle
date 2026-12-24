@@ -274,6 +274,36 @@ cd /home/jinyu/wt/<slug>/legado-kindle-rs && LEGADO_TEST_FONT=/tmp/test-font.ttf
 
 ---
 
+## 9.1 推送凭据坑（2026-12-24 实测踩到并已修复）
+
+首次 `git push origin main` 失败，报服务端 `Credentials are incorrect or have expired`。
+
+**根因不在账号密码本身，而在全局 git 配置**：
+
+```
+credential.http://10.0.0.5:53004.provider = generic
+```
+
+这条把 GCM 强制固定在"用户名 + 口令"路径上，**绕开了已存的 Forgejo refresh token**
+（Windows 凭据管理器里有 `git:http://refresh_token.10.0.0.5:53004` 条目），
+于是推的是那条已过期的旧口令，被服务端拒绝。
+
+注意 `git fetch` / `git ls-remote` 当时是**成功**的——读权限不需要写令牌，
+所以"拉取正常"并不能说明凭据健康，不能据此排除认证问题。
+
+**修复**：删掉该 provider 覆盖，让 GCM 自动探测到 Forgejo 并使用 refresh token：
+
+```powershell
+git config --global --unset-all credential.http://10.0.0.5:53004.provider
+```
+
+修复后 `git push origin main` 直接成功（`a35ba14..7131a14`），普通 `git push` 恢复正常。
+
+> 排查顺序：先 `git fetch` 确认读没问题 → 用 `cmdkey /list` 查凭据条目 →
+> `git config --global --get-regexp "^credential\."` 看有没有 provider 覆盖。
+> 注意 GCM 的 `diagnose` 子命令输出含 `erase` 字样会被本地权限门拦截，换用只读命令。
+
+---
 ## 10. 冲突应急预案
 
 | 症状 | 成因 | 处理 |
