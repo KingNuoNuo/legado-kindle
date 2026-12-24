@@ -256,11 +256,11 @@ git merge --no-ff feat/notes-ui
 5. 真实验收（远端）：
 
 ```bash
-cd /home/jinyu/wt/<slug>/legado-parse && cargo test --release
-cd /home/jinyu/wt/<slug>/legado-kindle-rs && LEGADO_TEST_FONT=/tmp/test-font.ttf cargo test --release
+python tools/wt.py test <slug>
 ```
 
-   （现有 `tools/test_unit210.sh` 写死了 `/home/jinyu/legado-*`，需改为按 slug 路径）
+   （用 `wt.py test <slug>`：路径按 slug 走，**不会误跑共享目录** `/home/jinyu/legado-*`；
+现有 `tools/test_unit210.sh` 写死了 `/home/jinyu/legado-*`，并行期间别再直接用）
 6. 冲突处理顺序：先 rebase 到最新 main → 重跑构建与验收 → 再合
 
 ---
@@ -272,7 +272,7 @@ cd /home/jinyu/wt/<slug>/legado-kindle-rs && LEGADO_TEST_FONT=/tmp/test-font.ttf
 【我的文件所有权】只允许修改：<逐条列出路径>。其余文件一律只读。
 【禁止修改】legado-ipc/、任何 Cargo.lock、tools/ 下与他人脚本相关的文件（如确需改，先说明原因等我确认）。
 【远端构建】远端同步到 /home/jinyu/wt/<slug>/，不要用 tools/sync210.py（它会覆盖公共目录）。
-【验证】cargo build --release --target armv7-unknown-linux-musleabihf；
+【验证】cargo build --release --target armv7-unknown-linux-gnueabihf（默认目标，见 4.3）；
         cargo test --release（legado-parse 与 legado-kindle-rs）。
 【真机】未经我明确同意不要部署到真机或模拟器。
 【交付】完成后提交到 feat/<slug>，列出改动文件清单与验收结果；不要合并到 main。
@@ -343,7 +343,7 @@ git config --global --unset-all credential.http://10.0.0.5:53004.provider
    远端 cargo config 只给 gnueabihf 配了 `arm-linux-gnueabihf-gcc` 链接器，musleabihf 无对应 linker。
    并行开发期间直接走 `wt.py` 全链路即可绕开；长期需统一存量脚本的目标与链接器。
 2. `tools/test_unit210.sh` 写死远端路径 —— 需参数化到 <slug>
-3. 本机无 Go、无 armv7 target —— 若要把 book-site / ARM 编译下放到本机，需装 Go + `rustup target add armv7-unknown-linux-musleabihf` + 交叉链接器
+3. 本机无 Go、无 armv7 target —— 若要把 book-site / ARM 编译下放到本机，需装 Go + `rustup target add armv7-unknown-linux-gnueabihf`（与远端一致）+ 交叉链接器
 4. ~~真机 10.0.0.238 SSH 不通~~ —— **已澄清：真机是 10.0.0.147**（SSH 2222 / Web 1122，在线可连）。
    238 是另一台机器，当前不通，与本仓库真机验证无关
 5. `ui/render.rs` 拆分 —— 长期看是消除 UI 并行冲突的根本手段，但不应在并行期做

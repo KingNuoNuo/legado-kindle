@@ -13,6 +13,7 @@
   python tools/wt.py sync <slug>                 同步源码到远端独立目录
   python tools/wt.py build <slug> [--target T]   远端交叉编译
   python tools/wt.py pull <slug>                 拉回产物到本地 dist/
+  python tools/wt.py test <slug>                 远端跑单测(legado-parse + legado-kindle-rs)
   python tools/wt.py rm <slug>                   删除工作树
   python tools/wt.py doctor <slug>               检查隔离链路
   python tools/wt.py deploy <slug>               部署产物到真机并核 md5
@@ -197,6 +198,19 @@ def cmd_new(args):
     br = branch_of(slug)
     if os.path.isdir(wt):
         die("工作树已存在: %s" % wt)
+    # 关键: 基于最新 main 建树. 不作这一步的话, 新分支会从本地陈旧的 main 起点,
+    # 结果"刚建好的工作树"一上来就落后远端, 合并时凭空多出冲突.
+    # 若 main 是当前主线工作区且干净, 先 ff-only 拉取; 失败不阻塞建树, 只提示.
+    if base == "main" and not os.path.exists(os.path.join(REPO_ROOT, ".git", "index.lock")):
+        st = git(["status", "--porcelain"], cwd=REPO_ROOT, check=False)
+        if not st.stdout.strip():
+            f = git(["fetch", "origin"], cwd=REPO_ROOT, check=False)
+            if f.returncode == 0:
+                git(["merge", "--ff-only", "origin/main"], cwd=REPO_ROOT, check=False)
+            else:
+                sys.stderr.write("提示: fetch origin 失败, 将基于本地 main 建树\n")
+        else:
+            sys.stderr.write("提示: 主工作区不干净, 跳过自动拉取, 基于本地 main 建树\n")
     os.makedirs(LOCAL_ROOT, exist_ok=True)
     git(["worktree", "add", "-b", br, wt, base])
     print("OK 工作树: %s" % wt)
@@ -320,6 +334,35 @@ def cmd_build(args):
         client.close()
 
 
+def cmd_test(args):
+    """在远端跑该 worktree 的单元测试: legado-parse 与 legado-kindle-rs.
+
+    文档第 7 节要求每次合并前跑这两个 crate 的测试, 此前只能手敲两条长路径;
+    这里固化成子命令, 路径按 slug 走, 不会误跑共享目录 /home/jinyu/legado-*.
+    """
+    slug = args[0]
+    rp = remote_path(slug)
+    font = os.environ.get("LEGADO_TEST_FONT", "/tmp/test-font.ttf")
+    script = (
+        "export PATH=$HOME/.cargo/bin:$PATH\n"
+        "rc=0\n"
+        "cd %s/legado-parse && cargo test --release 2>&1 | tail -6 || rc=1\n"
+        "cd %s/legado-kindle-rs && LEGADO_TEST_FONT=%s cargo test --release 2>&1 | tail -25 || rc=1\n"
+        "echo TEST_ALL_RC=$rc\n"
+        % (rp, rp, font))
+    client = connect()
+    try:
+        out, err, rc = remote_exec(client, script, timeout=3600)
+        print(out)
+        if err.strip():
+            sys.stderr.write(err)
+        if "TEST_ALL_RC=0" not in out:
+            die("测试未通过")
+        print("OK 测试通过: legado-parse + legado-kindle-rs")
+    finally:
+        client.close()
+
+
 def cmd_pull(args):
     slug = args[0]
     target = DEFAULT_TARGET
@@ -355,11 +398,19 @@ def cmd_rm(args):
     st = git(["status", "--porcelain"], cwd=wt, check=False)
     if st.stdout.strip():
         die("工作树有未提交改动, 先处理再删:\n%s" % st.stdout)
+    # 未合并的分支不能静默删掉: 先判断是否已合入 main, 已合并用 -d,
+    # 未合并则保留分支并明确告知, 避免把别人的提交弄丢.
+    merged = git(["branch", "--merged", "main"], check=False).stdout
+    is_merged = any(x.strip().lstrip("* ").strip() == br for x in merged.splitlines())
     git(["worktree", "remove", wt])
     print("OK 已删除工作树: %s" % wt)
-    p = git(["branch", "-D", br], check=False)
-    print(("OK 已删除分支: %s" % br) if p.returncode == 0
-          else "提示: 分支 %s 未删除（可能未合并），请手工处理" % br)
+    if not is_merged:
+        print("注意: 分支 %s 尚未合并到 main, 已保留（提交不会丢失）." % br)
+        print("      确认不要后可手工删除: git branch -D %s" % br)
+        return
+    p = git(["branch", "-d", br], check=False)
+    print(("OK 已删除已合并分支: %s" % br) if p.returncode == 0
+          else "提示: 分支 %s 未删除，请手工处理" % br)
 
 
 def cmd_doctor(args):
@@ -490,6 +541,7 @@ COMMANDS = {
     "sync": cmd_sync,
     "build": cmd_build,
     "pull": cmd_pull,
+    "test": cmd_test,
     "rm": cmd_rm,
     "doctor": cmd_doctor,
     "deploy": cmd_deploy,
