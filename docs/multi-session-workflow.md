@@ -138,6 +138,8 @@ python tools/wt.py pull notes-ui     # 产物拉回该 worktree 的 dist/
 python tools/wt.py deploy notes-ui   # 推真机(147:2222): 上传 .new → 核 md5 → mv 覆盖
 python tools/wt.py krun              # 真机 setsid 启动
 python tools/wt.py kexec "uname -a"  # 真机执行命令
+python tools/wt.py test notes-ui     # 远端跑单测 (legado-parse + legado-kindle-rs)
+python tools/wt.py rm notes-ui       # 删工作树 + 远端目录 (--keep-remote 可保留远端)
 ```
 
 ### 4.2.1 实测验证记录（2026-12-24）
@@ -343,6 +345,9 @@ git config --global --unset-all credential.http://10.0.0.5:53004.provider
    远端 cargo config 只给 gnueabihf 配了 `arm-linux-gnueabihf-gcc` 链接器，musleabihf 无对应 linker。
    并行开发期间直接走 `wt.py` 全链路即可绕开；长期需统一存量脚本的目标与链接器。
 2. `tools/test_unit210.sh` 写死远端路径 —— 需参数化到 <slug>
+> 远端磁盘提醒：每个 worktree 的远端副本含 `target/`，实测单个 143~352M。`rm` 现在会一并清远端；
+> 若曾手工在远端建目录，记得核对 `/home/jinyu/wt` 是否还有残留（本次清掉三个测试 slug 释放 749M）。
+
 3. 本机无 Go、无 armv7 target —— 若要把 book-site / ARM 编译下放到本机，需装 Go + `rustup target add armv7-unknown-linux-gnueabihf`（与远端一致）+ 交叉链接器
 4. ~~真机 10.0.0.238 SSH 不通~~ —— **已澄清：真机是 10.0.0.147**（SSH 2222 / Web 1122，在线可连）。
    238 是另一台机器，当前不通，与本仓库真机验证无关

@@ -404,6 +404,27 @@ def cmd_rm(args):
     is_merged = any(x.strip().lstrip("* ").strip() == br for x in merged.splitlines())
     git(["worktree", "remove", wt])
     print("OK 已删除工作树: %s" % wt)
+
+    # 远端目录与临时包也要清: 含 target/ 的远端副本单个可达数百 MB,
+    # 只删本地会越攒越多(实测三个测试 slug 就占了 749M).
+    if "--keep-remote" not in args:
+        try:
+            client = connect()
+            try:
+                out, err, rc = remote_exec(
+                    client,
+                    "rm -rf %s /tmp/wt-%s.tgz 2>/dev/null; echo REMOTE_CLEANED"
+                    % (remote_path(slug), slug),
+                    timeout=300)
+                print("OK 已清理远端目录: %s" % remote_path(slug)
+                      if "REMOTE_CLEANED" in out
+                      else "提示: 远端清理未确认, 输出: %s" % (out or err))
+            finally:
+                client.close()
+        except SystemExit:
+            sys.stderr.write("提示: 连不上远端, 远端目录 %s 未清理\n"
+                             % remote_path(slug))
+
     if not is_merged:
         print("注意: 分支 %s 尚未合并到 main, 已保留（提交不会丢失）." % br)
         print("      确认不要后可手工删除: git branch -D %s" % br)
