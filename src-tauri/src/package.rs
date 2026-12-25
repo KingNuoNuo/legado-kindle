@@ -494,6 +494,10 @@ mod tests {
             normalize_manifest_url("https://example.com/repo/").unwrap(),
             "https://example.com/repo/manifest.json"
         );
+        assert_eq!(
+            normalize_manifest_url("https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json").unwrap(),
+            "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json"
+        );
     }
 
     #[test]

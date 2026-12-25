@@ -9,7 +9,7 @@
         throw new Error("Tauri 运行时不可用，请通过桌面应用启动");
       };
 
-  const DEFAULT_REPO = "https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo";
+  const DEFAULT_REPO = "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json";
 
   const STEPS = [
     { title: "安装包", sub: "选择要安装的包" },
@@ -177,7 +177,7 @@
     }).join("");
     const foot = document.getElementById("sideFoot");
     const updated = state.methods && state.methods.updated ? state.methods.updated : "2026-12-26";
-    const ver = state.appInfo && state.appInfo.version ? state.appInfo.version : "0.1.1";
+    const ver = state.appInfo && state.appInfo.version ? state.appInfo.version : "0.1.2";
     const lmsg = state.launcherMsg ? `<div class="side-msg${state.launcherErr ? " err" : ""}" title="${esc(state.launcherMsgFull)}">${esc(state.launcherMsg)}</div>` : "";
     foot.innerHTML = `<button class="side-link" type="button" onclick="App.exportLaunchers()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 16l2.5-2.5"/></svg>导出启动脚本</button>${lmsg}<button class="side-link" type="button" onclick="App.openFeedback()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0-9 9v4a2 2 0 0 0 2 2h1v-6H4"/><path d="M21 16v-4a9 9 0 0 0-18 0"/><path d="M21 18v-4h-2v6h1a2 2 0 0 0 2-2z"/><path d="M12 21h2a3 3 0 0 0 3-3"/></svg>问题反馈</button><div>规则库 ${esc(updated)}<br>安装器 v${esc(ver)} · 绿色版 · 数据 ./data</div>`;
   }
