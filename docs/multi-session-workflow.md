@@ -157,6 +157,35 @@ python tools/wt.py rm notes-ui       # 删工作树 + 远端目录 (--keep-remot
 > 首次编译即通过是因为远端 `/home/jinyu/.cargo/registry`（342M）被共享复用，新 target 目录只编了自身 57 秒。
 
 ---
+### 4.2.2 并发编译实测（2026-12-24）
+
+两个 worktree（`conc-a` / `conc-b`，同一 commit）**同时**执行 `wt.py build`，验证共享
+远端 `/home/jinyu/.cargo` registry 是否会冲突：
+
+| 项目 | 结果 |
+|---|---|
+| 并发耗时 | 两个同时编译共 **101.5 秒**（串行单个约 57~61 秒） |
+| 产物 | 两边都产出 4.7M 的 ARM ELF，大小均为 4,924,144 字节，`readelf` 均能正常解析 |
+| 报错 | **无**。cargo 对 registry 有文件锁，并发时自动排队，不需要额外隔离 |
+
+**一个容易误判的点**：两个并发产物的 md5 不同（`34cc3beb...` vs `fe7e254a...`）。
+这不是并发冲突，而是**构建路径被编进了二进制**：
+
+```
+strings .../conc-a/.../legado-kindle | grep conc-a
+/home/jinyu/wt/conc-a/legado-ipc/src/html.rs
+/home/jinyu/wt/conc-a/legado-ipc/src/image.rs
+```
+
+`include_bytes!` 等会把 `conc-a` / `conc-b` 的绝对路径嵌进产物，所以**不同目录编出的
+md5 天然不同**，与并发无关。验证方式：清掉 `target/` 做全量串行重编，每个目录的 md5
+仍是原来那个（各目录自身是确定性的）。
+
+> 由此推论：**跨 worktree 不能用 md5 判断“是不是同一份代码”**，要比 commit。
+> 同一目录重复编译 md5 稳定，可以用于“部署后是否生效”的校验。
+
+---
+
 ### 4.3 关键参数
 
 - **交叉目标三元组**：**实测以 `armv7-unknown-linux-gnueabihf` 为准**，`wt.py` 默认即此。

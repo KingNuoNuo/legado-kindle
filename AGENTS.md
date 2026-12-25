@@ -64,6 +64,9 @@ python tools/wt.py rm <slug>       # 删本地工作树 + 远端目录
   远端 `~/.cargo/config.toml` 只为该目标配了 `arm-linux-gnueabihf-gcc` 链接器；
   `musleabihf` 无对应 linker，直接编译会退化成用本机 x86 `cc` 链接 ARM 目标而失败。
 - `~/.cargo` registry（342M）**共享**，不要每个 worktree 各备一份；`target/` 独立。
+  已实测两个 worktree 同时 `wt.py build` 无冲突（cargo 对 registry 有文件锁，并发自动排队）。
+- **不要跨 worktree 用 md5 判断是否同一份代码**：`include_bytes!` 会把 worktree 的绝对路径
+  编进产物，不同目录编出的 md5 天然不同（各目录自身重编 md5 稳定）。要比就比 commit。
 - 验收：`wt.py test <slug>`，跑通后再合并。
 
 ### 5. 真机
