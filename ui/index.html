@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>legado-kindle 安装器</title>
+  <title>YIYU READER 安装器</title>
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="feedback.css">
 </head>
 <body>
   <div class="win">
     <div class="body">
       <aside class="side">
-        <div class="brand">legado-kindle 安装器<small>Kindle 原生阅读器 · 桌面安装向导</small></div>
+        <div class="brand">YIYU READER 安装器<small>Kindle 原生阅读器 · 桌面安装向导</small></div>
         <ol class="steps" id="steps"></ol>
-        <div class="side-foot" id="sideFoot">规则库 —<br>安装器 v0.1.0 · Windows</div>
+        <div class="side-foot" id="sideFoot">规则库 —<br>安装器 v0.1.1 · Windows</div>
       </aside>
       <main class="main">
         <div class="page-head" id="pageHead"></div>
@@ -21,6 +22,116 @@
     </div>
     <div class="bar" id="bar"></div>
   </div>
+
+  <!-- 启动闸门：是否已越狱；选「是」继续，选「否」退出；下方为各越狱方式的开源链接 -->
+  <div class="jb-gate" id="jbGate">
+    <div class="jb-dialog" role="dialog" aria-modal="true" aria-labelledby="jbTitle">
+      <div class="jb-badge">?</div>
+      <h1 id="jbTitle">你的 Kindle 是否已经越狱？</h1>
+      <p class="jb-sub">本安装器只支持已越狱的 Kindle。已越狱请选「是，继续安装」；还没有越狱请选「否，退出」，先通过下面的开源项目完成越狱。</p>
+      <div class="jb-actions">
+        <button class="btn primary" id="jbYes" type="button">是，继续安装</button>
+        <button class="btn" id="jbNo" type="button">否，退出</button>
+      </div>
+      <div class="jb-links-box">
+        <div class="jb-links-head"><span>越狱方式与开源链接</span><span class="hint" style="margin:0;font-weight:400">点击用默认浏览器打开</span></div>
+        <div class="jb-links" id="jbLinks"><div class="jb-links-empty">正在加载…</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 安装前版本确认：对比设备已装版本与所选安装包，提示升级 / 重新安装 / 降级 / 全新安装 -->
+  <div class="jb-gate ver-gate" id="verGate" hidden>
+    <div class="jb-dialog ver-dialog" role="dialog" aria-modal="true" aria-labelledby="verTitle">
+      <div class="ver-tag" id="verTag">升级安装</div>
+      <h1 id="verTitle">确认升级？</h1>
+      <div class="ver-flow">
+        <div class="ver-cell"><small id="verFromLabel">设备已装</small><b id="verFrom">—</b></div>
+        <span class="ver-arrow">→</span>
+        <div class="ver-cell"><small>所选安装包</small><b id="verTo">—</b></div>
+      </div>
+      <p class="jb-sub" id="verDesc"></p>
+      <div class="jb-actions">
+        <button class="btn primary" id="verConfirm" type="button" onclick="App.confirmInstallYes()">开始安装</button>
+        <button class="btn" id="verCancel" type="button" onclick="App.confirmInstallNo()">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 问题反馈页：结构与文案沿用 APP 的 /bug 页面，去掉安装器做不到的「截取 Kindle 当前画面」 -->
+  <div class="fb-overlay" id="fbOverlay" hidden>
+    <div class="fb-wrap">
+      <div class="fb-topbar">
+        <button class="fb-back" id="fbBack" type="button" title="返回安装器">‹</button>
+        <h1>Bug 反馈</h1>
+        <span class="fb-ver" id="fbVer">YIYU READER 安装器</span>
+      </div>
+
+      <div class="fb-card">
+        <h2><span class="fb-dot"></span>问题信息</h2>
+        <div class="fb-chips" id="fbCats">
+          <span class="fb-chip on" data-cat="display">显示 / 排版</span>
+          <span class="fb-chip" data-cat="crash">闪退 / 崩溃</span>
+          <span class="fb-chip" data-cat="source_search">书源 / 搜索</span>
+          <span class="fb-chip" data-cat="transfer_file">传书 / 文件</span>
+          <span class="fb-chip" data-cat="other">其他</span>
+        </div>
+        <label class="fb-fl" for="fbDescription">问题描述（必填，10–1000 字）<span class="fb-tiny" id="fbDescCount" style="float:right">0 / 1000</span></label>
+        <textarea id="fbDescription" data-field="description" maxlength="1000" placeholder="请尽量具体描述遇到的问题"></textarea>
+        <label class="fb-fl" for="fbSteps">复现步骤（选填，≤1000 字）</label>
+        <textarea id="fbSteps" data-field="steps" maxlength="1000" placeholder="1. … 2. … 3. …"></textarea>
+        <label class="fb-fl" for="fbContact">联系方式（选填，≤120 字）</label>
+        <input id="fbContact" data-field="contact" type="text" maxlength="120" placeholder="邮箱 / QQ / 微信，方便我们联系你">
+      </div>
+
+      <div class="fb-card">
+        <h2 style="justify-content:space-between"><span style="display:flex;align-items:center;gap:8px"><span class="fb-dot"></span>截图与附件</span><span class="fb-tiny" id="fbShotCount">0 / 4 张</span></h2>
+        <div class="fb-shots" id="fbShots"></div>
+        <div class="fb-btn-row">
+          <button class="fb-btn primary" id="fbPickBtn" type="button">上传图片</button>
+          <span class="fb-tiny">支持 PNG / JPG / WebP，单张 ≤2 MB，最多 4 张</span>
+        </div>
+        <input id="fbFileInput" type="file" accept="image/png,image/jpeg,image/webp" multiple style="display:none">
+        <div class="fb-tiny" style="margin-top:8px">可从电脑选择图片，提交前可预览或删除。</div>
+        <div id="fbImgMsg" class="fb-msg"></div>
+      </div>
+
+      <div class="fb-card">
+        <h2><span class="fb-dot"></span>诊断信息</h2>
+        <div class="fb-diag" id="fbDiag">正在读取安装器信息…</div>
+        <label class="fb-fl" for="fbFirmware">Kindle 固件版本（必填）</label>
+        <input id="fbFirmware" data-field="firmware" type="text" maxlength="32" autocomplete="off" placeholder="Kindle 设置 → 设备信息 查看，如 5.19.2">
+        <div class="fb-tiny" style="margin-top:5px">已连接 Kindle 时自动填入，可手动修改；未连接时请按设备信息填写。</div>
+        <label class="fb-chk"><input type="checkbox" id="fbIncludeLog" checked>附带安装器日志（最近 200 行，自动脱敏，≤64 KB）<span class="fb-tiny" id="fbLogSize"></span></label>
+        <div class="fb-tiny" style="margin-top:6px">不包含序列号、阅读数据与书源内容。</div>
+      </div>
+
+      <div class="fb-card">
+        <div class="fb-submit">
+          <span class="fb-tiny">提交后会生成反馈编号，可在下方「我的反馈」查看进度。</span>
+          <button class="fb-btn primary" id="fbSubmitBtn" type="button">提交反馈</button>
+        </div>
+        <div id="fbMsg" class="fb-msg"></div>
+      </div>
+
+      <div class="fb-card" id="fbResultCard" style="display:none">
+        <h2><span class="fb-dot"></span>提交结果</h2>
+        <div class="fb-kv" id="fbResultKv"></div>
+        <div class="fb-btn-row">
+          <button class="fb-btn sm" id="fbCopyToken" type="button">复制查询凭证</button>
+          <span class="fb-tiny" id="fbResultHint"></span>
+        </div>
+      </div>
+
+      <div class="fb-card">
+        <h2><span class="fb-dot"></span>我的反馈</h2>
+        <div id="fbHistory"><div class="fb-empty">正在加载…</div></div>
+        <div id="fbHistMsg" class="fb-msg"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="feedback.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

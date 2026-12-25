@@ -1,4 +1,4 @@
-/* legado-kindle 安装器前端：原生 JS，无构建步骤 */
+/* YIYU READER 安装器前端：原生 JS，无构建步骤 */
 (function () {
   "use strict";
 
@@ -14,7 +14,7 @@
   const STEPS = [
     { title: "安装包", sub: "选择要安装的包" },
     { title: "连接设备", sub: "USB 连接 Kindle" },
-    { title: "越狱方式", sub: "按固件匹配" },
+    { title: "越狱方式", sub: "手动选择方式" },
     { title: "安装", sub: "写入并校验" },
     { title: "完成", sub: "安全弹出" },
   ];
@@ -29,22 +29,24 @@
     pkgLoading: false,
     devices: [],
     deviceId: null,
+    drives: [],
+    manualDevice: null,
+    driveError: "",
     scanning: false,
     methods: null,
     methodsError: "",
     selectedMethodId: null,
-    skipJailbreak: false,
     installing: false,
+    fromVersion: null,
     installError: "",
     events: [],
     stage: null,
-    pollState: null,
-    pollError: "",
-    polling: false,
-    pollTimer: null,
     done: null,
     ejectMessage: "",
     appInfo: null,
+    launcherMsg: "",
+    launcherMsgFull: "",
+    launcherErr: false,
   };
 
   const errText = (e) => (typeof e === "string" ? e : e && e.message ? e.message : String(e));
@@ -59,15 +61,89 @@
     return (n / 1024 / 1024 / 1024).toFixed(2) + " GB";
   }
   const shortSha = (s) => (s ? s.slice(0, 4) + "…" + s.slice(-4) : "—");
+  const shortMd5 = (s) => (s ? s.slice(0, 8) + "…" : "未回报");
   const selectedDevice = () => state.devices.find((d) => d.id === state.deviceId) || null;
   const selectedMethod = () => ((state.methods && state.methods.methods) || []).find((m) => m.id === state.selectedMethodId) || null;
   const transportLabel = (d) => (d ? (d.transport === "mtp" ? "MTP（便携设备，无盘符）" : "USB 大容量存储") : "—");
   const shortTransport = (d) => (d ? (d.transport === "mtp" ? "MTP" : "大容量存储") : "—");
   const fwText = (d) => (d && d.firmware ? d.firmware : "未知");
   const riskLabel = (r) => ({ low: "低", medium: "中", high: "高" }[r] || r);
+  const DEPLOY_LABELS = { kpm: "KPM 部署", kual: "KUAL 扩展", direct: "直接部署" };
+  const deployLabel = (mode) => DEPLOY_LABELS[mode] || "直接部署";
   const canNextFrom1 = () => !!state.pkg && !state.pkgLoading;
   const canNextFrom2 = () => !!selectedDevice();
-  const canNextFrom3 = () => state.skipJailbreak || !!(selectedMethod() && selectedMethod().applicable);
+  const canNextFrom3 = () => !!state.selectedMethodId;
+
+  /* ---------- 已装版本对比 ---------- */
+  const sourceLabel = (s) => ({ kpm: "KPM 安装记录", manifest: "安装清单", result: "安装结果", binary: "已装程序", import: "安装暂存清单" }[s] || "");
+  function parseVer(s) {
+    if (!s) return null;
+    const out = String(s).trim().split(".").map((x) => (/^\d+$/.test(x) ? parseInt(x, 10) : NaN));
+    return out.length && out.every((n) => Number.isFinite(n)) ? out : null;
+  }
+  function cmpVer(a, b) {
+    const n = Math.max(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      const x = a[i] || 0;
+      const y = b[i] || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+  function versionVerdict(pkg, dev) {
+    if (!pkg || !dev) return null;
+    const pkgParts = pkg.version_parts && pkg.version_parts.length ? pkg.version_parts : parseVer(pkg.version);
+    const installed = dev.installed_version || null;
+    if (!installed) return { kind: "fresh", installed: null, pkg: pkg.version };
+    const instParts = parseVer(installed);
+    if (!instParts || !pkgParts) return { kind: "fresh", installed: null, pkg: pkg.version };
+    const c = cmpVer(pkgParts, instParts);
+    return { kind: c > 0 ? "upgrade" : c === 0 ? "reinstall" : "downgrade", installed, pkg: pkg.version };
+  }
+  const VERDICT_META = {
+    upgrade: {
+      tag: "升级安装",
+      pill: "ok",
+      title: (v) => "确认升级到 " + v.pkg + "？",
+      action: "开始升级",
+      hint: "将升级现有安装，书架、阅读进度、设置与书源保持不变。",
+      desc: (v) => "设备已安装 " + v.installed + "，所选安装包为 " + v.pkg + "。将升级现有安装，书架、阅读进度、设置与书源保持不变。",
+    },
+    reinstall: {
+      tag: "重新安装",
+      pill: "",
+      title: (v) => "确认重新安装 " + v.pkg + "？",
+      action: "开始重装",
+      hint: "版本相同，将重新写入程序文件；数据保持不变。",
+      desc: (v) => "设备已安装相同版本 " + v.pkg + "。将重新写入并覆盖程序文件，书架、阅读进度与设置保持不变。",
+    },
+    downgrade: {
+      tag: "降级安装",
+      pill: "err",
+      title: (v) => "确认降级到 " + v.pkg + "？",
+      action: "仍然降级安装",
+      hint: "所选安装包低于已装版本；新版本数据可能不兼容旧程序，建议先备份 /mnt/us/legado-kindle/data。",
+      desc: (v) => "设备已安装 " + v.installed + "，高于所选安装包 " + v.pkg + "。降级后新版本写入的数据可能无法被旧版本识别，建议先备份 /mnt/us/legado-kindle/data。",
+    },
+    fresh: {
+      tag: "全新安装",
+      pill: "",
+      title: (v) => "确认安装 " + v.pkg + "？",
+      action: "开始安装",
+      hint: "未检测到已安装版本，将按标准布局全新写入 /mnt/us。",
+      desc: (v) => "未检测到已安装版本，将按标准布局全新写入 /mnt/us，版本 " + v.pkg + "。",
+    },
+  };
+  function versionBanner(dev) {
+    const v = versionVerdict(state.pkg, dev);
+    if (!v) return "";
+    const meta = VERDICT_META[v.kind];
+    const flow = v.installed
+      ? esc(v.installed) + '<span class="ver-arrow">→</span>' + esc(v.pkg)
+      : '未检测到<span class="ver-arrow">→</span>' + esc(v.pkg);
+    return "<div class=\"verbar " + v.kind + "\"><span class=\"ver-tag\">" + meta.tag +
+      "</span><div class=\"ver-body\"><b>" + flow + "</b><small>" + esc(meta.hint) + "</small></div></div>";
+  }
 
   function stepSub(i) {
     if (i === 1) return state.pkg ? state.pkg.name + " " + state.pkg.version : STEPS[0].sub;
@@ -76,13 +152,15 @@
       return d ? (d.model || d.name) + " · " + fwText(d) + " · " + shortTransport(d) : STEPS[1].sub;
     }
     if (i === 3) {
-      if (state.skipJailbreak) return "已跳过越狱";
       const m = selectedMethod();
-      return m ? m.name : STEPS[2].sub;
+      return m ? m.name + " · " + (m.deployment_label || deployLabel(m.deployment)) : STEPS[2].sub;
     }
     if (i === 4) {
-      if (state.done && state.done.ok) return state.done.mode === "kpm" ? "KPM 本地安装" : "直接部署";
-      if (state.stage) return "等待设备确认";
+      if (state.done) {
+        if (!state.done.ok) return "校验失败";
+        return deployLabel(state.done.mode || (state.stage && state.stage.mode));
+      }
+      if (state.installing) return "正在写入并校验";
       return STEPS[3].sub;
     }
     if (i === 5) return "可安全拔出";
@@ -98,17 +176,18 @@
       return `<li class="${cls}"><span class="idx">${icon}</span><div><b>${esc(s.title)}</b><small>${esc(stepSub(i))}</small></div></li>`;
     }).join("");
     const foot = document.getElementById("sideFoot");
-    const updated = state.methods && state.methods.updated ? state.methods.updated : "2026-12-22";
-    const ver = state.appInfo && state.appInfo.version ? state.appInfo.version : "0.1.0";
-    foot.innerHTML = `规则库 ${esc(updated)}<br>安装器 v${esc(ver)} · 绿色版 · 数据 ./data`;
+    const updated = state.methods && state.methods.updated ? state.methods.updated : "2026-12-26";
+    const ver = state.appInfo && state.appInfo.version ? state.appInfo.version : "0.1.1";
+    const lmsg = state.launcherMsg ? `<div class="side-msg${state.launcherErr ? " err" : ""}" title="${esc(state.launcherMsgFull)}">${esc(state.launcherMsg)}</div>` : "";
+    foot.innerHTML = `<button class="side-link" type="button" onclick="App.exportLaunchers()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 16l2.5-2.5"/></svg>导出启动脚本</button>${lmsg}<button class="side-link" type="button" onclick="App.openFeedback()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0-9 9v4a2 2 0 0 0 2 2h1v-6H4"/><path d="M21 16v-4a9 9 0 0 0-18 0"/><path d="M21 18v-4h-2v6h1a2 2 0 0 0 2-2z"/><path d="M12 21h2a3 3 0 0 0 3-3"/></svg>问题反馈</button><div>规则库 ${esc(updated)}<br>安装器 v${esc(ver)} · 绿色版 · 数据 ./data</div>`;
   }
 
   function renderHead() {
     const heads = {
-      1: ["选择安装包", "选择要安装到 Kindle 的 legado-kindle 安装包，支持本地 .kpkg 文件或仓库地址。"],
+      1: ["选择安装包", "选择要安装到 Kindle 的 YIYU READER 安装包，支持本地 .kpkg 文件或仓库地址。"],
       2: ["连接 Kindle", "用 USB 数据线连接 Kindle 并解锁屏幕，安装器会自动识别设备。"],
-      3: ["选择越狱方式", "已按设备型号与固件匹配。规则来自内置 methods.json，更新于 " + ((state.methods && state.methods.updated) || "2026-12-22") + "。"],
-      4: ["正在安装", "文件写入完成后，只需在 Kindle 上点一次确认，安装器会自动校验并收尾。"],
+      3: ["选择越狱方式", "请手动选择设备实际使用的越狱方式；安装器据所选方式分配部署方式（KPM 部署、KUAL 扩展或直接部署）。规则更新于 " + ((state.methods && state.methods.updated) || "2026-12-26") + "。"],
+      4: ["正在安装", "全程通过 USB 写入并回读校验，无需在 Kindle 上确认或点击。"],
       5: ["安装完成", "已校验安装结果，现在可以安全拔出 USB 数据线。"],
     };
     const [title, desc] = heads[state.step];
@@ -155,7 +234,7 @@
         </div>
       </div>
       <div class="files">${files}${more}</div>
-    </div>${mismatch}
+    </div>${versionBanner(dev)}${mismatch}
     <div class="hint">${ICON_INFO}安装包只写入 /mnt/us，不修改系统分区；安装前会校验清单、平台与哈希。</div>`;
   }
 
@@ -182,6 +261,22 @@
   }
 
   /* ---------- Step 2 ---------- */
+  function drivePicker() {
+    const drives = state.drives || [];
+    const opts = drives.map((d) => `<option value="${esc(d.path)}">${esc(d.path)} · ${d.kindle_like ? "Kindle 特征" : "未识别 Kindle 特征"} · ${d.has_documents ? "含 documents" : "无 documents"}${d.firmware ? " · 固件 " + esc(d.firmware) : ""} · 共 ${esc(fmtBytes(d.total_bytes))}</option>`).join("");
+    return `<div class="card" style="margin-top:12px;padding:14px 16px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <b style="font-size:13px">旧款 Kindle · USB 大容量存储</b>
+        <span class="hint" style="margin:0">自动识别会检查 documents 与 system/越狱标记；识别不到或盘符不对时，可在这里手动选择盘符。</span>
+      </div>
+      ${drives.length ? `<div class="inline-row" style="margin-top:10px;margin-bottom:0">
+        <select id="driveSelect" style="flex:1;height:36px;border-radius:9px;border:1px solid var(--line2);background:var(--surface);padding:0 10px;font:inherit;font-size:12.5px;color:var(--ink)">${opts}</select>
+        <button class="btn" onclick="App.pickDrive()">使用此盘符</button>
+      </div>` : `<div class="hint" style="margin-top:8px">未发现带 documents 的盘符；请确认旧款 Kindle 已解锁并以 USB 大容量存储模式连接。</div>`}
+      ${state.driveError ? `<div class="hint" style="color:var(--danger)">${esc(state.driveError)}</div>` : ""}
+    </div>`;
+  }
+
   function stepDevice() {
     const dev = selectedDevice();
     let h = "";
@@ -191,7 +286,7 @@
         .join("")}</div>`;
     }
     if (!dev) {
-      return `<div class="grid2">
+      const noDev = `<div class="grid2">
         <div class="card devcard">
           <div class="devtop">
             <div class="devstage waiting">${state.scanning ? '<span class="spin"></span>' : "未检测到设备"}<br>用 USB 数据线连接<br>并解锁屏幕</div>
@@ -204,12 +299,20 @@
           <div class="ck miss"><span class="ic">!</span><div>未发现 Kindle 设备<small>${state.scanning ? "正在扫描…" : "连接后会自动识别"}</small></div></div>
         </div>
       </div>`;
+      return noDev + drivePicker();
     }
     const storage = dev.total_bytes != null ? `已用 ${fmtBytes(dev.used_bytes)} / 共 ${fmtBytes(dev.total_bytes)}` : "无法读取";
     const jail = dev.jailbroken
       ? `<span class="pill ok">已检测到越狱标记</span>`
       : `<span class="pill warn">未检测到越狱</span>`;
     const fwNote = dev.firmware_known ? "" : `<small style="display:block;color:var(--muted);font-weight:400">读不到固件，可在 Kindle「设置 → 设备信息」查看；越狱方式按已越狱或手填处理</small>`;
+    const verSrc = sourceLabel(dev.installed_version_source);
+    const verRow = dev.installed_version
+      ? `<span class="mono">${esc(dev.installed_version)}</span>${verSrc ? `<span class="ver-src">${esc(verSrc)}</span>` : ""}`
+      : `<span class="ver-none">未检测到</span>`;
+    const verCheck = dev.installed_version
+      ? `<div class="ck ok"><span class="ic">✓</span><div>检测已装版本<small>YIYU READER ${esc(dev.installed_version)}${verSrc ? " · " + esc(verSrc) : ""}</small></div></div>`
+      : `<div class="ck miss"><span class="ic">!</span><div>检测已装版本<small>未读取到已安装版本，将按全新安装处理</small></div></div>`;
     h += `<div class="grid2">
       <div class="card devcard">
         <div class="devtop">
@@ -222,7 +325,7 @@
           <dt>连接方式</dt><dd>${esc(transportLabel(dev))}</dd>
           <dt>存储空间</dt><dd>${esc(storage)}</dd>
           <dt>越狱状态</dt><dd>${jail}</dd>
-          ${dev.installed_version ? `<dt>已装版本</dt><dd>${esc(dev.installed_version)}</dd>` : ""}
+          <dt>已装版本</dt><dd class="ver-dd">${verRow}</dd>
         </dl>
       </div>
       <div>
@@ -231,20 +334,21 @@
           <div class="ck ok"><span class="ic">✓</span><div>发现 USB 设备<small>${esc(dev.transport === "mtp" ? "Windows 便携设备（WPD）" : "可移动磁盘 " + (dev.mount_path || ""))}</small></div></div>
           <div class="ck ok"><span class="ic">✓</span><div>读取设备信息<small>型号 ${esc(dev.model || dev.name)} · 固件 ${esc(fwText(dev))}</small></div></div>
           <div class="ck ok"><span class="ic">✓</span><div>识别连接通道<small>${esc(transportLabel(dev))}</small></div></div>
+          ${verCheck}
           <div class="ck ${dev.jailbroken ? "ok" : "miss"}"><span class="ic">${dev.jailbroken ? "✓" : "!"}</span><div>检查越狱标记<small>${dev.jailbroken ? "已发现书库入口或应用目录" : "未找到书库入口或应用目录，下一步可按已知信息继续"}</small></div></div>
         </div>
         <div class="infobox"><b>关于 MTP：</b>2024 款 Kindle（含 PW6）以 MTP 连接，没有盘符。安装器通过 Windows 便携设备接口读写 Internal Storage，不需要手动复制文件。</div>
       </div>
     </div>`;
+    if (dev.transport !== "mtp") h += drivePicker();
+    h += versionBanner(dev);
     return h;
   }
 
   /* ---------- Step 3 ---------- */
   function methodCard(m) {
-    if (!m.applicable) {
-      return `<div class="method off"><span class="pill">${esc(m.name)}</span><span class="m-range">固件 ${esc(m.firmware.min)} – ${esc(m.firmware.max)}</span><span class="m-desc">不适用 · ${esc(m.reason)}</span></div>`;
-    }
-    const sel = state.selectedMethodId === m.id && !state.skipJailbreak;
+    const sel = state.selectedMethodId === m.id;
+    const isOther = m.id === "other";
     const chips = [];
     if (m.requires && m.requires.wifi) chips.push("需 WiFi");
     if (m.requires && m.requires.registered) chips.push("已注册设备");
@@ -253,17 +357,25 @@
     if (m.eta_minutes) chips.push("约 " + m.eta_minutes + " 分钟");
     if (m.risk) chips.push("风险 " + riskLabel(m.risk));
     const steps = m.on_device_steps || [];
+    const depMode = m.deployment || "direct";
+    const dep = depMode === "kpm";
+    const depLabel = m.deployment_label || deployLabel(depMode);
+    const depFlow = dep
+      ? `<div class="m-flow"><div><b>① 应用文件</b>写入 /mnt/us/legado-kindle/bin · assets</div><div><b>② KPM 记录</b>同步 /mnt/us/kmc/kpm/packages/legado-kindle</div><div><b>③ 回读校验</b>版本与主要组件 MD5</div></div>`
+      : depMode === "kual"
+      ? `<div class="m-flow"><div><b>① 应用文件</b>写入 /mnt/us/legado-kindle/bin · assets</div><div><b>② KUAL 入口</b>写入 /mnt/us/extensions/legado-kindle</div><div><b>③ 回读校验</b>版本与主要组件 MD5</div></div>`
+      : `<div class="m-flow"><div><b>① 应用文件</b>写入 /mnt/us/legado-kindle/bin · assets</div><div><b>② 启动入口</b>documents/legado-kindle.sh 直接启动</div><div><b>③ 回读校验</b>版本与主要组件 MD5</div></div>`;
     const stepsHtml = sel && steps.length
-      ? `<div class="infobox" style="margin-top:10px"><b>设备端步骤（首版仅引导，不自动下载越狱文件）：</b><br>${steps
+      ? `<div class="infobox" style="margin-top:10px"><b>设备端越狱步骤（仅说明，安装全程不需要在 Kindle 上点击）：</b><br>${steps
           .map((st, i) => `${i + 1}. ${esc(st.title)}${st.detail ? " — " + esc(st.detail) : ""}`)
           .join("<br>")}</div>`
       : "";
     const doc = sel && m.doc_url ? `<div class="hint">官方文档：${esc(m.doc_url)}</div>` : "";
     return `<div class="method ${sel ? "sel" : ""}" onclick="App.selectMethod('${esc(m.id)}')">
-      <div class="m-top"><b>${esc(m.name)}</b>${m.recommended ? '<span class="pill dark">推荐</span>' : ""}<span class="m-range" style="margin-left:auto">固件 ${esc(m.firmware.min)} – ${esc(m.firmware.max)}</span></div>
+      <div class="m-top"><b>${esc(m.name)}</b><span class="pill ${dep ? "dark" : depMode === "kual" ? "ok" : ""}">${esc(depLabel)}</span><span class="m-range" style="margin-left:auto">${isOther ? "通用" : "固件 " + esc(m.firmware.min) + " – " + esc(m.firmware.max)}</span></div>
       <div class="m-desc">${esc(m.description)}</div>
       <div class="chips">${chips.map((c) => `<span class="pill">${esc(c)}</span>`).join("")}</div>
-      ${sel ? `<div class="m-flow"><div><b>① 拷贝越狱文件</b>首版仅分步引导</div><div><b>② 在 Kindle 上操作</b>${steps.length} 步引导</div><div><b>③ 完成校验</b>确认后继续安装</div></div>${stepsHtml}${doc}` : ""}
+      ${sel ? `${depFlow}${stepsHtml}${doc}` : ""}
     </div>`;
   }
 
@@ -271,34 +383,22 @@
     const dev = selectedDevice();
     if (!dev) return `<div class="empty-note">请先在「连接设备」中连接 Kindle。</div>`;
     if (state.methodsError) return warnBar(esc(state.methodsError), "err");
-    if (!state.methods) return `<div class="card loading"><span class="spin"></span>正在匹配越狱方式…</div>`;
+    if (!state.methods) return `<div class="card loading"><span class="spin"></span>正在加载越狱方式…</div>`;
     const ms = state.methods.methods || [];
-    const applicable = ms.filter((m) => m.applicable);
-    let h = "";
-    if (state.skipJailbreak) {
-      h += `<div class="notice" style="border-color:#C9DDD1;background:#EFF6F1"><div class="ic" style="background:#D8EADF;color:#2E6B4F">✓</div><div><b style="color:#1F4A36">已跳过越狱，直接安装</b><p style="color:#2E6B4F">将按标准布局写入 /mnt/us/legado-kindle 并生成书库入口，适合已越狱（含已装 KPM）的设备。</p></div></div>`;
-    }
-    if (applicable.length === 0) {
-      h += `<div class="notice"><div class="ic">!</div><div><b>当前固件 ${esc(fwText(dev))} 暂无已知越狱方式</b><p>该固件高于规则库中所有方式的适用上限，或无法读取固件版本。请不要用旧方式强行尝试；可以等待规则库更新，或确认设备是否已通过其他方式越狱。</p></div></div>
-      <div class="card factcard">
-        <div class="row"><span class="k">设备型号</span><span class="v">${esc(dev.model || dev.name)}</span></div>
-        <div class="row"><span class="k">固件版本</span><span class="v mono">${esc(fwText(dev))}</span></div>
-        <div class="row"><span class="k">规则库更新</span><span class="v mono">${esc(state.methods.updated || "—")}</span></div>
-      </div>
-      <div class="rowbtns"><button class="btn primary" onclick="App.skipJailbreak()">我已通过其他方式越狱，直接安装</button><span class="hint" style="margin:0">兼容列表：kindlemodding.org/jailbreaking</span></div>`;
+    const sel = selectedMethod();
+    let h = `<div class="notice" style="border-color:#E2DED4;background:var(--surface)"><div class="ic">?</div><div><b>请手动选择越狱方式</b><p>不依赖固件或机型检测。带 KPM 的方式采用「KPM 部署」，LanguageBreak 采用「KUAL 扩展」，其余采用「直接部署」；安装全程由 PC 经 USB 写入并回读校验，无需在 Kindle 上点击。</p></div></div>`;
+    h += `<div style="margin-top:10px">${ms.map(methodCard).join("")}</div>`;
+    if (sel) {
+      const selHint = sel.deployment === "kpm"
+        ? "KPM 部署：写入 /mnt/us/legado-kindle 并同步 /mnt/us/kmc/kpm/packages/legado-kindle，书库入口优先经 KPM 启动"
+        : sel.deployment === "kual"
+        ? "KUAL 扩展：写入 /mnt/us/legado-kindle，并在 /mnt/us/extensions/legado-kindle 生成菜单入口；需设备已安装 KUAL，从 KUAL 菜单点击「启动 一隅阅读」启动"
+        : "直接部署：写入 /mnt/us/legado-kindle，书库入口直接运行 bin/run.sh，不写入 KPM 记录";
+      h += `<div class="hint">${ICON_INFO}已选「${esc(sel.name)}」→ ${selHint}</div>`;
     } else {
-      if (!state.skipJailbreak) {
-        h += ms.filter((m) => m.applicable).map(methodCard).join("");
-        const off = ms.filter((m) => !m.applicable);
-        if (off.length) h += `<div style="margin-top:12px">${off.map(methodCard).join("")}</div>`;
-      } else {
-        h += `<div class="rowbtns"><button class="btn" onclick="App.unskipJailbreak()">返回选择越狱方式</button></div>`;
-      }
-      if (!state.skipJailbreak) {
-        h += `<div class="skip-row"><span>设备已经越狱，或已装过 KPM？</span><a onclick="App.skipJailbreak()">跳过越狱，直接安装 →</a></div>`;
-      }
+      h += `<div class="hint">${ICON_INFO}请先在上方选择一个方式，下一步才会启用。</div>`;
     }
-    h += warnBar("越狱有风险：固件只能单向升级，无法降级；操作前请备份 /mnt/us/documents 中的重要文件。安装器只负责拷贝文件与分步引导，不会强行执行不匹配的方式。");
+    h += warnBar("越狱有风险：固件只能单向升级，无法降级；操作前请备份 /mnt/us/documents 中的重要文件。安装器只负责写入应用与启动入口。");
     return h;
   }
 
@@ -307,9 +407,10 @@
     { id: "verify", title: "校验安装包完整性", cur: "正在校验安装包…" },
     { id: "space", title: "检查设备可用空间", cur: "正在检查可用空间…" },
     { id: "extract", title: "本地解包", cur: "正在本地解包 .kpkg…" },
-    { id: "stage", title: "写入 import 目录", cur: "正在写入 /mnt/us/legado-kindle/import/…" },
-    { id: "package", title: "写入原始安装包", cur: "正在写入 .kpkg…" },
-    { id: "scriptlet", title: "写入安装脚本", cur: "正在写入 /mnt/us/documents/legado-kindle-install.sh…" },
+    { id: "deploy", title: "写入应用文件", cur: "正在写入 /mnt/us/legado-kindle/…" },
+    { id: "entry", title: "写入启动入口", cur: "正在写入启动入口与部署记录…" },
+    { id: "version", title: "校验已装版本", cur: "正在回读安装清单与入口…" },
+    { id: "md5", title: "主要组件 MD5 校验", cur: "正在回读设备文件计算 MD5…" },
   ];
 
   function stepInstall() {
@@ -323,8 +424,9 @@
     INSTALL_STEPS.forEach((sd) => {
       const ev = evMap[sd.id];
       if (ev) {
-        doneCount++;
-        rows += `<div class="row ok"><span class="ic">✓</span><div>${esc(sd.title)}<small>${esc(ev.detail)}</small></div><span class="t">${(ev.elapsed_ms / 1000).toFixed(1)}s</span></div>`;
+        const ok = ev.status !== "fail";
+        if (ok) doneCount++;
+        rows += `<div class="row ${ok ? "ok" : "fail"}"><span class="ic">${ok ? "✓" : "!"}</span><div>${esc(sd.title)}<small>${esc(ev.detail)}</small></div><span class="t">${(ev.elapsed_ms / 1000).toFixed(1)}s</span></div>`;
       } else if (state.installing) {
         rows += `<div class="row cur"><span class="ic">●</span><div class="txt">${esc(sd.cur)}</div><span class="t">进行中</span></div>`;
       } else {
@@ -332,48 +434,39 @@
       }
     });
     const stage = state.stage;
-    const poll = state.pollState;
+    const done = state.done;
     if (state.installError) {
       rows += `<div class="row fail"><span class="ic">!</span><div>安装中断<small>${esc(state.installError)}</small></div><span class="t">失败</span></div>`;
-    } else if (poll && poll.state === "ok") {
-      doneCount += 2;
-      rows += `<div class="row ok"><span class="ic">✓</span><div>在 Kindle 上确认<small>设备端已完成安装（模式：${esc(poll.mode || "direct")}）</small></div><span class="t">完成</span></div>`;
-      rows += `<div class="row ok"><span class="ic">✓</span><div>校验安装结果<small>${esc(state.done ? state.done.message : "已读取 install-result.txt")}</small></div><span class="t">完成</span></div>`;
-    } else if (poll && poll.state === "fail") {
-      rows += `<div class="row fail"><span class="ic">!</span><div>在 Kindle 上确认<small>${esc(poll.reason || "设备端安装失败")}</small></div><span class="t">失败</span></div>`;
-      rows += `<div class="row todo"><span class="ic">○</span><div>校验安装结果</div><span class="t">待办</span></div>`;
-    } else if (stage) {
-      rows += `<div class="row cur"><span class="ic">●</span><div class="txt">等待在 Kindle 上确认<small>设备端会优先走 KPM 安装，没有 KPM 时直接部署</small></div><span class="t">进行中</span></div>`;
-      rows += `<div class="row todo"><span class="ic">○</span><div>校验安装结果<small>读取 install-result.txt 并比对版本</small></div><span class="t">待办</span></div>`;
-    } else {
-      rows += `<div class="row todo"><span class="ic">○</span><div>等待在 Kindle 上确认</div><span class="t">待办</span></div>`;
-      rows += `<div class="row todo"><span class="ic">○</span><div>校验安装结果</div><span class="t">待办</span></div>`;
     }
-    const pct = Math.min(100, Math.round((doneCount / 8) * 100));
-    const statusText = state.installing ? "正在写入…" : stage ? (poll && poll.state === "ok" ? "已完成" : "等待设备确认") : "准备中";
+    const total = INSTALL_STEPS.length;
+    const pct = done && done.ok ? 100 : Math.min(100, Math.round((doneCount / total) * 100));
+    const statusText = state.installing ? "正在写入并校验…" : state.installError ? "安装失败" : done ? (done.ok ? "已完成" : "校验失败") : stage ? "已写入" : "准备中";
+    const verdict = versionVerdict(pkg, dev);
+    const verdictPill = verdict ? `<span class="pill ${VERDICT_META[verdict.kind].pill}">${VERDICT_META[verdict.kind].tag}</span>` : "";
 
     let extra = "";
     if (state.installError) {
       extra += `<div class="warnbar err">${ICON_WARN}<span>${esc(state.installError)}<button class="btn" style="height:28px;padding:0 10px;margin-left:8px" onclick="App.retryInstall()">重试安装</button><button class="btn ghost" style="height:28px;padding:0 8px" onclick="App.backTo('methods')">返回上一步</button></span></div>`;
     }
-    if (poll && poll.state === "fail") {
-      extra += `<div class="warnbar err">${ICON_WARN}<span>设备端安装失败：${esc(poll.reason || "未知原因")}。可检查越狱是否完整后重试。<button class="btn" style="height:28px;padding:0 10px;margin-left:8px" onclick="App.retryInstall()">重新写入并重试</button></span></div>`;
+    if (done && !done.ok && !state.installing) {
+      const comps = done.components || [];
+      const bad = comps.filter((c) => !c.ok);
+      const compDetail = bad.length
+        ? bad.map((c) => c.actual ? `${c.id} 期望 ${shortMd5(c.expected)} 实际 ${shortMd5(c.actual)}` : `${c.id} 未读取到文件`).join("；")
+        : "";
+      extra += `<div class="warnbar err">${ICON_WARN}<span>${esc(done.message)}${compDetail ? "<br>" + esc(compDetail) : ""}<button class="btn" style="height:28px;padding:0 10px;margin-left:8px" onclick="App.reverify()">重新校验 MD5</button><button class="btn" style="height:28px;padding:0 10px;margin-left:8px" onclick="App.retryInstall()">重新写入并重试</button></span></div>`;
     }
-    if (state.pollError && !(poll && poll.state === "fail")) {
-      extra += `<div class="warnbar">${ICON_WARN}<span>${esc(state.pollError)}</span></div>`;
-    }
-    if (stage && !state.installing && !state.installError && !(poll && (poll.state === "ok" || poll.state === "fail"))) {
-      extra += `<div class="actcard">
-        <div class="txt"><b>最后一步在 Kindle 上完成</b>在书库中找到《legado-kindle 安装》，点击一次。安装器会自动完成剩余步骤并校验结果。</div>
-        <button class="btn" onclick="App.continueVerify()">我已在设备上点击，继续校验</button>
-      </div>`;
-    }
+    const mode = (stage && stage.mode) || (selectedMethod() ? selectedMethod().deployment : "direct");
+    const kpmPaths = mode === "kpm" ? `<br><br><b>kmc/kpm/packages/</b><br>legado-kindle/` : "";
+    const entryPaths = mode === "kual"
+      ? `<br><br><b>extensions/legado-kindle/</b><br>config.xml · menu.json · bin/start.sh`
+      : `<br><br><b>documents/</b><br>legado-kindle.sh`;
     return `<div class="sumstrip">
-        <div><small>安装包</small><b>${esc(pkg.name)} ${esc(pkg.version)}</b></div>
-        <div><small>设备</small><b>${esc(dev.model || dev.name)} · ${esc(fwText(dev))}</b></div>
+        <div><small>安装包</small><b title="${esc(pkg.name)} ${esc(pkg.version)}">${esc(pkg.name)} ${esc(pkg.version)}${verdictPill}</b></div>
+        <div><small>设备${dev.installed_version ? " · 已装 " + esc(dev.installed_version) : ""}</small><b>${esc(dev.model || dev.name)} · ${esc(fwText(dev))}</b></div>
         <div><small>通道</small><b>USB · ${esc(shortTransport(dev))}</b></div>
       </div>
-      <div class="progline"><div class="prog"><i style="width:${pct}%"></i></div><small>${doneCount} / 8 步 · ${esc(statusText)}</small></div>
+      <div class="progline"><div class="prog"><i style="width:${pct}%"></i></div><small>${doneCount} / ${total} 步 · ${esc(statusText)}</small></div>
       <div class="instgrid">
         <div>
           <div class="card log">${rows}</div>
@@ -381,7 +474,7 @@
         </div>
         <div class="card sidecard">
           <h3>将写入 /mnt/us</h3>
-          <div class="paths"><b>legado-kindle/import/</b><br>${esc(pkg.id)}/<br>${esc(pkg.file_name)}<br><br><b>documents/</b><br>legado-kindle-install.sh</div>
+          <div class="paths"><b>legado-kindle/</b><br>bin/legado-kindle · legado-engine · run.sh<br>assets/ · manifest.json${kpmPaths}${entryPaths}</div>
           <div class="hint" style="margin-top:10px;align-items:flex-start">${ICON_SHIELD}不触碰系统分区，不要求管理员权限。</div>
         </div>
       </div>`;
@@ -392,14 +485,25 @@
     const pkg = state.pkg;
     const dev = selectedDevice();
     const d = state.done;
-    const mode = d && d.mode === "kpm" ? "KPM 本地安装" : "直接部署";
+    const mode = (d && d.mode) || (state.stage && state.stage.mode) || "direct";
+    const modeText = deployLabel(mode);
+    const startText = mode === "kual"
+      ? "打开 KUAL → 点击「启动 一隅阅读」"
+      : "在 Kindle 书库中点击《一隅阅读》";
+    const comps = (d && d.components) || [];
+    const md5Text = comps.length ? comps.length + " 个主要组件一致" : "—";
+    const md5Title = comps.map((c) => c.id + " " + c.expected).join("\n");
+    const from = state.fromVersion;
+    const versionChange = from && pkg ? from + " → " + pkg.version : pkg ? "全新安装 " + pkg.version : "—";
     return `<div class="done-wrap">
       <div class="done-ic">${ICON_CHECK}</div>
       <h2>安装完成</h2>
       <div class="sub">${esc(pkg ? pkg.name + " " + pkg.version : "")} 已安装到 ${esc(dev ? dev.model || dev.name : "Kindle")}</div>
       <div class="card done-card">
-        <div class="row"><span class="k">启动方式</span><span class="v">在 Kindle 书库中点击《阅读EINK》</span></div>
-        <div class="row"><span class="k">安装方式</span><span class="v">${esc(mode)}</span></div>
+        <div class="row"><span class="k">启动方式</span><span class="v">${esc(startText)}</span></div>
+        <div class="row"><span class="k">安装方式</span><span class="v">${esc(modeText)}</span></div>
+        <div class="row"><span class="k">版本变化</span><span class="v">${esc(versionChange)}</span></div>
+        <div class="row"><span class="k">MD5 校验</span><span class="v" title="${esc(md5Title)}">${esc(md5Text)}</span></div>
         <div class="row"><span class="k">数据目录</span><span class="v mono">/mnt/us/legado-kindle</span></div>
         <div class="row"><span class="k">数据保留</span><span class="v">书架、阅读进度、设置与书源保持不变</span></div>
         <div class="row"><span class="k">后续更新</span><span class="v">重新运行安装器并选择新版本包即可</span></div>
@@ -423,6 +527,13 @@
     c.innerHTML = html;
   }
 
+  function step4ScrollBottom() {
+    requestAnimationFrame(() => {
+      const c = document.getElementById("content");
+      if (c) c.scrollTop = c.scrollHeight;
+    });
+  }
+
   function renderBar() {
     const bar = document.getElementById("bar");
     const d = selectedDevice();
@@ -433,7 +544,7 @@
     } else if (state.step === 3) {
       bar.innerHTML = `<button class="btn ghost" onclick="App.go(2)">上一步</button><div class="spacer"></div><button class="btn primary" ${canNextFrom3() ? "" : "disabled"} onclick="App.go(4)">下一步：开始安装</button>`;
     } else if (state.step === 4) {
-      const busy = state.installing || (state.stage && !state.done);
+      const busy = state.installing;
       bar.innerHTML = `<button class="btn ghost" onclick="App.cancelInstall()">取消安装</button><div class="spacer"></div><span style="font-size:12px;color:var(--muted)">${busy ? "安装过程中请保持 USB 连接" : ""}</span>`;
     } else {
       bar.innerHTML = `<div class="spacer"></div><span style="font-size:12px;color:var(--muted)">${state.ejectMessage || "现在可以安全拔出 USB 数据线"}</span>`;
@@ -509,20 +620,47 @@
     async rescan() {
       state.scanning = true;
       render();
+      await App.loadDrives();
       await App.refreshDevices(true);
       state.scanning = false;
+      render();
+    },
+    async loadDrives() {
+      try {
+        state.drives = (await invoke("list_drives")) || [];
+      } catch (e) {
+        state.drives = [];
+      }
+    },
+    async pickDrive() {
+      const sel = document.getElementById("driveSelect");
+      const path = sel && sel.value;
+      if (!path) return;
+      state.driveError = "";
+      try {
+        const dev = await invoke("inspect_drive", { path });
+        state.manualDevice = dev;
+        state.devices = state.devices.filter((d) => d.id !== dev.id).concat([dev]);
+        state.deviceId = dev.id;
+      } catch (e) {
+        state.driveError = errText(e);
+      }
       render();
     },
     async refreshDevices(force) {
       if (state.installing) return;
       if (!force && (state.step < 2 || state.step > 3)) return;
-      const before = state.devices.map((d) => d.id + ":" + d.firmware + ":" + d.jailbroken).join("|") + "#" + state.deviceId;
+      const sig = (d) => d.id + ":" + d.firmware + ":" + d.jailbroken + ":" + (d.installed_version || "") + ":" + (d.installed_version_source || "");
+      const before = state.devices.map(sig).join("|") + "#" + state.deviceId;
       try {
         const list = (await invoke("list_devices")) || [];
         const prev = state.deviceId;
         state.devices = list;
-        if (!list.some((d) => d.id === state.deviceId)) {
-          state.deviceId = list.length ? list[0].id : null;
+        if (state.manualDevice && !list.some((d) => d.id === state.manualDevice.id)) {
+          state.devices = list.concat([state.manualDevice]);
+        }
+        if (!state.devices.some((d) => d.id === state.deviceId)) {
+          state.deviceId = state.devices.length ? state.devices[0].id : null;
         }
         if (state.deviceId !== prev && state.step === 3) {
           App.loadMethods();
@@ -530,7 +668,7 @@
       } catch (e) {
         /* 忽略轮询错误 */
       }
-      const after = state.devices.map((d) => d.id + ":" + d.firmware + ":" + d.jailbroken).join("|") + "#" + state.deviceId;
+      const after = state.devices.map(sig).join("|") + "#" + state.deviceId;
       if (before !== after && state.step !== 4) render();
     },
     async loadMethods() {
@@ -543,12 +681,9 @@
         const res = await invoke("list_methods", { deviceId: dev.id });
         state.methods = res;
         const ms = res.methods || [];
-        const rec = ms.find((m) => m.recommended && m.applicable) || ms.find((m) => m.applicable);
-        if (state.selectedMethodId && !ms.some((m) => m.id === state.selectedMethodId && m.applicable)) {
+        if (state.selectedMethodId && !ms.some((m) => m.id === state.selectedMethodId)) {
           state.selectedMethodId = null;
         }
-        if (!state.selectedMethodId && rec) state.selectedMethodId = rec.id;
-        state.skipJailbreak = false;
       } catch (e) {
         state.methodsError = errText(e);
       }
@@ -556,19 +691,6 @@
     },
     selectMethod(id) {
       state.selectedMethodId = id;
-      state.skipJailbreak = false;
-      render();
-    },
-    skipJailbreak() {
-      state.skipJailbreak = true;
-      state.selectedMethodId = null;
-      render();
-    },
-    unskipJailbreak() {
-      state.skipJailbreak = false;
-      const ms = (state.methods && state.methods.methods) || [];
-      const rec = ms.find((m) => m.recommended && m.applicable) || ms.find((m) => m.applicable);
-      if (rec) state.selectedMethodId = rec.id;
       render();
     },
     go(n) {
@@ -580,7 +702,7 @@
       }
       if (n === 4) {
         if (!canNextFrom3()) return;
-        App.startInstall();
+        App.openInstallConfirm();
         return;
       }
       state.step = n;
@@ -593,6 +715,38 @@
         App.loadMethods();
       }
     },
+    openInstallConfirm() {
+      const pkg = state.pkg;
+      const dev = selectedDevice();
+      if (!pkg || !dev) return;
+      const v = versionVerdict(pkg, dev);
+      const gate = document.getElementById("verGate");
+      if (!v || !gate) {
+        App.startInstall();
+        return;
+      }
+      const meta = VERDICT_META[v.kind];
+      gate.className = "jb-gate ver-gate kind-" + v.kind;
+      document.getElementById("verTag").textContent = meta.tag;
+      document.getElementById("verTitle").textContent = meta.title(v);
+      document.getElementById("verFromLabel").textContent = v.installed ? "设备已装" : "设备当前";
+      document.getElementById("verFrom").textContent = v.installed || "未检测到";
+      document.getElementById("verTo").textContent = v.pkg;
+      document.getElementById("verDesc").textContent = meta.desc(v);
+      const ok = document.getElementById("verConfirm");
+      ok.textContent = meta.action;
+      ok.className = v.kind === "downgrade" ? "btn danger" : "btn primary";
+      gate.hidden = false;
+    },
+    confirmInstallYes() {
+      const gate = document.getElementById("verGate");
+      if (gate) gate.hidden = true;
+      App.startInstall();
+    },
+    confirmInstallNo() {
+      const gate = document.getElementById("verGate");
+      if (gate) gate.hidden = true;
+    },
     backTo(key) {
       if (key === "methods") {
         state.step = 3;
@@ -604,15 +758,13 @@
       const pkg = state.pkg;
       const dev = selectedDevice();
       if (!pkg || !dev) return;
-      App.stopPolling();
       state.step = 4;
       state.maxStep = Math.max(state.maxStep, 4);
+      state.fromVersion = dev.installed_version || null;
       state.installing = true;
       state.installError = "";
       state.events = [];
       state.stage = null;
-      state.pollState = null;
-      state.pollError = "";
       state.done = null;
       state.ejectMessage = "";
       render();
@@ -621,100 +773,70 @@
           req: {
             package_path: pkg.path,
             device_id: dev.id,
-            method_id: state.skipJailbreak ? null : state.selectedMethodId,
-            skip_jailbreak: state.skipJailbreak,
+            method_id: state.selectedMethodId || null,
           },
         });
         state.stage = res;
         if (res.events && res.events.length >= state.events.length) state.events = res.events;
+        state.done = res.verification || null;
+        if (res.ok) {
+          dev.installed_version = res.version;
+          dev.installed_version_source = "manifest";
+          state.step = 5;
+          state.maxStep = 5;
+        }
       } catch (e) {
         state.installError = errText(e);
       }
       state.installing = false;
       render();
-      if (state.stage && !state.installError) App.startPolling();
+      if (state.stage && !state.stage.ok && !state.installError) step4ScrollBottom();
     },
     retryInstall() {
       App.startInstall();
     },
     cancelInstall() {
-      App.stopPolling();
       state.installing = false;
       state.stage = null;
       state.events = [];
-      state.pollState = null;
+      state.done = null;
       state.installError = "";
       state.step = 3;
       render();
     },
-    stopPolling() {
-      state.polling = false;
-      if (state.pollTimer) {
-        clearTimeout(state.pollTimer);
-        state.pollTimer = null;
-      }
-    },
-    startPolling() {
-      App.stopPolling();
-      state.polling = true;
-      const tick = async () => {
-        if (!state.polling || !state.stage) return;
-        const dev = selectedDevice();
-        if (!dev) {
-          state.pollError = "设备已断开，请重新连接 USB";
-          render();
-          return;
-        }
-        try {
-          const r = await invoke("poll_install", { deviceId: dev.id, version: state.stage.version });
-          state.pollState = r;
-          state.pollError = "";
-          if (r.state === "ok") {
-            const v = await invoke("verify_install", { deviceId: dev.id, version: state.stage.version });
-            state.done = v;
-            if (v.ok) {
-              state.polling = false;
-              state.step = 5;
-              state.maxStep = 5;
-              render();
-              return;
-            }
-            state.pollError = v.message;
-          } else if (r.state === "fail") {
-            state.polling = false;
-          }
-          render();
-        } catch (e) {
-          state.pollError = errText(e);
-          render();
-        }
-        if (state.polling) state.pollTimer = setTimeout(tick, 1500);
-      };
-      state.pollTimer = setTimeout(tick, 800);
-    },
-    async continueVerify() {
+    async reverify() {
       if (!state.stage) return;
       const dev = selectedDevice();
       if (!dev) {
-        state.pollError = "设备已断开，请重新连接 USB";
+        state.installError = "设备已断开，请重新连接 USB";
         render();
         return;
       }
+      state.installError = "";
       try {
-        const v = await invoke("verify_install", { deviceId: dev.id, version: state.stage.version });
+        const v = await invoke("verify_install", {
+          deviceId: dev.id,
+          version: state.stage.version,
+          components: state.stage.components || [],
+        });
+        v.mode = v.mode || state.stage.mode;
         state.done = v;
+        const md5ev = state.events.find((e) => e.step === "md5");
+        if (md5ev) {
+          md5ev.status = v.ok ? "ok" : "fail";
+          md5ev.detail = v.message;
+        }
         if (v.ok) {
-          App.stopPolling();
+          dev.installed_version = state.stage.version;
+          dev.installed_version_source = "manifest";
           state.step = 5;
           state.maxStep = 5;
-        } else {
-          state.pollError = v.message;
-          if (!state.polling) App.startPolling();
         }
       } catch (e) {
-        state.pollError = errText(e);
+        state.installError = errText(e);
       }
       render();
+      if (state.done && !state.done.ok) step4ScrollBottom();
     },
     async openLogs() {
       try {
@@ -749,8 +871,33 @@
       }
       render();
     },
+    currentDeviceId() {
+      return state.deviceId || null;
+    },
+    async exportLaunchers() {
+      state.launcherMsg = "正在导出…";
+      state.launcherMsgFull = "";
+      state.launcherErr = false;
+      render();
+      try {
+        const dir = await invoke("export_launchers");
+        state.launcherMsgFull = dir || "";
+        state.launcherMsg = "已导出到 data/launchers";
+      } catch (e) {
+        state.launcherMsg = errText(e);
+        state.launcherErr = true;
+      }
+      render();
+    },
+    openFeedback() {
+      if (window.Feedback && window.Feedback.open) window.Feedback.open();
+    },
+    async openExternal(url) {
+      try { await invoke("open_external", { url }); } catch (e) { /* 打开失败不影响主流程 */ }
+    },
     init() {
       render();
+      initGate();
       if (!T) return;
       App.loadAppInfo();
       try {
@@ -781,6 +928,42 @@
       }, 3000);
     },
   };
+
+  /* ---------- 启动闸门：是否已越狱 ---------- */
+  function renderGateLinks(data) {
+    const box = document.getElementById("jbLinks");
+    if (!box) return;
+    const items = (data && data.items) || [];
+    const docs = (data && data.docs_url) || "";
+    let h = "";
+    items.forEach((it, i) => {
+      const note = it.note ? `<small>${esc(it.note)}</small>` : "";
+      h += `<button class="jb-link" type="button" data-idx="${i}" title="${esc(it.url)}"><span class="jb-link-main"><span class="jb-link-name">${esc(it.name)}${note}</span><span class="jb-link-url">${esc(it.url)}</span></span><span class="jb-link-go">${esc(it.source || "打开")} ↗</span></button>`;
+    });
+    if (docs) {
+      h += `<button class="jb-link" type="button" data-idx="docs" title="${esc(docs)}"><span class="jb-link-main"><span class="jb-link-name">更多越狱文档<small>kindlemodding.org</small></span><span class="jb-link-url">${esc(docs)}</span></span><span class="jb-link-go">打开 ↗</span></button>`;
+    }
+    box.innerHTML = h || '<div class="jb-links-empty">暂无链接</div>';
+    box.querySelectorAll(".jb-link").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = btn.dataset.idx;
+        const url = idx === "docs" ? docs : ((items[Number(idx)] || {}).url || "");
+        if (url) App.openExternal(url);
+      });
+    });
+  }
+
+  function initGate() {
+    const gate = document.getElementById("jbGate");
+    if (!gate) return;
+    document.getElementById("jbYes").addEventListener("click", () => { gate.hidden = true; });
+    document.getElementById("jbNo").addEventListener("click", async () => {
+      try { await invoke("quit_app"); } catch (e) { window.close(); }
+    });
+    invoke("jailbreak_links")
+      .then((d) => renderGateLinks(d))
+      .catch(() => renderGateLinks(null));
+  }
 
   window.App = App;
   if (document.readyState === "loading") {

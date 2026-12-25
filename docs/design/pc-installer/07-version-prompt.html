@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>07 已装版本识别与升级提示</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--paper:#F7F5F0;--surface:#FFFFFF;--surface2:#F1EEE7;--ink:#171614;--ink2:#4B4943;--muted:#807C72;--line:#E2DED4;--line2:#CFCABE;--ok:#2E6B4F;--warn:#9A5A1C;--danger:#A62B1F;--mono:"Cascadia Mono","Consolas",monospace;--sans:"Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif}
+  body{font-family:var(--sans);background:#DDD9D0;color:var(--ink);font-size:13px;line-height:1.55;padding:26px}
+  .wrap{width:1330px;margin:0 auto;background:var(--paper);border:1px solid #C9C4B8;border-radius:16px;padding:26px 28px 24px}
+  header{border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:18px}
+  header h1{font-size:23px;letter-spacing:.2px}
+  header p{font-size:13px;color:var(--muted);margin-top:5px}
+  section{margin-top:20px}
+  section h2{font-size:14px;font-weight:700;margin-bottom:10px;letter-spacing:.2px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .cap{font-size:11.5px;font-weight:700;color:var(--muted);letter-spacing:.4px;margin-bottom:9px}
+  .note{font-size:11.5px;color:var(--muted);margin-top:8px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .kv{display:grid;grid-template-columns:76px 1fr;row-gap:5px;font-size:12.5px;padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:2px}
+  .kv dt{color:var(--muted)}
+  .kv dd{font-weight:500}
+  .mono{font-family:var(--mono);font-weight:400;font-size:12px}
+  .ver-src{margin-left:8px;font-size:11px;color:var(--muted);font-weight:400}
+  .pill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--line2);color:var(--ink2);background:var(--surface);white-space:nowrap}
+  .pill.ok{background:#EAF2ED;color:var(--ok);border-color:#C9DDD1}
+  .pill.warn{background:#F7EEDF;color:var(--warn);border-color:#E7D3B4}
+  .pill.err{background:#F8E7E4;color:var(--danger);border-color:#E6C4BE}
+  .pill.dark{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .verbar{margin-top:11px;display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:11px 14px;background:var(--surface)}
+  .verbar .ver-tag{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:74px;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line2);background:var(--surface2);color:var(--ink2)}
+  .verbar .ver-body{min-width:0}
+  .verbar b{font-size:13px;font-weight:700;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .verbar b i{font-style:normal;font-weight:400;color:var(--muted)}
+  .verbar small{display:block;font-size:11.5px;color:var(--ink2);margin-top:2px;line-height:1.55}
+  .verbar.upgrade{border-color:#C9DDD1;background:#F2F8F4}
+  .verbar.upgrade .ver-tag{background:#DCEBE2;border-color:#C9DDD1;color:var(--ok)}
+  .verbar.reinstall .ver-tag{background:var(--ink);border-color:var(--ink);color:#fff}
+  .verbar.downgrade{border-color:#E6C4BE;background:#FBF0EE}
+  .verbar.downgrade .ver-tag{background:#F6DAD5;border-color:#E6C4BE;color:var(--danger)}
+  .verbar.downgrade b{color:#7A2A21}
+  .verbar.fresh .ver-tag{background:var(--surface2)}
+  .verbar.flat{margin-top:0}
+  .dialog{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px 20px 16px;box-shadow:0 8px 24px rgba(0,0,0,.08)}
+  .dialog.danger{border-color:#E6C4BE}
+  .dialog .ver-tag{display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line2);background:var(--surface2);color:var(--ink2)}
+  .dialog .ver-tag.up{background:#DCEBE2;border-color:#C9DDD1;color:var(--ok)}
+  .dialog .ver-tag.re{background:var(--ink);border-color:var(--ink);color:#fff}
+  .dialog .ver-tag.down{background:#F6DAD5;border-color:#E6C4BE;color:var(--danger)}
+  .dialog h3{font-size:19px;font-weight:700;margin:11px 0 4px}
+  .ver-flow{display:flex;align-items:center;gap:10px;margin:13px 0 10px}
+  .ver-cell{flex:1;border:1px solid var(--line);border-radius:11px;background:var(--paper);padding:8px 12px;min-width:0}
+  .ver-cell small{display:block;font-size:11px;color:var(--muted)}
+  .ver-cell b{display:block;font-family:var(--mono);font-size:15px;font-weight:600;margin-top:2px}
+  .arrow{flex:none;color:var(--muted);font-size:16px;font-weight:600}
+  .dialog p{font-size:12.5px;color:var(--ink2);line-height:1.65}
+  .actions{display:flex;gap:10px;margin-top:13px}
+  .btn{height:36px;padding:0 18px;border-radius:10px;border:1px solid var(--line2);background:var(--surface);font-size:13px;font-weight:600;color:var(--ink);display:inline-flex;align-items:center;white-space:nowrap}
+  .btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+  .btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+  .sumstrip{display:grid;grid-template-columns:1.55fr 1.1fr .8fr;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+  .sumstrip div{padding:9px 13px;border-right:1px solid var(--line);min-width:0}
+  .sumstrip div:last-child{border-right:0}
+  .sumstrip small{display:block;font-size:11px;color:var(--muted)}
+  .sumstrip b{font-size:12.5px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sumstrip b .pill{margin-left:6px;vertical-align:1px;padding:1px 7px;font-size:10.5px}
+  .done{border-radius:12px;padding:4px 14px}
+  .done .row{display:grid;grid-template-columns:74px 1fr;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+  .done .row:last-child{border-bottom:0}
+  .done .k{color:var(--muted)}
+  .notes{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .notes ol{margin-left:18px;font-size:12.5px;color:var(--ink2);line-height:1.9}
+  .notes code{font-family:var(--mono);font-size:11.5px;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+  .notes p{font-size:12px;color:var(--muted);margin-top:7px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>已装版本识别与升级提示</h1>
+    <p>设备页对比真实已装 APP 版本与所选安装包；安装前再次确认；安装摘要与完成页同步显示版本动作。</p>
+  </header>
+
+  <section>
+    <h2>① 设备页提示条（步骤 2 · 连接 Kindle）</h2>
+    <div class="grid2">
+      <div class="panel">
+        <div class="cap">升级安装 · 0.3.138 → 0.3.139</div>
+        <div class="card">
+          <div class="kv">
+            <span>越狱状态</span><div><span class="pill ok">已检测到越狱标记</span></div>
+            <span>已装版本</span><div><span class="mono">0.3.138</span><span class="ver-src">安装清单</span></div>
+          </div>
+          <div class="verbar upgrade"><span class="ver-tag">升级安装</span><div class="ver-body"><b>0.3.138 <i>→</i> 0.3.139</b><small>将升级现有安装，书架、阅读进度、设置与书源保持不变。</small></div></div>
+        </div>
+        <p class="note">优先读取应用安装清单 /mnt/us/legado-kindle/manifest.json；安装包版本高于已装版本。</p>
+      </div>
+      <div class="panel">
+        <div class="cap">重新安装 · 0.3.139 → 0.3.139</div>
+        <div class="card">
+          <div class="kv">
+            <span>越狱状态</span><div><span class="pill ok">已检测到越狱标记</span></div>
+            <span>已装版本</span><div><span class="mono">0.3.139</span><span class="ver-src">安装清单</span></div>
+          </div>
+          <div class="verbar reinstall"><span class="ver-tag">重新安装</span><div class="ver-body"><b>0.3.139 <i>→</i> 0.3.139</b><small>版本相同，将重新写入程序文件；数据保持不变。</small></div></div>
+        </div>
+        <p class="note">读取直接部署清单；包版本与已装版本一致。</p>
+      </div>
+      <div class="panel">
+        <div class="cap">降级安装 · 0.3.139 → 0.3.138</div>
+        <div class="card">
+          <div class="kv">
+            <span>越狱状态</span><div><span class="pill ok">已检测到越狱标记</span></div>
+            <span>已装版本</span><div><span class="mono">0.3.139</span><span class="ver-src">KPM 安装记录</span></div>
+          </div>
+          <div class="verbar downgrade"><span class="ver-tag">降级安装</span><div class="ver-body"><b>0.3.139 <i>→</i> 0.3.138</b><small>所选安装包低于已装版本；新版本数据可能不兼容旧程序，建议先备份 /mnt/us/legado-kindle/data。</small></div></div>
+        </div>
+        <p class="note">应用清单不可读时回退 KPM 安装记录；安装包版本低于已装版本，后续确认按钮变为危险操作。</p>
+      </div>
+      <div class="panel">
+        <div class="cap">全新安装 · 未检测到 → 0.3.139</div>
+        <div class="card">
+          <div class="kv">
+            <span>越狱状态</span><div><span class="pill ok">已检测到越狱标记</span></div>
+            <span>已装版本</span><div><span class="mono" style="color:var(--muted)">未检测到</span></div>
+          </div>
+          <div class="verbar fresh"><span class="ver-tag">全新安装</span><div class="ver-body"><b>未检测到 <i>→</i> 0.3.139</b><small>未检测到已安装版本，将按标准布局全新写入 /mnt/us。</small></div></div>
+        </div>
+        <p class="note">五处版本来源都读不到时按全新安装处理。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>② 安装前版本确认弹窗（步骤 3 → 4）</h2>
+    <div class="grid2">
+      <div class="panel">
+        <div class="cap">升级确认</div>
+        <div class="dialog">
+          <span class="ver-tag up">升级安装</span>
+          <h3>确认升级到 0.3.139？</h3>
+          <div class="ver-flow">
+            <div class="ver-cell"><small>设备已装</small><b>0.3.138</b></div>
+            <span class="arrow">→</span>
+            <div class="ver-cell"><small>所选安装包</small><b>0.3.139</b></div>
+          </div>
+          <p>设备已安装 0.3.138，所选安装包为 0.3.139。将升级现有安装，书架、阅读进度、设置与书源保持不变。</p>
+          <div class="actions"><span class="btn primary">开始升级</span><span class="btn">取消</span></div>
+        </div>
+        <p class="note">重新安装弹窗同构：标签「重新安装」、按钮「开始重装」；全新安装弹窗标签「全新安装」、按钮「开始安装」。</p>
+      </div>
+      <div class="panel">
+        <div class="cap">降级确认（危险按钮 + 备份提醒）</div>
+        <div class="dialog danger">
+          <span class="ver-tag down">降级安装</span>
+          <h3>确认降级到 0.3.138？</h3>
+          <div class="ver-flow">
+            <div class="ver-cell"><small>设备已装</small><b>0.3.139</b></div>
+            <span class="arrow">→</span>
+            <div class="ver-cell"><small>所选安装包</small><b>0.3.138</b></div>
+          </div>
+          <p>设备已安装 0.3.139，高于所选安装包 0.3.138。降级后新版本写入的数据可能无法被旧版本识别，建议先备份 /mnt/us/legado-kindle/data。</p>
+          <div class="actions"><span class="btn danger">仍然降级安装</span><span class="btn">取消</span></div>
+        </div>
+        <p class="note">取消后停留在步骤 3；确认后进入步骤 4 开始写入。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>③ 安装摘要与完成页</h2>
+    <div class="grid2">
+      <div class="panel">
+        <div class="cap">步骤 4 · 摘要条版本标签与已装版本</div>
+        <div class="sumstrip">
+          <div><small>安装包</small><b>一隅阅读 0.3.139<span class="pill ok">升级安装</span></b></div>
+          <div><small>设备 · 已装 0.3.138</small><b>Kindle Paperwhite 6 · 5.19.2</b></div>
+          <div><small>通道</small><b>USB · MTP</b></div>
+        </div>
+        <div class="sumstrip" style="margin-top:10px">
+          <div><small>安装包</small><b>一隅阅读 0.3.138<span class="pill err">降级安装</span></b></div>
+          <div><small>设备 · 已装 0.3.139</small><b>Kindle Paperwhite 6 · 5.19.2</b></div>
+          <div><small>通道</small><b>USB · MTP</b></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="cap">步骤 5 · 完成页版本变化</div>
+        <div class="card done">
+          <div class="row"><span class="k">安装方式</span><span>KPM 部署 / KUAL 扩展 / 直接部署</span></div>
+          <div class="row"><span class="k">版本变化</span><span>0.3.138 → 0.3.139</span></div>
+          <div class="row"><span class="k">数据目录</span><span class="mono">/mnt/us/legado-kindle</span></div>
+          <div class="row"><span class="k">数据保留</span><span>书架、阅读进度、设置与书源保持不变</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="notes">
+    <h2>读取顺序与判定规则</h2>
+    <ol>
+      <li>应用安装清单：<code>/mnt/us/legado-kindle/manifest.json</code>，安装器直接部署与 KPM 部署都会写入，解析 <code>version</code> 数组。</li>
+      <li>KPM 安装记录：<code>/mnt/us/kmc/kpm/packages/legado-kindle/manifest.json</code>（兼容 <code>/mnt/us/kpm/packages/legado-kindle/manifest.json</code>），应用清单不可读时回退。</li>
+      <li>已装主程序兜底：从 <code>/mnt/us/legado-kindle/bin/legado-kindle</code> 二进制提取内嵌版本号，适用于 wt.py deploy / 手工部署等没有元数据文件的安装。</li>
+      <li>旧版结果文件：<code>/mnt/us/legado-kindle/install-result.txt</code> 与暂存前备份 <code>install-result.prev.txt</code>（仅 <code>status=ok</code> 时采用）；新版安装器已不再写入，仅作旧设备兜底。</li>
+      <li>安装器旧暂存清单：<code>/mnt/us/legado-kindle/import/legado-kindle/manifest.json</code>，以上都不可读时最后兜底。</li>
+    </ol>
+    <p>版本比较按段补零（如 0.3.139 &gt; 0.3.138）：安装包 &gt; 已装 = 升级安装；相等 = 重新安装；小于 = 降级安装；未读到已装版本 = 全新安装。</p>
+  </section>
+</div>
+</body>
+</html>

@@ -1,4 +1,4 @@
-use crate::models::{DeviceInfo, JailbreakMethod, MethodMatch, MethodsCatalog};
+use crate::models::{JailbreakMethod, MethodMatch, MethodsCatalog};
 use std::cmp::Ordering;
 
 pub fn catalog() -> MethodsCatalog {
@@ -27,161 +27,102 @@ pub fn cmp_ver(a: &[u32], b: &[u32]) -> Ordering {
     Ordering::Equal
 }
 
-fn model_excluded(device: &DeviceInfo, method: &JailbreakMethod) -> bool {
-    if method.exclude_models.is_empty() {
-        return false;
-    }
-    let model = device.model.to_lowercase();
-    method.exclude_models.iter().any(|key| {
-        let key = key.to_lowercase();
-        let tail = key.rsplit('_').next().unwrap_or(&key);
-        model.contains(&key) || model.contains(tail)
-    })
-}
-
-fn check_applicable(device: &DeviceInfo, method: &JailbreakMethod) -> (bool, String) {
-    let Some(fw) = device.firmware.as_deref().and_then(parse_version) else {
-        return (false, "固件版本未知，无法判定".to_string());
-    };
-    let Some(min) = parse_version(&method.firmware.min) else {
-        return (false, "规则库固件下限无效".to_string());
-    };
-    let Some(max) = parse_version(&method.firmware.max) else {
-        return (false, "规则库固件上限无效".to_string());
-    };
-    if cmp_ver(&fw, &min) == Ordering::Less {
-        return (false, format!("固件低于下限 {}", method.firmware.min));
-    }
-    if cmp_ver(&fw, &max) == Ordering::Greater {
-        return (false, format!("固件高于上限 {}", method.firmware.max));
-    }
-    if model_excluded(device, method) {
-        return (false, "该方式不适用于此机型".to_string());
-    }
-    if !method.models.is_empty() && !method.models.iter().any(|m| m == "*") {
-        let model = device.model.to_lowercase();
-        let ok = method.models.iter().any(|m| model.contains(&m.to_lowercase()));
-        if !ok {
-            return (false, "该方式不适用于此机型".to_string());
-        }
-    }
-    (true, "适用".to_string())
-}
-
-fn risk_rank(risk: &str) -> u8 {
-    match risk {
-        "low" => 0,
-        "medium" => 1,
-        "high" => 2,
-        _ => 1,
+fn deployment_of(method: &JailbreakMethod) -> &'static str {
+    match method.deployment_mode.as_deref() {
+        Some("kpm") => "kpm",
+        Some("kual") => "kual",
+        Some("direct") => "direct",
+        _ if method.bundles_kpm => "kpm",
+        _ => "direct",
     }
 }
 
-pub fn match_methods(device: &DeviceInfo) -> Vec<MethodMatch> {
-    let cat = catalog();
-    let mut out: Vec<MethodMatch> = cat
+fn deployment_label(mode: &str) -> &'static str {
+    match mode {
+        "kpm" => "KPM 部署",
+        "kual" => "KUAL 扩展",
+        _ => "直接部署",
+    }
+}
+
+/// 第三步展示的全部越狱方式：不做自动检测与推荐，由用户按设备实际情况手动选择。
+pub fn manual_methods() -> Vec<MethodMatch> {
+    catalog()
         .methods
         .into_iter()
         .map(|method| {
-            let (applicable, reason) = check_applicable(device, &method);
+            let deployment = deployment_of(&method).to_string();
+            let label = deployment_label(&deployment).to_string();
             MethodMatch {
                 method,
-                applicable,
-                recommended: false,
-                reason,
+                deployment,
+                deployment_label: label,
             }
         })
-        .collect();
+        .collect()
+}
 
-    // 推荐：适用方式里风险低 → 预装 KPM → 耗时短
-    if let Some(best_idx) = out
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| m.applicable)
-        .min_by_key(|(_, m)| {
-            (
-                risk_rank(&m.method.risk),
-                !m.method.bundles_kpm,
-                m.method.eta_minutes,
-            )
-        })
-        .map(|(i, _)| i)
-    {
-        out[best_idx].recommended = true;
+/// 由手动选择的越狱方式决定部署方式：规则显式指定 KPM / KUAL 扩展 / 直接部署。
+pub fn deployment_for_method(method_id: Option<&str>) -> (&'static str, String) {
+    if let Some(id) = method_id {
+        if let Some(m) = catalog().methods.into_iter().find(|m| m.id == id) {
+            return (deployment_of(&m), m.name);
+        }
     }
-
-    // 适用在前，推荐在最前，其余保持规则库顺序
-    out.sort_by_key(|m| (!m.applicable, !m.recommended));
-    out
+    ("direct", "其他方式 / 已越狱".to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::DeviceInfo;
-
-    fn device(fw: Option<&str>, model: &str) -> DeviceInfo {
-        DeviceInfo {
-            id: "ms:E:\\".into(),
-            transport: "mass_storage".into(),
-            name: "Kindle".into(),
-            model: model.into(),
-            firmware: fw.map(String::from),
-            firmware_known: fw.is_some(),
-            serial: None,
-            mount_path: Some("E:\\".into()),
-            used_bytes: None,
-            total_bytes: None,
-            platform: "kindlehf".into(),
-            jailbroken: false,
-            installed_version: None,
-            launcher_present: false,
-        }
-    }
 
     #[test]
     fn version_compare_handles_different_lengths() {
-        assert_eq!(cmp_ver(&parse_version("5.18.0.2").unwrap(), &parse_version("5.18.0").unwrap()), Ordering::Greater);
-        assert_eq!(cmp_ver(&parse_version("5.18").unwrap(), &parse_version("5.18.0.0").unwrap()), Ordering::Equal);
+        assert_eq!(
+            cmp_ver(&parse_version("5.18.0.2").unwrap(), &parse_version("5.18.0").unwrap()),
+            Ordering::Greater
+        );
+        assert_eq!(
+            cmp_ver(&parse_version("5.18").unwrap(), &parse_version("5.18.0.0").unwrap()),
+            Ordering::Equal
+        );
         assert!(parse_version("abc").is_none());
         assert!(parse_version("").is_none());
     }
 
     #[test]
-    fn matches_firmware_bands() {
-        let d = device(Some("5.19.2"), "Kindle Paperwhite 6");
-        let ms = match_methods(&d);
-        let vera = ms.iter().find(|m| m.method.id == "vera").unwrap();
-        assert!(vera.applicable);
-        assert!(vera.recommended);
-        let wb = ms.iter().find(|m| m.method.id == "winterbreak").unwrap();
-        assert!(!wb.applicable);
-        assert!(wb.reason.contains("高于上限"));
-    }
-
-    #[test]
-    fn excludes_scribe_from_adbreak() {
-        let d = device(Some("5.18.3"), "Kindle Scribe");
-        let ms = match_methods(&d);
-        let ad = ms.iter().find(|m| m.method.id == "adbreak").unwrap();
-        assert!(!ad.applicable);
-        assert!(ad.reason.contains("机型"));
-    }
-
-    #[test]
-    fn unknown_firmware_matches_nothing() {
-        let d = device(None, "Kindle");
-        let ms = match_methods(&d);
-        assert!(ms.iter().all(|m| !m.applicable));
-    }
-
-    #[test]
     fn catalog_is_valid() {
         let c = catalog();
-        assert!(c.methods.len() >= 4);
+        assert!(c.methods.len() >= 5);
         for m in &c.methods {
             assert!(parse_version(&m.firmware.min).is_some());
             assert!(parse_version(&m.firmware.max).is_some());
+            if let Some(mode) = m.deployment_mode.as_deref() {
+                assert!(matches!(mode, "kpm" | "kual" | "direct"), "invalid deployment_mode {mode}");
+            }
         }
+    }
+
+    #[test]
+    fn manual_methods_map_to_deployment_modes() {
+        let ms = manual_methods();
+        let get = |id: &str| ms.iter().find(|m| m.method.id == id).unwrap();
+        assert_eq!(get("vera").deployment, "kpm");
+        assert_eq!(get("vera").deployment_label, "KPM 部署");
+        assert_eq!(get("winterbreak").deployment, "kpm");
+        assert_eq!(get("adbreak").deployment, "kpm");
+        assert_eq!(get("languagebreak").deployment, "kual");
+        assert_eq!(get("languagebreak").deployment_label, "KUAL 扩展");
+        assert_eq!(get("other").deployment, "direct");
+        assert!(ms.iter().all(|m| !m.deployment.is_empty()));
+    }
+
+    #[test]
+    fn deployment_for_selected_method() {
+        assert_eq!(deployment_for_method(Some("vera")).0, "kpm");
+        assert_eq!(deployment_for_method(Some("languagebreak")).0, "kual");
+        assert_eq!(deployment_for_method(Some("other")).0, "direct");
+        assert_eq!(deployment_for_method(None).0, "direct");
+        assert_eq!(deployment_for_method(Some("unknown")).0, "direct");
     }
 }

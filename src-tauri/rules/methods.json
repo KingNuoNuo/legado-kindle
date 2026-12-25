@@ -1,20 +1,21 @@
 {
   "schema": 1,
-  "updated": "2026-12-22",
+  "updated": "2026-12-26",
   "source": "内置规则，固件区间实现前需按 KindleModding 官方文档核对",
   "methods": [
     {
       "id": "vera",
       "name": "Véra（hdnext）",
-      "firmware": { "min": "5.17.1", "max": "5.19.2" },
+      "firmware": { "min": "5.17.1", "max": "5.20.3" },
       "models": ["*"],
       "exclude_models": [],
       "requires": { "registered": true, "ads": false, "wifi": true },
       "bundles_kpm": true,
+      "deployment_mode": "kpm",
       "risk": "medium",
       "eta_minutes": 10,
       "description": "新路线越狱，自带 KPM；无需 KUAL。完成后可直接安装 KPM 软件包。",
-      "doc_url": "https://kindlemodding.org/jailbreaking/",
+      "doc_url": "https://kindlemodding.org/jailbreaking/Vera/",
       "on_device_steps": [
         { "title": "打开飞行模式", "detail": "越狱完成前不要连接 WiFi，避免固件自动升级。" },
         { "title": "按官方文档在设备上触发越狱", "detail": "Véra（hdnext）通过设备端操作完成，安装器只负责暂存所需文件。" },
@@ -30,10 +31,11 @@
       "exclude_models": [],
       "requires": { "registered": true, "ads": false, "wifi": true },
       "bundles_kpm": true,
+      "deployment_mode": "kpm",
       "risk": "medium",
       "eta_minutes": 10,
       "description": "新路线越狱，完成后带 KPM；适合 5.16.3 至 5.18.0.2 的固件。",
-      "doc_url": "https://kindlemodding.org/jailbreaking/WinterBreak/",
+      "doc_url": "https://github.com/KindleModding/WinterBreak",
       "on_device_steps": [
         { "title": "打开飞行模式", "detail": "越狱完成前不要连接 WiFi，避免固件自动升级。" },
         { "title": "按官方文档在设备上触发越狱", "detail": "WinterBreak 通过设备端操作完成，安装器只负责暂存所需文件。" },
@@ -49,10 +51,11 @@
       "exclude_models": ["kindle_scribe", "kindle_colorsoft"],
       "requires": { "registered": true, "ads": true, "wifi": true },
       "bundles_kpm": true,
+      "deployment_mode": "kpm",
       "risk": "medium",
       "eta_minutes": 10,
       "description": "通过广告位触发，仅适用于带广告的已注册设备；Scribe 与 Colorsoft 不适用。",
-      "doc_url": "https://kindlemodding.org/jailbreaking/AdBreak/",
+      "doc_url": "https://github.com/KindleModding/AdBreak",
       "on_device_steps": [
         { "title": "确认设备已注册且带广告", "detail": "无广告设备可在亚马逊账户页临时开启 Special Offers。" },
         { "title": "按官方文档在设备上触发越狱", "detail": "AdBreak 通过广告界面完成触发，安装器只负责暂存所需文件。" },
@@ -68,14 +71,32 @@
       "exclude_models": [],
       "requires": { "registered": false, "ads": false, "wifi": true },
       "bundles_kpm": false,
+      "deployment_mode": "kual",
       "risk": "medium",
       "eta_minutes": 15,
-      "description": "旧路线越狱，通过语言切换流程触发；不预装 KPM，安装后需另装 KPM 或走直接部署。",
-      "doc_url": "https://kindlemodding.org/jailbreaking/LanguageBreak/",
+      "description": "旧路线越狱，通过语言切换流程触发；不预装 KPM，安装采用 KUAL 扩展入口（需已安装 KUAL）。",
+      "doc_url": "https://github.com/KindleModding/LanguageBreak",
       "on_device_steps": [
         { "title": "打开飞行模式", "detail": "越狱完成前不要连接 WiFi，避免固件自动升级。" },
-        { "title": "按官方文档在设备上触发越狱", "detail": "LanguageBreak 通过语言切换流程触发。" }
+        { "title": "按官方文档在设备上触发越狱", "detail": "LanguageBreak 通过语言切换流程触发。" },
+        { "title": "确认设备已安装 KUAL", "detail": "安装器只写 KUAL 扩展目录 /mnt/us/extensions/legado-kindle，需设备已安装 KUAL 才能从菜单启动。" }
       ],
+      "assets": []
+    },
+    {
+      "id": "other",
+      "name": "其他方式 / 已越狱",
+      "firmware": { "min": "5.0.0", "max": "99.99.99" },
+      "models": ["*"],
+      "exclude_models": [],
+      "requires": { "registered": false, "ads": false, "wifi": false },
+      "bundles_kpm": false,
+      "deployment_mode": "direct",
+      "risk": "low",
+      "eta_minutes": 0,
+      "description": "已通过其他方式越狱，或无法确认越狱方式；按标准布局直接部署，不写入 KPM 记录。",
+      "doc_url": "",
+      "on_device_steps": [],
       "assets": []
     }
   ]

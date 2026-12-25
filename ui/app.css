@@ -24,6 +24,11 @@ input,textarea{user-select:text}
 .steps li.done .idx{background:var(--ok);border-color:var(--ok);color:#fff}
 .steps li.done b{color:var(--ink2)}
 .side-foot{margin-top:auto;font-size:11px;color:var(--muted);line-height:1.75;border-top:1px solid var(--line);padding:12px 6px 0}
+.side-link{display:flex;align-items:center;gap:7px;width:100%;margin-bottom:10px;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--surface);font:inherit;font-size:12px;font-weight:600;color:var(--ink2);cursor:pointer;text-align:left}
+.side-link:hover{border-color:var(--ink2);color:var(--ink)}
+.side-link svg{flex:none}
+.side-msg{font-size:10.5px;line-height:1.45;color:#2E6B4F;margin:-4px 2px 8px;word-break:break-all}
+.side-msg.err{color:var(--danger)}
 .main{flex:1;min-width:0;padding:24px 32px 16px;overflow:hidden;display:flex;flex-direction:column}
 .page-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px;flex:none}
 .page-head h1{font-size:23px;font-weight:700;letter-spacing:.3px}
@@ -169,3 +174,56 @@ input,textarea{user-select:text}
 .loading{padding:28px;display:flex;align-items:center;gap:10px;color:var(--ink2);font-size:13px}
 .empty-note{color:var(--muted);font-size:13px;padding:8px 2px}
 a.link{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+/* 启动闸门：是否已越狱 */
+.jb-gate{position:fixed;inset:0;z-index:80;background:rgba(23,22,20,.45);display:flex;align-items:center;justify-content:center;padding:24px}
+.jb-gate[hidden]{display:none}
+.jb-dialog{width:600px;max-width:100%;max-height:100%;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px 26px 20px;box-shadow:0 18px 50px rgba(0,0,0,.28)}
+.jb-badge{width:34px;height:34px;border-radius:10px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px}
+.jb-dialog h1{font-size:20px;font-weight:700;margin:12px 0 6px;letter-spacing:.2px}
+.jb-sub{font-size:13px;color:var(--ink2);line-height:1.65}
+.jb-actions{display:flex;gap:10px;margin-top:16px}
+.jb-actions .btn{height:42px;padding:0 22px;font-size:14px}
+.jb-links-box{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.jb-links-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:8px}
+.jb-links{display:flex;flex-direction:column;gap:6px;max-height:250px;overflow:auto;padding-right:2px}
+.jb-link{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:var(--paper);cursor:pointer;font:inherit;color:var(--ink)}
+.jb-link:hover{border-color:var(--ink2);background:var(--surface)}
+.jb-link-main{flex:1;min-width:0}
+.jb-link-name{font-size:13px;font-weight:600}
+.jb-link-name small{font-weight:400;color:var(--muted);margin-left:8px;font-size:11.5px}
+.jb-link-url{display:block;font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jb-link-go{flex:none;font-size:11.5px;font-weight:600;color:var(--ink2);border:1px solid var(--line2);background:var(--surface);border-radius:999px;padding:3px 9px;white-space:nowrap}
+.jb-link:hover .jb-link-go{border-color:var(--ink);color:var(--ink)}
+.jb-links-empty{color:var(--muted);font-size:12.5px;padding:10px 2px}
+
+/* 已装版本对比：升级 / 重装 / 降级 / 全新安装 */
+.verbar{margin-top:12px;display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:11px 14px;background:var(--surface)}
+.verbar .ver-tag{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:74px;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line2);background:var(--surface2);color:var(--ink2)}
+.verbar .ver-body{min-width:0}
+.verbar b{font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.verbar b .ver-arrow{font-weight:400;color:var(--muted)}
+.verbar small{display:block;font-size:12px;color:var(--ink2);margin-top:2px;line-height:1.55}
+.verbar.upgrade{border-color:#C9DDD1;background:#F2F8F4}
+.verbar.upgrade .ver-tag{background:#DCEBE2;border-color:#C9DDD1;color:var(--ok)}
+.verbar.reinstall .ver-tag{background:var(--ink);border-color:var(--ink);color:#fff}
+.verbar.downgrade{border-color:#E6C4BE;background:#FBF0EE}
+.verbar.downgrade .ver-tag{background:#F6DAD5;border-color:#E6C4BE;color:var(--danger)}
+.verbar.downgrade b{color:#7A2A21}
+.verbar.fresh{border-color:var(--line);background:var(--surface)}
+.verbar.fresh .ver-tag{background:var(--surface2)}
+.ver-dd .ver-src{display:inline-block;margin-left:8px;font-size:11.5px;color:var(--muted);font-weight:400}
+.ver-none{color:var(--muted);font-weight:400}
+.sumstrip b .pill{margin-left:6px;vertical-align:1px;padding:1px 7px;font-size:10.5px;font-weight:600}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff;padding:0 22px}
+.btn.danger:hover:not(:disabled){background:#8f241a}
+.ver-dialog{width:480px}
+.ver-dialog .ver-tag{display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line2);background:var(--surface2);color:var(--ink2)}
+.ver-gate.kind-upgrade .ver-tag{background:#DCEBE2;border-color:#C9DDD1;color:var(--ok)}
+.ver-gate.kind-reinstall .ver-tag{background:var(--ink);border-color:var(--ink);color:#fff}
+.ver-gate.kind-downgrade .ver-tag{background:#F6DAD5;border-color:#E6C4BE;color:var(--danger)}
+.ver-gate.kind-downgrade .ver-dialog{border-color:#E6C4BE}
+.ver-flow{display:flex;align-items:center;gap:10px;margin:14px 0 12px}
+.ver-cell{flex:1;border:1px solid var(--line);border-radius:11px;background:var(--paper);padding:9px 12px;min-width:0}
+.ver-cell small{display:block;font-size:11px;color:var(--muted)}
+.ver-cell b{display:block;font-family:var(--mono);font-size:15px;font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ver-flow .ver-arrow{flex:none;color:var(--muted);font-size:16px;font-weight:600}

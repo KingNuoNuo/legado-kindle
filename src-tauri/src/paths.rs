@@ -28,11 +28,11 @@ pub fn logs_dir() -> PathBuf {
     exe_dir().join("logs")
 }
 
-/// 可选配置文件：exe 同级 config.json，目前只支持 repo_url。
-fn load_repo_url() -> Option<String> {
+/// 可选配置文件：exe 同级 config.json，读取其中的字符串项（repo_url / feedback_server_url 等）。
+pub fn load_config(key: &str) -> Option<String> {
     let text = std::fs::read_to_string(exe_dir().join("config.json")).ok()?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-    v.get("repo_url")
+    v.get(key)
         .and_then(|x| x.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -47,7 +47,7 @@ pub fn app_info() -> AppInfo {
         exe_dir: exe_dir().to_string_lossy().to_string(),
         data_dir: data_dir().to_string_lossy().to_string(),
         logs_dir: logs_dir().to_string_lossy().to_string(),
-        repo_url: load_repo_url().unwrap_or_else(|| DEFAULT_REPO_URL.to_string()),
+        repo_url: load_config("repo_url").unwrap_or_else(|| DEFAULT_REPO_URL.to_string()),
         portable: true,
     }
 }

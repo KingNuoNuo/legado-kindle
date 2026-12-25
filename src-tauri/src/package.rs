@@ -10,6 +10,30 @@ const MAX_TOTAL_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_FILES: usize = 512;
 const MAX_DOWNLOAD_BYTES: u64 = 100 * 1024 * 1024;
 
+/// 设备端 shell 脚本必须是 LF、无 BOM；Windows 工作区检出可能带入 CRLF，
+/// BusyBox ash 会报 "unexpected word (expecting do)"。只处理 .sh 文本，二进制保持原样。
+pub fn device_script_bytes<'a>(rel: &str, data: &'a [u8]) -> std::borrow::Cow<'a, [u8]> {
+    if !rel.ends_with(".sh") {
+        return std::borrow::Cow::Borrowed(data);
+    }
+    let body = data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data);
+    if body.len() == data.len() && !body.contains(&b'\r') {
+        return std::borrow::Cow::Borrowed(data);
+    }
+    let mut out = Vec::with_capacity(body.len());
+    let mut i = 0;
+    while i < body.len() {
+        if body[i] == b'\r' && i + 1 < body.len() && body[i + 1] == b'\n' {
+            out.push(b'\n');
+            i += 2;
+        } else {
+            out.push(body[i]);
+            i += 1;
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 fn safe_rel_path(path: &Path) -> Result<String, String> {
     let mut parts: Vec<String> = Vec::new();
     for comp in path.components() {
@@ -469,6 +493,22 @@ mod tests {
         assert_eq!(
             normalize_manifest_url("https://example.com/repo/").unwrap(),
             "https://example.com/repo/manifest.json"
+        );
+    }
+
+    #[test]
+    fn device_script_bytes_normalizes_crlf_and_bom() {
+        assert_eq!(
+            &*crate::package::device_script_bytes("app/run.sh", b"#!/bin/sh\r\necho hi\r\n"),
+            b"#!/bin/sh\necho hi\n"
+        );
+        assert_eq!(
+            &*crate::package::device_script_bytes("app/run.sh", b"\xef\xbb\xbf#!/bin/sh\r\n"),
+            b"#!/bin/sh\n"
+        );
+        assert_eq!(
+            &*crate::package::device_script_bytes("app/legado-kindle", b"\x7fELF\r\n"),
+            b"\x7fELF\r\n"
         );
     }
 }

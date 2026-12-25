@@ -58,7 +58,21 @@ pub struct DeviceInfo {
     pub platform: String,
     pub jailbroken: bool,
     pub installed_version: Option<String>,
+    /// 已装版本来源："manifest"（应用清单）| "kpm"（KPM 安装记录）| "binary"（已装程序内嵌版本）| "result"（旧版结果文件）| "import"（旧暂存清单）
+    pub installed_version_source: Option<String>,
     pub launcher_present: bool,
+}
+
+/// 旧款 Kindle 大容量存储盘符候选（供第二步手动选择盘符）。
+#[derive(Debug, Clone, Serialize)]
+pub struct DriveInfo {
+    pub path: String,
+    pub kindle_like: bool,
+    pub has_documents: bool,
+    pub has_system: bool,
+    pub firmware: Option<String>,
+    pub used_bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,6 +123,9 @@ pub struct JailbreakMethod {
     pub requires: MethodRequires,
     #[serde(default)]
     pub bundles_kpm: bool,
+    /// 部署方式（规则显式指定："kpm" | "kual" | "direct"）；为空时按 bundles_kpm 推断
+    #[serde(default, skip_serializing)]
+    pub deployment_mode: Option<String>,
     #[serde(default = "default_risk")]
     pub risk: String,
     #[serde(default)]
@@ -136,18 +153,18 @@ pub struct MethodsCatalog {
 pub struct MethodMatch {
     #[serde(flatten)]
     pub method: JailbreakMethod,
-    pub applicable: bool,
-    pub recommended: bool,
-    pub reason: String,
+    /// 部署方式："kpm"（写 KPM 包目录与 KPM 启动器）| "kual"（写 KUAL 扩展入口）| "direct"（书库 scriptlet 直接部署）
+    pub deployment: String,
+    pub deployment_label: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallRequest {
     pub package_path: String,
     pub device_id: String,
-    pub method_id: Option<String>,
+    /// 手动选择的越狱方式 id；为空或 "other" 时按直接部署处理
     #[serde(default)]
-    pub skip_jailbreak: bool,
+    pub method_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -158,33 +175,57 @@ pub struct InstallEvent {
     pub elapsed_ms: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct StageResult {
-    pub state: String,
-    pub version: String,
-    pub package_file_name: String,
-    pub files_written: usize,
-    pub bytes_written: u64,
-    pub scriptlet_path: String,
-    pub result_path: String,
-    pub device_name: String,
-    pub events: Vec<InstallEvent>,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComponentHash {
+    /// 组件短标识，用于回读校验时标识与展示主要组件
+    pub id: String,
+    /// 包内相对路径（如 app/legado-kindle）
+    pub package_path: String,
+    /// 设备安装路径（如 /mnt/us/legado-kindle/bin/legado-kindle）
+    pub device_path: String,
+    pub md5: String,
+    pub size: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct PollResult {
-    /// "pending" | "ok" | "fail"
+pub struct ComponentCheck {
+    pub id: String,
+    pub package_path: String,
+    pub device_path: String,
+    pub expected: String,
+    pub actual: Option<String>,
+    pub ok: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StageResult {
+    /// "ok" | "fail"
     pub state: String,
-    pub mode: Option<String>,
-    pub version: Option<String>,
-    pub reason: Option<String>,
-    pub bin_present: bool,
+    pub ok: bool,
+    pub version: String,
+    /// "kpm" | "kual" | "direct"
+    pub mode: String,
+    pub method_id: Option<String>,
+    pub method_name: String,
+    pub package_file_name: String,
+    pub files_written: usize,
+    pub bytes_written: u64,
+    pub device_name: String,
+    pub events: Vec<InstallEvent>,
+    /// 已安装的主要组件与期望 MD5
+    pub components: Vec<ComponentHash>,
+    /// 写入后立即回读校验的结果（版本 + 主要组件 MD5）
+    pub verification: VerifyResult,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VerifyResult {
     pub ok: bool,
+    /// "ok" | "fail"
+    pub state: String,
     pub mode: Option<String>,
     pub version: Option<String>,
     pub message: String,
+    pub md5_ok: bool,
+    pub components: Vec<ComponentCheck>,
 }

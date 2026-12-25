@@ -1,18 +1,32 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>06 暂无可用越狱方式</title><link rel="stylesheet" href="mock.css"></head><body><div class="win"><div class="titlebar"><div class="dot">K</div>legado-kindle 安装器<span class="tb-ctl"><span>—</span><span>□</span><span>×</span></span></div><div class="body"><aside class="side"><div class="brand">legado-kindle 安装器<small>Kindle 原生阅读器 · 桌面安装向导</small></div><ol class="steps"><li class=""><span class="idx">1</span><div><b>安装包</b><small>legado-kindle 0.3.138</small></div></li><li class=""><span class="idx">2</span><div><b>连接设备</b><small>KPW6 · 5.20.9 · MTP</small></div></li><li class=""><span class="idx">3</span><div><b>越狱方式</b><small>按固件匹配</small></div></li><li class=""><span class="idx">4</span><div><b>安装</b><small>写入并校验</small></div></li><li class=""><span class="idx">5</span><div><b>完成</b><small>安全弹出</small></div></li></ol><div class="side-foot">规则库 2026-12-22<br>安装器 v0.1.0 · Windows</div></aside><main class="main"><div class="page-head"><div><h1>选择越狱方式</h1><p>已按设备型号与固件匹配。规则来自 methods.json，更新于 2026-12-22。</p></div><span class="dev-chip">KPW6 · 5.20.9</span></div>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>06 旧款 Kindle 手动选择盘符</title><link rel="stylesheet" href="mock.css"></head><body><div class="win"><div class="titlebar"><div class="dot">K</div>YIYU READER 安装器<span class="tb-ctl"><span>—</span><span>□</span><span>×</span></span></div><div class="body"><aside class="side"><div class="brand">YIYU READER 安装器<small>Kindle 原生阅读器 · 桌面安装向导</small></div><ol class="steps"><li class="done"><span class="idx">✓</span><div><b>安装包</b><small>一隅阅读 0.3.139</small></div></li><li class="active"><span class="idx">2</span><div><b>连接设备</b><small>USB 连接 Kindle</small></div></li><li class=""><span class="idx">3</span><div><b>越狱方式</b><small>手动选择方式</small></div></li><li class=""><span class="idx">4</span><div><b>安装</b><small>写入并校验</small></div></li><li class=""><span class="idx">5</span><div><b>完成</b><small>安全弹出</small></div></li></ol><div class="side-foot">规则库 2026-12-26<br>安装器 v0.1.0 · Windows</div></aside></ol></aside><main class="main"><div class="page-head"><div><h1>连接 Kindle · 旧款机型</h1><p>旧款 Kindle 以 USB 大容量存储连接；自动识别不到或盘符不对时，可手动选择盘符。</p></div><span class="dev-chip">旧款 Kindle · USB 大容量存储</span></div>
   <div class="content">
-    <div class="notice">
-      <div class="ic">!</div>
-      <div><b>当前固件 5.20.9 暂无已知越狱方式</b><p>该固件高于规则库中所有方式的适用上限。请不要用旧方式强行尝试；可以等待规则库更新，或确认设备是否已通过其他方式越狱。</p></div>
+    <div class="notice" style="border-color:#E2DED4;background:var(--surface);padding:12px 14px"><div class="ic" style="background:var(--surface2);color:var(--ink2);width:26px;height:26px;font-size:13px">i</div><div><b style="font-size:13.5px;color:var(--ink)">旧款 Kindle · 自动识别 + 手动选择盘符</b><p style="font-size:12px;color:var(--muted);margin-top:2px">自动识别检查盘符根目录是否有 documents 与 system/越狱标记；识别不到或盘符不对时，在下方选择盘符并点「使用此盘符」。只接受含 documents 的盘符根目录，避免误写系统盘。</p></div></div>
+    <div class="grid2" style="margin-top:12px">
+      <div class="card devcard">
+        <div class="devtop">
+          <div class="devstage"><div class="kindle"><div class="scr"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="lg">kindle</div></div></div>
+          <div class="devname"><span class="pill ok">● 已连接</span><b style="margin-top:8px">USB 磁盘 W:</b><div class="sub">大容量存储 · 平台 kindlepw2</div></div>
+        </div>
+        <dl class="kv">
+          <dt>固件版本</dt><dd class="mono">5.15.1</dd>
+          <dt>序列号</dt><dd class="mono">不可用</dd>
+          <dt>连接方式</dt><dd>USB 大容量存储（盘符 W:\）</dd>
+          <dt>存储空间</dt><dd>已用 1.2 GB / 共 3.6 GB</dd>
+          <dt>越狱状态</dt><dd><span class="pill warn">未检测到越狱</span></dd>
+          <dt>已装版本</dt><dd class="mono">未检测到</dd>
+        </dl>
+      </div>
+      <div>
+        <div class="card checklist">
+          <h3>手动选择盘符</h3>
+          <div class="ck ok"><span class="ic">✓</span><div>盘符候选<small>列出含 documents / system 的盘符并标注 Kindle 特征</small></div></div>
+          <div class="ck ok"><span class="ic">✓</span><div>W:\ · Kindle 特征<small>含 documents · 固件 5.15.1 · 共 3.6 GB</small></div></div>
+          <div class="ck miss"><span class="ic">!</span><div>E:\ · 未识别 Kindle 特征<small>含 documents，可能是其他 U 盘；可手动选择，但需确认是 Kindle</small></div></div>
+          <div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1;height:32px;border-radius:8px;border:1px solid var(--ink);background:var(--surface);display:flex;align-items:center;padding:0 10px;font-size:11.5px;font-family:var(--mono)">W:\ · Kindle 特征 · 固件 5.15.1</div><span class="btn primary" style="height:32px;padding:0 12px;font-size:12px">使用此盘符</span></div>
+        </div>
+        <div class="infobox"><b>提示：</b>盘符根目录没有 documents 文件夹时会被拒绝；手动选中后同样走「写入最终布局 → 回读版本与 MD5 校验」，无需在设备上点击。</div>
+      </div>
     </div>
-    <div class="card factcard">
-      <div class="row"><span class="k">设备型号</span><span class="v">Kindle Paperwhite 6（12 代）</span></div>
-      <div class="row"><span class="k">固件版本</span><span class="v mono">5.20.9</span></div>
-      <div class="row"><span class="k">规则库更新</span><span class="v mono">2026-12-22</span></div>
-    </div>
-    <div class="rowbtns">
-      <button class="btn">查看兼容列表</button>
-      <button class="btn primary">我已通过其他方式越狱，直接安装</button>
-    </div>
-    <div class="warnbar" style="margin-top:14px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:none;margin-top:2px"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4M12 17v.01"/></svg><span>固件只能单向升级，无法降级。如果你的设备已经越狱并装有 KPM，可以直接跳过越狱进入安装。</span></div>
-  </div></main></div><div class="bar"><button class="btn ghost">上一步</button><div class="spacer"></div></div></div></body></html>
+    <div class="hint" style="margin-top:10px">旧款 Kindle 固件通常可在盘符根目录的 system/version.txt 读取；若读不到，第三步仍可手动选择越狱方式。LanguageBreak 默认写入 KUAL 扩展入口 /mnt/us/extensions/legado-kindle（需已安装 KUAL）。</div>
+  </div></main></div><div class="bar"><button class="btn ghost">上一步</button><button class="btn ghost">重新检测</button><div class="spacer"></div><button class="btn primary">下一步</button></div></div></body></html>

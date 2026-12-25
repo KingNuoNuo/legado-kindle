@@ -1,8 +1,12 @@
 [package]
 name = "legado-kindle-installer"
-version = "0.1.0"
+version = "0.1.1"
 description = "PC installer for legado-kindle"
 edition = "2021"
+
+[[bin]]
+name = "yiyu-reader-installer"
+path = "src/main.rs"
 
 [lib]
 name = "legado_kindle_installer_lib"
@@ -18,6 +22,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 hex = "0.4"
+base64 = "0.22"
 flate2 = "1"
 tar = "0.4"
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
@@ -35,6 +40,7 @@ windows = { version = "0.58", features = [
   "Win32_System_Ioctl",
   "Win32_UI_Shell",
   "Win32_UI_Shell_PropertiesSystem",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [profile.release]
