@@ -68,6 +68,10 @@ python tools/wt.py rm <slug>       # 删本地工作树 + 远端目录
 - **不要跨 worktree 用 md5 判断是否同一份代码**：`include_bytes!` 会把 worktree 的绝对路径
   编进产物，不同目录编出的 md5 天然不同（各目录自身重编 md5 稳定）。要比就比 commit。
 - 验收：`wt.py test <slug>`，跑通后再合并。
+- **新增硬编码共享目录的脚本会被拦**：`tools/check_shared_dir_scripts.py` 校验
+  `tools/` 下出现 `/home/jinyu` + `legado-*` 的脚本，未加警告横幅且不在豁免清单 → 退出码 1。
+  git `pre-commit` 会阻止提交（已设 `core.hooksPath=.githooks`）；`wt.py sync/build/pull/test`
+  执行前也会跑一遍。新脚本请改用 `wt.py`，或加横幅并加入 ALLOWLIST_WITH_BANNER。
 
 ### 5. 真机
 

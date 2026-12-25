@@ -255,7 +255,25 @@ def _print_worktree(cur):
     print("%-22s %-26s %-14s %s" % (slug, branch, dirty, path))
 
 
+def _guard_hardcoded_scripts():
+    """同步/构建前跑一遍硬编码共享目录校验, 防止新增脚本绕过扫描.
+
+    校验逻辑与 tools/check_shared_dir_scripts.py 同一份, 失败只提示不阻断
+    (它检查的是仓库里的脚本清单, 不是本次要同步的代码).
+    """
+    checker = os.path.join(TOOLS_DIR, "check_shared_dir_scripts.py")
+    if not os.path.isfile(checker):
+        return
+    p = subprocess.run([sys.executable, checker, "--fix-hint"],
+                       cwd=REPO_ROOT, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if p.returncode != 0:
+        sys.stderr.write(p.stdout or "")
+        sys.stderr.write("提示: 上面的硬编码共享目录脚本未覆盖, 请按提示处理后再继续.\n")
+
+
 def cmd_sync(args):
+    _guard_hardcoded_scripts()
     slug = args[0]
     wt = local_path(slug)
     if not os.path.isdir(wt):
@@ -299,6 +317,7 @@ def cmd_sync(args):
 
 
 def cmd_build(args):
+    _guard_hardcoded_scripts()
     slug = args[0]
     target = DEFAULT_TARGET
     if "--target" in args:
@@ -340,6 +359,7 @@ def cmd_test(args):
     文档第 7 节要求每次合并前跑这两个 crate 的测试, 此前只能手敲两条长路径;
     这里固化成子命令, 路径按 slug 走, 不会误跑共享目录 /home/jinyu/legado-*.
     """
+    _guard_hardcoded_scripts()
     slug = args[0]
     rp = remote_path(slug)
     font = os.environ.get("LEGADO_TEST_FONT", "/tmp/test-font.ttf")
@@ -364,6 +384,7 @@ def cmd_test(args):
 
 
 def cmd_pull(args):
+    _guard_hardcoded_scripts()
     slug = args[0]
     target = DEFAULT_TARGET
     if "--target" in args:

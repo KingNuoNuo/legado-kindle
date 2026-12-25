@@ -199,6 +199,39 @@ python tools/wt.py rm notes-ui       # 删工作树 + 远端目录 (--keep-remot
 
 ---
 
+### 4.2.1.3 自动化校验（防新增硬编码脚本绕过扫描）
+
+新增 `tools/check_shared_dir_scripts.py`，把 4.2.1 / 4.2.1.2 的结论固化成可执行检查：
+
+- **口径**（宽）：文件里同时出现 `/home/jinyu` 和 `legado-<目录名>` 即视为硬编码共享目录。
+  只查字面量完整路径会漏掉“分段拼接”写法（`sync210.py` 就是 `cd /home/jinyu && ... legado-kindle-rs`）。
+  `wt.py` 用的是 `/home/jinyu/wt/<slug>/`（独立目录）已排除。
+- **判定**：硬编码脚本必须满足其一才通过 —— 带 `并行期警告` 横幅，或在豁免清单里。
+  当前：91 个脚本 = 4 个带横幅 + 87 个豁免；**新增一个不在清单里的硬编码脚本 → 退出码 1**。
+- **检查结果**：`OK: 91 个硬编码共享目录的脚本已全部覆盖(带横幅 4, 已豁免 87)`
+
+**三道启用方式**（都指向同一个校验脚本）：
+
+| 触发点 | 行为 |
+|---|---|
+| `tools/wt.py sync` / `build` / `pull` / `test` | 执行前自动跑一次，发现违规打印提示（不阻断） |
+| git `pre-commit`（`.githooks/pre-commit`） | 提交前校验，失败**阻止提交**（退出码 1） |
+| 手工 | `python tools/check_shared_dir_scripts.py [--list\|--fix-hint]` |
+
+> `.githooks/` 已入版本库，但**每个克隆需执行一次** `git config core.hooksPath .githooks` 才会生效。
+> 本仓库已设置好。漏了这一步，钩子不会触发（校验就只剩 `wt.py` 那一道）。
+
+**新增硬编码脚本时的处理（二选一）**：
+
+```
+1) 改用 wt.py 全链路（推荐）：删掉 /home/jinyu/legado-* 硬编码，走
+   python tools/wt.py sync/build/test/pull <slug>
+2) 确实要保留：在文件开头加警告横幅（参考 tools/sync210.py），
+   并把文件名加入 check_shared_dir_scripts.py 的 ALLOWLIST_WITH_BANNER
+```
+
+---
+
 ### 4.2.2 并发编译实测（2026-12-24）
 
 两个 worktree（`conc-a` / `conc-b`，同一 commit）**同时**执行 `wt.py build`，验证共享

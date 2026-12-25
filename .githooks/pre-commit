@@ -1,0 +1,12 @@
+#!/bin/sh
+# 提交前校验: tools/ 下硬编码 /home/jinyu/legado-* 的脚本必须已被并行期警告覆盖或豁免.
+# 逻辑同 tools/check_shared_dir_scripts.py; 失败则阻止提交.
+#
+# 启用方式(每个克隆执行一次):
+#   git config core.hooksPath .githooks
+# 或复制到 .git/hooks/pre-commit (见脚本末尾说明).
+python tools/check_shared_dir_scripts.py || {
+  echo
+  echo "提交被阻止: 请按上面的提示处理 (改用 wt.py, 或加警告横幅并加入允许清单)."
+  exit 1
+}
