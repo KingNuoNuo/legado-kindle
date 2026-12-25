@@ -157,6 +157,27 @@ python tools/wt.py rm notes-ui       # 删工作树 + 远端目录 (--keep-remot
 > 首次编译即通过是因为远端 `/home/jinyu/.cargo/registry`（342M）被共享复用，新 target 目录只编了自身 57 秒。
 
 ---
+### 4.2.1.1 已知硬编码共享目录的脚本（已加警告横幅）
+
+以下 4 个脚本写死了 `/home/jinyu/legado-*`，并行期使用会**破坏 L2 隔离**：
+
+| 脚本 | 并行期请改用 |
+|---|---|
+| `tools/sync210.py` | `wt.py sync <slug>` |
+| `tools/test_unit210.sh` | `wt.py test <slug>` |
+| `tools/build_main210.sh` | `wt.py build <slug>` |
+| `tools/pull210.py` | `wt.py pull <slug>` |
+
+这 4 个脚本**开头都会往 stderr 打一段警告横幅**（`!! [并行期警告]`），
+提示硬编码共享目录、并发会互相覆盖，并给出对应的 `wt.py` 替代命令。
+横幅是提示性的（不阻断执行），因为偶发单会话场景仍需用到它们。
+
+> 注意：横幅只是提醒，**不会阻止误用**。真正的防护仍是会话约束与 review。
+> 若误跑了 `sync210.py`，共享目录会被覆盖成当前 main 的源码（实测确认无内容损失，
+> 但别人在共享目录里未同步的改动会丢）。
+
+---
+
 ### 4.2.2 并发编译实测（2026-12-24）
 
 两个 worktree（`conc-a` / `conc-b`，同一 commit）**同时**执行 `wt.py build`，验证共享

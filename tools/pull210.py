@@ -1,4 +1,17 @@
 import os, sys, glob, re, paramiko
+# ============================================================================
+# [并行期警告] 本脚本硬编码了远端共享目录 /home/jinyu/legado-*。
+# 多个会话同时使用会互相覆盖源码与产物, 破坏 L2 隔离 (见 AGENTS.md)。
+# 并行期请改用: python tools/wt.py pull <slug>
+# ============================================================================
+import sys as _sys
+_sys.stderr.write("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n")
+_sys.stderr.write("!! [并行期警告] pull210.py\n")
+_sys.stderr.write("!! 本脚本使用远端共享目录 /home/jinyu/legado-*, 并发运行会互相覆盖。\n")
+_sys.stderr.write("!! 并行期请改用: python tools/wt.py pull <slug>\n")
+_sys.stderr.write("!! 详见 AGENTS.md 与 docs/multi-session-workflow.md\n")
+_sys.stderr.write("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n")
+
 host='10.0.0.210'
 rsh_src=open(r'D:\deepseek\legado-kindle\tools\rsh.py',encoding='utf-8').read()
 snap=re.search(r"snap = r'([^']+)'", rsh_src).group(1)
