@@ -70,7 +70,8 @@ python tools/wt.py rm <slug>       # 删本地工作树 + 远端目录
 - 验收：`wt.py test <slug>`，跑通后再合并。
 - **新增硬编码共享目录的脚本会被拦**：`tools/check_shared_dir_scripts.py` 校验
   `tools/` 下出现 `/home/jinyu` + `legado-*` 的脚本，未加警告横幅且不在豁免清单 → 退出码 1。
-  git `pre-commit` 会阻止提交（已设 `core.hooksPath=.githooks`）；`wt.py sync/build/pull/test`
+  git `pre-commit` 会阻止提交（**新克隆需自己执行** `git config core.hooksPath .githooks`，
+  否则钩子静默不触发；`wt.py` 检测到没设会提醒）；`wt.py sync/build/pull/test`
   执行前也会跑一遍。新脚本请改用 `wt.py`，或加横幅并加入 ALLOWLIST_WITH_BANNER。
 
 ### 5. 真机

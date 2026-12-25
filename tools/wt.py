@@ -264,6 +264,13 @@ def _guard_hardcoded_scripts():
     checker = os.path.join(TOOLS_DIR, "check_shared_dir_scripts.py")
     if not os.path.isfile(checker):
         return
+    # 新克隆仓库时 core.hooksPath 不会带过去, pre-commit 钩子会静默不触发.
+    # 实测过: 未设置时违规脚本能直接提交成功. 这里主动提示, 免得以为防线在.
+    hp = git(["config", "--get", "core.hooksPath"], cwd=REPO_ROOT, check=False)
+    if hp.returncode != 0 or not (hp.stdout or "").strip():
+        sys.stderr.write(
+            "提示: 本仓库尚未启用 git hooks (pre-commit 校验不会触发).\n"
+            "      请执行一次: git config core.hooksPath .githooks\n")
     p = subprocess.run([sys.executable, checker, "--fix-hint"],
                        cwd=REPO_ROOT, capture_output=True, text=True,
                        encoding="utf-8", errors="replace")

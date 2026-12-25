@@ -232,6 +232,37 @@ python tools/wt.py rm notes-ui       # 删工作树 + 远端目录 (--keep-remot
 
 ---
 
+### 4.2.1.4 实测：新克隆未设 hooksPath 会怎样（2026-12-24）
+
+在 **真实新克隆** 的仓库里做的实验（`git clone <本地仓库>`，约 1564 个文件）：
+
+| 步骤 | 结果 |
+|---|---|
+| 克隆后的 `core.hooksPath` | **为空**（该配置不随克隆传递） |
+| 克隆后的 `.git/hooks/` | 无可用 pre-commit（只有 `.sample`） |
+| 未设 hooksPath 时提交违规脚本 | **提交成功**（`rc=0`，HEAD 前进），**没有任何提示** |
+| 手工跑 `check_shared_dir_scripts.py` | `FAIL ... rc=1`，能查出该违规脚本 |
+| 设 `core.hooksPath .githooks` 后再提交 | `FAIL ... 提交被阻止`，`rc=1`，HEAD 不变 |
+
+**结论：不设 `hooksPath` 时，pre-commit 是静默失效的** —— 不报错、不提示，违规脚本直接进提交。
+这正是最容易造成“以为有防线”的盲区。
+
+**补上的提示**：`wt.py` 的 `_guard_hardcoded_scripts()` 现在会检查 `core.hooksPath`：
+未设置时打印
+
+```
+提示: 本仓库尚未启用 git hooks (pre-commit 校验不会触发).
+      请执行一次: git config core.hooksPath .githooks
+```
+
+这样新克隆第一次跑 `wt.py` 就能知道要补这一步。
+
+> 注意：`.githooks/` 本身**在版本库里**（`git ls-files .githooks` 可见），
+> 缺的只是 `core.hooksPath` 这个本地配置。
+> Windows 上以点开头的目录是隐藏属性，`Get-ChildItem` 需加 `-Force` 才能列出。
+
+---
+
 ### 4.2.2 并发编译实测（2026-12-24）
 
 两个 worktree（`conc-a` / `conc-b`，同一 commit）**同时**执行 `wt.py build`，验证共享
