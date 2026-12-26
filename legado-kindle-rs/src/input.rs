@@ -99,6 +99,12 @@ pub struct Input {
     dragged: bool,
 }
 
+/// 触摸原始轴值 -> 物理像素（触摸范围通常等于物理分辨率；不一致时按比例缩放）。
+fn raw_to_phys(raw: i32, max: i32, phys: f32) -> f32 {
+    let phys = phys.max(1.0);
+    if (max as f32 - phys).abs() < 1.5 { raw as f32 } else { raw as f32 * phys / max.max(1) as f32 }
+}
+
 fn eviocgabs(abs: u16) -> c_ulong {
     // _IOR('E', 0x40 + abs, struct input_absinfo)
     ((2u64 << 30) | ((std::mem::size_of::<AbsInfo>() as u64) << 16) | ((b'E' as u64) << 8) | (0x40 + abs as u64)) as c_ulong
@@ -166,14 +172,22 @@ impl Input {
 
     /// 触摸原始坐标 -> 物理像素（触摸范围通常等于物理分辨率）-> 逻辑设计坐标（反向抵消等比缩放/居中）。
     fn scale_x(&self, raw: i32) -> i32 {
-        let phys_w = self.view.phys_w.max(1.0);
-        let px = if (self.max_x as f32 - phys_w).abs() < 1.5 { raw as f32 } else { raw as f32 * phys_w / self.max_x.max(1) as f32 };
+        let px = raw_to_phys(raw, self.max_x, self.view.phys_w);
         self.view.logical_from_phys(px, 0.0).0
     }
     fn scale_y(&self, raw: i32) -> i32 {
-        let phys_h = self.view.phys_h.max(1.0);
-        let py = if (self.max_y as f32 - phys_h).abs() < 1.5 { raw as f32 } else { raw as f32 * phys_h / self.max_y.max(1) as f32 };
+        let py = raw_to_phys(raw, self.max_y, self.view.phys_h);
         self.view.logical_from_phys(0.0, py).1
+    }
+    /// 横屏逻辑坐标（1696×1272）：原始 X 轴决定横屏逻辑 y，原始 Y 轴决定横屏逻辑 x，
+    /// 与 Canvas::set_landscape / Framebuffer::transpose_landscape_to_portrait 的旋转方向一致。
+    fn scale_y_landscape(&self, raw_x: i32) -> i32 {
+        let px = raw_to_phys(raw_x, self.max_x, self.view.phys_w);
+        self.view.landscape_logical_from_portrait_phys(px, 0.0).1
+    }
+    fn scale_x_landscape(&self, raw_y: i32) -> i32 {
+        let py = raw_to_phys(raw_y, self.max_y, self.view.phys_h);
+        self.view.landscape_logical_from_portrait_phys(0.0, py).0
     }
 
     fn start_press(&mut self) {
@@ -223,8 +237,8 @@ impl Input {
             self.dragged = false;
             return Some(UiEvent::DragEnd(self.x, self.y));
         }
-        if dx.abs() > 140 && dx.abs() > dy.abs() * 2 {
-            return Some(if dx < 0 { UiEvent::SwipeLeft } else { UiEvent::SwipeRight });
+        if let Some(ev) = classify_swipe(dx, dy) {
+            return Some(ev);
         }
         if dx.abs() < 60 && dy.abs() < 60 {
             if held >= 600 {
@@ -247,22 +261,43 @@ impl Input {
         let mut ev = InputEvent::default();
         let n = unsafe { libc::read(self.fd, &mut ev as *mut InputEvent as *mut libc::c_void, std::mem::size_of::<InputEvent>()) };
         if n != std::mem::size_of::<InputEvent>() as isize { return None; }
+        let land = crate::fb::is_landscape();
         match (ev.type_, ev.code) {
             (EV_ABS, ABS_MT_POSITION_X) | (EV_ABS, ABS_X) => {
-                self.x = self.scale_x(ev.value);
-                if self.down {
-                    if !self.valid_x { self.start_x = self.x; self.valid_x = true; }
+                if land {
+                    // 横屏：原始 X 轴对应横屏逻辑 y
+                    self.y = self.scale_y_landscape(ev.value);
+                    if self.down {
+                        if !self.valid_y { self.start_y = self.y; self.valid_y = true; }
+                    } else {
+                        self.start_y = self.y;
+                    }
                 } else {
-                    self.start_x = self.x;
+                    self.x = self.scale_x(ev.value);
+                    if self.down {
+                        if !self.valid_x { self.start_x = self.x; self.valid_x = true; }
+                    } else {
+                        self.start_x = self.x;
+                    }
                 }
                 if let Some(e) = self.maybe_drag_event() { return Some(e); }
             }
             (EV_ABS, ABS_MT_POSITION_Y) | (EV_ABS, ABS_Y) => {
-                self.y = self.scale_y(ev.value);
-                if self.down {
-                    if !self.valid_y { self.start_y = self.y; self.valid_y = true; }
+                if land {
+                    // 横屏：原始 Y 轴对应横屏逻辑 x（方向与竖屏 y 相反）
+                    self.x = self.scale_x_landscape(ev.value);
+                    if self.down {
+                        if !self.valid_x { self.start_x = self.x; self.valid_x = true; }
+                    } else {
+                        self.start_x = self.x;
+                    }
                 } else {
-                    self.start_y = self.y;
+                    self.y = self.scale_y(ev.value);
+                    if self.down {
+                        if !self.valid_y { self.start_y = self.y; self.valid_y = true; }
+                    } else {
+                        self.start_y = self.y;
+                    }
                 }
                 if let Some(e) = self.maybe_drag_event() { return Some(e); }
             }
@@ -352,6 +387,92 @@ fn event_device_paths() -> Vec<String> {
     v.into_iter().map(|x| x.1).collect()
 }
 
+/// 滑动方向判定：dx/dy 已是当前方向的逻辑坐标差（横屏时输入层直接映射到 1696×1272 逻辑坐标，
+/// 与 Canvas::set_landscape 使用同一旋转方向），这里只按横向位移判断翻页。
+fn classify_swipe(dx: i32, dy: i32) -> Option<UiEvent> {
+    if dx.abs() > 140 && dx.abs() > dy.abs() * 2 {
+        Some(if dx < 0 { UiEvent::SwipeLeft } else { UiEvent::SwipeRight })
+    } else {
+        None
+    }
+}
+
+/// 触控设备能力评分：按 evdev 能力位（而非设备名）判断是否为触摸屏，参考 KOReader/FBInk 的 fbink_input_scan。
+/// - 支持 MT 协议 B（ABS_MT_POSITION_X/Y）得分更高；
+/// - 单点触摸需要 ABS_X/ABS_Y 且带 BTN_TOUCH；
+/// - 手写笔（名称含 wacom/stylus/digitizer）与纯按键设备排除。
+fn touch_capability_score(abs_bits: &[u8], key_bits: &[u8], name: &str) -> Option<i32> {
+    let low = name.to_ascii_lowercase();
+    if ["wacom", "stylus", "digitizer"].iter().any(|k| low.contains(k)) { return None; }
+    let mt = bit_is_set(abs_bits, ABS_MT_POSITION_X) && bit_is_set(abs_bits, ABS_MT_POSITION_Y);
+    let st = bit_is_set(abs_bits, ABS_X) && bit_is_set(abs_bits, ABS_Y) && bit_is_set(key_bits, BTN_TOUCH);
+    if !mt && !st { return None; }
+    let mut score = 0;
+    if mt { score += 3; }
+    if st { score += 1; }
+    if bit_is_set(key_bits, BTN_TOUCH) { score += 1; }
+    if ["touch", "pt_mt", "fts", "cyttsp", "mtk-tpd", "synaptics", "elan", "goodix"].iter().any(|k| low.contains(k)) {
+        score += 2;
+    }
+    Some(score)
+}
+
+#[derive(Clone, Debug)]
+pub struct TouchCandidate { pub path: String, pub name: String, pub score: i32 }
+
+/// 扫描 /dev/input/event*，按能力评分返回候选触摸设备（高分优先，同分按 event 序号）。
+pub fn touch_candidates() -> Vec<TouchCandidate> {
+    let mut out: Vec<TouchCandidate> = Vec::new();
+    for path in event_device_paths() {
+        let cpath = match std::ffi::CString::new(path.as_str()) { Ok(c) => c, Err(_) => continue };
+        let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK) };
+        if fd < 0 { continue; }
+        let mut abs_bits = [0u8; 16];
+        let mut key_bits = [0u8; 96];
+        let ra = unsafe { libc::ioctl(fd, eviocgbit(EV_ABS, abs_bits.len()) as _, abs_bits.as_mut_ptr()) };
+        let rk = unsafe { libc::ioctl(fd, eviocgbit(EV_KEY, key_bits.len()) as _, key_bits.as_mut_ptr()) };
+        let name = read_evdev_name(fd);
+        unsafe { libc::close(fd); }
+        if ra < 0 || rk < 0 { continue; }
+        if let Some(score) = touch_capability_score(&abs_bits, &key_bits, &name) {
+            out.push(TouchCandidate { path, name, score });
+        }
+    }
+    out.sort_by(|a, b| b.score.cmp(&a.score));
+    out
+}
+
+/// 打开触摸设备：优先使用显式路径（非 "auto"），失败或 auto 时按 evdev 能力自动扫描；
+/// 仍失败再退回常见的 event0/event1，避免机型号漂移导致整个应用直接退出。
+pub fn open_touch(preferred: &str, view: ViewTransform) -> Result<(Input, String), String> {
+    let pref = preferred.trim();
+    if !pref.is_empty() && pref != "auto" {
+        match Input::open(pref, view) {
+            Ok(i) => { eprintln!("input: using configured touch {}", pref); return Ok((i, pref.to_string())); }
+            Err(e) => eprintln!("input: configured touch {} unavailable: {}; falling back to capability scan", pref, e),
+        }
+    }
+    let cands = touch_candidates();
+    for c in &cands {
+        if c.path == pref { continue; }
+        match Input::open(&c.path, view) {
+            Ok(i) => {
+                eprintln!("input: auto-detected touch {} name={} score={}", c.path, c.name, c.score);
+                return Ok((i, c.path.clone()));
+            }
+            Err(e) => eprintln!("input: candidate {} ({}) open failed: {}", c.path, c.name, e),
+        }
+    }
+    for p in ["/dev/input/event0", "/dev/input/event1"] {
+        if p == pref { continue; }
+        if let Ok(i) = Input::open(p, view) {
+            eprintln!("input: fallback touch {}", p);
+            return Ok((i, p.to_string()));
+        }
+    }
+    Err(format!("未找到可用的触摸输入设备（配置 {}，能力扫描候选 {} 个）", pref, cands.len()))
+}
+
 /// 翻页键映射：内置实体键（PageUp/PageDown、左右键）与蓝牙翻页器常见键码
 /// （方向键、音量键、AB Shutter 等遥控的 VolumeUp/Enter）统一映射为上一页/下一页。
 /// 只处理按下（value=1），忽略抬起与自动重复。
@@ -362,6 +483,21 @@ pub fn key_code_event(code: u16, value: i32) -> Option<UiEvent> {
         KEY_PAGEDOWN | KEY_RIGHT | KEY_DOWN | KEY_VOLUMEDOWN | KEY_ENTER => Some(UiEvent::PageNext),
         _ => None,
     }
+}
+
+/// 按机型映射翻页键：Oasis 1/2/3 的 PAGEUP/PAGEDOWN 物理方向与普通机型相反
+/// （参考 KOReader event_map：Oasis 104=下一页 / 109=上一页；Voyage/PW3 104=上一页 / 109=下一页）。
+/// 其余键码与蓝牙翻页器保持通用映射。
+pub fn key_code_event_for(code: u16, value: i32, oasis_keys: bool) -> Option<UiEvent> {
+    if value != 1 { return None; }
+    if oasis_keys {
+        match code {
+            KEY_PAGEUP => return Some(UiEvent::PageNext),
+            KEY_PAGEDOWN => return Some(UiEvent::PagePrev),
+            _ => {}
+        }
+    }
+    key_code_event(code, value)
 }
 
 fn is_bluetooth_keyboard_name(name: &str) -> bool {
@@ -424,6 +560,8 @@ pub struct KeyWatcher {
     devs: Vec<KeyDev>,
     last_scan: Option<Instant>,
     bt_enabled: bool,
+    /// Oasis 1/2/3 物理翻页键方向与普通机型相反
+    oasis_keys: bool,
     /// /dev/input inotify 监听 fd（-1 表示不可用，回退到 10s 周期扫描）
     hot_fd: c_int,
 }
@@ -432,12 +570,19 @@ const KEY_SCAN_FALLBACK_SECS: u64 = 10;
 
 impl KeyWatcher {
     pub fn discover() -> Self {
+        Self::discover_for_model("")
+    }
+
+    /// 按机型创建 KeyWatcher：Oasis 1/2/3 需要对调 PAGEUP/PAGEDOWN 的翻页方向。
+    pub fn discover_for_model(model_id: &str) -> Self {
         let hot_fd = inotify_watch(
             "/dev/input",
             libc::IN_CREATE | libc::IN_DELETE | libc::IN_ATTRIB | libc::IN_MOVED_TO | libc::IN_MOVED_FROM,
         );
         if hot_fd < 0 { eprintln!("keys: inotify unavailable, fallback to {}s hotplug scan", KEY_SCAN_FALLBACK_SECS); }
-        let mut w = KeyWatcher { devs: Vec::new(), last_scan: None, bt_enabled: true, hot_fd };
+        let oasis_keys = matches!(model_id, "oasis1" | "oasis2" | "oasis3");
+        if oasis_keys { eprintln!("keys: Oasis page keys inverted (104=next, 109=prev)"); }
+        let mut w = KeyWatcher { devs: Vec::new(), last_scan: None, bt_enabled: true, oasis_keys, hot_fd };
         w.rescan(true);
         w
     }
@@ -526,7 +671,7 @@ impl KeyWatcher {
             let n = unsafe { libc::read(fd, &mut ev as *mut InputEvent as *mut libc::c_void, std::mem::size_of::<InputEvent>()) };
             if n != std::mem::size_of::<InputEvent>() as isize { return None; }
             if ev.type_ == EV_KEY {
-                if let Some(u) = key_code_event(ev.code, ev.value) {
+                if let Some(u) = key_code_event_for(ev.code, ev.value, self.oasis_keys) {
                     eprintln!("keys: code={} value={} -> {:?}", ev.code, ev.value, u);
                     return Some(u);
                 }
@@ -774,6 +919,78 @@ mod tests {
         assert!(bit_is_set(&bits, KEY_PAGEDOWN));
         assert!(!bit_is_set(&bits, KEY_LEFT));
         assert!(!bit_is_set(&bits, KEY_RIGHT));
+    }
+
+    #[test]
+    fn oasis_page_keys_are_inverted() {
+        assert_eq!(key_code_event_for(KEY_PAGEUP, 1, true), Some(UiEvent::PageNext));
+        assert_eq!(key_code_event_for(KEY_PAGEDOWN, 1, true), Some(UiEvent::PagePrev));
+        assert_eq!(key_code_event_for(KEY_PAGEUP, 1, false), Some(UiEvent::PagePrev));
+        assert_eq!(key_code_event_for(KEY_PAGEDOWN, 1, false), Some(UiEvent::PageNext));
+        assert_eq!(key_code_event_for(KEY_ENTER, 1, true), Some(UiEvent::PageNext));
+        assert_eq!(key_code_event_for(KEY_PAGEUP, 0, true), None);
+    }
+
+    #[test]
+    fn touch_capability_scoring_prefers_mt_and_excludes_pen() {
+        let mut abs_mt = [0u8; 16];
+        abs_mt[ABS_MT_POSITION_X as usize / 8] |= 1 << (ABS_MT_POSITION_X % 8);
+        abs_mt[ABS_MT_POSITION_Y as usize / 8] |= 1 << (ABS_MT_POSITION_Y % 8);
+        let mut key = [0u8; 96];
+        key[BTN_TOUCH as usize / 8] |= 1 << (BTN_TOUCH % 8);
+        assert!(touch_capability_score(&abs_mt, &key, "cyttsp5_mt").unwrap() >= 6);
+        assert!(touch_capability_score(&abs_mt, &key, "Wacom I2C Digitizer").is_none());
+        let mut abs_st = [0u8; 16];
+        abs_st[ABS_X as usize / 8] |= 1 << (ABS_X % 8);
+        abs_st[ABS_Y as usize / 8] |= 1 << (ABS_Y % 8);
+        assert!(touch_capability_score(&abs_st, &key, "unknown").is_some());
+        assert!(touch_capability_score(&abs_st, &[0u8; 96], "unknown").is_none());
+        assert!(touch_capability_score(&[0u8; 16], &key, "gpio-keys").is_none());
+    }
+
+    #[test]
+    fn swipe_direction_uses_current_logical_coords() {
+        assert_eq!(classify_swipe(-200, 10), Some(UiEvent::SwipeLeft));
+        assert_eq!(classify_swipe(200, 10), Some(UiEvent::SwipeRight));
+        assert_eq!(classify_swipe(5, 200), None);
+        assert_eq!(classify_swipe(10, 10), None);
+    }
+
+    #[test]
+    fn landscape_touch_maps_like_frame_transpose() {
+        // PW6 1272×1696：横屏逻辑 x 与原始 y 反向，横屏逻辑 y 与原始 x 同向
+        let v = crate::fb::uniform_view_transform(1272, 1696);
+        let (x0, y0) = v.landscape_logical_from_portrait_phys(5.0, 100.0);
+        let (x1, y1) = v.landscape_logical_from_portrait_phys(5.0, 300.0);
+        assert_eq!((y1 - y0, x1 - x0), (0, -200));
+        assert_eq!(classify_swipe(x1 - x0, y1 - y0), Some(UiEvent::SwipeLeft));
+        // 原始 x 增大 -> 横屏逻辑 y 增大，纵向滑动不翻页
+        let (x2, y2) = v.landscape_logical_from_portrait_phys(300.0, 5.0);
+        let (x3, y3) = v.landscape_logical_from_portrait_phys(100.0, 5.0);
+        assert_eq!(x2, x3);
+        assert!(y2 > y3);
+        assert_eq!(classify_swipe(x3 - x2, y3 - y2), None);
+        // 原始范围与物理分辨率不同（如 4096 级触摸）按比例换算
+        assert!((raw_to_phys(2048, 4096, 1072.0) - 536.0).abs() < 1e-3);
+        assert_eq!(raw_to_phys(1072, 1072, 1072.0), 1072.0);
+    }
+
+    #[test]
+    fn landscape_touch_round_trips_render_coordinates() {
+        for (pw, ph) in [(1272usize, 1696usize), (1072, 1448), (1860, 2480), (1236, 1648)] {
+            let v = crate::fb::uniform_view_transform(pw, ph);
+            let lv = v.landscape();
+            for &(lx_l, ly_l) in &[(0i32, 0i32), (100, 100), (848, 636), (1600, 1200), (1695, 1271)] {
+                // 绘制映射：横屏逻辑 -> 横屏物理像素 -> 转置 -> 竖屏物理像素
+                let x_land = (lv.off_x + lx_l as f32 * lv.scale).round();
+                let y_land = (lv.off_y + ly_l as f32 * lv.scale).round();
+                let px_p = y_land;
+                let py_p = ph as f32 - 1.0 - x_land;
+                let (rx, ry) = v.landscape_logical_from_portrait_phys(px_p, py_p);
+                assert!((rx - lx_l).abs() <= 1 && (ry - ly_l).abs() <= 1,
+                    "device {}x{} point ({},{}) -> ({},{})", pw, ph, lx_l, ly_l, rx, ry);
+            }
+        }
     }
 }
 

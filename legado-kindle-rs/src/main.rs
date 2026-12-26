@@ -341,7 +341,7 @@ fn enter_sleep_screen(
         let t0 = std::time::Instant::now();
         framebuffer.partial_refresh = true;
         framebuffer.refresh_mode = app.effective_refresh_mode();
-        framebuffer.present(buf, true, false, false, 0);
+        framebuffer.present_logical(buf, true, false, false, 0);
         eprintln!("power: screensaver shown {}ms", t0.elapsed().as_millis());
     } else {
         eprintln!("power: no screensaver image, keep current frame");
@@ -439,7 +439,7 @@ fn main() {
     let mut font_override: Option<String> = None;
     let mut ui_font_override: Option<String> = None;
     let mut fb_path = "/dev/fb0".to_string();
-    let mut input_path = "/dev/input/event1".to_string();
+    let mut input_path = "auto".to_string();
     let mut import_path: Option<String> = None;
     let mut list_only = false;
     let mut scan_only = false;
@@ -466,7 +466,7 @@ fn main() {
             "--device-info" => { device_info = true; i += 1; }
             "--version" => { println!("legado-kindle {} (native Rust framebuffer UI)", crate::ui::APP_VERSION); return; }
             "-h" | "--help" => {
-                println!("legado-kindle [--data DIR] [--font TTF] [--ui-font TTF] [--fb /dev/fb0] [--input /dev/input/event1]");
+                println!("legado-kindle [--data DIR] [--font TTF] [--ui-font TTF] [--fb /dev/fb0] [--input auto|/dev/input/eventN]");
                 println!("  --import FILE       import TXT/EPUB/HTML and exit");
                 println!("  --scan              scan /mnt/us/books and import new files, then exit");
                 println!("  --list              list library books");
@@ -505,6 +505,7 @@ fn main() {
         println!("frontlight: {} natural_light: {}", p.frontlight, p.natural_light);
         println!("detected_by: {}", p.detected_by);
         println!("firmware: {}", p.firmware);
+        println!("usid_prefix: {}", p.usid_prefix);
         if let Some(info) = fb::query_info(&fb_path) {
             println!("fb: {}x{} stride={} virt_h={} off={},{} bpp={} name={}", info.width, info.height, info.stride, info.virtual_height, info.xoffset, info.yoffset, info.bpp, info.name);
         } else {
@@ -565,13 +566,18 @@ fn main() {
 
     // 尽早打开帧缓冲并显示开屏图作为首帧：不再依赖 fbink 进程和 run.sh 的 dd 屏幕备份
     let profile = device::detect();
-    eprintln!("device: model={} name={} supported={} backend={} by={} firmware={}", profile.id, profile.name, profile.supported, profile.backend.label(), profile.detected_by, profile.firmware);
+    eprintln!("device: model={} name={} supported={} backend={} by={} firmware={} usid={}", profile.id, profile.name, profile.supported, profile.backend.label(), profile.detected_by, profile.firmware, profile.usid_prefix);
+    // 前置灯/暖光按机型选择 sysfs 路径与 0 档语义（须在 App::new / 前光预读之前配置）
+    frontlight::configure(profile.id);
     let mut splash_shown_at: Option<std::time::Instant> = None;
     let splash_min_ms: u64 = std::env::var("LEGADO_SPLASH_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(1200).min(5000);
     let mut framebuffer_early: Option<Framebuffer> = if render_pgm.is_none() {
         if !profile.supported {
             eprintln!("legado-kindle: 设备不受支持：{}（{}）", profile.name, profile.reason);
             eprintln!("legado-kindle: 仅支持 Kindle Paperwhite 3 及更新机型；可用 LEGADO_MODEL=pw6 等覆盖检测");
+            if !profile.usid_prefix.is_empty() {
+                eprintln!("legado-kindle: usid 前缀 {}，请执行 --device-info 并把输出（含 usid/firmware）反馈以便补充支持", profile.usid_prefix);
+            }
             std::process::exit(3);
         }
         let mut f = match Framebuffer::open(&fb_path, &profile) {
@@ -751,12 +757,14 @@ fn main() {
     }
 
     let view = framebuffer.view_transform();
-    let mut input = match Input::open(&input_path, view) {
-        Ok(inp) => inp,
+    // 触摸设备：显式路径优先；auto 或打开失败时按 evdev 能力自动扫描（参考 KOReader fbink_input_scan）
+    let (mut input, resolved_input) = match input::open_touch(&input_path, view) {
+        Ok(v) => v,
         Err(e) => { eprintln!("{}", e); std::process::exit(1); }
     };
+    input_path = resolved_input;
     // 实体翻页键（Voyage/Oasis 1/2/3）与霍尔合盖传感器（Oasis 2/3 的 SW_LID、Voyage/Oasis 1 的 sysfs）
-    let mut keys = KeyWatcher::discover();
+    let mut keys = KeyWatcher::discover_for_model(profile.id);
     keys.set_bt_enabled(true);
     let mut hall = HallWatcher::discover();
     let mut cover_closed = hall.is_closed();

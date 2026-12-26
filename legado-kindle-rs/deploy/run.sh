@@ -30,7 +30,8 @@ find_touch() {
         echo "/dev/input/$(basename "$d")"; return 0;;
     esac
   done
-  echo /dev/input/event1
+  # 名称未命中：交给应用按 evdev 能力（ABS_MT/ABS_X+BTN_TOUCH）自动扫描，而不是猜 event1
+  echo auto
 }
 
 TOUCH=${LEGADO_INPUT:-$(find_touch)}

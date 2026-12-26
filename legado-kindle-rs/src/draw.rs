@@ -57,13 +57,16 @@ impl Canvas {
         }
     }
 
-    /// 阅读页横屏切换：逻辑画布 1696×1272，按 1:1 栅格化，提交时由帧缓冲旋转 90°。
+    /// 阅读页横屏切换：逻辑画布 1696×1272，物理缓冲保持物理分辨率（宽高互换，scale 沿用竖屏），
+    /// 字形仍按物理字号栅格化；提交时由帧缓冲无损转置 90°，不做任何缩放/插值。
     pub fn set_landscape(&mut self, on: bool) {
         if on {
             self.width = SCREEN_H; self.height = SCREEN_W;
-            self.phys_w = SCREEN_H; self.phys_h = SCREEN_W;
-            self.scale = 1.0; self.ox = 0.0; self.oy = 0.0;
-            let n = SCREEN_H * SCREEN_W;
+            // 横屏物理几何：宽=竖屏高 base_ph、高=竖屏宽 base_pw；留边偏移随轴交换
+            self.phys_w = self.base_ph; self.phys_h = self.base_pw;
+            self.scale = self.base_scale;
+            self.ox = self.base_oy; self.oy = self.base_ox;
+            let n = self.base_ph * self.base_pw;
             if self.buf.len() != n { self.buf.resize(n, 255); }
         } else {
             self.width = self.base_w; self.height = self.base_h;
@@ -1211,5 +1214,53 @@ impl FontCtx {
             if !line.trim().is_empty() { lines.push(line.trim_end().to_string()); }
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fb::uniform_view_transform;
+
+    #[test]
+    fn landscape_canvas_keeps_physical_geometry() {
+        // PW4 1072×1448：竖屏有 9.3px 上下留边，横屏应保留物理分辨率和 scale，偏移随轴交换
+        let v = uniform_view_transform(1072, 1448);
+        let mut c = Canvas::from_view(v);
+        assert_eq!((c.phys_w, c.phys_h), (1072, 1448));
+        let base_scale = c.scale;
+        let base_oy = c.oy;
+        assert!(base_oy > 8.0 && base_oy < 10.0);
+        c.set_landscape(true);
+        assert_eq!((c.width, c.height), (SCREEN_H, SCREEN_W));
+        assert_eq!((c.phys_w, c.phys_h), (1448, 1072));
+        assert_eq!(c.buf.len(), 1072 * 1448);
+        assert!((c.scale - base_scale).abs() < 1e-6, "横屏必须沿用竖屏 scale");
+        assert!((c.ox - base_oy).abs() < 1e-6);
+        assert!(c.oy.abs() < 1e-6);
+        // 横屏逻辑右/下边界映射到物理缓冲内容区边缘
+        assert!((c.px(1696.0) - (1448.0 - base_oy)).abs() < 1e-3);
+        assert!((c.py(1272.0) - 1072.0).abs() < 1e-3);
+        // 切回竖屏完全还原
+        c.set_landscape(false);
+        assert_eq!((c.width, c.height), (SCREEN_W, SCREEN_H));
+        assert_eq!((c.phys_w, c.phys_h), (1072, 1448));
+        assert!((c.scale - base_scale).abs() < 1e-6);
+        assert!((c.oy - base_oy).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scribe_landscape_renders_at_native_scale() {
+        // Scribe 1860×2480 3:4：scale=1.4623，横屏物理缓冲 2480×1860，字形按 1.4623 倍物理字号栅格化
+        let v = uniform_view_transform(1860, 2480);
+        let mut c = Canvas::from_view(v);
+        c.set_landscape(true);
+        assert_eq!((c.phys_w, c.phys_h), (2480, 1860));
+        assert!((c.scale - 1860.0 / 1272.0).abs() < 1e-4);
+        assert!(c.ox.abs() < 1e-3 && c.oy.abs() < 1e-3);
+        assert_eq!(c.buf.len(), 1860 * 2480);
+        // 横屏逻辑 (x,y) 映射到横屏物理缓冲同比例坐标（不再固定 1:1）
+        assert!((c.px(100.0) - 100.0 * c.scale).abs() < 1e-3);
+        assert!((c.py(100.0) - 100.0 * c.scale).abs() < 1e-3);
     }
 }

@@ -25,6 +25,10 @@ const IOCTL_WAIT_COMPLETE: c_ulong = 0xc008462f;
 const IOCTL_MXCFB_SEND_UPDATE: c_ulong = 0x4048462e;
 const IOCTL_MXCFB_SEND_UPDATE_REX: c_ulong = 0x4050462e;
 const IOCTL_MXCFB_SEND_UPDATE_ZELDA: c_ulong = 0x4058462e;
+/// MTK hwtcon：设置驱动更新标志（KOReader _MTK_ToggleFastMode 同款，_IOW('F', 0x3b, u32)）。
+const IOCTL_MXCFB_SET_UPDATE_FLAGS_MTK: c_ulong = 0x4004_463b;
+const UPDATE_FLAGS_FAST_MODE: u32 = 0x8000_0000;
+const UPDATE_FLAGS_MODE_FAST_FLAG: u32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -391,17 +395,39 @@ impl ViewTransform {
     }
     /// 物理像素 -> 逻辑设计坐标（用于触摸事件反算；屏幕外/留边区域夹到边界）
     pub fn logical_from_phys(&self, px: f32, py: f32) -> (i32, i32) {
+        self.logical_from_phys_sized(px, py, SCREEN_W as f32, SCREEN_H as f32)
+    }
+    /// 按给定逻辑尺寸（宽 lw、高 lh）反算逻辑坐标并夹到边界。
+    pub fn logical_from_phys_sized(&self, px: f32, py: f32, lw: f32, lh: f32) -> (i32, i32) {
         let s = if self.scale > 0.0001 { self.scale } else { 1.0 };
         let lx = (px - self.off_x) / s;
         let ly = (py - self.off_y) / s;
         (
-            lx.round().clamp(0.0, (SCREEN_W - 1) as f32) as i32,
-            ly.round().clamp(0.0, (SCREEN_H - 1) as f32) as i32,
+            lx.round().clamp(0.0, (lw - 1.0).max(0.0)) as i32,
+            ly.round().clamp(0.0, (lh - 1.0).max(0.0)) as i32,
         )
     }
     /// 逻辑设计坐标 -> 物理像素（供调试/测试使用）
     pub fn phys_from_logical(&self, lx: f32, ly: f32) -> (f32, f32) {
         (self.off_x + lx * self.scale, self.off_y + ly * self.scale)
+    }
+    /// 横屏（逻辑 1696×1272、物理缓冲宽高互换）的对应变换：scale 不变，物理宽高与留边偏移互换。
+    pub fn landscape(&self) -> ViewTransform {
+        ViewTransform {
+            phys_w: self.phys_h,
+            phys_h: self.phys_w,
+            scale: self.scale,
+            off_x: self.off_y,
+            off_y: self.off_x,
+        }
+    }
+    /// 横屏触摸反算：竖屏物理像素 (px, py) -> 横屏逻辑坐标（1696×1272）。
+    /// 与 transpose_landscape_to_portrait 的旋转方向一致：x_land = phys_h - 1 - py，y_land = px。
+    pub fn landscape_logical_from_portrait_phys(&self, px: f32, py: f32) -> (i32, i32) {
+        let lv = self.landscape();
+        let x_land = self.phys_h - 1.0 - py;
+        let y_land = px;
+        lv.logical_from_phys_sized(x_land, y_land, SCREEN_H as f32, SCREEN_W as f32)
     }
 }
 
@@ -413,6 +439,33 @@ pub fn uniform_view_transform(phys_w: usize, phys_h: usize) -> ViewTransform {
     let off_x = (pw - SCREEN_W as f32 * scale) * 0.5;
     let off_y = (ph - SCREEN_H as f32 * scale) * 0.5;
     ViewTransform { phys_w: pw, phys_h: ph, scale, off_x, off_y }
+}
+
+/// 横屏物理缓冲 -> 竖屏物理缓冲的无损转置（旋转 90°），纯字节搬运，不做任何插值/缩放。
+/// 竖屏物理尺寸 w×h（w=phys_w 短边，h=phys_h 长边），输入横屏布局宽 h、高 w，
+/// 输出竖屏布局宽 w、高 h。与 Canvas::set_landscape 及横屏触摸映射使用同一旋转方向。
+pub fn transpose_landscape_to_portrait(src: &[u8], dst: &mut [u8], w: usize, h: usize) {
+    let n = w * h;
+    if w == 0 || h == 0 || src.len() < n || dst.len() < n { return; }
+    // 32×32 分块，保证读写两侧都落在 L1 缓存行内
+    const TILE: usize = 32;
+    let mut y0 = 0;
+    while y0 < w {
+        let y1 = (y0 + TILE).min(w);
+        let mut x0 = 0;
+        while x0 < h {
+            let x1 = (x0 + TILE).min(h);
+            for y in y0..y1 {
+                let row = y * h;
+                for x in x0..x1 {
+                    let py = h - 1 - x;
+                    dst[py * w + y] = src[row + x];
+                }
+            }
+            x0 = x1;
+        }
+        y0 = y1;
+    }
 }
 
 /// 预计算物理像素到逻辑像素的等比双线性采样映射：(i0, i1, 权重 0..256)。
@@ -555,6 +608,8 @@ pub struct Framebuffer {
     prev_overlay: bool,
     /// 固件/驱动是否仍接受原生 swipe 标志（ioctl 拒绝后永久关闭）
     swipe_supported: bool,
+    /// MTK fast mode 是否已开启（退出时需要恢复关闭，避免影响原厂 UI）
+    mtk_fast_mode: bool,
     /// 物理屏幕与帧缓冲布局
     phys_w: usize,
     phys_h: usize,
@@ -634,12 +689,31 @@ impl Framebuffer {
         let supports_swipe = fb_native_swipe_supported(backend, &fb_name);
         eprintln!("fb: {} visible={}x{} stride={} virt_h={} bpp={} backend={} swipe={} auto_waveform={} model={} scale={:.4} offset=({:.1},{:.1})",
             fb_name, phys_w, phys_h, stride, virt_h, bpp, backend.label(), supports_swipe, backend.supports_auto_waveform(), profile.id, view.scale, view.off_x, view.off_y);
-        Ok(Framebuffer {
+        let mut fb = Framebuffer {
             fd, mem: ptr as *mut u8, len, marker: 0, partial_count: 0, reader_page_count: 0,
             accrued_changed: 0, last_full: None, partial_refresh: false, refresh_mode: 0, allow_du_partial: false, skip_wait: false,
             wait_env, dither_256: false, prev, has_prev: false, swipe_on, swipe_env, prev_overlay: false, swipe_supported: supports_swipe,
+            mtk_fast_mode: false,
             phys_w, phys_h, stride, xoff, yoff, backend, frame, xmap, ymap, view,
-        })
+        };
+        if fb.backend == Backend::MtkEbc {
+            fb.set_mtk_fast_mode(true);
+        }
+        Ok(fb)
+    }
+
+    /// MTK hwtcon：切换驱动 fast mode，防止驱动把局部刷新静默升级为 REAGL（参考 KOReader）。
+    /// flags = UPDATE_FLAGS_FAST_MODE | (on ? UPDATE_FLAGS_MODE_FAST_FLAG : 0)。
+    fn set_mtk_fast_mode(&mut self, on: bool) {
+        if self.backend != Backend::MtkEbc { return; }
+        let flags: u32 = UPDATE_FLAGS_FAST_MODE | if on { UPDATE_FLAGS_MODE_FAST_FLAG } else { 0 };
+        let r = unsafe { libc::ioctl(self.fd, IOCTL_MXCFB_SET_UPDATE_FLAGS_MTK, &flags as *const u32) };
+        if r < 0 {
+            eprintln!("fb: MXCFB_SET_UPDATE_FLAGS_MTK({}) failed: {}", on, std::io::Error::last_os_error());
+        } else {
+            self.mtk_fast_mode = on;
+            eprintln!("fb: mtk fast mode {}", if on { "enabled" } else { "disabled" });
+        }
     }
 
     /// 运行时开关翻页动画（仍受 LEGADO_SWIPE=0 环境变量约束）
@@ -691,34 +765,29 @@ impl Framebuffer {
         }
     }
 
-    /// 向帧缓冲提交一帧画布：Canvas 已在绘制层按物理分辨率栅格化时直接提交；
-    /// 传入逻辑 1272×1696 缓冲（如休眠屏保图）时再等比缩放。
+    /// 向帧缓冲提交一帧画布：
+    /// - 横屏：Canvas 已是物理分辨率（宽=phys_h、高=phys_w），只做无损转置回竖屏物理布局，绝不缩放；
+    /// - 竖屏：Canvas 已是物理分辨率时直接提交；
+    /// - 传入逻辑 1272×1696 缓冲（如休眠屏保图）时等比缩放到物理帧。
     pub fn present(&mut self, canvas: &[u8], clean: bool, reader_page: bool, overlay: bool, page_dir: i8) {
-        if is_landscape() && canvas.len() == SCREEN_W * SCREEN_H {
-            // 横屏逻辑缓冲 1696×1272 → 旋转为竖屏物理布局 1272×1696
-            let mut rot = vec![255u8; SCREEN_W * SCREEN_H];
-            for v in 0..SCREEN_W {
-                for u in 0..SCREEN_H {
-                    let lx = u + v * SCREEN_H;
-                    let px = v;
-                    let py = SCREEN_H - 1 - u;
-                    rot[py * SCREEN_W + px] = canvas[lx];
-                }
-            }
+        let n = self.phys_w * self.phys_h;
+        if is_landscape() && canvas.len() == n {
             let mut frame = std::mem::take(&mut self.frame);
-            if self.phys_w == SCREEN_W && self.phys_h == SCREEN_H {
-                frame = rot;
-            } else {
-                self.compose(&rot, &mut frame);
-            }
+            if frame.len() != n { frame.resize(n, 255); }
+            transpose_landscape_to_portrait(canvas, &mut frame, self.phys_w, self.phys_h);
             self.present_frame(&frame, clean, reader_page, overlay, page_dir);
             self.frame = frame;
             return;
         }
-        if canvas.len() == self.phys_w * self.phys_h {
+        if canvas.len() == n {
             self.present_frame(canvas, clean, reader_page, overlay, page_dir);
             return;
         }
+        self.present_logical(canvas, clean, reader_page, overlay, page_dir);
+    }
+
+    /// 提交逻辑 1272×1696 竖屏缓冲（如休眠屏保图，与当前横竖屏状态无关）：等比缩放到物理帧后提交。
+    pub fn present_logical(&mut self, canvas: &[u8], clean: bool, reader_page: bool, overlay: bool, page_dir: i8) {
         let mut frame = std::mem::take(&mut self.frame);
         self.compose(canvas, &mut frame);
         self.present_frame(&frame, clean, reader_page, overlay, page_dir);
@@ -911,7 +980,11 @@ impl Framebuffer {
         let (w, h) = (self.phys_w, self.phys_h);
         let n = w * h;
         let mut tmp = Vec::new();
-        let frame: &[u8] = if canvas.len() == n {
+        let frame: &[u8] = if is_landscape() && canvas.len() == n {
+            tmp.resize(n, 255);
+            transpose_landscape_to_portrait(canvas, &mut tmp, w, h);
+            &tmp
+        } else if canvas.len() == n {
             canvas
         } else {
             if canvas.len() < SCREEN_W * SCREEN_H { return false; }
@@ -935,7 +1008,11 @@ impl Framebuffer {
         let (w, h) = (self.phys_w, self.phys_h);
         let n = w * h;
         let mut frame = std::mem::take(&mut self.frame);
-        let src: &[u8] = if canvas.len() == n {
+        let src: &[u8] = if is_landscape() && canvas.len() == n {
+            if frame.len() != n { frame.resize(n, 255); }
+            transpose_landscape_to_portrait(canvas, &mut frame, w, h);
+            &frame
+        } else if canvas.len() == n {
             canvas
         } else {
             self.compose(canvas, &mut frame);
@@ -1389,6 +1466,7 @@ impl Framebuffer {
 
 impl Drop for Framebuffer {
     fn drop(&mut self) {
+        if self.mtk_fast_mode { self.set_mtk_fast_mode(false); }
         unsafe { let _ = libc::munmap(self.mem as *mut c_void, self.len); libc::close(self.fd); }
     }
 }
@@ -1516,6 +1594,52 @@ mod tests {
         // 恒等变换
         let id = uniform_view_transform(SCREEN_W, SCREEN_H);
         assert_eq!(id.logical_from_phys(100.0, 200.0), (100, 200));
+    }
+
+    #[test]
+    fn landscape_view_swaps_axes_and_offsets() {
+        let v = uniform_view_transform(1072, 1448);
+        let lv = v.landscape();
+        assert_eq!((lv.phys_w, lv.phys_h), (1448.0, 1072.0));
+        assert!((lv.scale - v.scale).abs() < 1e-6);
+        assert!((lv.off_x - v.off_y).abs() < 1e-6);
+        assert!((lv.off_y - v.off_x).abs() < 1e-6);
+        // 竖屏物理像素中心 -> 横屏逻辑中心
+        let (lx, ly) = v.landscape_logical_from_portrait_phys(536.0, 723.0);
+        assert!((lx - 848).abs() <= 1 && (ly - 636).abs() <= 1, "got ({}, {})", lx, ly);
+        // 横屏留边区域夹到逻辑边界
+        let (el, _) = v.landscape_logical_from_portrait_phys(0.0, 1447.0);
+        assert_eq!(el, 0);
+    }
+
+    #[test]
+    fn landscape_transpose_is_lossless() {
+        let (w, h) = (4usize, 6usize);
+        let mut landscape = vec![0u8; w * h];
+        for y in 0..w {
+            for x in 0..h { landscape[y * h + x] = (y * 16 + x) as u8; }
+        }
+        let mut portrait = vec![0u8; w * h];
+        transpose_landscape_to_portrait(&landscape, &mut portrait, w, h);
+        for y in 0..w {
+            for x in 0..h {
+                // 横屏 (X=x, Y=y) -> 竖屏 (px=y, py=h-1-x)
+                assert_eq!(portrait[(h - 1 - x) * w + y], landscape[y * h + x]);
+            }
+        }
+        // 横屏左上角落到竖屏左下角，横屏右上角落到竖屏左上角
+        assert_eq!(portrait[(h - 1) * w], landscape[0]);
+        assert_eq!(portrait[0], landscape[h - 1]);
+        // 反向搬运还原
+        let mut back = vec![0u8; w * h];
+        for y in 0..w {
+            for x in 0..h { back[y * h + x] = portrait[(h - 1 - x) * w + y]; }
+        }
+        assert_eq!(back, landscape);
+        // 尺寸不足时不做越界写入
+        let mut short = vec![1u8; 3];
+        transpose_landscape_to_portrait(&landscape, &mut short, w, h);
+        assert_eq!(short, vec![1u8; 3]);
     }
 
     #[test]

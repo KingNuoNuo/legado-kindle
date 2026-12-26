@@ -47,6 +47,8 @@ pub struct DeviceProfile {
     pub detected_by: String,
     /// /etc/version.txt 首行（固件版本/平台标识），用于兼容性排查
     pub firmware: String,
+    /// /proc/usid 前 6 位（未知机型排查用，不参与业务逻辑）
+    pub usid_prefix: String,
 }
 
 struct ModelSpec {
@@ -108,9 +110,9 @@ static MODELS: &[ModelSpec] = &[
     ModelSpec { id: "oasis3", name: "Kindle Oasis 3", width: 1264, height: 1680, dpi: 300, backend: Backend::MxcfbZelda, supported: true, reason: "", frontlight: true, natural_light: true, codes: OASIS3_CODES, codenames: &["stinger"], aliases: &["oasis3", "koa3"] },
     ModelSpec { id: "pw5", name: "Kindle Paperwhite 5", width: 1236, height: 1648, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: true, codes: PW5_CODES, codenames: &["malbec"], aliases: &["pw5", "kpw5", "paperwhite5", "kindlepaperwhite5"] },
     ModelSpec { id: "pw5se", name: "Kindle Paperwhite 5 SE", width: 1236, height: 1648, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: true, codes: PW5SE_CODES, codenames: &[], aliases: &["pw5se", "kpw5se", "paperwhite5se"] },
-    ModelSpec { id: "kt5", name: "Kindle Basic 5 (2022)", width: 1072, height: 1448, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: false, codes: KT5_CODES, codenames: &["cava"], aliases: &["kt5", "basic5", "basic2022", "kindlebasic5", "kindlebasic4"] },
+    ModelSpec { id: "kt5", name: "Kindle Basic 5 (2022)", width: 1072, height: 1448, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: false, codes: KT5_CODES, codenames: &["cava"], aliases: &["kt5", "basic5", "basic2022", "kindlebasic5"] },
     ModelSpec { id: "pw6", name: "Kindle Paperwhite 6", width: 1272, height: 1696, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: true, codes: PW6_CODES, codenames: &["sangria"], aliases: &["pw6", "kpw6", "paperwhite6", "kindlepaperwhite6", "pw12", "kpw12"] },
-    ModelSpec { id: "kt6", name: "Kindle Basic 6 (2024)", width: 1072, height: 1448, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: false, codes: KT6_CODES, codenames: &["rossini"], aliases: &["kt6", "basic6", "basic2024", "kindlebasic6", "kindlebasic5"] },
+    ModelSpec { id: "kt6", name: "Kindle Basic 6 (2024)", width: 1072, height: 1448, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: false, codes: KT6_CODES, codenames: &["rossini"], aliases: &["kt6", "basic6", "basic2024", "kindlebasic6"] },
     ModelSpec { id: "pw7", name: "Kindle Paperwhite 7", width: 1272, height: 1696, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: true, codes: &[], codenames: &["amaro"], aliases: &["pw7", "kpw7", "paperwhite7", "kindlepaperwhite7"] },
     ModelSpec { id: "kt7", name: "Kindle Basic 7 (2026)", width: 1072, height: 1448, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: false, codes: &[], codenames: &["prosecco"], aliases: &["kt7", "basic7", "basic2026"] },
     ModelSpec { id: "scribe1", name: "Kindle Scribe", width: 1860, height: 2480, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: true, codes: KS1_CODES, codenames: &["barolo"], aliases: &["scribe", "scribe1", "ks1", "kindlescribe"] },
@@ -135,6 +137,7 @@ fn profile_from_spec(spec: &ModelSpec, by: &str) -> DeviceProfile {
         natural_light: spec.natural_light,
         detected_by: by.to_string(),
         firmware: firmware_text(),
+        usid_prefix: usid_prefix(),
     }
 }
 
@@ -153,6 +156,13 @@ fn firmware_text() -> String {
         .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// /proc/usid 前 6 位，仅用于未知机型排查/反馈（参考 KOReader 未知机型报错里的 sn_prefix）。
+fn usid_prefix() -> String {
+    read_text("/proc/usid")
+        .map(|s| s.chars().take(6).collect())
+        .unwrap_or_default()
 }
 
 fn compact(s: &str) -> String {
@@ -210,16 +220,42 @@ fn find_by_version(text: &str) -> Option<&'static ModelSpec> {
 
 fn find_by_dt_model(text: &str) -> Option<&'static ModelSpec> {
     let low = text.to_lowercase();
+    // 设备树里可能直接写平台代号（如 amazon,sangria），先按代号匹配
+    if let Some(m) = find_by_version(&low) { return Some(m); }
+    // 按“具体 → 泛称”排序：必须先匹配 "oasis 3"/"scribe 2"/"colorsoft 2" 等，
+    // 否则 "oasis"/"scribe"/"paperwhite" 会把新型号误判成一代机型。
     let table: &[(&str, &str)] = &[
-        ("paperwhite 3", "pw3"), ("paperwhite 4", "pw4"), ("paperwhite 5", "pw5"),
-        ("paperwhite 6", "pw6"), ("paperwhite 2", "pw2"), ("paperwhite", "pw1"),
-        ("kindle 4", "k4"), ("kindle touch", "k5"), ("voyage", "voyage"),
-        ("scribe", "scribe1"), ("oasis", "oasis1"),
+        ("scribe colorsoft", "scribecolorsoft"),
+        ("colorsoft 2", "colorsoft2"),
+        ("colorsoft", "colorsoft"),
+        ("paperwhite 7", "pw7"), ("paperwhite 6", "pw6"), ("paperwhite 5", "pw5"),
+        ("paperwhite 4", "pw4"), ("paperwhite 3", "pw3"), ("paperwhite 2", "pw2"),
+        ("paperwhite", "pw1"),
+        ("oasis 3", "oasis3"), ("oasis 2", "oasis2"), ("oasis", "oasis1"),
+        ("scribe 3", "scribe3"), ("scribe 2", "scribe2"), ("scribe", "scribe1"),
+        ("basic 7", "kt7"), ("basic 6", "kt6"), ("basic 5", "kt5"),
+        ("basic 4", "kt4"), ("basic 3", "kt4"), ("basic 2", "kt3"),
+        ("basic (2014)", "kt2"), ("kindle 4", "k4"), ("kindle touch", "k5"),
+        ("voyage", "voyage"),
     ];
     for (pat, id) in table {
         if low.contains(pat) { return MODELS.iter().find(|m| m.id == *id); }
     }
     None
+}
+
+/// 按 MTK hwtcon 帧缓冲分辨率兜底识别：返回 (代表机型 id, 同分辨率候选说明)。
+/// 同分辨率机型共享后端/分辨率/前光能力，名称仅作展示；检测日志会保留候选说明。
+fn fb_resolution_candidate(w: usize, h: usize) -> Option<(&'static str, &'static str)> {
+    match (w, h) {
+        (1272, 1696) => Some(("pw6", "pw6/pw7/colorsoft2")),
+        (1236, 1648) => Some(("pw5", "pw5/pw5se")),
+        (1072, 1448) => Some(("kt5", "kt5/kt6/kt7")),
+        (1860, 2480) => Some(("scribe1", "scribe1/scribe2")),
+        (1986, 2648) => Some(("scribe3", "scribe3")),
+        (1264, 1680) => Some(("colorsoft", "colorsoft")),
+        _ => None,
+    }
 }
 
 fn read_text(path: &str) -> Option<String> {
@@ -253,10 +289,10 @@ pub fn detect() -> DeviceProfile {
                 return apply_backend_env(profile_from_spec(spec, "env:LEGADO_MODEL"));
             }
             if std::env::var("LEGADO_FORCE").map(|x| x == "1").unwrap_or(false) {
-                let p = DeviceProfile { id: "custom", name: "自定义机型", width: crate::fb::SCREEN_W, height: crate::fb::SCREEN_H, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: false, detected_by: "env:LEGADO_MODEL(force)".to_string(), firmware: firmware_text() };
+                let p = DeviceProfile { id: "custom", name: "自定义机型", width: crate::fb::SCREEN_W, height: crate::fb::SCREEN_H, dpi: 300, backend: Backend::MtkEbc, supported: true, reason: "", frontlight: true, natural_light: false, detected_by: "env:LEGADO_MODEL(force)".to_string(), firmware: firmware_text(), usid_prefix: usid_prefix() };
                 return apply_backend_env(p);
             }
-            let p = DeviceProfile { id: "unknown", name: "未知机型", width: crate::fb::SCREEN_W, height: crate::fb::SCREEN_H, dpi: 300, backend: Backend::MtkEbc, supported: false, reason: "LEGADO_MODEL 指定的机型不在支持列表", frontlight: false, natural_light: false, detected_by: "env:LEGADO_MODEL".to_string(), firmware: firmware_text() };
+            let p = DeviceProfile { id: "unknown", name: "未知机型", width: crate::fb::SCREEN_W, height: crate::fb::SCREEN_H, dpi: 300, backend: Backend::MtkEbc, supported: false, reason: "LEGADO_MODEL 指定的机型不在支持列表", frontlight: false, natural_light: false, detected_by: "env:LEGADO_MODEL".to_string(), firmware: firmware_text(), usid_prefix: usid_prefix() };
             return apply_backend_env(p);
         }
     }
@@ -281,21 +317,17 @@ pub fn detect() -> DeviceProfile {
     if let Some(info) = crate::fb::query_info("/dev/fb0") {
         let name_low = info.name.to_lowercase();
         if name_low.contains("hwtcon") || name_low.contains("mtk") {
-            let spec_id = match (info.width, info.height) {
-                (1272, 1696) => Some("pw6"),
-                (1236, 1648) => Some("pw5"),
-                (1072, 1448) => Some("kt5"),
-                (1860, 2480) => Some("scribe1"),
-                _ => None,
-            };
-            if let Some(id) = spec_id {
+            if let Some((id, cands)) = fb_resolution_candidate(info.width, info.height) {
                 if let Some(spec) = MODELS.iter().find(|m| m.id == id) {
-                    return apply_backend_env(profile_from_spec(spec, "fb-resolution"));
+                    let by = format!("fb-resolution(候选 {})", cands);
+                    eprintln!("device: usid/version/device-tree 均未识别，按帧缓冲 {}x{} 兜底为 {}（候选 {}）",
+                        info.width, info.height, spec.id, cands);
+                    return apply_backend_env(profile_from_spec(spec, &by));
                 }
             }
         }
     }
-    let p = DeviceProfile { id: "unknown", name: "未知机型", width: crate::fb::SCREEN_W, height: crate::fb::SCREEN_H, dpi: 300, backend: Backend::MtkEbc, supported: false, reason: "未能识别的 Kindle 机型（仅支持 Paperwhite 3 及更新机型）", frontlight: false, natural_light: false, detected_by: "none".to_string(), firmware: firmware_text() };
+    let p = DeviceProfile { id: "unknown", name: "未知机型", width: crate::fb::SCREEN_W, height: crate::fb::SCREEN_H, dpi: 300, backend: Backend::MtkEbc, supported: false, reason: "未能识别的 Kindle 机型（请提供 /proc/usid 前 6 位与 /etc/version.txt 以便补充支持）", frontlight: false, natural_light: false, detected_by: "none".to_string(), firmware: firmware_text(), usid_prefix: usid_prefix() };
     apply_backend_env(p)
 }
 
@@ -343,5 +375,97 @@ mod tests {
             assert!(!m.supported);
             assert!(m.reason.contains("CPU"));
         }
+    }
+
+    #[test]
+    fn all_supported_models_and_backends() {
+        let expected = [
+            ("voyage", Backend::Mxcfb), ("pw3", Backend::Mxcfb), ("oasis1", Backend::Mxcfb),
+            ("pw4", Backend::MxcfbRex),
+            ("oasis2", Backend::MxcfbZelda), ("oasis3", Backend::MxcfbZelda),
+            ("pw5", Backend::MtkEbc), ("pw5se", Backend::MtkEbc),
+            ("kt5", Backend::MtkEbc), ("pw6", Backend::MtkEbc), ("kt6", Backend::MtkEbc),
+            ("pw7", Backend::MtkEbc), ("kt7", Backend::MtkEbc),
+            ("scribe1", Backend::MtkEbc), ("scribe2", Backend::MtkEbc), ("scribe3", Backend::MtkEbc),
+        ];
+        for (id, backend) in expected {
+            let m = find_by_alias(id).unwrap_or_else(|| panic!("缺少机型 {}", id));
+            assert!(m.supported, "{} 应为支持机型", id);
+            assert_eq!(m.backend, backend, "{} 后端不符", id);
+        }
+        assert_eq!(MODELS.iter().filter(|m| m.supported).count(), expected.len());
+    }
+
+    #[test]
+    fn aliases_are_unique_and_unambiguous() {
+        let mut seen = std::collections::HashMap::new();
+        for m in MODELS {
+            for a in m.aliases {
+                if let Some(prev) = seen.insert(*a, m.id) {
+                    panic!("别名 {} 同时指向 {} 和 {}", a, prev, m.id);
+                }
+            }
+        }
+        assert_eq!(find_by_alias("kindlebasic4").map(|m| m.id), Some("kt4"));
+        assert_eq!(find_by_alias("kindlebasic5").map(|m| m.id), Some("kt5"));
+        assert_eq!(find_by_alias("kindlebasic6").map(|m| m.id), Some("kt6"));
+        assert_eq!(find_by_alias("basic4").map(|m| m.id), Some("kt4"));
+        assert_eq!(find_by_alias("basic5").map(|m| m.id), Some("kt5"));
+        assert_eq!(find_by_alias("basic6").map(|m| m.id), Some("kt6"));
+    }
+
+    #[test]
+    fn every_usid_code_maps_back_to_its_model() {
+        for m in MODELS {
+            for code in m.codes {
+                let sn = if code.len() == 2 {
+                    format!("B0{}000000000000", code)
+                } else {
+                    format!("G00{}0000000000", code)
+                };
+                assert_eq!(find_by_usid(&sn).map(|x| x.id), Some(m.id), "USID {} ({}) 映射错误", sn, code);
+            }
+        }
+    }
+
+    #[test]
+    fn every_codename_maps_back_to_its_model() {
+        for m in MODELS {
+            for cn in m.codenames {
+                let ver = format!("System Software Version: 001-juno_{}_build", cn);
+                assert_eq!(find_by_version(&ver).map(|x| x.id), Some(m.id), "代号 {} 映射错误", cn);
+            }
+        }
+    }
+
+    #[test]
+    fn dt_model_names_prefer_specific_entries() {
+        assert_eq!(find_by_dt_model("Kindle Oasis").map(|m| m.id), Some("oasis1"));
+        assert_eq!(find_by_dt_model("Kindle Oasis 2").map(|m| m.id), Some("oasis2"));
+        assert_eq!(find_by_dt_model("Kindle Oasis 3").map(|m| m.id), Some("oasis3"));
+        assert_eq!(find_by_dt_model("Kindle Paperwhite").map(|m| m.id), Some("pw1"));
+        assert_eq!(find_by_dt_model("Kindle Paperwhite 6").map(|m| m.id), Some("pw6"));
+        assert_eq!(find_by_dt_model("Kindle Paperwhite 7").map(|m| m.id), Some("pw7"));
+        assert_eq!(find_by_dt_model("Kindle Scribe").map(|m| m.id), Some("scribe1"));
+        assert_eq!(find_by_dt_model("Kindle Scribe 2").map(|m| m.id), Some("scribe2"));
+        assert_eq!(find_by_dt_model("Kindle Scribe 3").map(|m| m.id), Some("scribe3"));
+        assert_eq!(find_by_dt_model("Kindle Scribe Colorsoft").map(|m| m.id), Some("scribecolorsoft"));
+        assert_eq!(find_by_dt_model("Kindle Colorsoft 2").map(|m| m.id), Some("colorsoft2"));
+        assert_eq!(find_by_dt_model("Kindle Colorsoft").map(|m| m.id), Some("colorsoft"));
+        assert_eq!(find_by_dt_model("Kindle Basic 5 (2022)").map(|m| m.id), Some("kt5"));
+        assert_eq!(find_by_dt_model("Kindle Basic 6 (2024)").map(|m| m.id), Some("kt6"));
+        assert_eq!(find_by_dt_model("Kindle Basic 7 (2026)").map(|m| m.id), Some("kt7"));
+        assert_eq!(find_by_dt_model("amazon,sangria").map(|m| m.id), Some("pw6"));
+        assert_eq!(find_by_dt_model("amazon,amaro").map(|m| m.id), Some("pw7"));
+    }
+
+    #[test]
+    fn fb_resolution_candidates_cover_supported_sizes() {
+        assert_eq!(fb_resolution_candidate(1272, 1696), Some(("pw6", "pw6/pw7/colorsoft2")));
+        assert_eq!(fb_resolution_candidate(1236, 1648), Some(("pw5", "pw5/pw5se")));
+        assert_eq!(fb_resolution_candidate(1072, 1448), Some(("kt5", "kt5/kt6/kt7")));
+        assert_eq!(fb_resolution_candidate(1860, 2480), Some(("scribe1", "scribe1/scribe2")));
+        assert_eq!(fb_resolution_candidate(1986, 2648), Some(("scribe3", "scribe3")));
+        assert_eq!(fb_resolution_candidate(600, 800), None);
     }
 }
