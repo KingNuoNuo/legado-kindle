@@ -33,10 +33,32 @@ pub(super) fn set_ime_cursor_from_x(ui_font: &mut FontCtx, body_font: &mut FontC
     ime.set_cursor(idx);
 }
 
-/// 「我的」页概览卡的书页标：从原 APP 图标提取的摊开书 + 书签灰度图（352×220，按 176×110 显示）。
-fn decode_book_mark() -> Option<&'static GrayImage> {
-    static BOOK: std::sync::OnceLock<Option<GrayImage>> = std::sync::OnceLock::new();
-    BOOK.get_or_init(|| GrayImage::decode_raw(include_bytes!("../../kpm/legado-kindle/assets/icon-book.bin"))).as_ref()
+/// 固件文案精简：/etc/version.txt 首行可能形如「System Software Version: 5.20.2.0.1 …」或带构建号，
+/// 优先取出形如 5.20.2.0.1 的版本段；取不到时去掉 `System Software Version:` 前缀保留原文。
+fn firmware_display(raw: &str) -> String {
+    let t = raw.trim();
+    let t = t.strip_prefix("System Software Version:").map(str::trim).unwrap_or(t);
+    let bytes = t.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            let mut j = i;
+            let mut dots = 0usize;
+            while j < bytes.len() && (bytes[j].is_ascii_digit() || bytes[j] == b'.') {
+                if bytes[j] == b'.' { dots += 1; }
+                j += 1;
+            }
+            if dots >= 1 {
+                let tok = t[start..j].trim_end_matches('.');
+                if tok.chars().any(|c| c.is_ascii_digit()) { return tok.to_string(); }
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    if t.is_empty() || t.eq_ignore_ascii_case("unknown") { "未知".to_string() } else { t.to_string() }
 }
 
 impl App {
@@ -568,14 +590,10 @@ impl App {
         self.render_header_ex(canvas, title, info);
     }
 
-    /// 顶层页面（发现 / 搜索 / 我的）左上角品牌头：54×54 墨底圆角徽记（按页面换图标）+ legado-kindle 小字标，
-    /// 不再显示「发现 / 搜索 / 我的」纯文字标题（V4 方案）。
+    /// 顶层页面（发现 / 搜索 / 我的）左上角品牌头：直接复用底部导航栏同款图标（指南针 / 放大镜 / 人像），
+    /// 放大到 68×68 纯墨线落在白底上，无文字、无黑色底框（V6 方案）；在 96px 页眉内垂直居中。
     fn draw_brand_header(&mut self, canvas: &mut Canvas, icon: Icon) {
-        let (bx, by, bs, br) = (48i32, 19i32, 54i32, 15i32);
-        canvas.fill_round_rect(bx, by, bs, bs, br, 0);
-        let isz = 30i32;
-        draw_icon(canvas, icon, bx + (bs - isz) / 2, by + (bs - isz) / 2, isz, 255);
-        self.ui_font.draw_text_ink_left_center_y(canvas, bx + bs + 13, 46, "阅读", 25, G_INK);
+        draw_icon(canvas, icon, 46, 14, 68, 0);
     }
 
     fn render_brand_header(&mut self, canvas: &mut Canvas, icon: Icon, info: &str) {
@@ -2371,18 +2389,6 @@ impl App {
         self.render_nav(canvas, 1);
     }
 
-    fn draw_glyph_box(&mut self, canvas: &mut Canvas, x: i32, y: i32, size: i32, ch: &str, filled: bool) {
-        let fs = (size as f32 * 0.5) as u32;
-        if filled {
-            canvas.fill_round_rect(x, y, size, size, 12, G_INK);
-        } else {
-            canvas.fill_round_rect(x, y, size, size, 12, G_SURFACE_ALT);
-            canvas.stroke_round_rect(x, y, size, size, 12, 2.0, G_BORDER_SOFT);
-        }
-        let w = self.ui_text_width(ch, fs) as i32;
-        self.ui_draw_text(canvas, x + (size - w) / 2, y + (size - fs as i32) / 2 - 2, ch, fs, if filled { 255 } else { G_INK });
-    }
-
     pub(crate) fn draw_toggle_switch(&self, canvas: &mut Canvas, x: i32, y: i32, on: bool) {
         let w = 92i32; let h = 48i32; let r = 24i32;
         if on {
@@ -2419,7 +2425,7 @@ impl App {
         }
     }
 
-    /// 「我的」页左栏设备信息卡：型号 / 固件版本 / 电量 / 管理地址 + 无线 / 蓝牙状态。
+    /// 「我的」页左栏设备信息卡：型号 / 固件 / 地址 + 顶部电量·无线·蓝牙状态行。
     /// 返回 (型号, 固件, 电量文本, 地址文本, 无线开, 无线连, 蓝牙开)。
     fn device_info_values(&mut self) -> (String, String, String, String, bool, bool, bool) {
         let p = crate::device::detect();
@@ -2430,82 +2436,84 @@ impl App {
             Some(v) => if charging { format!("{}% 充电中", v) } else { format!("{}%", v) },
             None => "未知".to_string(),
         };
-        // 管理地址：优先取 LIPC httpServer.port/ip，其次 Web 服务默认 1122 端口
-        let port = crate::frontlight::lipc_get_int("com.lab126.httpServer", "port").unwrap_or(1122);
         let addr = if wifi_conn {
-            super::network::local_ipv4().map(|ip| format!("{}:{}", ip, port)).unwrap_or_else(|| "无 IP".to_string())
-        } else { "未连接".to_string() };
-        // 固件文案精简：/etc/version.txt 形如「System Software Version: 041-juno_…」，只保留冒号后的版本段
-        let fw_short = p.firmware.split(':').nth(1).map(|s| s.trim()).filter(|s| !s.is_empty())
-            .map(|s| s.to_string()).unwrap_or_else(|| p.firmware.clone());
-        (p.name.to_string(), fw_short, batt_s, addr, wifi_on, wifi_conn, bt_on)
+            super::network::local_ipv4()
+                .map(|ip| format!("http://{}:{}", ip, self.web_port()))
+                .unwrap_or_else(|| "无 IP".to_string())
+        } else {
+            "未连接".to_string()
+        };
+        (p.name.to_string(), firmware_display(&p.firmware), batt_s, addr, wifi_on, wifi_conn, bt_on)
     }
 
+    /// 设备信息卡（v4）：x=40、y=138、364×324；状态行置顶（y+0..96）→ 分隔线 →
+    /// 型号（y+106）/ 固件（y+160）→ 分隔线（y+218）→ 地址贴底（y+218..324）。
     fn draw_device_info_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32) {
         let (model, firmware, batt, addr, wifi_on, wifi_conn, bt_on) = self.device_info_values();
-        let h = 180i32;
-        draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
-        let pad = 18i32;
+        draw_ui_card(canvas, x, y, w, 324, G_BORDER, 2.0);
+        let pad = 12i32;
         let inner_x = x + pad;
         let inner_w = w - pad * 2;
-        let right = x + w - pad;
-        let lab_fs: u32 = 20;
-        // 标签列宽取最长标签（管理地址：），值列统一左对齐；左右内边距对称、不越右边框
-        let lab_w = ["型号：", "固件：", "管理地址："]
-            .iter()
-            .map(|l| self.ui_text_width(l, lab_fs) as i32)
-            .max()
-            .unwrap_or(0);
-        let val_x = inner_x + lab_w + 2;
-        let val_w = (right - val_x).max(80);
-        // 第一行：型号：
-        self.ui_draw_text_ink(canvas, inner_x, y + 30, "型号：", lab_fs, G_MUTED);
-        let mut mfs: u32 = 22;
-        while mfs > 14 && self.ui_text_width(&model, mfs) as i32 > val_w { mfs -= 1; }
-        let mshow = if self.ui_text_width(&model, mfs) as i32 > val_w { self.ui_fit_text(&model, mfs, val_w) } else { model.clone() };
-        self.ui_draw_text_ink(canvas, val_x, y + 30, &mshow, mfs, G_INK);
-        // 第二行：固件：
-        self.ui_draw_text_ink(canvas, inner_x, y + 62, "固件：", lab_fs, G_MUTED);
-        let mut ffs: u32 = 21;
-        while ffs > 14 && self.ui_text_width(&firmware, ffs) as i32 > val_w { ffs -= 1; }
-        let fshow = if self.ui_text_width(&firmware, ffs) as i32 > val_w { self.ui_fit_text(&firmware, ffs, val_w) } else { firmware.clone() };
-        self.ui_draw_text_ink(canvas, val_x, y + 62, &fshow, ffs, G_INK);
-        // 分隔线
-        canvas.fill_rect(inner_x, y + 86, inner_w, 1, G_BORDER_SOFT);
-        // 状态行：电量 / 无线 / 蓝牙（图标与文字同一中心线，整行不超出右内边距）
-        let cy = y + 108;
-        let batt_s = batt.clone();
-        let wifi_s = if wifi_on { if wifi_conn { "已连接" } else { "已开启" } } else { "关闭" };
-        let bt_s = if bt_on { "开启" } else { "关闭" };
-        let wifi_ic = crate::icon::status_wifi_width(22.0, 2.2).round() as i32;
-        let bt_ic = crate::icon::status_bt_width(22.0, 2.2).round() as i32;
-        let mut sfs: u32 = 21;
+        let inner_r = x + w - pad;
+
+        // 状态行置顶：电量 · 无线 · 蓝牙；25px 放不下时按设计回退到 22px / 26px 图标
+        let statuses: [(Icon, String, bool); 3] = [
+            (Icon::Battery, batt, true),
+            (Icon::WifiOn,
+                if wifi_conn { "已连接".to_string() } else if wifi_on { "已开启".to_string() } else { "关闭".to_string() },
+                wifi_on),
+            (Icon::BluetoothOn, if bt_on { "开启".to_string() } else { "关闭".to_string() }, bt_on),
+        ];
+        let (mut isz, mut fs, mut item_gap, mut icon_gap) = (29i32, 25u32, 12i32, 6i32);
         loop {
-            let total = 30 + self.ui_text_width(&batt_s, sfs) as i32 + 18
-                + wifi_ic + 6 + self.ui_text_width(wifi_s, sfs) as i32 + 18
-                + bt_ic + 6 + self.ui_text_width(bt_s, sfs) as i32;
-            if total <= inner_w || sfs <= 16 { break; }
-            sfs -= 1;
+            let mut tw = 0i32;
+            for (i, (_, txt, _)) in statuses.iter().enumerate() {
+                if i > 0 { tw += item_gap; }
+                tw += isz + icon_gap + self.ui_text_width(txt, fs) as i32;
+            }
+            if tw <= inner_w { break; }
+            if fs > 22 {
+                isz = 26; fs = 22; item_gap = 10; icon_gap = 5;
+            } else if fs > 18 {
+                fs -= 1;
+            } else {
+                break;
+            }
         }
+        let cy = y + 48;
         let mut cx = inner_x;
-        draw_icon(canvas, Icon::Battery, cx, cy - 12, 24, G_INK);
-        self.ui_draw_text_ink(canvas, cx + 30, cy, &batt_s, sfs, G_INK);
-        cx += 30 + self.ui_text_width(&batt_s, sfs) as i32 + 18;
-        crate::icon::draw_status_wifi(canvas, cx as f32, cy as f32, 22.0, 2.2, if wifi_on { G_INK } else { G_MUTED }, wifi_on);
-        cx += wifi_ic + 6;
-        self.ui_draw_text_ink(canvas, cx, cy, wifi_s, sfs, if wifi_on { G_INK } else { G_MUTED });
-        cx += self.ui_text_width(wifi_s, sfs) as i32 + 18;
-        crate::icon::draw_status_bluetooth(canvas, cx as f32, cy as f32, 22.0, 2.2, if bt_on { G_INK } else { G_MUTED }, bt_on);
-        cx += bt_ic + 6;
-        self.ui_draw_text_ink(canvas, cx, cy, bt_s, sfs, if bt_on { G_INK } else { G_MUTED });
-        // 分隔线
-        canvas.fill_rect(inner_x, y + 132, inner_w, 1, G_BORDER_SOFT);
-        // 管理地址：
-        self.ui_draw_text_ink(canvas, inner_x, y + 154, "管理地址：", lab_fs, G_MUTED);
-        let mut afs: u32 = 20;
-        while afs > 14 && self.ui_text_width(&addr, afs) as i32 > val_w { afs -= 1; }
-        let ashow = if self.ui_text_width(&addr, afs) as i32 > val_w { self.ui_fit_text(&addr, afs, val_w) } else { addr.clone() };
-        self.ui_draw_text_ink(canvas, val_x, y + 154, &ashow, afs, G_INK);
+        for (i, (icon, txt, active)) in statuses.iter().enumerate() {
+            if i > 0 { cx += item_gap; }
+            let ic_col = if *active { G_INK } else { G_BORDER };
+            let tx_col = if *active { G_INK } else { G_MUTED };
+            draw_icon(canvas, *icon, cx, cy - isz / 2, isz, ic_col);
+            cx += isz + icon_gap;
+            self.ui_draw_text_ink(canvas, cx, cy, txt, fs, tx_col);
+            cx += self.ui_text_width(txt, fs) as i32;
+        }
+
+        // 两条分隔线 + 型号 / 固件 / 地址三行（标签与值 25px，冒号右侧收紧 9px，值紧贴冒号）
+        canvas.fill_rect(inner_x, y + 96, inner_w, 1, G_SUNK);
+        canvas.fill_rect(inner_x, y + 218, inner_w, 1, G_SUNK);
+        let rows: [(&str, String, i32); 3] = [
+            ("型号：", model, y + 106 + 22),
+            ("固件：", firmware, y + 160 + 22),
+            ("地址：", addr, y + 218 + 53),
+        ];
+        for (label, val, row_cy) in rows {
+            self.ui_draw_text_ink(canvas, inner_x, row_cy, label, 25, G_MUTED);
+            let lab_w = self.ui_text_width(label, 25) as i32;
+            let vx = inner_x + lab_w - 9;
+            let max_w = (inner_r - vx).max(40);
+            let mut vfs: u32 = 25;
+            while vfs > 18 && self.ui_text_width(&val, vfs) as i32 > max_w { vfs -= 1; }
+            let shown = if self.ui_text_width(&val, vfs) as i32 > max_w {
+                self.ui_fit_text(&val, vfs, max_w)
+            } else {
+                val
+            };
+            self.ui_draw_text_ink(canvas, vx, row_cy, &shown, vfs, G_INK);
+        }
     }
 
     fn render_settings(&mut self, canvas: &mut Canvas) {
@@ -2514,64 +2522,10 @@ impl App {
         self.draw_button(canvas, sw() - 40 - 148, 16, 148, 56, "退出软件", 24, false);
         canvas.fill_rect(40, 92, sw() - 80, 2, G_BORDER_SOFT);
 
-        // 左栏：概览卡（头部 logo 左置 + 阅读/版本右排；分隔线；2×2 统计四组；卡高按内容收紧）
+        // 左栏：设备信息卡（v4：去掉概览卡，标题与右栏分组标题同高，卡片 138..462 对齐右栏首/三卡）
         let lx = 40i32; let lw = 364i32;
-        let ov_y = 104i32;
-        let ov_h = 164i32;
-        draw_ui_card(canvas, lx, ov_y, lw, ov_h, G_BORDER, 2.0);
-        let dark = self.config.dark_mode;
-        // 头部：logo + 阅读/版本文字作为整体在卡片内水平居中
-        let vv_s = format!("v{}", APP_VERSION);
-        let logo_w = 84i32;
-        let gap = 14i32;
-        let name_w = self.ui_text_width("阅读", 26) as i32;
-        let ver_w = self.ui_text_width(&vv_s, 18) as i32;
-        let text_w = name_w.max(ver_w);
-        let gx = lx + (lw - (logo_w + gap + text_w)) / 2;
-        let mut drew_icon = false;
-        if let Some(img) = decode_book_mark() {
-            image::blit_scaled(canvas, img, gx, ov_y + 10, logo_w, 52, dark);
-            drew_icon = true;
-        }
-        if !drew_icon {
-            self.draw_glyph_box(canvas, gx, ov_y + 10, 52, "墨", true);
-        }
-        let tx = gx + logo_w + gap;
-        self.ui_draw_text(canvas, tx, ov_y + 10, "阅读", 26, G_INK);
-        self.ui_draw_text(canvas, tx, ov_y + 40, &vv_s, 18, G_MUTED);
-        // 头部与统计区分隔线
-        canvas.fill_rect(lx + 18, ov_y + 72, lw - 36, 1, G_BORDER_SOFT);
-        let cache_n: usize = self.cache_records.values().map(|r| r.success).sum();
-        let rules_n = self.replace_rules.iter().filter(|r| r.is_enabled).count()
-            + self.highlight_rules.iter().filter(|r| r.is_enabled).count()
-            + self.dict_rules.iter().filter(|r| r.enabled).count()
-            + self.txt_toc_rules.iter().filter(|r| r.enable).count();
-        let stats: [(&str, usize); 4] = [("书架", self.books.len()), ("书源", self.sources.len()), ("规则", rules_n), ("缓存", cache_n)];
-        // 单元格宽 164（lx+18 / lx+182 两列）；数字过大先缩字号，再转「万」量级，标签最小 16px 保底
-        let cell_w = 164i32;
-        let cell_inner = cell_w - 14;
-        for (i, (lab, val)) in stats.iter().enumerate() {
-            let c = i % 2; let r = i / 2;
-            let cx = lx + 18 + c as i32 * cell_w;
-            let cy = ov_y + 96 + r as i32 * 40;
-            let vs = val.to_string();
-            let mut num_fs: u32 = 28;
-            while num_fs > 20 && self.ui_text_width(&vs, num_fs) as i32 > cell_inner - 44 { num_fs -= 2; }
-            let vshow = if self.ui_text_width(&vs, num_fs) as i32 > cell_inner - 44 {
-                if *val >= 1_000_000 { format!("{}万+", val / 10_000) } else if *val >= 100_000 { format!("{}万", val / 10_000) } else { vs.clone() }
-            } else { vs.clone() };
-            let num_fs = if self.ui_text_width(&vshow, num_fs) as i32 > cell_inner - 44 { 20 } else { num_fs };
-            let vw2 = self.ui_text_width(&vshow, num_fs) as i32;
-            let mut lab_fs: u32 = 18;
-            let room = (cell_inner - vw2 - 8).max(28);
-            while lab_fs > 16 && self.ui_text_width(lab, lab_fs) as i32 > room { lab_fs -= 1; }
-            let lab_fs = lab_fs.max(16);
-            self.ui_draw_text_ink(canvas, cx, cy, &vshow, num_fs, G_INK);
-            self.ui_draw_text_ink(canvas, cx + vw2 + 8, cy + 2, lab, lab_fs, G_MUTED);
-        }
-        // 左栏：设备信息卡（型号 / 固件 / 电量+无线+蓝牙 / 管理地址）
-        let dev_y = ov_y + ov_h + 14;
-        self.draw_device_info_card(canvas, lx, dev_y, lw);
+        self.ui_draw_text(canvas, lx + 2, 104, "设备信息", 22, G_MUTED);
+        self.draw_device_info_card(canvas, lx, 138, lw);
         // 左栏（方案 B）：分组「快捷开关」（无边框列表行，只切换开关）/「服务」（深描边图标卡，点卡片进配置）
         let web_on = self.web.is_some();
         let ssh_on = Self::ssh_running();
@@ -2585,7 +2539,7 @@ impl App {
             ("SSH 服务", ssh_on, if ssh_on { "已开启" } else { "已关闭" }),
             ("Web 服务", web_on, if web_on { "已开启" } else { "已关闭" }),
         ];
-        // 快捷开关：与右栏「内容与资源」标题同高（478），5 行中心与右侧 5 张卡片逐一对齐（512 + i*110，高 104）
+        // 快捷开关：与右栏「内容与资源」标题同高（478），5 行与右侧 5 张卡片逐一对齐（512 + i*110，高 104）
         self.ui_draw_text(canvas, lx + 2, 478, "快捷开关", 22, G_MUTED);
         for (i, (label, on, sub)) in toggles.iter().enumerate() {
             let y = 512 + i as i32 * 110;
@@ -4571,5 +4525,26 @@ impl App {
         }
         self.draw_button(canvas, 180, 980, 380, 120, "取消", FS_BUTTON, false);
         self.draw_button(canvas, 712, 980, 380, 120, "确定", FS_BUTTON, true);
+    }
+}
+
+#[cfg(test)]
+mod device_info_tests {
+    use super::firmware_display;
+
+    #[test]
+    fn firmware_display_extracts_dotted_version() {
+        assert_eq!(firmware_display("System Software Version: 5.20.2.0.1"), "5.20.2.0.1");
+        assert_eq!(firmware_display("System Software Version: 5.20.2.0.1 (build 123)"), "5.20.2.0.1");
+        assert_eq!(firmware_display("5.18.6"), "5.18.6");
+    }
+
+    #[test]
+    fn firmware_display_falls_back_to_build_string() {
+        assert_eq!(
+            firmware_display("System Software Version: 041-juno_1806_sangria_bellatrix4-458621"),
+            "041-juno_1806_sangria_bellatrix4-458621"
+        );
+        assert_eq!(firmware_display("unknown"), "未知");
     }
 }

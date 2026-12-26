@@ -154,4 +154,22 @@
   - `legado-kindle-rs/src/keyboard.rs`：新增 `ECHO_RIGHT_X`（=CUR_LEFT_X−20=932）、`FS_TITLE/FS_ECHO/FS_PLACEHOLDER/FS_STATUS`、`ECHO_CARET_*`、`ECHO_MIN_W`、`G_DIVIDER`；新增 `draw_header_echo()`（display 分段着色：已上屏 G_INK、拼音 G_MUTED + 2px 下划线、3×36 光标、cursor_window 开窗省略号、空态占位/回退 hint）；`render()` 标题栏改为 标题 20px #666 + 2×24 分隔线 + 回显 + 右端状态（最多 14 字，回显区至少保留 240px）；签名新增 `placeholder: &str`；新增单测 `header_echo_fits_between_title_and_cursor_buttons`。
   - `legado-kindle-rs/src/ui/render.rs`：24 处 `keyboard::render` 调用传入各目标输入框占位（搜索页「输入书名或作者」、书库「搜索书名 / 作者 / 文件名」、记录「搜索书名 / 引文 / 想法 / 词条」、弹窗目标传弹窗占位，如「输入分类名称」「输入内容」「输入关键词」等；数字模式「输入数字」）。
   - 验证：远端（10.0.0.210）`cargo check` armv7 通过，单测 106 passed（`ALL_TEST_RC=0`）；真机 10.0.0.147 验证空态占位/禁用光标键、拼音 `xian` 灰字下划线+光标、点选「西安」上屏、`<` 移动光标 `西|安`、清除恢复空态、英文 `hel` 直输补全、弹窗目标（新建分类）无标题回显、空输入点搜索显示右侧状态「请输入搜索关键词」及按键后恢复回显。
-  - 部署说明：真机部署的是集成版（主工作区 + ime-assoc 输入法改动 + 本次回显，二进制 md5 `9c58a27df917af20a705a79977d57ef2`，engine `84bfb8d9d7af1218a0efe75482edd184`）；ime-assoc 的候选放大等改动仍在各自工作树未合入主工作区。
+  - 部署说明：真机部署的是集成版（主工作区 + ime-assoc 输入法改动 + 本次回显，二进制 md5 `9c58a27df917af20a705a79977d57ef2`，engine `84bfb8d9d7af1218a0efe75482edd184`）；ime-assoc 的候选放大等改动已合并入主线（见第 11 节）。
+## 11. 中英文联想词库与候选栏放大（feat/ime-assoc）
+
+- **候选栏放大**：改为两行（第一行联想/补全，第二行单字）后，行高 48→56、行距 6→4，字号 **34/28/24/20 → 40/34/30/26**；键区四行整体下移 8px（y=1218/1334/1450/1566），底边 1674，仍留 22px；候选栏与键区不重叠。触控热区同步增大（候选 116×56，两字仍为 1 格、3–4 字 2 格、5 字以上 3 格）。
+- **中文联想**：
+  - 输入拼音时：候选第一行除书名外，增加通用中文词（整词精确匹配 + 拼音前缀联想，按词频排序）；第二行保持当前音节单字候选。
+  - 上屏后：按光标前文本最长后缀（1–6 字）查词序搭配，单字即可起联（如「我」→ 的/在/想/不/是/要，「你好」→ 我/吗/怎么样）；书名开头联想仍优先保留。
+- **英文联想**：
+  - 直输英文拼词时：按前缀补全高频英文词（如 hel → help/hello/hell/helped…）；点选后替换半截词并自动补空格，首字母大小写跟随已输入内容。
+  - 空格/句末标点后：按前一个英文词预测下一词（如 thank → you、good → at/idea/time…）；句首自动首字母大写。
+- **内置词库**（由 `tools/build_ime_assoc.py` 生成，均随二进制内置、离线可用，总量约 0.95 MB）：
+  - `assets/ime_zh_words.tsv`：约 3 万条 pinyin<TAB>中文词（FrequencyWords 2.5 万 + jieba 常用词补充 5 千）。
+  - `assets/ime_zh_assoc.tsv`：约 6,900 触发词、3.3 万条中文续写搭配（Tatoeba 中文句子统计，简繁转换复用 `assets/t2s.raw`）。
+  - `assets/ime_en_words.tsv`：1.2 万高频英文词。
+  - `assets/ime_en_assoc.tsv`：约 4,800 触发词、2.8 万条英文下一词搭配（Tatoeba 英文句子统计）。
+  - 来源许可：FrequencyWords（MIT）、jieba 词典（MIT）、Tatoeba 句子（CC BY 2.0 FR）、pypinyin（MIT）；生成脚本头部写明下载地址与用法。
+- **预览**：`design/keyboard/ime-assoc-preview.png`（源稿 `ime_assoc_preview.py`，三态：中文拼音 xian / 中文上屏你好 / 英文 hel）。
+- **大写键与键帽状态**：字母键默认显示小写（a–z）；按 Shift / 大写键锁定后键帽切为大写（A–Z），Shift 键同步反黑。拼音模式只改变键帽显示、不影响小写拼音串；英文模式直接输出大写，大写锁定下前缀补全保持全大写。
+- **验收**：远端 `python tools/wt.py test ime-assoc` 通过（含通用中文联想、英文补全/下一词、大写键帽状态、候选栏尺寸与不重叠断言）。

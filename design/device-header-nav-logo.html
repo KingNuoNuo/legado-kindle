@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>发现 / 搜索 / 我的 · 页眉直接复用底栏图标（V6）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 30px 34px 40px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 32px; margin: 0 0 8px; letter-spacing: .5px; font-weight: 600; }
+  .sub { font-size: 17px; color: #555; line-height: 1.6; margin: 0 0 18px; }
+  .pair { background: #fff; border: 2px solid #d6d6d6; border-radius: 18px; padding: 14px 22px 16px; margin-bottom: 18px; }
+  .pair h2 { font-size: 20px; margin: 0 0 12px; font-weight: 700; }
+  .pair-row { display: flex; gap: 46px; align-items: flex-end; }
+  .pair-col { display: flex; gap: 26px; align-items: flex-end; }
+  .pitem { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 14px; color: #555; }
+  .pitem svg { display: block; color: #000; }
+  .pitem.nav svg { color: #666; }
+  .arrow { font-size: 22px; color: #999; padding-bottom: 24px; }
+  .case { background: #fff; border: 2px solid #d6d6d6; border-radius: 18px; padding: 14px 18px 16px; margin-bottom: 18px; }
+  .ct { display: flex; align-items: baseline; gap: 14px; margin-bottom: 10px; }
+  .ct b { font-size: 24px; font-weight: 700; }
+  .ct span { font-size: 15px; color: #555; }
+  .frame { width: 1272px; height: 332px; overflow: hidden; border: 2px solid #c9c9c9; border-radius: 12px; background: #fff; position: relative; }
+  .screen { position: relative; width: 1272px; height: 332px; background: #fff; color: #111; overflow: hidden; }
+  .hd { position: absolute; left: 0; top: 0; width: 1272px; height: 96px; }
+  .rule { position: absolute; left: 40px; top: 93px; width: 1192px; height: 3px; background: #dcdcdc; }
+  .logo { position: absolute; left: 46px; top: 14px; width: 68px; height: 68px; color: #000; }
+  .logo svg { width: 68px; height: 68px; display: block; }
+  .src-pill { position: absolute; right: 56px; top: 16px; height: 62px; padding: 0 22px 0 24px; border: 2px solid #b5b5b5; border-radius: 31px; background: #fff; display: flex; align-items: center; gap: 8px; font-size: 23px; color: #555; }
+  .src-pill b { color: #000; font-weight: 700; font-size: 25px; }
+  .src-pill .caret { width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-top: 11px solid #555; margin-left: 4px; }
+  .hd-info { position: absolute; right: 48px; top: 28px; font-size: 24px; color: #627082; }
+  .exit-btn { position: absolute; right: 40px; top: 16px; width: 148px; height: 56px; border: 2px solid #b5b5b5; border-radius: 10px; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+
+  /* discover context */
+  .chips { position: absolute; left: 56px; top: 116px; display: flex; gap: 14px; }
+  .chip { height: 60px; padding: 0 28px; border-radius: 30px; border: 2px solid #bdbdbd; background: #fff; display: flex; align-items: center; font-size: 27px; }
+  .chip.on { background: #000; color: #fff; border-color: #000; }
+  .chip.more { border-style: dashed; border-color: #aaa; color: #444; }
+  .secrow { position: absolute; left: 56px; top: 200px; width: 1160px; display: flex; align-items: baseline; }
+  .secrow b { font-size: 29px; font-weight: 700; }
+  .secrow span { font-size: 21px; color: #666; margin-left: 14px; }
+  .secrow .r { margin-left: auto; color: #333; }
+  .covers { position: absolute; left: 56px; top: 254px; display: flex; gap: 22px; }
+  .cover { width: 364px; height: 110px; border: 2px solid #c6c6c6; border-radius: 12px; background: #f2f2f2; padding: 12px 14px; font-size: 22px; font-weight: 700; }
+  .cover small { display: block; font-size: 15px; color: #666; font-weight: 400; margin-top: 4px; }
+
+  /* search context */
+  .sbar { position: absolute; left: 56px; top: 108px; width: 900px; height: 84px; border: 2px solid #000; border-radius: 12px; display: flex; align-items: center; padding: 0 24px; font-size: 28px; }
+  .sbar .clr { margin-left: auto; font-size: 21px; color: #666; }
+  .ssearch { position: absolute; left: 976px; top: 108px; width: 256px; height: 84px; border-radius: 12px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; }
+  .sprog { position: absolute; left: 56px; top: 214px; width: 1176px; height: 22px; display: flex; justify-content: space-between; font-size: 19px; color: #555; }
+  .sline { position: absolute; left: 56px; top: 244px; width: 1176px; height: 56px; border: 2px solid #c6c6c6; border-radius: 12px; background: #fafafa; }
+
+  /* mine context（沿用 v4 设备信息设计） */
+  .sec { position: absolute; font-size: 22px; line-height: 30px; color: #666; }
+  .device-card { position: absolute; left: 40px; top: 138px; width: 364px; height: 324px; border: 2px solid #c6c6c6; border-radius: 16px; background: #fff; }
+  .drow { position: absolute; left: 12px; right: 12px; display: flex; align-items: center; }
+  .drow .lab { flex: none; margin: 0 -9px 0 0; font-size: 25px; color: #666; line-height: 36px; white-space: nowrap; }
+  .drow .val { font-size: 25px; color: #111; line-height: 36px; white-space: nowrap; }
+  .drow.model { top: 106px; height: 44px; }
+  .status-block { position: absolute; left: 12px; right: 12px; top: 0; height: 96px; display: flex; align-items: center; }
+  .status-line { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+  .st { display: inline-flex; align-items: center; gap: 6px; font-size: 25px; color: #111; line-height: 34px; }
+  .st.muted { color: #777; }
+  .ci { display: inline-block; width: 28px; height: 28px; border: 2px solid currentColor; border-radius: 6px; position: relative; }
+  .ci.batt::after { content: ""; position: absolute; left: 3px; top: 4px; width: 16px; height: 12px; background: currentColor; border-radius: 2px; }
+  .dsep { position: absolute; left: 12px; right: 12px; height: 1px; background: #e3e3e3; }
+  .dsep.s1 { top: 96px; }
+  .r-card { position: absolute; left: 420px; width: 812px; height: 104px; border: 2px solid #c6c6c6; border-radius: 16px; background: #fff; }
+  .r-ic { position: absolute; left: 28px; top: 28px; width: 44px; height: 44px; }
+  .r-name { position: absolute; left: 100px; top: 12px; font-size: 27px; line-height: 34px; }
+  .r-sub { position: absolute; left: 100px; top: 56px; font-size: 21px; line-height: 28px; color: #666; }
+  .btn-sq { position: absolute; top: 20px; width: 100px; height: 64px; border: 2px solid #c6c6c6; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 28px; }
+
+  .notes { background: #fff; border: 2px solid #d6d6d6; border-radius: 16px; padding: 16px 20px 18px; font-size: 16px; line-height: 1.7; color: #333; }
+  .notes h2 { font-size: 21px; margin: 0 0 8px; }
+  .notes .k { display: inline-block; background: #111; color: #fff; border-radius: 50%; width: 22px; height: 22px; line-height: 22px; text-align: center; font-size: 13px; margin-right: 6px; }
+  .notes code { background: #f1f1f1; border-radius: 5px; padding: 1px 6px; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>发现 / 搜索 / 我的 · 页眉直接复用底栏图标（V6）</h1>
+<div class="sub">左上角不再另画图形，直接用底部导航栏对应的图标（<code>icon.rs</code> 同一套笔画）：发现 = 指南针、搜索 = 放大镜、我的 = 人像；去掉文字与黑色底框，放大到 68×68 纯墨线落在白底上。右侧原地控件与正文全部不动。</div>
+
+<div class="pair">
+  <h2>同源对照：底栏图标 46px → 页眉图标 68px（同一笔画，无文字 / 无背景）</h2>
+  <div class="pair-row">
+    <div class="pair-col">
+      <div class="pitem nav"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><polygon points="15.8,8.2 13.6,13.6 8.2,15.8 10.4,10.4"/></svg><span>底栏 · 发现 46px</span></div>
+      <div class="pitem"><svg width="68" height="68" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><polygon points="15.8,8.2 13.6,13.6 8.2,15.8 10.4,10.4"/></svg><span>页眉 · 发现 68px</span></div>
+    </div>
+    <div class="pair-col">
+      <div class="pitem nav"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"/><line x1="15" y1="15" x2="20" y2="20"/></svg><span>底栏 · 搜索 46px</span></div>
+      <div class="pitem"><svg width="68" height="68" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"/><line x1="15" y1="15" x2="20" y2="20"/></svg><span>页眉 · 搜索 68px</span></div>
+    </div>
+    <div class="pair-col">
+      <div class="pitem nav"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5.6 19.37A6.5 6.5 0 0 1 18.4 19.37"/></svg><span>底栏 · 我的 46px</span></div>
+      <div class="pitem"><svg width="68" height="68" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5.6 19.37A6.5 6.5 0 0 1 18.4 19.37"/></svg><span>页眉 · 我的 68px</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="case">
+  <div class="ct"><b>发现</b><span>底栏「发现」同款指南针 · 68px · 无文字 / 无背景 · 右侧书源胶囊保持原位</span></div>
+  <div class="frame"><div class="screen">
+    <div class="hd">
+      <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><polygon points="15.8,8.2 13.6,13.6 8.2,15.8 10.4,10.4"/></svg></div>
+      <div class="src-pill">书源 <b>知轩藏书</b><span class="caret"></span></div>
+      <div class="rule"></div>
+    </div>
+    <div class="chips"><div class="chip on">全部</div><div class="chip">玄幻</div><div class="chip">仙侠</div><div class="chip">都市</div><div class="chip">历史</div><div class="chip">科幻</div><div class="chip more">更多分类 ›</div></div>
+    <div class="secrow"><b>本周热门</b><span>共 48 本 · 第 1/8 页</span><span class="r">⟳ 换一批</span></div>
+    <div class="covers"><div class="cover">凡人修仙传<small>忘语 · 仙侠</small></div><div class="cover">诡秘之主<small>爱潜水的乌贼 · 玄幻</small></div><div class="cover">庆余年<small>猫腻 · 历史</small></div></div>
+  </div></div>
+</div>
+
+<div class="case">
+  <div class="ct"><b>搜索</b><span>底栏「搜索」同款放大镜 · 68px · 无文字 / 无背景 · 右上「启用书源数」保持原位</span></div>
+  <div class="frame"><div class="screen">
+    <div class="hd">
+      <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"/><line x1="15" y1="15" x2="20" y2="20"/></svg></div>
+      <div class="hd-info">12 个启用书源</div>
+      <div class="rule"></div>
+    </div>
+    <div class="sbar">诡秘<span class="clr">清除</span></div>
+    <div class="ssearch">搜索</div>
+    <div class="sprog"><span>搜索中 · 书趣阁 4 / 12 书源</span><span>已找到 6 条 · 3.2s</span></div>
+    <div class="sline"></div>
+  </div></div>
+</div>
+
+<div class="case">
+  <div class="ct"><b>我的</b><span>底栏「我的」同款人像 · 68px · 无文字 / 无背景 · 右上「退出软件」保持原位（正文沿用 v4 设备信息设计）</span></div>
+  <div class="frame"><div class="screen">
+    <div class="hd">
+      <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5.6 19.37A6.5 6.5 0 0 1 18.4 19.37"/></svg></div>
+      <div class="exit-btn">退出软件</div>
+      <div class="rule"></div>
+    </div>
+    <div class="sec" style="left:42px; top:104px;">设备信息</div>
+    <div class="device-card">
+      <div class="status-block"><div class="status-line"><span class="st"><span class="ci batt"></span>96%</span><span class="st">已连接</span><span class="st muted">关闭</span></div></div>
+      <div class="dsep s1"></div>
+      <div class="drow model"><div class="lab">型号：</div><div class="val">Kindle Paperwhite 6</div></div>
+    </div>
+    <div class="sec" style="left:420px; top:104px;">阅读与显示</div>
+    <div class="r-card" style="top:138px;">
+      <svg class="r-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+      <div class="r-name">屏幕亮度</div><div class="r-sub">20 / 24</div>
+      <div class="btn-sq" style="left:576px;">-</div><div class="btn-sq" style="left:688px;">+</div>
+    </div>
+    <div class="r-card" style="top:248px;">
+      <svg class="r-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/></svg>
+      <div class="r-name">暖光调节</div><div class="r-sub">0 / 24</div>
+      <div class="btn-sq" style="left:576px;">-</div><div class="btn-sq" style="left:688px;">+</div>
+    </div>
+  </div></div>
+</div>
+
+<div class="notes">
+  <h2>规格说明</h2>
+  <p><span class="k">1</span><b>直接复用底栏图标</b>：三页页眉分别调用 <code>Icon::Discover</code>（指南针）、<code>Icon::Search</code>（放大镜）、<code>Icon::User</code>（人像），与底部导航栏 <code>NAV_ICONS</code> 完全同源，不新增图形资源；删掉「阅读」文字与黑色圆角底框。</p>
+  <p><span class="k">2</span><b>尺寸与位置</b>：图标按 <code>68×68</code> 绘制在 <code>x=46, y=14</code>，在 <code>96px</code> 页眉内垂直居中；线宽仍为 <code>1.9 × 边长 / 24 ≈ 5.4px</code>，约为底栏 46px 图标（3.6px）的 1.5 倍，可见墨迹约 44–48px。</p>
+  <p><span class="k">3</span><b>不动的部分</b>：页眉 96px 高与底部分隔线、右上控件（书源胶囊 / N 个启用书源 / 退出软件）位置不变，正文区域不上移；底部导航栏图标保持 46px 不变，页面身份由「页眉 + 底栏高亮」双重呼应。</p>
+  <p><span class="k">4</span><b>不同分辨率 / PPI</b>：按屏宽等比缩放，页眉图标边长 = <code>底栏图标边长 × 1.48</code>（1272px 下 <code>46 → 68</code>，约屏宽 5.3%）；墨线随尺寸等比，低 PPI 建议墨线不低于 4px，低于时按 4px 兜底。</p>
+</div>
+</body>
+</html>

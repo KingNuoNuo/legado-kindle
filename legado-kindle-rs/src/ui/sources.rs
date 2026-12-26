@@ -9,6 +9,10 @@ const SR_ROW_STEP: i32 = 164;
 const SR_ROWS: usize = 7;
 const SR_BOTTOM_Y: i32 = SUB_BOTTOM_Y80;
 const SR_BTN_H: i32 = 80;
+/// 底部「更多…」批量操作弹窗：贴近底栏上方，中间留 16px 间隙
+const SR_BATCH_POPUP_GAP: i32 = 16;
+const SR_BATCH_POPUP_H: i32 = 80 + 8 * 86 + 16;
+const SR_BATCH_POPUP_Y: i32 = SR_BOTTOM_Y - SR_BATCH_POPUP_GAP - SR_BATCH_POPUP_H;
 const SR_SORT_NAMES: [&str; 7] = ["手动", "智能", "名称", "网址", "更新时间", "响应时间", "启用状态"];
 const SR_BATCH_ACTIONS: [&str; 16] = ["全选", "反选", "区间选择", "启用选中", "停用选中", "加入分组", "移出分组", "开启发现", "关闭发现", "置顶选中", "置底选中", "导出选中", "分享选中", "校验选中", "删除选中", "关闭"];
 const SR_TABS: [&str; 7] = ["源", "搜索", "发现", "详情", "目录", "正文", "评论"];
@@ -840,8 +844,8 @@ impl App {
                 }
             }
             SourceSheet::Batch => {
-                let (x, y, w) = (SR_MAIN_X, 220, SR_MAIN_W);
-                let h = 80 + 8 * 86 + 16;
+                let (x, y, w) = (SR_MAIN_X, SR_BATCH_POPUP_Y, SR_MAIN_W);
+                let h = SR_BATCH_POPUP_H;
                 draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
                 let title = format!("批量操作 · 已选 {} 项", self.src_select.len());
                 self.ui_font.draw_text(canvas, x + 24, y + 24, &title, FS_H2, G_INK);
@@ -1042,8 +1046,8 @@ impl App {
                     return;
                 }
                 SourceSheet::Batch => {
-                    let (px, py, pw) = (SR_MAIN_X, 220, SR_MAIN_W);
-                    let h = 80 + 8 * 86 + 16;
+                    let (px, py, pw) = (SR_MAIN_X, SR_BATCH_POPUP_Y, SR_MAIN_W);
+                    let h = SR_BATCH_POPUP_H;
                     if x >= px && x < px + pw && y >= py && y < py + h {
                         let row = ((y - (py + 80)) / 86) as usize;
                         let col = if x >= px + 24 + 420 { 1usize } else if x >= px + 24 { 0usize } else { return; };
@@ -2052,5 +2056,17 @@ impl App {
         self.keyboard.close();
         let urls = self.src_selected_urls();
         self.start_source_check(urls, key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_more_popup_anchors_above_bottom_bar_with_small_gap() {
+        assert_eq!(SR_BATCH_POPUP_Y + SR_BATCH_POPUP_H, SR_BOTTOM_Y - SR_BATCH_POPUP_GAP);
+        assert!(SR_BATCH_POPUP_GAP > 0 && SR_BATCH_POPUP_GAP <= 24);
+        assert!(SR_BATCH_POPUP_Y >= 110, "弹窗顶部不能越出内容区");
     }
 }
