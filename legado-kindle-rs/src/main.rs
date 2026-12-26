@@ -111,6 +111,24 @@ fn auto_turn_due(due: &mut Option<std::time::Instant>, now: std::time::Instant, 
     }
 }
 
+/// 自动翻页底部进度条：每个停留间隔约分 24 步推进，刷新间隔限制在 0.4–1.5 秒
+const AUTO_TURN_BAR_STEPS: u64 = 24;
+const AUTO_TURN_BAR_TICK_MIN_MS: u64 = 400;
+const AUTO_TURN_BAR_TICK_MAX_MS: u64 = 1500;
+
+fn auto_turn_tick_ms(interval_ms: u64) -> u64 {
+    let iv = interval_ms.max(1);
+    (iv / AUTO_TURN_BAR_STEPS).clamp(AUTO_TURN_BAR_TICK_MIN_MS, AUTO_TURN_BAR_TICK_MAX_MS).max(1)
+}
+
+/// 已停留 elapsed_ms 时进度条显示的进度：按刷新步长量化，只在步进时局部刷新
+fn auto_turn_progress_fraction(elapsed_ms: u64, interval_ms: u64) -> f32 {
+    let iv = interval_ms.max(1);
+    let tick = auto_turn_tick_ms(iv);
+    let step = (elapsed_ms.min(iv) / tick) * tick;
+    (step as f32 / iv as f32).clamp(0.0, 1.0)
+}
+
 /// 翻页方向：同一本书内章节/页号变大 = 下一页(+1)，变小 = 上一页(-1)。
 fn page_turn_dir(before: &Option<(String, usize, usize)>, after: &Option<(String, usize, usize)>) -> i8 {
     match (before, after) {
@@ -819,7 +837,10 @@ fn main() {
             // 发现页封面：轮询后台抓取结果，有新封面时重绘
             app.maybe_request_explore_cover();
             app.maybe_request_bookorbit_cover();
+            // 阅读记录自动备份：到期且数据有变化时在后台线程打包（WebDAV 上传也在同一线程）
+            app.maybe_auto_backup_records();
         }
+        app.poll_records_backup();
         app.tick_cover_flash();
         if app.flash && !screensaver_active {
             let overlay = app.overlay_open();
@@ -888,6 +909,9 @@ fn main() {
         if let Some(ms) = app.cover_flash_wake_ms() {
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
+        if app.records_backup_pending() {
+            timeout = if timeout < 0 { 400 } else { timeout.min(400) };
+        }
         if power.as_ref().map(|p| !p.is_alive()).unwrap_or(true) {
             let wait_ms = last_power_try
                 .map(|t| std::time::Duration::from_secs(power_retry_wait).saturating_sub(t.elapsed()).as_millis().min(i32::MAX as u128).max(1) as i32)
@@ -911,18 +935,24 @@ fn main() {
         if let Some(ms) = keys.next_scan_ms() {
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
-        let auto_active = app.config.auto_page_turn
-            && app.screen == Screen::Reader
-            && !screensaver_active && !cover_closed
-            && !app.overlay_open();
+        let auto_active = app.auto_turn_bar_visible() && !screensaver_active && !cover_closed;
+        let auto_interval = std::time::Duration::from_secs(app.config.auto_page_interval.max(1) as u64);
+        let auto_iv_ms = auto_interval.as_millis().max(1) as u64;
+        let auto_tick_ms = auto_turn_tick_ms(auto_iv_ms);
         if auto_active {
             let now = std::time::Instant::now();
-            let interval = std::time::Duration::from_secs(app.config.auto_page_interval.max(1) as u64);
-            let due = *auto_turn_next.get_or_insert(now + interval);
-            let ms = if due <= now { 1 } else { due.duration_since(now).as_millis().min(i32::MAX as u128).max(1) as i32 };
+            let due = *auto_turn_next.get_or_insert(now + auto_interval);
+            let start = due.checked_sub(auto_interval).unwrap_or(now);
+            let elapsed_ms = now.saturating_duration_since(start).as_millis() as u64;
+            // 下一次唤醒：翻页到期 或 进度条下一格步进，两者取早
+            let next_step_ms = ((elapsed_ms / auto_tick_ms) + 1).saturating_mul(auto_tick_ms).min(auto_iv_ms);
+            let next_tick = start + std::time::Duration::from_millis(next_step_ms);
+            let wake = if due <= now { now } else { due.min(next_tick) };
+            let ms = if wake <= now { 1 } else { wake.duration_since(now).as_millis().min(i32::MAX as u128).max(1) as i32 };
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         } else {
             auto_turn_next = None;
+            app.auto_turn_progress = 0.0;
         }
         let r = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) };
         if r < 0 {
@@ -1044,14 +1074,30 @@ fn main() {
             let t2 = std::time::Instant::now();
             eprintln!("import update render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
         }
-        // 自动翻页：到点后走与实体翻页键相同的下一页逻辑（含翻页动画/进度保存）
+        // 自动翻页：进度条按步进填充；到点后走与实体翻页键相同的下一页逻辑（含翻页动画/进度保存）
         if auto_active {
-            let interval = std::time::Duration::from_secs(app.config.auto_page_interval.max(1) as u64);
-            if auto_turn_due(&mut auto_turn_next, std::time::Instant::now(), interval) {
+            let now = std::time::Instant::now();
+            if auto_turn_due(&mut auto_turn_next, now, auto_interval) {
                 eprintln!("auto page: next (interval={}s)", app.config.auto_page_interval);
+                app.auto_turn_progress = 0.0;
                 if apply_ui_event(&mut app, &mut canvas, &mut framebuffer, UiEvent::PageNext) {
                     eprintln!("quit requested");
                     break;
+                }
+            } else {
+                let due = auto_turn_next.unwrap_or(now + auto_interval);
+                let start = due.checked_sub(auto_interval).unwrap_or(now);
+                let elapsed_ms = now.saturating_duration_since(start).as_millis() as u64;
+                let frac = auto_turn_progress_fraction(elapsed_ms, auto_iv_ms);
+                if (app.auto_turn_progress - frac).abs() > 0.0001 {
+                    app.auto_turn_progress = frac;
+                    app.render(&mut canvas);
+                    framebuffer.partial_refresh = true;
+                    framebuffer.refresh_mode = app.effective_refresh_mode();
+                    // 进度条每次只新增一小段填充，异步局部刷新避免阻塞触摸响应
+                    framebuffer.skip_wait = true;
+                    framebuffer.present(&canvas.buf, false, false, false, 0);
+                    app.flash = false;
                 }
             }
         }
@@ -1137,6 +1183,7 @@ fn main() {
                     }
                 } else {
                     auto_turn_next = None;
+                    app.auto_turn_progress = 0.0;
                     if apply_ui_events(&mut app, &mut canvas, &mut framebuffer, &events) { eprintln!("quit requested"); break; }
                 }
             }
@@ -1155,6 +1202,7 @@ fn main() {
                             dismiss_splash(&mut app, &mut canvas, &mut framebuffer, &mut screensaver_active, &mut last_resume_redraw);
                         } else if !(screensaver_active || cover_closed) {
                             auto_turn_next = None;
+                            app.auto_turn_progress = 0.0;
                             if apply_ui_event(&mut app, &mut canvas, &mut framebuffer, ev) {
                                 eprintln!("quit requested");
                                 quit_from_key = true;
@@ -1193,11 +1241,13 @@ fn main() {
             }
         }
     }
+    // 正常退出：若频率为「每次退出」则同步完成一次阅读记录备份
+    app.auto_backup_on_exit();
 }
 
 #[cfg(test)]
 mod tests {
-    use super::auto_turn_due;
+    use super::{auto_turn_due, auto_turn_progress_fraction, auto_turn_tick_ms};
 
     #[test]
     fn auto_turn_due_resets_after_firing() {
@@ -1210,5 +1260,30 @@ mod tests {
         assert!(auto_turn_due(&mut due, now + std::time::Duration::from_secs(15), iv));
         assert_eq!(due, Some(now + std::time::Duration::from_secs(30)));
         assert!(!auto_turn_due(&mut due, now + std::time::Duration::from_secs(29), iv));
+    }
+
+    #[test]
+    fn auto_turn_tick_scales_with_interval() {
+        assert_eq!(auto_turn_tick_ms(15000), 625);
+        assert_eq!(auto_turn_tick_ms(30000), 1250);
+        assert_eq!(auto_turn_tick_ms(60000), 1500);
+        assert_eq!(auto_turn_tick_ms(1000), 400);
+    }
+
+    #[test]
+    fn auto_turn_progress_is_stepwise_and_reaches_full() {
+        let iv = 15000u64;
+        let tick = auto_turn_tick_ms(iv);
+        assert_eq!(auto_turn_progress_fraction(0, iv), 0.0);
+        assert_eq!(auto_turn_progress_fraction(tick / 2, iv), 0.0);
+        assert!((auto_turn_progress_fraction(tick, iv) - tick as f32 / iv as f32).abs() < 1e-6);
+        assert!((auto_turn_progress_fraction(iv, iv) - 1.0).abs() < 1e-4);
+        // 单调递增
+        let mut prev = 0.0f32;
+        for ms in (0..=iv).step_by(250) {
+            let p = auto_turn_progress_fraction(ms, iv);
+            assert!(p + 1e-6 >= prev);
+            prev = p;
+        }
     }
 }

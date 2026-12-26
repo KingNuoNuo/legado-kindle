@@ -64,6 +64,9 @@ pub struct Book {
     pub sim_start_chapter: Option<usize>,
     #[serde(default = "default_sim_daily")]
     pub sim_daily_chapters: u32,
+    /// 本地 TXT 文本编码：""=自动识别，其余为 "GBK" / "Big5" / "UTF-8"
+    #[serde(default)]
+    pub charset: String,
 }
 
 fn default_sim_daily() -> u32 { 2 }
@@ -127,6 +130,7 @@ impl From<legado_ipc::local_book::ImportedBook> for Book {
             sim_start_date: String::new(),
             sim_start_chapter: None,
             sim_daily_chapters: 2,
+            charset: String::new(),
         }
     }
 }
@@ -259,6 +263,21 @@ pub struct ReadConfig {
     /// WebDAV 备份保留份数：0 = 不清理，N = 只保留最近 N 份 backup*.zip
     #[serde(default)]
     pub webdav_keep_count: i32,
+    /// 阅读记录自动备份开关（笔记、划线、查词、书签）
+    #[serde(default = "default_true")]
+    pub auto_backup_records: bool,
+    /// 阅读记录自动备份频率：0 每次退出 1 每天 2 每 3 天 3 每周
+    #[serde(default = "default_auto_backup_freq")]
+    pub auto_backup_freq: u8,
+    /// 阅读记录自动备份保留份数：0 = 全部
+    #[serde(default = "default_auto_backup_keep")]
+    pub auto_backup_keep: u8,
+    /// 阅读记录自动备份同时上传 WebDAV
+    #[serde(default)]
+    pub auto_backup_webdav: bool,
+    /// 上次阅读记录自动备份时间戳（0 = 从未）
+    #[serde(default)]
+    pub records_last_backup: i64,
     /// 发现页最近一次选择的书源 URL（重启后恢复）
     #[serde(default)]
     pub discover_source_url: String,
@@ -338,6 +357,18 @@ pub struct ReadConfig {
     /// 压缩空行
     #[serde(default)]
     pub compress_empty_lines: bool,
+    /// 去除相同标题：正文首行与章节标题相同则去掉（对齐开源阅读菜单项）
+    #[serde(default)]
+    pub same_title_removed: bool,
+    /// 倒序内容：按段落反转正文（对齐开源阅读菜单项）
+    #[serde(default)]
+    pub reverse_content: bool,
+    /// 本地 TXT 文本编码：""=自动识别，"UTF-8" / "GBK" / "Big5"
+    #[serde(default)]
+    pub txt_charset: String,
+    /// 最近一次选择的笔记/划线样式：0 反白 1 下划线 2 波浪线
+    #[serde(default)]
+    pub note_style_last: u8,
     /// 文字加深：0 标准 1 加深 2 极黑
     #[serde(default)]
     pub text_darken: u8,
@@ -436,10 +467,20 @@ pub struct BookNote {
 pub struct DictRecord {
     pub word: String,
     pub meaning: String,
+    /// 词典来源名称（如「海词中文」）
+    #[serde(default)]
+    pub source: String,
     pub book_id: String,
     pub book_title: String,
     pub chapter: usize,
     pub chapter_title: String,
+    /// 查词时选中的原文（用于详情/写想法/定位）
+    #[serde(default)]
+    pub quote: String,
+    #[serde(default)]
+    pub char_offset: usize,
+    #[serde(default)]
+    pub len: usize,
     pub created_at: i64,
 }
 
@@ -473,7 +514,7 @@ pub fn default_dict_rules() -> Vec<DictRule> {
         DictRule {
             name: "海词中文".to_string(),
             url_rule: "https://hanyu.dict.cn/{{key}}".to_string(),
-            show_rule: "tag.body@all".to_string(),
+            show_rule: "id.cy@all".to_string(),
             enabled: true,
             sort_number: 0,
             local_path: String::new(),
@@ -685,6 +726,8 @@ fn default_feedback_server_url() -> String { "http://40.233.123.183:28633".to_st
 fn default_cache_interval_ms() -> u64 { 1500 }
 fn default_auto_page_interval() -> u32 { 15 }
 fn default_true() -> bool { true }
+fn default_auto_backup_freq() -> u8 { 1 }
+fn default_auto_backup_keep() -> u8 { 5 }
 fn default_webdav_url() -> String { "https://dav.jianguoyun.com/dav/".to_string() }
 fn default_webdav_dir() -> String { "legado".to_string() }
 
@@ -738,6 +781,11 @@ impl Default for ReadConfig {
             webdav_dir: default_webdav_dir(),
             webdav_device_name: String::new(),
             webdav_keep_count: 0,
+            auto_backup_records: true,
+            auto_backup_freq: 1,
+            auto_backup_keep: 5,
+            auto_backup_webdav: false,
+            records_last_backup: 0,
             discover_source_url: String::new(),
             network_proxy_mode: 0,
             network_proxy: String::new(),
@@ -771,6 +819,10 @@ impl Default for ReadConfig {
             show_header_line: false,
             show_footer_line: true,
             compress_empty_lines: false,
+            same_title_removed: false,
+            reverse_content: false,
+            txt_charset: String::new(),
+            note_style_last: 0,
             text_darken: 0,
             screen_orientation: 0,
             landscape_page_mode: 0,

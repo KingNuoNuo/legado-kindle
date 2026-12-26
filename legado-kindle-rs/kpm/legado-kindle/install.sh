@@ -8,6 +8,7 @@ mkdir -p "$ROOT/bin" "$ROOT/assets" "$ROOT/data" "$ROOT/cache/books" "$ROOT/back
 cp "$PKG_DIR/app/legado-kindle" "$ROOT/bin/legado-kindle" 2>/dev/null || true
 cp "$PKG_DIR/app/legado-engine" "$ROOT/bin/legado-engine" 2>/dev/null || true
 cp "$PKG_DIR/app/run.sh" "$ROOT/bin/run.sh" 2>/dev/null || true
+cp "$PKG_DIR/manifest.json" "$ROOT/manifest.json" 2>/dev/null || true
 chmod +x "$ROOT/bin/legado-kindle" "$ROOT/bin/legado-engine" "$ROOT/bin/run.sh" 2>/dev/null || true
 for f in icon.png icon.bin splash.png splash.bin; do
   [ -f "$PKG_DIR/assets/$f" ] && cp "$PKG_DIR/assets/$f" "$ROOT/assets/$f" 2>/dev/null || true

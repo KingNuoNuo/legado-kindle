@@ -1,6 +1,17 @@
 use super::*;
 use crate::model::LayoutTemplate;
 
+/// 绘制自动翻页底部细进度条：浅灰轨道 + 按进度从左向右填充的黑色段。
+pub(super) fn draw_auto_turn_bar(canvas: &mut Canvas, x: i32, y: i32, w: i32, frac: f32) {
+    let w = w.max(1);
+    canvas.fill_round_rect(x, y, w, AUTO_BAR_H, AUTO_BAR_H / 2, G_SUNK);
+    let fw = (w as f32 * frac.clamp(0.0, 1.0)).round() as i32;
+    if fw > 0 {
+        let fw = fw.clamp(AUTO_BAR_H, w);
+        canvas.fill_round_rect(x, y, fw, AUTO_BAR_H, AUTO_BAR_H / 2, G_INK);
+    }
+}
+
 /// 根据点击横坐标，把输入法光标定位到最近的字符边界（与单行输入绘制使用同一裁剪窗口）。
 pub(super) fn set_ime_cursor_from_x(ui_font: &mut FontCtx, body_font: &mut FontCtx, ime: &mut Ime, x: i32, x0: i32, max_w: i32, size: u32) {
     let display = ime.display();
@@ -65,13 +76,22 @@ impl App {
             Screen::FileManage => self.render_file_manage(canvas),
             Screen::Notes => self.render_notes_page(canvas),
             Screen::Records => self.render_records_page(canvas),
+            Screen::RecordsExport => self.render_records_export(canvas),
+            Screen::RecordsBackup => self.render_records_backup(canvas),
             Screen::FeedbackHint => self.render_feedback_hint(canvas),
             Screen::CategoryManage => self.render_category_manage(canvas),
+            Screen::BackupRestore => self.render_backup_restore(canvas),
+            Screen::ReaderEdit => self.render_reader_edit(canvas),
+            Screen::ReaderCharset => self.render_reader_charset(canvas),
+            Screen::ReaderEffectiveReplace => self.render_reader_effective_replace(canvas),
+            Screen::ReaderLog => self.render_reader_log(canvas),
         }
         if self.shelf_sheet.is_some() && self.screen == Screen::Shelf { self.render_shelf_sheet(canvas); }
         if self.settings_panel.is_some() && self.screen == Screen::Settings { self.render_settings_panel(canvas); }
         if self.shelf_menu && self.screen == Screen::Shelf { self.render_shelf_menu(canvas); }
         if self.book_actions.is_some() && self.screen == Screen::Shelf { self.render_book_actions(canvas); }
+        if self.dict_panel.is_some() && self.screen != Screen::Reader { self.render_dict_panel(canvas); }
+        if self.records_book_picker != 0 && matches!(self.screen, Screen::Records | Screen::RecordsExport) { self.render_records_book_picker(canvas); }
         if self.dialog.is_some() { self.render_dialog(canvas); }
         if self.keyboard.open { self.render_keyboard(canvas); }
         if self.config.dark_mode {
@@ -555,7 +575,7 @@ impl App {
         canvas.fill_round_rect(bx, by, bs, bs, br, 0);
         let isz = 30i32;
         draw_icon(canvas, icon, bx + (bs - isz) / 2, by + (bs - isz) / 2, isz, 255);
-        self.ui_font.draw_text_ink_left_center_y(canvas, bx + bs + 13, 46, "legado-kindle", 25, G_INK);
+        self.ui_font.draw_text_ink_left_center_y(canvas, bx + bs + 13, 46, "阅读", 25, G_INK);
     }
 
     fn render_brand_header(&mut self, canvas: &mut Canvas, icon: Icon, info: &str) {
@@ -575,19 +595,19 @@ impl App {
     fn render_header_ex(&mut self, canvas: &mut Canvas, title: &str, info: &str) {
         let tx = 48;
         // 标题可能带书源名/书名/搜索词等动态内容：UI 子集字体缺字时回退正文字体
+        let title_w = if self.ui_font.supports_all(title) { self.ui_font.text_width(title, FS_H1) as i32 } else { self.ui_text_width(title, FS_H1) as i32 };
         if self.ui_font.supports_all(title) {
             self.ui_font.draw_text(canvas, tx, 18, title, FS_H1, G_INK);
         } else {
             self.ui_draw_text(canvas, tx, 18, title, FS_H1, G_INK);
         }
         if !info.is_empty() {
-            let ui_ok = self.ui_font.supports_all(info);
-            let tw = if ui_ok { self.ui_font.text_width(info, FS_META) as i32 } else { self.ui_text_width(info, FS_META) as i32 };
-            if ui_ok {
-                self.ui_font.draw_text(canvas, sw() - 48 - tw, 28, info, FS_META, G_MUTED_SOFT);
-            } else {
-                self.ui_draw_text(canvas, sw() - 48 - tw, 28, info, FS_META, G_MUTED_SOFT);
-            }
+            // 右侧统计/总数文案超长时按剩余宽度截断，避免与左侧标题挤压
+            let max_info_w = (sw() - 48 - 48 - title_w - 24).max(120);
+            let info_show = self.ui_fit_text(info, FS_META, max_info_w);
+            let tw = self.ui_text_width(&info_show, FS_META) as i32;
+            let ix = (sw() - 48 - tw).max(tx + title_w + 16);
+            self.ui_draw_text(canvas, ix, 28, &info_show, FS_META, G_MUTED_SOFT);
         }
         canvas.fill_rect(0, HEADER_H - 3, sw(), 3, G_BORDER_SOFT);
     }
@@ -1680,7 +1700,7 @@ impl App {
                     }
                     7 => {
                         self.shelf_menu = false;
-                        self.dialog = Some(Dialog { text: "退出 legado-kindle？".to_string(), detail: "退出后会回到系统界面，阅读进度已自动保存".to_string(), action: DialogAction::Exit });
+                        self.dialog = Some(Dialog { text: "退出阅读？".to_string(), detail: "退出后会回到系统界面，阅读进度已自动保存".to_string(), action: DialogAction::Exit });
                         self.flash = false;
                     }
                     _ => {}
@@ -2399,48 +2419,159 @@ impl App {
         }
     }
 
+    /// 「我的」页左栏设备信息卡：型号 / 固件版本 / 电量 / 管理地址 + 无线 / 蓝牙状态。
+    /// 返回 (型号, 固件, 电量文本, 地址文本, 无线开, 无线连, 蓝牙开)。
+    fn device_info_values(&mut self) -> (String, String, String, String, bool, bool, bool) {
+        let p = crate::device::detect();
+        let (wifi_on, wifi_conn) = self.wifi_status_cached();
+        let bt_on = self.bluetooth_enabled();
+        let (batt, charging) = self.battery_status_cached();
+        let batt_s = match batt {
+            Some(v) => if charging { format!("{}% 充电中", v) } else { format!("{}%", v) },
+            None => "未知".to_string(),
+        };
+        // 管理地址：优先取 LIPC httpServer.port/ip，其次 Web 服务默认 1122 端口
+        let port = crate::frontlight::lipc_get_int("com.lab126.httpServer", "port").unwrap_or(1122);
+        let addr = if wifi_conn {
+            super::network::local_ipv4().map(|ip| format!("{}:{}", ip, port)).unwrap_or_else(|| "无 IP".to_string())
+        } else { "未连接".to_string() };
+        // 固件文案精简：/etc/version.txt 形如「System Software Version: 041-juno_…」，只保留冒号后的版本段
+        let fw_short = p.firmware.split(':').nth(1).map(|s| s.trim()).filter(|s| !s.is_empty())
+            .map(|s| s.to_string()).unwrap_or_else(|| p.firmware.clone());
+        (p.name.to_string(), fw_short, batt_s, addr, wifi_on, wifi_conn, bt_on)
+    }
+
+    fn draw_device_info_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32) {
+        let (model, firmware, batt, addr, wifi_on, wifi_conn, bt_on) = self.device_info_values();
+        let h = 180i32;
+        draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
+        let pad = 18i32;
+        let inner_x = x + pad;
+        let inner_w = w - pad * 2;
+        let right = x + w - pad;
+        let lab_fs: u32 = 20;
+        // 标签列宽取最长标签（管理地址：），值列统一左对齐；左右内边距对称、不越右边框
+        let lab_w = ["型号：", "固件：", "管理地址："]
+            .iter()
+            .map(|l| self.ui_text_width(l, lab_fs) as i32)
+            .max()
+            .unwrap_or(0);
+        let val_x = inner_x + lab_w + 2;
+        let val_w = (right - val_x).max(80);
+        // 第一行：型号：
+        self.ui_draw_text_ink(canvas, inner_x, y + 30, "型号：", lab_fs, G_MUTED);
+        let mut mfs: u32 = 22;
+        while mfs > 14 && self.ui_text_width(&model, mfs) as i32 > val_w { mfs -= 1; }
+        let mshow = if self.ui_text_width(&model, mfs) as i32 > val_w { self.ui_fit_text(&model, mfs, val_w) } else { model.clone() };
+        self.ui_draw_text_ink(canvas, val_x, y + 30, &mshow, mfs, G_INK);
+        // 第二行：固件：
+        self.ui_draw_text_ink(canvas, inner_x, y + 62, "固件：", lab_fs, G_MUTED);
+        let mut ffs: u32 = 21;
+        while ffs > 14 && self.ui_text_width(&firmware, ffs) as i32 > val_w { ffs -= 1; }
+        let fshow = if self.ui_text_width(&firmware, ffs) as i32 > val_w { self.ui_fit_text(&firmware, ffs, val_w) } else { firmware.clone() };
+        self.ui_draw_text_ink(canvas, val_x, y + 62, &fshow, ffs, G_INK);
+        // 分隔线
+        canvas.fill_rect(inner_x, y + 86, inner_w, 1, G_BORDER_SOFT);
+        // 状态行：电量 / 无线 / 蓝牙（图标与文字同一中心线，整行不超出右内边距）
+        let cy = y + 108;
+        let batt_s = batt.clone();
+        let wifi_s = if wifi_on { if wifi_conn { "已连接" } else { "已开启" } } else { "关闭" };
+        let bt_s = if bt_on { "开启" } else { "关闭" };
+        let wifi_ic = crate::icon::status_wifi_width(22.0, 2.2).round() as i32;
+        let bt_ic = crate::icon::status_bt_width(22.0, 2.2).round() as i32;
+        let mut sfs: u32 = 21;
+        loop {
+            let total = 30 + self.ui_text_width(&batt_s, sfs) as i32 + 18
+                + wifi_ic + 6 + self.ui_text_width(wifi_s, sfs) as i32 + 18
+                + bt_ic + 6 + self.ui_text_width(bt_s, sfs) as i32;
+            if total <= inner_w || sfs <= 16 { break; }
+            sfs -= 1;
+        }
+        let mut cx = inner_x;
+        draw_icon(canvas, Icon::Battery, cx, cy - 12, 24, G_INK);
+        self.ui_draw_text_ink(canvas, cx + 30, cy, &batt_s, sfs, G_INK);
+        cx += 30 + self.ui_text_width(&batt_s, sfs) as i32 + 18;
+        crate::icon::draw_status_wifi(canvas, cx as f32, cy as f32, 22.0, 2.2, if wifi_on { G_INK } else { G_MUTED }, wifi_on);
+        cx += wifi_ic + 6;
+        self.ui_draw_text_ink(canvas, cx, cy, wifi_s, sfs, if wifi_on { G_INK } else { G_MUTED });
+        cx += self.ui_text_width(wifi_s, sfs) as i32 + 18;
+        crate::icon::draw_status_bluetooth(canvas, cx as f32, cy as f32, 22.0, 2.2, if bt_on { G_INK } else { G_MUTED }, bt_on);
+        cx += bt_ic + 6;
+        self.ui_draw_text_ink(canvas, cx, cy, bt_s, sfs, if bt_on { G_INK } else { G_MUTED });
+        // 分隔线
+        canvas.fill_rect(inner_x, y + 132, inner_w, 1, G_BORDER_SOFT);
+        // 管理地址：
+        self.ui_draw_text_ink(canvas, inner_x, y + 154, "管理地址：", lab_fs, G_MUTED);
+        let mut afs: u32 = 20;
+        while afs > 14 && self.ui_text_width(&addr, afs) as i32 > val_w { afs -= 1; }
+        let ashow = if self.ui_text_width(&addr, afs) as i32 > val_w { self.ui_fit_text(&addr, afs, val_w) } else { addr.clone() };
+        self.ui_draw_text_ink(canvas, val_x, y + 154, &ashow, afs, G_INK);
+    }
+
     fn render_settings(&mut self, canvas: &mut Canvas) {
         // 顶部：品牌徽记（人像）+ 右上角「退出软件」
         self.draw_brand_header(canvas, Icon::User);
         self.draw_button(canvas, sw() - 40 - 148, 16, 148, 56, "退出软件", 24, false);
         canvas.fill_rect(40, 92, sw() - 80, 2, G_BORDER_SOFT);
 
-        // 左栏：概览（从原 APP 图标提取的摊开书页 + 书签图，无底板放大显示；名称 legado-kindle）
+        // 左栏：概览卡（头部 logo 左置 + 阅读/版本右排；分隔线；2×2 统计四组；卡高按内容收紧）
         let lx = 40i32; let lw = 364i32;
-        draw_ui_card(canvas, lx, 110, lw, 390, G_BORDER, 2.0);
+        let ov_y = 104i32;
+        let ov_h = 164i32;
+        draw_ui_card(canvas, lx, ov_y, lw, ov_h, G_BORDER, 2.0);
         let dark = self.config.dark_mode;
+        // 头部：logo + 阅读/版本文字作为整体在卡片内水平居中
+        let vv_s = format!("v{}", APP_VERSION);
+        let logo_w = 84i32;
+        let gap = 14i32;
+        let name_w = self.ui_text_width("阅读", 26) as i32;
+        let ver_w = self.ui_text_width(&vv_s, 18) as i32;
+        let text_w = name_w.max(ver_w);
+        let gx = lx + (lw - (logo_w + gap + text_w)) / 2;
         let mut drew_icon = false;
         if let Some(img) = decode_book_mark() {
-            let (iw, ih) = (176i32, 110i32);
-            let bx = lx + (lw - iw) / 2;
-            image::blit_scaled(canvas, img, bx, 146, iw, ih, dark);
+            image::blit_scaled(canvas, img, gx, ov_y + 10, logo_w, 52, dark);
             drew_icon = true;
         }
         if !drew_icon {
-            self.draw_glyph_box(canvas, lx + 118, 142, 108, "墨", true);
+            self.draw_glyph_box(canvas, gx, ov_y + 10, 52, "墨", true);
         }
-        let t1 = "legado-kindle";
-        let tw = self.ui_text_width(t1, 28) as i32;
-        self.ui_draw_text(canvas, lx + (lw - tw) / 2, 286, t1, 28, G_INK);
-        let vv_s = format!("v{}", APP_VERSION);
-        let vv = vv_s.as_str();
-        let vvw = self.ui_text_width(vv, 20) as i32;
-        self.ui_draw_text(canvas, lx + (lw - vvw) / 2, 324, vv, 20, G_MUTED);
+        let tx = gx + logo_w + gap;
+        self.ui_draw_text(canvas, tx, ov_y + 10, "阅读", 26, G_INK);
+        self.ui_draw_text(canvas, tx, ov_y + 40, &vv_s, 18, G_MUTED);
+        // 头部与统计区分隔线
+        canvas.fill_rect(lx + 18, ov_y + 72, lw - 36, 1, G_BORDER_SOFT);
         let cache_n: usize = self.cache_records.values().map(|r| r.success).sum();
         let rules_n = self.replace_rules.iter().filter(|r| r.is_enabled).count()
             + self.highlight_rules.iter().filter(|r| r.is_enabled).count()
             + self.dict_rules.iter().filter(|r| r.enabled).count()
             + self.txt_toc_rules.iter().filter(|r| r.enable).count();
         let stats: [(&str, usize); 4] = [("书架", self.books.len()), ("书源", self.sources.len()), ("规则", rules_n), ("缓存", cache_n)];
+        // 单元格宽 164（lx+18 / lx+182 两列）；数字过大先缩字号，再转「万」量级，标签最小 16px 保底
+        let cell_w = 164i32;
+        let cell_inner = cell_w - 14;
         for (i, (lab, val)) in stats.iter().enumerate() {
             let c = i % 2; let r = i / 2;
-            let cx = lx + 32 + c as i32 * 160;
-            let cy = 362 + r as i32 * 62;
+            let cx = lx + 18 + c as i32 * cell_w;
+            let cy = ov_y + 96 + r as i32 * 40;
             let vs = val.to_string();
-            self.ui_draw_text(canvas, cx, cy, &vs, 32, G_INK);
-            let vw2 = self.ui_text_width(&vs, 32) as i32;
-            self.ui_draw_text(canvas, cx + vw2 + 8, cy + 10, lab, 20, G_MUTED);
+            let mut num_fs: u32 = 28;
+            while num_fs > 20 && self.ui_text_width(&vs, num_fs) as i32 > cell_inner - 44 { num_fs -= 2; }
+            let vshow = if self.ui_text_width(&vs, num_fs) as i32 > cell_inner - 44 {
+                if *val >= 1_000_000 { format!("{}万+", val / 10_000) } else if *val >= 100_000 { format!("{}万", val / 10_000) } else { vs.clone() }
+            } else { vs.clone() };
+            let num_fs = if self.ui_text_width(&vshow, num_fs) as i32 > cell_inner - 44 { 20 } else { num_fs };
+            let vw2 = self.ui_text_width(&vshow, num_fs) as i32;
+            let mut lab_fs: u32 = 18;
+            let room = (cell_inner - vw2 - 8).max(28);
+            while lab_fs > 16 && self.ui_text_width(lab, lab_fs) as i32 > room { lab_fs -= 1; }
+            let lab_fs = lab_fs.max(16);
+            self.ui_draw_text_ink(canvas, cx, cy, &vshow, num_fs, G_INK);
+            self.ui_draw_text_ink(canvas, cx + vw2 + 8, cy + 2, lab, lab_fs, G_MUTED);
         }
+        // 左栏：设备信息卡（型号 / 固件 / 电量+无线+蓝牙 / 管理地址）
+        let dev_y = ov_y + ov_h + 14;
+        self.draw_device_info_card(canvas, lx, dev_y, lw);
         // 左栏（方案 B）：分组「快捷开关」（无边框列表行，只切换开关）/「服务」（深描边图标卡，点卡片进配置）
         let web_on = self.web.is_some();
         let ssh_on = Self::ssh_running();
@@ -2454,15 +2585,17 @@ impl App {
             ("SSH 服务", ssh_on, if ssh_on { "已开启" } else { "已关闭" }),
             ("Web 服务", web_on, if web_on { "已开启" } else { "已关闭" }),
         ];
-        self.ui_draw_text(canvas, lx + 2, 520, "快捷开关", 22, G_MUTED);
+        // 快捷开关：与右栏「内容与资源」标题同高（478），5 行中心与右侧 5 张卡片逐一对齐（512 + i*110，高 104）
+        self.ui_draw_text(canvas, lx + 2, 478, "快捷开关", 22, G_MUTED);
         for (i, (label, on, sub)) in toggles.iter().enumerate() {
-            let y = 552 + i as i32 * 88;
-            self.ui_draw_text(canvas, lx + 18, y + 12, label, 25, G_INK);
-            self.ui_draw_text(canvas, lx + 18, y + 46, sub, 25, G_MUTED);
-            self.draw_toggle_switch(canvas, lx + lw - 18 - 92, y + 20, *on);
-            if i < 4 { canvas.fill_rect(lx, y + 87, lw, 1, G_BORDER_SOFT); }
+            let y = 512 + i as i32 * 110;
+            self.ui_draw_text(canvas, lx + 18, y + 18, label, 25, G_INK);
+            self.ui_draw_text(canvas, lx + 18, y + 52, sub, 25, G_MUTED);
+            self.draw_toggle_switch(canvas, lx + lw - 18 - 92, y + 28, *on);
+            if i < 4 { canvas.fill_rect(lx, y + 103, lw, 1, G_BORDER_SOFT); }
         }
-        self.ui_draw_text(canvas, lx + 2, 1020, "远程书库", 22, G_MUTED);
+        // 远程书库：与右栏「系统」标题同高（1072），3 张卡片与右侧 3 张系统卡片对齐（1106 + i*110，高 104）
+        self.ui_draw_text(canvas, lx + 2, 1072, "远程书库", 22, G_MUTED);
         let fnr_on = self.fnreader.config.enabled;
         let fnr_conn = fnr_on && self.fnreader_configured() && self.fnreader.status != 2;
         let opds_on = self.opds.config.enabled;
@@ -2475,10 +2608,10 @@ impl App {
             ("BookOrbit", bo_on, bo_conn),
         ];
         for (i, (title, on, connected)) in svcs.iter().enumerate() {
-            let y = 1056 + i as i32 * 112;
-            draw_ui_card(canvas, lx, y, lw, 102, G_INK, 2.0);
+            let y = 1106 + i as i32 * 110;
+            draw_ui_card(canvas, lx, y, lw, 104, G_INK, 2.0);
             // 方案 A：名称 + 引导箭头「›」靠左；放大的状态云图标（38px）右置紧邻开关左侧；整行垂直居中
-            let cy = y + 51;
+            let cy = y + 52;
             let toggle_x = lx + lw - 18 - 92;
             let tx = lx + 18;
             let icon_size = 38i32;
@@ -2492,7 +2625,7 @@ impl App {
             self.ui_draw_text_ink(canvas, tx + tw + 6, cy, "›", chev_fs, G_MUTED);
             self.draw_conn_icon(canvas, icon_x, cy - icon_size / 2, icon_size, *connected, G_INK, 255);
             // 与上方快捷开关列严格对齐（右边缘同一 x）
-            self.draw_toggle_switch(canvas, toggle_x, y + 27, *on);
+            self.draw_toggle_switch(canvas, toggle_x, y + 28, *on);
         }
         // 左栏底部不再放全局按钮：清理缓存 → 书架右上角菜单（带确认），退出软件 → 本页右上角
 
@@ -2770,14 +2903,15 @@ impl App {
             self.ui_font.draw_text_ink_left_center_y(canvas, 56, row1_cy, &btxt, 26, G_INK2);
             self.ui_font.draw_text_ink_left_center_y(canvas, 56, row2_cy, &atxt, 26, if self.warm_available { G_INK2 } else { G_MUTED_SOFT });
             let bar_y1 = row1_cy - 5;
-            canvas.fill_rect(BR_BAR_X(), bar_y1, BR_BAR_W, 10, G_SUNK);
-            let bw = (BR_BAR_W as f32 * self.brightness as f32 / maxv as f32).round() as i32;
+            let bar_w = BR_BAR_W();
+            canvas.fill_rect(BR_BAR_X(), bar_y1, bar_w, 10, G_SUNK);
+            let bw = (bar_w as f32 * self.brightness as f32 / maxv as f32).round() as i32;
             if bw > 0 { canvas.fill_rect(BR_BAR_X(), bar_y1, bw, 10, 0); }
             let bar_y2 = row2_cy - 5;
-            canvas.fill_rect(BR_BAR_X(), bar_y2, BR_BAR_W, 10, G_SUNK);
+            canvas.fill_rect(BR_BAR_X(), bar_y2, bar_w, 10, G_SUNK);
             if self.warm_available {
                 let amax = self.amber_max.max(1);
-                let aw = (BR_BAR_W as f32 * self.amber as f32 / amax as f32).round() as i32;
+                let aw = (bar_w as f32 * self.amber as f32 / amax as f32).round() as i32;
                 if aw > 0 { canvas.fill_rect(BR_BAR_X(), bar_y2, aw, 10, 0); }
             }
             let bq = if self.brightness > 0 { "快关" } else { "开启" };
@@ -2799,7 +2933,6 @@ impl App {
                     }
                 }
             }
-            self.draw_button(canvas, BR_DONE_X(), BR_ROW1_Y(), BR_DONE_W, BR_ROW2_Y() + BR_ROW_H - BR_ROW1_Y(), "完成", FS_BUTTON, true);
         }
 
         }
@@ -2810,7 +2943,7 @@ impl App {
             } else if self.sim_panel {
                 self.render_sim_panel(canvas);
             } else if menu {
-                self.render_reader_more_menu(canvas);
+                self.render_reader_more_popup(canvas);
             }
         }
         if self.sel.is_some() {
@@ -2818,8 +2951,10 @@ impl App {
             self.render_selection_toolbar(canvas);
         }
         if self.note_editor.is_some() { self.render_note_editor(canvas); }
-        // 选区标记面板 / 写笔记面板展开时不再绘制页脚与底部提示，避免与面板重叠
-        if !chrome_bars && self.sel.is_none() && self.note_editor.is_none() {
+        if self.note_detail.is_some() { self.render_note_detail(canvas); }
+        if self.dict_panel.is_some() { self.render_dict_panel(canvas); }
+        // 选区标记面板 / 写笔记 / 详情 / 查词面板展开时不再绘制页脚与底部提示，避免与面板重叠
+        if !chrome_bars && self.sel.is_none() && self.note_editor.is_none() && self.note_detail.is_none() && self.dict_panel.is_none() {
             if show_footer {
                 let footer_top = sh() - PAGE_FOOTER_H;
                 if self.config.show_footer_line { canvas.fill_rect(ml, footer_top + 2, sw() - ml - mr, 2, G_BORDER_SOFT); }
@@ -2853,6 +2988,13 @@ impl App {
                     self.ui_draw_text(canvas, px + (pw - tw) / 2, py + 7, &txt, FS_META, G_INK2);
                 }
             }
+        }
+        // 自动翻页底部细进度条：沉浸阅读时贴屏幕底部，随停留时间填充
+        if self.auto_turn_bar_visible() {
+            let bar_x = ml;
+            let bar_w = (sw() - ml - mr).max(120);
+            let bar_y = sh() - AUTO_BAR_BOTTOM - AUTO_BAR_H;
+            draw_auto_turn_bar(canvas, bar_x, bar_y, bar_w, self.auto_turn_progress);
         }
     }
 
@@ -3386,67 +3528,6 @@ impl App {
         }
     }
 
-    pub(super) fn reader_more_style() -> u8 {
-        std::env::var("LEGADO_MORE_STYLE").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1)
-    }
-
-    fn reader_more_items(&mut self) -> Vec<(String, String, bool)> {
-        let book_id = self.reader.as_ref().map(|r| r.book_id.clone()).unwrap_or_default();
-        let book = self.books.iter().find(|b| b.id == book_id).cloned();
-        let auto_on = self.config.auto_page_turn;
-        let auto_label = if auto_on { format!("自动翻页：{}秒", self.config.auto_page_interval.max(1)) } else { "自动翻页：关".to_string() };
-        let auto_sub = if auto_on { format!("每 {} 秒自动翻页", self.config.auto_page_interval.max(1)) } else { "关闭自动翻页".to_string() };
-        let compress_on = self.config.compress_empty_lines;
-        let compress_label = if compress_on { "压缩空行：开".to_string() } else { "压缩空行：关".to_string() };
-        let compress_sub = if compress_on { "合并章节内空行".to_string() } else { "保留原始空行".to_string() };
-        let reseg_on = book.as_ref().map(|b| b.re_segment).unwrap_or(false);
-        let reseg_label = if reseg_on { "重新分段：开".to_string() } else { "重新分段：关".to_string() };
-        let reseg_sub = if reseg_on { "重排正文段落".to_string() } else { "保持原始分段".to_string() };
-        let sim_on = book.as_ref().map(|b| b.read_simulating).unwrap_or(false);
-        let sim_sub = if let Some(b) = &book {
-            if b.read_simulating { format!("推算至第 {} 章", simulated_chapters(b)) } else { "关闭".to_string() }
-        } else { "关闭".to_string() };
-        let rules_on = self.replace_rules.iter().filter(|r| r.is_enabled && !r.pattern.is_empty()).count()
-            + self.highlight_rules.iter().filter(|r| r.is_enabled && !r.pattern.is_empty()).count()
-            + self.dict_rules.iter().filter(|r| r.enabled).count()
-            + self.txt_toc_rules.iter().filter(|r| r.enable).count();
-        vec![
-            (auto_label, auto_sub, auto_on),
-            (compress_label, compress_sub, compress_on),
-            (reseg_label, reseg_sub, reseg_on),
-            ("模拟追读".to_string(), sim_sub, sim_on),
-            ("规则设置".to_string(), format!("4 类 · {} 条启用", rules_on), false),
-        ]
-    }
-
-    fn render_reader_more_menu(&mut self, canvas: &mut Canvas) {
-        let items = self.reader_more_items();
-        let top = READER_MENU_TOP();
-        let bot = READER_MENU_BOT();
-        canvas.fill_rect(0, top, sw(), bot - top, 255);
-        canvas.fill_rect(0, top, sw(), 3, 170);
-        canvas.fill_rect(0, bot - 3, sw(), 3, 170);
-        self.ui_font.draw_text(canvas, 60, top + 22, "更多", FS_H1, G_INK);
-        for (idx, (label, sub, active)) in items.iter().enumerate() {
-            let col = idx % 3;
-            let row = idx / 3;
-            let bx = 60 + col as i32 * 384;
-            let by = READER_MENU_ITEM_Y0() + row as i32 * READER_MENU_ROW_STEP;
-            let (w, h) = (READER_MENU_ITEM_W, READER_MENU_ITEM_H);
-            let r = Canvas::ui_radius(w, h);
-            if *active {
-                canvas.fill_round_rect(bx, by, w, h, r, 0);
-                self.ui_font.draw_text(canvas, bx + 20, by + 12, label, 28, 255);
-                self.ui_font.draw_text(canvas, bx + 20, by + 52, sub, 18, 221);
-            } else {
-                canvas.fill_round_rect(bx, by, w, h, r, G_SURFACE_ALT);
-                canvas.stroke_round_rect(bx, by, w, h, r, 2.0, G_BORDER);
-                self.ui_font.draw_text(canvas, bx + 20, by + 12, label, 28, G_INK);
-                self.ui_font.draw_text(canvas, bx + 20, by + 52, sub, 18, G_MUTED);
-            }
-        }
-    }
-
     fn render_sim_panel(&mut self, canvas: &mut Canvas) {
         let book_id = self.reader.as_ref().map(|r| r.book_id.clone()).unwrap_or_default();
         let book = match self.books.iter().find(|b| b.id == book_id).cloned() { Some(b) => b, None => return };
@@ -3585,85 +3666,96 @@ impl App {
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = if self.ime.ascii { "英文直输模式" } else { "拼音输入：连打拼音后点候选字上屏" };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, "写想法", &self.ime, "输入想法", hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "确定", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "确定", &status, hint, "输入想法");
             }
             KeyboardTarget::Search => {
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = if self.ime.ascii { "英文直输模式" } else { "拼音输入：连打拼音后点候选字上屏" };
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "搜索输入", "搜索", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "搜索输入", "搜索", &status, hint, "输入书名或作者");
+            }
+            KeyboardTarget::RecordsSearch => {
+                let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
+                let hint = if self.ime.ascii { "英文直输模式" } else { "搜索书名 / 引文 / 想法 / 词条" };
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "搜索记录", "搜索", &status, hint, "搜索书名 / 引文 / 想法 / 词条");
+            }
+            KeyboardTarget::DictWord => {
+                let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
+                let hint = "输入要查询的词（最多 8 字）";
+                keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, "修改查词", &self.ime, "输入词条", hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "查询", &status, hint, "输入词条");
             }
             KeyboardTarget::ReaderSearch => {
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = if self.ime.ascii { "英文直输模式" } else { "拼音输入：连打拼音后点候选字上屏" };
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "搜索内容", "搜索", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "搜索内容", "搜索", &status, hint, "输入关键词搜索本书内容");
             }
             KeyboardTarget::ShelfSearch => {
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = if self.ime.ascii { "英文直输模式" } else { "拼音输入：连打拼音后点候选字上屏" };
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "搜索书库", "搜索", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "搜索书库", "搜索", &status, hint, "搜索书名 / 作者 / 文件名");
             }
             KeyboardTarget::ShelfNewCat => {
                 let title = if self.shelf_new_kind == 5 { "重命名分类" } else { "新建分类" };
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = if self.ime.ascii { "英文直输模式" } else { "输入分类名称后点确定" };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, "输入分类名称", hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "确定", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "确定", &status, hint, "输入分类名称");
             }
             KeyboardTarget::WebDav => {
                 let title = match self.webdav_field { 0 => "WebDAV 地址", 1 => "账号", 2 => "密码", 3 => "目录", 4 => "设备名", _ => "输入" };
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = if self.webdav_ime.ascii { "英文直输模式；也可在网页「在线资源」填写" } else { "也可在网页「在线资源」填写" };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.webdav_ime, "输入内容", hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.webdav_ime, "", "确定", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.webdav_ime, "", "确定", &status, hint, "输入内容");
             }
             KeyboardTarget::SourceSearch => {
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = if self.ime.ascii { "英文直输模式" } else { "输入书源名称 / 网址 / 分组" };
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "搜索书源", "搜索", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "搜索书源", "搜索", &status, hint, "搜索书源名称 / 网址 / 分组");
             }
             KeyboardTarget::SourceField => {
                 let title = if self.src_edit_path.is_empty() { "编辑字段".to_string() } else { format!("编辑 {}", truncate(&self.src_edit_path, 18)) };
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = if self.ime.ascii { "英文直输模式" } else { "拼音输入：连打拼音后点候选字上屏" };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, &title, &self.ime, "输入内容", hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "确定", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "确定", &status, hint, "输入内容");
             }
             KeyboardTarget::RuleField => {
                 let title = self.rule_field_title();
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = if self.ime.ascii { "英文直输模式" } else { "拼音输入：连打拼音后点候选字上屏" };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, &title, &self.ime, "输入内容", hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "确定", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "确定", &status, hint, "输入内容");
             }
             KeyboardTarget::SourceGroup => {
                 let title = match self.src_group_ctx { 1 => "重命名分组", 2 => "加入分组", 3 => "移出分组", _ => "新增分组" };
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = "输入分组名称（多个用逗号分隔）";
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, "输入分组名称", hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "确定", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "确定", &status, hint, "输入分组名称");
             }
             KeyboardTarget::SourceUrl => {
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = "http:// 或 https:// 开头的书源 JSON 地址";
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, "在线导入地址", &self.ime, "http:// 或 https:// 开头", hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "导入", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "导入", &status, hint, "http:// 或 https:// 开头");
             }
             KeyboardTarget::SourceDebug => {
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = if self.ime.ascii { "英文直输模式" } else { "输入搜索关键词" };
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "调试关键词", "确定", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "调试关键词", "确定", &status, hint, "输入搜索关键词");
             }
             KeyboardTarget::SourceCookie => {
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = "粘贴登录后的 Cookie 字符串";
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, "登录 Cookie", &self.ime, "粘贴登录后的 Cookie 字符串", hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, "粘贴登录后的 Cookie 字符串");
             }
             KeyboardTarget::SourceCheckKey => {
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let hint = "用于搜索校验的关键词";
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, "校验关键词", &self.ime, "输入关键词", hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "开始校验", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "开始校验", &status, hint, "输入关键词");
             }
             KeyboardTarget::NetworkInput => {
                 let (title, hint) = match self.net_input_field {
@@ -3674,7 +3766,7 @@ impl App {
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let placeholder = if self.net_input_field == 2 { "留空清除密码并关闭 Web 认证" } else { "输入后点保存" };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, placeholder, hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, placeholder);
             }
             KeyboardTarget::FnReaderBase | KeyboardTarget::FnReaderToken => {
                 let (title, hint, placeholder) = if self.keyboard_target == KeyboardTarget::FnReaderBase {
@@ -3684,7 +3776,7 @@ impl App {
                 };
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, placeholder, hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, placeholder);
             }
             KeyboardTarget::OpdsUrl | KeyboardTarget::OpdsUser | KeyboardTarget::OpdsPass => {
                 let (title, hint, placeholder) = match self.keyboard_target {
@@ -3694,7 +3786,7 @@ impl App {
                 };
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, placeholder, hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, placeholder);
             }
             KeyboardTarget::BookOrbitUrl | KeyboardTarget::BookOrbitApiKey | KeyboardTarget::BookOrbitUser | KeyboardTarget::BookOrbitPass => {
                 let (title, hint, placeholder) = match self.keyboard_target {
@@ -3705,7 +3797,7 @@ impl App {
                 };
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, placeholder, hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, placeholder);
             }
             KeyboardTarget::BookTitle | KeyboardTarget::BookAuthor => {
                 let (title, hint, placeholder) = if self.keyboard_target == KeyboardTarget::BookTitle {
@@ -3715,14 +3807,14 @@ impl App {
                 };
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, placeholder, hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, placeholder);
             }
             KeyboardTarget::FileRename | KeyboardTarget::FileNewFolder => {
                 let title = if self.keyboard_target == KeyboardTarget::FileRename { "重命名" } else { "新建文件夹" };
                 let hint = r#"支持中英文；不能包含 / \ : * ? " < > |"#;
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, "输入名称", hint);
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, "输入名称");
             }
             KeyboardTarget::CacheStart | KeyboardTarget::CacheEnd => {
                 let title = if self.keyboard_target == KeyboardTarget::CacheStart { "起始章节" } else { "结束章节" };
@@ -3734,7 +3826,13 @@ impl App {
                 } else {
                     format!("第 {} 章", typed)
                 };
-                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.cache_ime, title, "确定", &status, "输入数字");
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.cache_ime, title, "确定", &status, "输入数字", "输入数字");
+            }
+            KeyboardTarget::ReaderEdit => {
+                // 编辑内容：整屏编辑器内直接呈现输入（编辑器自行绘制正文与光标），键盘只负责字符输入
+                let hint = if self.reader_edit_ime.ascii { "英文直输模式" } else { "拼音输入：连打拼音后点候选字上屏" };
+                let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.reader_edit_ime, "", "完成", &status, hint, "输入正文");
             }
         }
     }

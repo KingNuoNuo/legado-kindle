@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build the KPM package (.kpkg) and a static KPM repository from dist/ artifacts."""
+import hashlib
 import json
 import os
 import shutil
@@ -67,6 +68,31 @@ def main():
                 splash_raw = pre.read_bytes()
         if splash_raw is not None:
             (stage / "assets" / "splash.bin").write_bytes(splash_raw)
+
+        # 主要组件 MD5 清单：随包附带，供安装器在设备安装后逐项校验
+        main_components = [
+            "app/legado-kindle",
+            "app/legado-engine",
+            "app/run.sh",
+            "app/ui-font.ttf",
+            "assets/icon.png",
+            "assets/icon.bin",
+            "assets/splash.png",
+            "assets/splash.bin",
+        ]
+        md5_lines = []
+        for rel in main_components:
+            fp = stage / rel
+            if not fp.is_file():
+                continue
+            h = hashlib.md5()
+            with fp.open("rb") as f:
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    h.update(chunk)
+            md5_lines.append(f"{h.hexdigest()}  {rel}")
+        if not md5_lines:
+            raise SystemExit("no main components found for md5sums.txt")
+        (stage / "md5sums.txt").write_bytes(("\n".join(md5_lines) + "\n").encode("utf-8"))
 
         def fix(ti):
             ti.uid = ti.gid = 0

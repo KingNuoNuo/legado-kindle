@@ -14,6 +14,16 @@ const CUR_BTN_W: i32 = 76;
 const CUR_BTN_GAP: i32 = 10;
 const CUR_RIGHT_X: i32 = CLOSE_X - CUR_BTN_GAP - CUR_BTN_W;
 const CUR_LEFT_X: i32 = CUR_RIGHT_X - CUR_BTN_GAP - CUR_BTN_W;
+const ECHO_RIGHT_X: i32 = CUR_LEFT_X - 20;
+const FS_TITLE: u32 = 20;
+const FS_ECHO: u32 = 30;
+const FS_PLACEHOLDER: u32 = 24;
+const FS_STATUS: u32 = 20;
+const ECHO_CARET_W: i32 = 3;
+const ECHO_CARET_H: i32 = 36;
+const ECHO_CARET_GAP: i32 = 4;
+const ECHO_MIN_W: i32 = 240;
+const G_DIVIDER: u8 = 187;
 const CAND_Y: i32 = PANEL_TOP + 88;
 const CAND_H: i32 = 48;
 const CAND_GAP: i32 = 6;
@@ -405,6 +415,84 @@ pub fn dialog_tap(x: i32, y: i32, kb: &mut PopupKeyboard, ime: &mut Ime, body_fo
     KeyboardAction::None
 }
 
+/// 标题栏回显区：与输入框同步显示 ime.display()（已上屏黑字 + 未上屏拼音灰字下划线 + 光标）；
+/// 空输入时显示占位（缺省回退 hint）；超宽用 cursor_window 围绕光标开窗，两侧显示「…」。
+fn draw_header_echo(
+    canvas: &mut Canvas,
+    body_font: &mut FontCtx,
+    ime: &Ime,
+    x0: i32,
+    x_right: i32,
+    mid_y: i32,
+    placeholder: &str,
+    hint: &str,
+) {
+    let w = x_right - x0;
+    if w <= 0 { return; }
+    let display = ime.display();
+    if display.is_empty() {
+        let caret_x = x0 + ECHO_CARET_GAP;
+        canvas.fill_rect(caret_x, mid_y - ECHO_CARET_H / 2, ECHO_CARET_W, ECHO_CARET_H, G_INK);
+        let ph = if !placeholder.is_empty() { placeholder } else { hint };
+        let ph_x = caret_x + ECHO_CARET_W + 6;
+        let avail = x_right - ph_x;
+        if !ph.is_empty() && avail > 20 {
+            let shown = fit_text_w(body_font, ph, FS_PLACEHOLDER, avail);
+            if !shown.is_empty() {
+                body_font.draw_text_ink_left_center_y(canvas, ph_x, mid_y, &shown, FS_PLACEHOLDER, G_HINT);
+            }
+        }
+        return;
+    }
+    let display_cursor = ime.display_cursor();
+    let max_text_w = (w - ECHO_CARET_W - ECHO_CARET_GAP * 2).max(0);
+    let win = body_font.cursor_window(&display, display_cursor, FS_ECHO, max_text_w);
+    let dchars: Vec<char> = display.chars().collect();
+    let text_len = ime.text.chars().count();
+    let pre_len = ime.pinyin.chars().count();
+    let cursor = ime.cursor.min(text_len);
+    let start = win.start.min(dchars.len());
+    let end = win.end.min(dchars.len());
+    let mut x = x0;
+    if win.left_mark {
+        body_font.draw_text_ink_left_center_y(canvas, x, mid_y, "…", FS_ECHO, G_MUTED);
+        x += body_font.text_width("…", FS_ECHO) as i32;
+    }
+    // 已上屏文字（光标之前）
+    let before_end = end.min(cursor);
+    if start < before_end {
+        let seg: String = dchars[start..before_end].iter().collect();
+        body_font.draw_text_ink_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_INK);
+        x += body_font.text_width(&seg, FS_ECHO) as i32;
+    }
+    // 未上屏拼音：灰字 + 2px 黑下划线（距 30px 字盒底 6px）
+    let pre_start = start.max(cursor);
+    let pre_end = end.min(cursor + pre_len);
+    if pre_start < pre_end {
+        let seg: String = dchars[pre_start..pre_end].iter().collect();
+        body_font.draw_text_ink_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_MUTED);
+        let seg_w = body_font.text_width(&seg, FS_ECHO) as i32;
+        canvas.fill_rect(x, mid_y + 15 + 6, seg_w.max(1), 2, G_INK);
+        x += seg_w;
+    }
+    // 光标：位于 display_cursor（拼音之后、右侧文字之前）
+    if display_cursor >= start && display_cursor <= end {
+        let caret_x = x + ECHO_CARET_GAP;
+        canvas.fill_rect(caret_x, mid_y - ECHO_CARET_H / 2, ECHO_CARET_W, ECHO_CARET_H, G_INK);
+        x = caret_x + ECHO_CARET_W + ECHO_CARET_GAP;
+    }
+    // 已上屏文字（光标之后）
+    let after_begin = start.max(cursor + pre_len);
+    if after_begin < end {
+        let seg: String = dchars[after_begin..end].iter().collect();
+        body_font.draw_text_ink_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_INK);
+        x += body_font.text_width(&seg, FS_ECHO) as i32;
+    }
+    if win.right_mark {
+        body_font.draw_text_ink_left_center_y(canvas, x, mid_y, "…", FS_ECHO, G_MUTED);
+    }
+}
+
 /// 绘制整个弹出面板（方案 A：浅灰底、白色圆角键帽、中/英反色切换）。
 pub fn render(
     canvas: &mut Canvas,
@@ -416,6 +504,7 @@ pub fn render(
     primary_label: &str,
     status: &str,
     hint: &str,
+    placeholder: &str,
 ) {
     if !kb.open { return; }
     let sw = SCREEN_W as i32;
@@ -423,18 +512,33 @@ pub fn render(
     // 面板顶线与浅灰底
     canvas.fill_rect(0, PANEL_TOP - 6, sw, 6, G_PANEL_LINE);
     canvas.fill_rect(0, PANEL_TOP, sw, sh - PANEL_TOP, G_PANEL);
-    // 顶部提示行（68 高）：标题（可选）+ 提示/状态；右侧大号光标键与收起键
-    let mut hx = 24;
+    // 标题栏（56 高）：标题 20px 灰字 + 2px 竖分隔线 + 与输入框同步的回显区；右端状态右对齐；右侧光标键与收起键不变
     let hdr_mid = HEADER_Y + HEADER_H / 2;
+    let mut echo_x0 = 24;
     if !title.is_empty() {
-        ui_font.draw_text_ink_left_center_y(canvas, hx, hdr_mid, title, 24, G_INK);
-        hx += ui_font.text_width(title, 24) as i32 + 16;
+        let max_title_w = (ECHO_RIGHT_X - 24 - 30 - ECHO_MIN_W).max(0);
+        let max_title_chars = (max_title_w / FS_TITLE as i32).max(1) as usize;
+        let title_shown = clip(title, max_title_chars);
+        let tw = ui_font.text_width(&title_shown, FS_TITLE) as i32;
+        ui_font.draw_text_ink_left_center_y(canvas, 24, hdr_mid, &title_shown, FS_TITLE, G_MUTED);
+        let div_x = 24 + tw + 14;
+        canvas.fill_rect(div_x, hdr_mid - 12, 2, 24, G_DIVIDER);
+        echo_x0 = div_x + 2 + 14;
     }
-    let right_msg = if !status.is_empty() { status } else { hint };
-    if !right_msg.is_empty() && hx < CUR_LEFT_X - 20 {
-        let max_chars = ((CUR_LEFT_X - 20 - hx) / 20).max(6) as usize;
-        body_font.draw_text_ink_left_center_y(canvas, hx, hdr_mid, &clip(right_msg, max_chars.min(40)), 20, G_MUTED);
+    let mut echo_right = ECHO_RIGHT_X;
+    if !status.is_empty() {
+        let max_status_w = ECHO_RIGHT_X - 16 - echo_x0 - ECHO_MIN_W;
+        if max_status_w >= 60 {
+            let status_clipped = clip(status, 14);
+            let shown = fit_text_w(body_font, &status_clipped, FS_STATUS, max_status_w);
+            if !shown.is_empty() {
+                let sw = body_font.text_width(&shown, FS_STATUS) as i32;
+                body_font.draw_text_ink_left_center_y(canvas, ECHO_RIGHT_X - sw, hdr_mid, &shown, FS_STATUS, G_MUTED);
+                echo_right = ECHO_RIGHT_X - sw - 16;
+            }
+        }
     }
+    draw_header_echo(canvas, body_font, ime, echo_x0, echo_right, hdr_mid, placeholder, hint);
     draw_cursor_btn(canvas, CUR_LEFT_X, HEADER_Y, CUR_BTN_W, HEADER_H, true, ime.can_cursor_left());
     draw_cursor_btn(canvas, CUR_RIGHT_X, HEADER_Y, CUR_BTN_W, HEADER_H, false, ime.can_cursor_right());
     draw_header_btn(canvas, ui_font, CLOSE_X, HEADER_Y, CLOSE_W, HEADER_H, "收起", true);
@@ -876,5 +980,13 @@ mod tests {
         tap(20 + 10, ASSOC_Y + 10, &mut kb, &mut ime);
         assert_eq!(ime.text, "三体");
         assert!(ime.pinyin.is_empty());
+    }
+
+    #[test]
+    fn header_echo_fits_between_title_and_cursor_buttons() {
+        assert_eq!(ECHO_RIGHT_X, CUR_LEFT_X - 20);
+        assert_eq!(ECHO_RIGHT_X, 932);
+        assert!(ECHO_RIGHT_X > 24 + 80 + 30, "标题「搜索输入」后回显仍应足够宽");
+        assert!(HEADER_Y + HEADER_H <= ASSOC_Y, "标题栏不能压到候选栏");
     }
 }

@@ -533,9 +533,11 @@ fn redact_line(line: &str) -> String {
     out.join(" ")
 }
 
-fn read_log_tail(store: &Store) -> String {
+/// 读取日志文件尾部最近 `max_lines` 行（逐行脱敏）；反馈上传与阅读页「运行日志」共用。
+pub(crate) fn read_log_lines(store: &Store, max_lines: usize) -> Vec<String> {
+    if max_lines == 0 { return Vec::new(); }
     let path = store.root.join("logs").join("legado.log");
-    let Ok(mut f) = fs::File::open(&path) else { return String::new(); };
+    let Ok(mut f) = fs::File::open(&path) else { return Vec::new(); };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     let start = len.saturating_sub(512 * 1024);
     let _ = f.seek(SeekFrom::Start(start));
@@ -543,8 +545,12 @@ fn read_log_tail(store: &Store) -> String {
     let _ = f.read_to_end(&mut buf);
     let text = String::from_utf8_lossy(&buf);
     let lines: Vec<&str> = text.lines().collect();
-    let tail = &lines[lines.len().saturating_sub(200)..];
-    let mut out = tail.iter().map(|l| redact_line(l)).collect::<Vec<_>>().join("\n");
+    let tail = &lines[lines.len().saturating_sub(max_lines)..];
+    tail.iter().map(|l| redact_line(l)).collect()
+}
+
+fn read_log_tail(store: &Store) -> String {
+    let mut out = read_log_lines(store, 200).join("\n");
     // 严格限制 64 KB（从尾部截断，保留最近日志）
     if out.len() > MAX_LOG_BYTES {
         let mut cut = out.len() - MAX_LOG_BYTES;
@@ -836,5 +842,21 @@ mod tests {
         let mut bad = v.clone();
         bad["description"] = json!("太短");
         assert_eq!(validate_submit(&bad).err().unwrap().0, "TOO_SHORT");
+    }
+
+    #[test]
+    fn read_log_lines_tails_and_redacts() {
+        let root = std::env::temp_dir().join(format!("legado-log-lines-test-{}", std::process::id()));
+        let store = Store::new(root.clone());
+        fs::create_dir_all(root.join("logs")).unwrap();
+        let mut text = String::new();
+        for i in 0..30 { text.push_str(&format!("line {} token=secret{}\n", i, i)); }
+        fs::write(root.join("logs").join("legado.log"), text).unwrap();
+        let lines = read_log_lines(&store, 10);
+        assert_eq!(lines.len(), 10, "只取最近 10 行");
+        assert!(lines.iter().all(|l| !l.contains("secret")), "含敏感词的日志行需脱敏");
+        assert!(lines[9].starts_with("line 29"), "保留的是日志尾部");
+        assert!(read_log_lines(&store, 0).is_empty());
+        let _ = fs::remove_dir_all(&root);
     }
 }

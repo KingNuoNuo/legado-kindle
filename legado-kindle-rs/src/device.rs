@@ -139,6 +139,16 @@ fn profile_from_spec(spec: &ModelSpec, by: &str) -> DeviceProfile {
 }
 
 fn firmware_text() -> String {
+    // 优先 /etc/prettyversion.txt：真机内容形如「Kindle 5.20.2.0.1 (~~otaVersion~~)」，
+    // 取括号前的版本号作为展示用固件版本；缺失时回退 /etc/version.txt 的构建串首行。
+    if let Some(s) = read_text("/etc/prettyversion.txt") {
+        let first = s.lines().next().unwrap_or("").trim();
+        let core = first.split('(').next().unwrap_or(first).trim();
+        let v = core.strip_prefix("Kindle").map(|x| x.trim()).unwrap_or(core);
+        if !v.is_empty() && v.chars().any(|c| c.is_ascii_digit()) {
+            return v.to_string();
+        }
+    }
     read_text("/etc/version.txt")
         .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
         .filter(|s| !s.is_empty())

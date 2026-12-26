@@ -43,21 +43,38 @@ impl App {
                    char_offset: usize, len: usize, quote: String, style: u8, note_text: String) {
         if let Some(n) = self.notes.iter_mut().find(|n| n.book_id == book_id && n.chapter == chapter && n.char_offset == char_offset && n.len == len) {
             n.style = style;
-            n.note = note_text;
-            n.quote = quote;
+            n.note = note_text.clone();
+            n.quote = quote.clone();
             n.created_at = now_ts();
         } else {
             self.notes.push(BookNote {
-                book_id, book_title, chapter, chapter_title,
-                char_offset, len, quote, style, note: note_text, created_at: now_ts(),
+                book_id: book_id.clone(), book_title, chapter, chapter_title,
+                char_offset, len, quote: quote.clone(), style, note: note_text.clone(), created_at: now_ts(),
             });
         }
         self.store.save_notes(&self.notes);
+        // 记住最近一次选择的笔记/划线样式，下次新建默认沿用
+        if self.config.note_style_last != style {
+            self.config.note_style_last = style;
+            self.store.save_config(&self.config);
+        }
+        self.note_detail = None;
         self.sel = None;
         self.note_editor = None;
         self.message = "已保存笔记".to_string();
         self.flash = true;
     }
+
+    /// 把一次样式选择记入配置（新建笔记默认沿用）
+    fn remember_note_style(&mut self, style: u8) {
+        if self.config.note_style_last != style {
+            self.config.note_style_last = style;
+            self.store.save_config(&self.config);
+        }
+    }
+
+    /// 当前默认新建样式：配置里记住的最近选择（越界回退 0）
+    fn default_note_style(&self) -> u8 { self.config.note_style_last.min(2) }
 
     fn note_save(&mut self, style: u8, note_text: String) {
         let Some(sel) = self.sel.clone() else { return };
@@ -85,6 +102,7 @@ impl App {
             && n.char_offset < end && start < n.char_offset + n.len));
         if self.notes.len() != before { self.store.save_notes(&self.notes); }
         self.sel = None;
+        self.note_detail = None;
         self.message = "已清除标记".to_string();
         self.flash = true;
     }
@@ -302,7 +320,11 @@ impl App {
         let found = self.notes.iter().find(|n| n.book_id == book_id && n.chapter == g.chapter
             && off >= n.char_offset && off < n.char_offset + n.len).cloned();
         let Some(n) = found else { return false; };
-        self.sel = Some(SelState { chapter: n.chapter, char_offset: n.char_offset, len: n.len, quote: n.quote, x: 0, y: 0 });
+        // 点已有标记直接弹笔记详情（可改样式/写想法/删除），不再只弹选区样式条
+        self.sel = None;
+        self.note_editor = None;
+        self.dict_panel = None;
+        self.note_detail = Some(n);
         self.flash = true;
         true
     }
@@ -385,21 +407,14 @@ impl App {
                                 None => return,
                             };
                             let old = self.reader.as_ref().and_then(|r| self.notes.iter().find(|n| n.book_id == r.book_id && n.chapter == sel.chapter && n.char_offset == sel.char_offset && n.len == sel.len).cloned());
-                            self.note_editor = Some(NoteEditor { book_id, book_title, chapter: sel.chapter, chapter_title, char_offset: sel.char_offset, len: sel.len, quote: sel.quote.clone(), style: old.as_ref().map(|n| n.style).unwrap_or(0), text: old.map(|n| n.note).unwrap_or_default() });
+                            let default_style = self.default_note_style();
+                            self.note_editor = Some(NoteEditor { book_id, book_title, chapter: sel.chapter, chapter_title, char_offset: sel.char_offset, len: sel.len, quote: sel.quote.clone(), style: old.as_ref().map(|n| n.style).unwrap_or(default_style), text: old.map(|n| n.note).unwrap_or_default() });
                             self.sel = None;
                             self.flash = true;
                         }
                         "查词" => {
-                            let word: String = sel.quote.chars().filter(|c| c.is_alphanumeric()).take(8).collect();
-                            let (book_id, book_title, chapter_title) = match &self.reader {
-                                Some(r) => (r.book_id.clone(), r.title.clone(), r.chapters.get(sel.chapter).map(|c| c.title.clone()).unwrap_or_default()),
-                                None => return,
-                            };
-                            self.dict_history.push(DictRecord { word: word.clone(), meaning: String::new(), book_id, book_title, chapter: sel.chapter, chapter_title, created_at: now_ts() });
-                            self.store.save_dict_history(&self.dict_history);
-                            self.message = format!("查词：{}", word);
-                            self.sel = None;
-                            self.flash = true;
+                            // 按词典规则真实查询，完成后写入查词记录（含释义与来源）
+                            self.start_dict_lookup(&sel);
                         }
                         "复制" => { self.message = "已复制选中文本".to_string(); self.sel = None; self.flash = true; }
                         _ => { self.sel = None; self.flash = true; }
@@ -412,31 +427,96 @@ impl App {
         // 面板内空白处不取消
     }
 
+    /// 笔记编辑面板几何：随引文行数自适应（单行引文 104，两行引文 148）。
+    /// 返回 (面板顶边, 引文卡 y, 引文卡高, 想法卡 y, 想法卡高, 样式行 y, 按钮 y)
+    fn note_editor_geom(&mut self, quote: &str) -> (i32, i32, i32, i32, i32, i32, i32) {
+        let top = sh() - 760;
+        let max_w = sw() - 108 - 56 - 28;
+        let lines = self.ui_wrap_text(quote, 26, max_w.max(120) as usize);
+        let lc = lines.len().clamp(1, 2);
+        let quote_y = top + 96;
+        let quote_h = if lc <= 1 { 104 } else { 148 };
+        let note_y = quote_y + quote_h + 16;
+        let note_h = 196;
+        let style_y = note_y + note_h + 16;
+        let btn_y = top + 660;
+        (top, quote_y, quote_h, note_y, note_h, style_y, btn_y)
+    }
+
+    /// 按最大行数折行，超出时末行截断加省略号。
+    pub(super) fn clamp_lines(&mut self, text: &str, size: u32, max_w: i32, max_lines: usize) -> Vec<String> {
+        let max_w = max_w.max(40) as usize;
+        let mut all = self.ui_wrap_text(text, size, max_w);
+        if all.is_empty() { all.push(String::new()); }
+        let more = all.len() > max_lines;
+        let mut out: Vec<String> = all.into_iter().take(max_lines).collect();
+        if more {
+            if let Some(last) = out.last_mut() {
+                let t = format!("{}…", last.trim_end());
+                *last = self.ui_fit_text(&t, size, max_w as i32);
+            }
+        }
+        out
+    }
+
+    /// 按样式（反白/下划线/波浪线）在区域里居中画一段示例文字。
+    fn draw_style_sample(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, text: &str, size: u32, style: u8, color: u8) {
+        let tw = self.ui_text_width(text, size) as i32;
+        let tx = x + (w - tw) / 2;
+        let ty = y + (h - size as i32) / 2;
+        match style {
+            0 => {
+                canvas.fill_rect(tx - 8, ty + 2, tw + 16, size as i32 + 2, 208);
+                self.ui_draw_text(canvas, tx, ty, text, size, color);
+            }
+            1 => {
+                self.ui_draw_text(canvas, tx, ty, text, size, color);
+                canvas.fill_rect(tx, ty + size as i32 + 5, tw, 3, color);
+            }
+            2 => {
+                self.ui_draw_text(canvas, tx, ty, text, size, color);
+                let wy = ty + size as i32 + 7;
+                let step = 8;
+                let mut px = tx;
+                while px + step <= tx + tw {
+                    canvas.stroke_line(px as f32, wy as f32, (px + step / 2) as f32, (wy + 4) as f32, 2.5, color);
+                    canvas.stroke_line((px + step / 2) as f32, (wy + 4) as f32, (px + step) as f32, wy as f32, 2.5, color);
+                    px += step;
+                }
+            }
+            _ => { self.ui_draw_text(canvas, tx, ty, text, size, color); }
+        }
+    }
+
     pub(super) fn tap_note_editor(&mut self, x: i32, y: i32) {
         let Some(ed) = self.note_editor.clone() else { return };
-        let top = sh() - 700;
+        let (top, _qy, _qh, note_y, note_h, style_y, btn_y) = self.note_editor_geom(&ed.quote);
         if y < top { self.note_editor = None; self.flash = true; return; }
-        if y >= sh() - 118 && y < sh() - 38 {
-            if x >= 976 && x < 1216 { self.note_save_from_editor(ed.style, ed.text.clone()); return; }
-            if x >= 800 && x < 960 { self.note_editor = None; self.flash = true; return; }
+        if y >= btn_y && y < btn_y + 80 {
+            if x >= sw() - 56 - 260 && x < sw() - 56 { self.note_save_from_editor(ed.style, ed.text.clone()); return; }
+            if x >= 56 && x < 316 { self.note_editor = None; self.flash = true; return; }
         }
-        if y >= top + 266 && y < top + 480 {
+        if y >= note_y && y < note_y + note_h {
             self.ime.clear();
             self.ime.set_text(ed.text.clone());
             self.open_keyboard(KeyboardTarget::NoteText);
             return;
         }
-        if y >= top + 502 && y < top + 558 {
-            let styles = [("反白", 0u8), ("下划线", 1u8), ("波浪线", 2u8)];
-            for (i, (_, st)) in styles.iter().enumerate() {
-                let sx = 220 + i as i32 * 158;
-                if x >= sx && x < sx + 140 {
+        let card_w = 352i32;
+        let gap = 16i32;
+        let card_y = style_y + 34;
+        if y >= card_y && y < card_y + 88 {
+            for (i, st) in [0u8, 1, 2].iter().enumerate() {
+                let cx = 56 + i as i32 * (card_w + gap);
+                if x >= cx && x < cx + card_w {
                     if let Some(e) = self.note_editor.as_mut() { e.style = *st; }
+                    self.remember_note_style(*st);
                     self.flash = true;
                     return;
                 }
             }
         }
+        if y < top + 72 && x >= sw() - 180 { self.note_editor = None; self.flash = true; }
     }
 
     pub(super) fn submit_note_text(&mut self) {
@@ -491,32 +571,63 @@ impl App {
 
     pub(super) fn render_note_editor(&mut self, canvas: &mut Canvas) {
         let Some(ed) = self.note_editor.clone() else { return };
-        let top = sh() - 700;
-        canvas.fill_rect(0, top, sw(), 700, 255);
+        let (top, quote_y, quote_h, note_y, note_h, style_y, btn_y) = self.note_editor_geom(&ed.quote);
+        canvas.fill_rect(0, top, sw(), 760, 255);
         canvas.fill_rect(0, top, sw(), 3, 0);
-        self.ui_font.draw_text(canvas, 56, top + 26, "写笔记", 34, 0);
-        self.ui_font.draw_text(canvas, sw() - 120, top + 32, "取消", 24, G_MUTED);
-        draw_ui_card(canvas, 56, top + 104, sw() - 112, 140, G_BORDER, 2.0);
-        canvas.fill_rect(80, top + 122, 6, 72, 0);
-        let q = self.ui_fit_text(&ed.quote, 24, sw() - 260);
-        self.ui_draw_text(canvas, 108, top + 118, &q, 24, G_INK);
-        self.ui_font.draw_text(canvas, 108, top + 196, &format!("第 {} 章 · {}", ed.chapter + 1, truncate(&ed.chapter_title, 18)), 18, G_MUTED);
-        draw_ui_card(canvas, 56, top + 266, sw() - 112, 214, 0, 2.0);
-        self.ui_font.draw_text(canvas, 84, top + 284, "想法", 20, G_MUTED);
-        let shown = if ed.text.trim().is_empty() { "轻触输入想法…".to_string() } else { self.ui_fit_text(&ed.text, 28, sw() - 200) };
-        self.ui_draw_text(canvas, 84, top + 330, &shown, 28, if ed.text.trim().is_empty() { G_MUTED } else { 0 });
-        self.ui_font.draw_text(canvas, 84, top + 424, "笔记仅保存在本机 · 可在「我的笔记」中查看", 18, G_MUTED_SOFT);
-        self.ui_font.draw_text(canvas, 56, top + 516, "标记样式", 24, G_MUTED);
-        for (i, (name, st)) in [("反白", 0u8), ("下划线", 1u8), ("波浪线", 2u8)].iter().enumerate() {
-            let x = 220 + i as i32 * 158;
-            let on = ed.style == *st;
-            if on { canvas.fill_round_rect(x, top + 502, 140, 56, 14, 0); }
-            else { canvas.fill_round_rect(x, top + 502, 140, 56, 14, 255); canvas.stroke_round_rect(x, top + 502, 140, 56, 14, 2.0, G_BORDER); }
-            let tw = self.ui_font.text_width(name, 24) as i32;
-            self.ui_font.draw_text(canvas, x + (140 - tw) / 2, top + 516, name, 24, if on { 255 } else { 0 });
+        canvas.fill_round_rect(sw() / 2 - 44, top + 12, 88, 6, 3, G_BORDER);
+        let editing = self.notes.iter().any(|n| n.book_id == ed.book_id && n.chapter == ed.chapter && n.char_offset == ed.char_offset && n.len == ed.len);
+        self.ui_font.draw_text(canvas, 56, top + 30, if editing { "编辑笔记" } else { "写笔记" }, 34, 0);
+        self.ui_font.draw_text(canvas, sw() - 120, top + 38, "取消", 24, G_MUTED);
+        // 引文卡片：高度按实际行数自适应（单行 104，两行 148）
+        draw_ui_card(canvas, 56, quote_y, sw() - 112, quote_h, G_BORDER, 2.0);
+        let max_w = sw() - 108 - 56 - 28;
+        let qlines = self.clamp_lines(&ed.quote, 26, max_w, 2);
+        canvas.fill_rect(80, quote_y + 24, 6, (quote_h - 52).max(36), 0);
+        for (i, line) in qlines.iter().enumerate() {
+            self.ui_draw_text(canvas, 108, quote_y + 16 + i as i32 * 36, line, 26, G_INK);
         }
-        self.draw_button(canvas, 800, top + 582, 160, 80, "取消", 28, false);
-        self.draw_button(canvas, 976, top + 582, 240, 80, "保存笔记", 28, true);
+        let meta = format!("《{}》· {}", truncate(&clean_book_title(&ed.book_title), 16), truncate(&ed.chapter_title, 16));
+        let mfit = self.ui_fit_text(&meta, 18, sw() - 240);
+        let mw = self.ui_text_width(&mfit, 18) as i32;
+        self.ui_font.draw_text(canvas, sw() - 56 - 24 - mw, quote_y + quote_h - 30, &mfit, 18, G_MUTED);
+        // 想法输入卡片
+        draw_ui_card(canvas, 56, note_y, sw() - 112, note_h, 0, 2.0);
+        self.ui_font.draw_text(canvas, 84, note_y + 16, "想法", 20, G_MUTED);
+        if ed.text.trim().is_empty() {
+            self.ui_draw_text(canvas, 84, note_y + 58, "轻触输入想法…", 28, G_MUTED);
+        } else {
+            let lines = self.clamp_lines(&ed.text, 28, sw() - 200, 3);
+            for (i, line) in lines.iter().enumerate() {
+                self.ui_draw_text(canvas, 84, note_y + 54 + i as i32 * 40, line, 28, 0);
+            }
+        }
+        self.ui_font.draw_text(canvas, 84, note_y + note_h - 34, "轻触输入 · 仅保存在本机", 18, G_MUTED_SOFT);
+        // 标记样式：三张可视化预览卡
+        self.ui_font.draw_text(canvas, 56, style_y, "标记样式", 24, G_MUTED);
+        let hint = format!("已选 {} 字 · 选中后正文按此样式显示", ed.len);
+        let hfit = self.ui_fit_text(&hint, 19, 560);
+        let hw = self.ui_text_width(&hfit, 19) as i32;
+        self.ui_font.draw_text(canvas, sw() - 56 - hw, style_y + 4, &hfit, 19, G_MUTED_SOFT);
+        let card_w = 352i32;
+        let gap = 16i32;
+        let card_h = 88i32;
+        let card_y = style_y + 34;
+        for (i, (name, st)) in [("反白", 0u8), ("下划线", 1u8), ("波浪线", 2u8)].iter().enumerate() {
+            let cx = 56 + i as i32 * (card_w + gap);
+            let on = ed.style == *st;
+            draw_ui_card(canvas, cx, card_y, card_w, card_h, if on { 0 } else { G_BORDER }, if on { 3.0 } else { 2.0 });
+            self.draw_style_sample(canvas, cx + 24, card_y + 10, card_w - 48, 38, "示例文字", 24, *st, 0);
+            let tw = self.ui_text_width(name, 22) as i32;
+            self.ui_font.draw_text(canvas, cx + (card_w - tw) / 2, card_y + 52, name, 22, if on { 0 } else { G_MUTED });
+            if on {
+                canvas.fill_circle((cx + card_w - 22) as f32, (card_y + 22) as f32, 14.0, 0);
+                let cw = self.ui_text_width("✓", 18) as i32;
+                self.ui_font.draw_text(canvas, cx + card_w - 22 - cw / 2, card_y + 11, "✓", 18, 255);
+            }
+        }
+        // 底部按钮
+        self.draw_button(canvas, 56, btn_y, 260, 80, "取消", 28, false);
+        self.draw_button(canvas, sw() - 56 - 260, btn_y, 260, 80, "保存笔记", 28, true);
     }
 
     pub(super) fn render_notes_page(&mut self, canvas: &mut Canvas) {
@@ -558,44 +669,6 @@ impl App {
         self.draw_bottom_info(canvas, &info, 24, G_MUTED, 316, sw() - 416, py, BOTTOM_ROW_H);
     }
 
-    pub(super) fn render_records_page(&mut self, canvas: &mut Canvas) {
-        let f = self.records_filter.min(4);
-        let items = self.records_items(f);
-        let rows = 3usize;
-        let pages = ((items.len() + rows - 1) / rows).max(1);
-        if self.records_page >= pages { self.records_page = pages - 1; }
-        self.render_header(canvas, "阅读记录", &format!("共 {} 条", items.len()));
-        let chips = ["全部", "想法", "划线", "书签", "查词"];
-        for (i, name) in chips.iter().enumerate() {
-            let x = 56 + i as i32 * (TAB_BTN_W + TAB_BTN_GAP);
-            self.draw_button(canvas, x, 112, TAB_BTN_W, TAB_BTN_H, name, TAB_BTN_FONT, i == f as usize);
-        }
-        for i in 0..rows {
-            let idx = self.records_page * rows + i;
-            if idx >= items.len() { break; }
-            let y = 196 + i as i32 * 290;
-            let (kind, title, quote, note, _time, locate) = items[idx].clone();
-            draw_ui_card(canvas, 56, y, sw() - 112, 260, G_BORDER, 2.0);
-            self.ui_font.draw_text(canvas, 84, y + 20, &kind, 20, G_MUTED);
-            self.ui_font.draw_text(canvas, 160, y + 20, &format!("《{}》 · {}", truncate(&clean_book_title(&title), 16), truncate(&locate.2, 16)), 22, G_MUTED);
-            canvas.fill_rect(84, y + 70, 6, 84, 0);
-            let qs = self.ui_fit_text(&quote, 24, sw() - 220);
-            self.ui_draw_text(canvas, 112, y + 66, &qs, 24, 0);
-            if !note.trim().is_empty() {
-                let ns = self.ui_fit_text(&note, 24, sw() - 220);
-                self.ui_draw_text(canvas, 112, y + 164, &ns, 24, G_INK2);
-            }
-            self.ui_font.draw_text(canvas, sw() - 220, y + 208, "定位原文 →", 20, G_MUTED);
-        }
-        if items.is_empty() { self.ui_font.draw_text_box_centered(canvas, 56, 240, sw() - 112, 400, "还没有阅读记录", 30, G_MUTED); }
-        let py = SUB_BOTTOM_Y80;
-        self.draw_button(canvas, 56, py, 260, BOTTOM_ROW_H, "返回", FS_BODY, false);
-        self.draw_button(canvas, sw() - 416, py, 200, BOTTOM_ROW_H, "上一页", FS_BODY, false);
-        self.draw_button(canvas, sw() - 200, py, 200, BOTTOM_ROW_H, "下一页", FS_BODY, false);
-        let info = format!("第 {} / {} 页", self.records_page + 1, pages);
-        self.draw_bottom_info(canvas, &info, 24, G_MUTED, 316, sw() - 416, py, BOTTOM_ROW_H);
-    }
-
     fn notes_and_marks(&self, filter: u8, book_id: &str) -> Vec<(String, String, String, String, i64, (String, usize, String))> {
         let mut out = Vec::new();
         for n in &self.notes {
@@ -613,31 +686,6 @@ impl App {
                     let ct = b.title.clone();
                     out.push(("书签".to_string(), b.title.clone(), truncate(&m.excerpt, 40), String::new(), m.created_at, (b.id.clone(), m.chapter, ct)));
                 }
-            }
-        }
-        out.sort_by(|a, b| b.4.cmp(&a.4));
-        out
-    }
-
-    fn records_items(&self, filter: u8) -> Vec<(String, String, String, String, i64, (String, usize, String))> {
-        let mut out = Vec::new();
-        for n in &self.notes {
-            let is_note = !n.note.trim().is_empty();
-            if filter == 1 && !is_note { continue; }
-            if filter == 2 && is_note { continue; }
-            if filter >= 3 { continue; }
-            out.push((if is_note { "想法" } else { "划线" }.to_string(), n.book_title.clone(), n.quote.clone(), n.note.clone(), n.created_at, (n.book_id.clone(), n.chapter, n.chapter_title.clone())));
-        }
-        if filter == 0 || filter == 3 {
-            for b in &self.books {
-                for m in &b.bookmarks {
-                    out.push(("书签".to_string(), b.title.clone(), truncate(&m.excerpt, 40), String::new(), m.created_at, (b.id.clone(), m.chapter, b.title.clone())));
-                }
-            }
-        }
-        if filter == 0 || filter == 4 {
-            for d in &self.dict_history {
-                out.push(("查词".to_string(), d.book_title.clone(), d.word.clone(), d.meaning.clone(), d.created_at, (d.book_id.clone(), d.chapter, d.chapter_title.clone())));
             }
         }
         out.sort_by(|a, b| b.4.cmp(&a.4));
@@ -662,49 +710,633 @@ impl App {
             let y0 = 196 + i as i32 * 300;
             if y >= y0 && y < y0 + 270 && x >= 56 && x < sw() - 56 {
                 let idx = self.notes_page * 4 + i;
-                if let Some(it) = items.get(idx) { self.open_record_locate(&it.5); }
+                if let Some(it) = items.get(idx) { self.locate_record(&it.5.0, it.5.1, 0); }
                 return;
             }
         }
     }
 
-    pub(super) fn tap_records_page(&mut self, x: i32, y: i32) {
-        if y >= SUB_BOTTOM_Y80 && y < SUB_BOTTOM_Y80 + BOTTOM_ROW_H {
-            if x >= 56 && x < 316 {
-                // 从正文工具栏进入时返回正文；从「我的」进入时返回「我的」
-                self.screen = self.records_back;
+    // ======================= 笔记详情弹层 =======================
+
+    pub(super) fn render_note_detail(&mut self, canvas: &mut Canvas) {
+        let Some(note) = self.note_detail.clone() else { return };
+        let top = sh() - 720;
+        canvas.fill_rect(0, 0, sw(), sh(), 255);
+        canvas.fill_rect(0, top, sw(), 720, 255);
+        canvas.fill_rect(0, top, sw(), 3, 0);
+        canvas.fill_round_rect(sw() / 2 - 44, top + 12, 88, 6, 3, G_BORDER);
+        self.ui_font.draw_text(canvas, 56, top + 38, "笔记", 32, 0);
+        self.ui_font.draw_text(canvas, sw() - 56 - 64, top + 46, "关闭", 24, G_MUTED);
+        // 引文卡：按原样式预览
+        draw_ui_card(canvas, 56, top + 100, sw() - 112, 172, G_BORDER, 2.0);
+        let pill = note_style_name(note.style);
+        let pw = self.ui_text_width(pill, 20) as i32 + 28;
+        let px = sw() - 56 - 24 - pw;
+        canvas.fill_round_rect(px, top + 116, pw, 36, 18, 255);
+        canvas.stroke_round_rect(px, top + 116, pw, 36, 18, 2.0, G_BORDER);
+        self.ui_font.draw_text(canvas, px + 14, top + 122, pill, 20, G_INK2);
+        let max_w = sw() - 112 - 44 - 24 - pw - 12;
+        let lines = self.clamp_lines(&note.quote, 28, max_w, 2);
+        for (i, line) in lines.iter().enumerate() {
+            let ly = top + 122 + i as i32 * 42;
+            let lw = self.ui_text_width(line, 28) as i32;
+            match note.style {
+                0 => { canvas.fill_rect(80, ly, lw + 12, 36, 208); }
+                1 => { canvas.fill_rect(84, ly + 38, lw, 3, 0); }
+                2 => {
+                    let wy = ly + 40;
+                    let mut x = 84;
+                    while x + 8 <= 84 + lw {
+                        canvas.stroke_line(x as f32, wy as f32, (x + 4) as f32, (wy + 4) as f32, 2.5, 0);
+                        canvas.stroke_line((x + 4) as f32, (wy + 4) as f32, (x + 8) as f32, wy as f32, 2.5, 0);
+                        x += 8;
+                    }
+                }
+                _ => {}
+            }
+            self.ui_draw_text(canvas, 84, ly, line, 28, 0);
+        }
+        let meta = format!("《{}》 · {} · {}", truncate(&clean_book_title(&note.book_title), 16), truncate(&note.chapter_title, 16), format_ts_full(note.created_at));
+        let mfit = self.ui_fit_text(&meta, 19, sw() - 200);
+        self.ui_draw_text(canvas, 84, top + 100 + 172 - 38, &mfit, 19, G_MUTED);
+        // 想法卡
+        draw_ui_card(canvas, 56, top + 288, sw() - 112, 224, G_BORDER, 2.0);
+        self.ui_font.draw_text(canvas, 84, top + 304, "想法", 20, G_MUTED);
+        if note.note.trim().is_empty() {
+            self.ui_draw_text(canvas, 84, top + 350, "仅划线，没有写想法", 26, G_MUTED);
+        } else {
+            let nlines = self.clamp_lines(&note.note, 28, sw() - 200, 4);
+            for (i, line) in nlines.iter().enumerate() {
+                self.ui_draw_text(canvas, 84, top + 344 + i as i32 * 42, line, 28, 0);
+            }
+        }
+        // 按钮行
+        let by = top + 616;
+        self.draw_button(canvas, 56, by, 160, 80, "删除", 28, false);
+        self.draw_button(canvas, 232, by, 160, 80, "复制", 28, false);
+        self.draw_button(canvas, 408, by, 200, 80, "改样式", 28, false);
+        let edit_label = if note.note.trim().is_empty() { "写想法" } else { "编辑笔记" };
+        self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, edit_label, 28, true);
+    }
+
+    pub(super) fn tap_note_detail(&mut self, x: i32, y: i32) {
+        let Some(note) = self.note_detail.clone() else { return };
+        let top = sh() - 720;
+        if y < top { self.note_detail = None; self.flash = true; return; }
+        if y < top + 90 {
+            if x >= sw() - 56 - 96 { self.note_detail = None; self.flash = true; }
+            return;
+        }
+        let by = top + 616;
+        if y >= by && y < by + 80 {
+            if x >= 56 && x < 216 {
+                self.dialog = Some(Dialog {
+                    text: "删除这条笔记？".to_string(),
+                    detail: truncate(&note.quote, 28),
+                    action: DialogAction::DeleteNote { book_id: note.book_id.clone(), chapter: note.chapter, char_offset: note.char_offset, len: note.len },
+                });
                 self.flash = true;
                 return;
             }
-            if x >= sw() - 416 && x < sw() - 216 { if self.records_page > 0 { self.records_page -= 1; self.flash = true; } return; }
-            if x >= sw() - 200 { self.records_page += 1; self.flash = true; return; }
-        }
-        if y >= 112 && y < 112 + TAB_BTN_H {
-            for i in 0..5i32 {
-                let bx = 56 + i * (TAB_BTN_W + TAB_BTN_GAP);
-                if x >= bx && x < bx + TAB_BTN_W { self.records_filter = i as u8; self.records_page = 0; self.flash = true; return; }
+            if x >= 232 && x < 392 { self.message = "已复制选中文本".to_string(); self.flash = true; return; }
+            if x >= 408 && x < 608 {
+                let next = (note.style + 1) % 3;
+                if let Some(n) = self.notes.iter_mut().find(|n| n.book_id == note.book_id && n.chapter == note.chapter && n.char_offset == note.char_offset && n.len == note.len) {
+                    n.style = next;
+                }
+                self.store.save_notes(&self.notes);
+                self.remember_note_style(next);
+                if let Some(d) = self.note_detail.as_mut() { d.style = next; }
+                self.message = format!("样式：{}", note_style_name(next));
+                self.flash = true;
+                return;
             }
-        }
-        let items = self.records_items(self.records_filter);
-        for i in 0..3usize {
-            let y0 = 196 + i as i32 * 290;
-            if y >= y0 && y < y0 + 260 && x >= 56 && x < sw() - 56 {
-                let idx = self.records_page * 3 + i;
-                if let Some(it) = items.get(idx) { self.open_record_locate(&it.5); }
+            if x >= sw() - 56 - 260 && x < sw() - 56 {
+                self.note_editor = Some(NoteEditor {
+                    book_id: note.book_id.clone(), book_title: note.book_title.clone(),
+                    chapter: note.chapter, chapter_title: note.chapter_title.clone(),
+                    char_offset: note.char_offset, len: note.len, quote: note.quote.clone(),
+                    style: note.style, text: note.note.clone(),
+                });
+                self.note_detail = None;
+                self.flash = true;
                 return;
             }
         }
     }
 
-    fn open_record_locate(&mut self, loc: &(String, usize, String)) {
-        let (book_id, chapter, _) = loc;
-        if let Some(b) = self.books.iter().find(|b| b.id == *book_id).cloned() {
-            self.open_book(&b.id);
-            if let Some(r) = self.reader.as_mut() { r.chapter = (*chapter).min(r.chapters.len().saturating_sub(1)); }
-            self.load_chapter_pages((*chapter).min(self.reader.as_ref().map(|r| r.chapters.len().saturating_sub(1)).unwrap_or(0)), 0);
+    // ======================= 查词 =======================
+
+    /// 选区「查词」：整理词条并开始按词典规则真实查询
+    fn start_dict_lookup(&mut self, sel: &SelState) {
+        let raw = sel.quote.clone();
+        let cleaned: String = raw.chars().filter(|c| c.is_alphanumeric() || *c == '\'' || *c == '-').collect();
+        let total = cleaned.chars().count();
+        let truncated = total > 8;
+        let word: String = cleaned.chars().take(8).collect();
+        if word.trim().is_empty() {
+            self.message = "选中的内容里没有可查的词".to_string();
+            self.flash = true;
+            return;
+        }
+        let (book_id, book_title, chapter_title) = match &self.reader {
+            Some(r) => (r.book_id.clone(), r.title.clone(), r.chapters.get(sel.chapter).map(|c| c.title.clone()).unwrap_or_default()),
+            None => return,
+        };
+        self.sel = None;
+        self.note_detail = None;
+        self.dict_panel_page = 0;
+        let token = self.dict_token.wrapping_add(1);
+        self.dict_token = token;
+        let candidates = self.dict_candidates(&word);
+        let source = candidates.first().and_then(|&i| self.dict_rules.get(i)).map(|r| r.name.clone()).unwrap_or_default();
+        let mut panel = DictPanelState {
+            word, quote: raw, book_id, book_title, chapter: sel.chapter, chapter_title,
+            char_offset: sel.char_offset, len: sel.len,
+            status: 0, meaning: String::new(), source, error: String::new(), detail: String::new(),
+            candidates, pos: 0, cost_ms: 0, truncated, saved: false, from_history: false, token,
+            started: std::time::Instant::now(),
+        };
+        if panel.candidates.is_empty() {
+            panel.status = 2;
+            panel.error = "词典规则未配置".to_string();
+            panel.detail = "请在 设置 → 规则设置 → 字典规则 中启用网络词典".to_string();
+            self.dict_panel = Some(panel);
+            self.flash = true;
+            return;
+        }
+        self.dict_panel = Some(panel);
+        self.send_dict_request();
+    }
+
+    /// 可用网络词典规则，按词条语种排序（中文优先中文词典，英文优先英文词典）
+    fn dict_candidates(&self, word: &str) -> Vec<usize> {
+        let cjk = word.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+        let score = |r: &DictRule| -> i32 {
+            let n = r.name.to_lowercase();
+            let u = r.url_rule.to_lowercase();
+            let is_cn = n.contains('中') || n.contains('汉') || u.contains("hanyu") || u.contains("zh");
+            let is_en = n.contains('英') || u.contains("apii") || u.contains("/en");
+            if cjk { if is_cn { 0 } else if is_en { 2 } else { 1 } } else if is_en { 0 } else if is_cn { 2 } else { 1 }
+        };
+        let mut v: Vec<usize> = self.dict_rules.iter().enumerate()
+            .filter(|(_, r)| r.enabled && !r.is_local())
+            .map(|(i, _)| i)
+            .collect();
+        v.sort_by_key(|&i| (score(&self.dict_rules[i]), self.dict_rules[i].sort_number));
+        v
+    }
+
+    /// 发起（或重试 / 换词典）一次查词请求
+    pub(super) fn send_dict_request(&mut self) {
+        let Some(panel) = self.dict_panel.as_ref() else { return };
+        let token = panel.token;
+        let word = panel.word.clone();
+        let pos = panel.pos;
+        let Some(&rule_idx) = panel.candidates.get(pos) else {
+            if let Some(p) = self.dict_panel.as_mut() {
+                p.status = 2;
+                p.error = "没有更多可用词典".to_string();
+                p.detail = "可在 设置 → 规则设置 → 字典规则 启用更多网络词典".to_string();
+            }
+            self.flash = true;
+            return;
+        };
+        let Some(rule) = self.dict_rules.get(rule_idx).cloned() else { return };
+        let req = WorkerRequest::DictLookup { url_rule: rule.url_rule.clone(), show_rule: rule.show_rule.clone(), key: word, timeout: 15 };
+        if let Some(p) = self.dict_panel.as_mut() {
+            p.status = 0;
+            p.error.clear();
+            p.detail.clear();
+            p.meaning.clear();
+            p.source = rule.name.clone();
+            p.started = std::time::Instant::now();
+        }
+        let sent = self.send_job(PendingJob::DictLookup { token, rule_idx }, req, Duration::from_secs(22));
+        if !sent {
+            let busy = if self.message.is_empty() { "后台任务正忙，请稍后重试".to_string() } else { self.message.clone() };
+            if let Some(p) = self.dict_panel.as_mut() {
+                if p.token == token { p.status = 2; p.error = "查询未发出".to_string(); p.detail = busy; }
+            }
         }
         self.flash = true;
     }
+
+    /// 查词回包：成功展示释义并写入查词记录；无结果/失败自动换下一个词典
+    pub(super) fn finish_dict_lookup(&mut self, token: u64, rule_idx: usize, res: Result<serde_json::Value, String>) {
+        let Some(panel) = self.dict_panel.clone() else { return };
+        if panel.token != token { return; }
+        let rule_name = self.dict_rules.get(rule_idx).map(|r| r.name.clone()).unwrap_or_default();
+        let cost = panel.started.elapsed().as_millis() as u64;
+        let (raw_text, err) = match res {
+            Ok(v) => {
+                let vals: Vec<String> = v.get("values").and_then(|x| x.as_array())
+                    .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default();
+                (vals.join("\n"), None)
+            }
+            Err(e) => (String::new(), Some(e)),
+        };
+        let mut cleaned = clean_dict_meaning(&raw_text);
+        let prefix = format!("{} ", panel.word);
+        if let Some(rest) = cleaned.strip_prefix(&prefix) { cleaned = rest.trim_start().to_string(); }
+        if !cleaned.is_empty() {
+            if !panel.from_history {
+                let record = DictRecord {
+                    word: panel.word.clone(), meaning: cleaned.clone(), source: rule_name.clone(),
+                    book_id: panel.book_id.clone(), book_title: panel.book_title.clone(),
+                    chapter: panel.chapter, chapter_title: panel.chapter_title.clone(),
+                    quote: panel.quote.clone(), char_offset: panel.char_offset, len: panel.len,
+                    created_at: now_ts(),
+                };
+                self.dict_history.push(record);
+                self.store.save_dict_history(&self.dict_history);
+            }
+            if let Some(p) = self.dict_panel.as_mut() {
+                p.status = 1;
+                p.meaning = cleaned;
+                p.source = rule_name;
+                p.cost_ms = cost;
+                p.saved = true;
+                p.error.clear();
+                p.detail.clear();
+            }
+            self.dict_panel_page = 0;
+            self.flash = true;
+            return;
+        }
+        let next = panel.pos + 1;
+        if next < panel.candidates.len() {
+            if let Some(p) = self.dict_panel.as_mut() { p.pos = next; }
+            self.send_dict_request();
+            return;
+        }
+        if let Some(p) = self.dict_panel.as_mut() {
+            p.status = 2;
+            p.error = if panel.candidates.is_empty() { "词典规则未配置".to_string() } else { "没有查到结果".to_string() };
+            p.detail = match err {
+                Some(e) if !e.trim().is_empty() => truncate(&e, 70),
+                _ => "可尝试换词典、缩短词条或稍后重试".to_string(),
+            };
+        }
+        self.flash = true;
+    }
+
+    /// 打开历史查词记录（查看释义，不重复写入历史）
+    pub(super) fn open_dict_history(&mut self, rec: &DictRecord) {
+        let cands = self.dict_candidates(&rec.word);
+        let has_meaning = !rec.meaning.trim().is_empty();
+        let token = self.dict_token.wrapping_add(1);
+        self.dict_token = token;
+        self.dict_panel_page = 0;
+        self.dict_panel = Some(DictPanelState {
+            word: rec.word.clone(),
+            quote: if rec.quote.trim().is_empty() { rec.word.clone() } else { rec.quote.clone() },
+            book_id: rec.book_id.clone(), book_title: rec.book_title.clone(),
+            chapter: rec.chapter, chapter_title: rec.chapter_title.clone(),
+            char_offset: rec.char_offset,
+            len: if rec.len > 0 { rec.len } else { rec.quote.chars().count().max(rec.word.chars().count()) },
+            status: if has_meaning { 1 } else { 2 },
+            meaning: rec.meaning.clone(), source: rec.source.clone(),
+            error: if has_meaning { String::new() } else { "没有查到结果".to_string() },
+            detail: if has_meaning { String::new() } else { "这条历史记录没有释义，可重试查询".to_string() },
+            candidates: cands, pos: 0, cost_ms: 0, truncated: false, saved: true, from_history: true,
+            token, started: std::time::Instant::now(),
+        });
+        self.flash = true;
+    }
+
+    fn edit_dict_word(&mut self) {
+        let Some(p) = self.dict_panel.as_ref() else { return };
+        let word = p.word.clone();
+        self.ime.clear();
+        self.ime.set_text(word);
+        self.open_keyboard(KeyboardTarget::DictWord);
+    }
+
+    pub(super) fn submit_dict_word(&mut self) {
+        let raw = self.ime.keyword();
+        let word: String = raw.chars().filter(|c| c.is_alphanumeric() || *c == '\'' || *c == '-').take(8).collect();
+        self.keyboard.close();
+        if word.is_empty() {
+            self.message = "请输入要查询的词".to_string();
+            self.flash = true;
+            return;
+        }
+        let cands = self.dict_candidates(&word);
+        let token = self.dict_token.wrapping_add(1);
+        self.dict_token = token;
+        let Some(p) = self.dict_panel.as_mut() else { return };
+        p.word = word;
+        p.status = if cands.is_empty() { 2 } else { 0 };
+        p.meaning.clear();
+        p.error.clear();
+        p.detail.clear();
+        p.candidates = cands;
+        p.pos = 0;
+        p.token = token;
+        p.truncated = false;
+        p.saved = false;
+        p.started = std::time::Instant::now();
+        if p.candidates.is_empty() {
+            p.error = "词典规则未配置".to_string();
+            p.detail = "请在 设置 → 规则设置 → 字典规则 启用网络词典".to_string();
+        }
+        self.dict_panel_page = 0;
+        if self.dict_panel.as_ref().map(|x| x.status == 0).unwrap_or(false) {
+            self.send_dict_request();
+        }
+        self.flash = true;
+    }
+
+    fn dict_meaning_lines(&mut self, text: &str) -> Vec<String> {
+        let max_w = sw() - 112 - 56;
+        let mut out: Vec<String> = Vec::new();
+        for para in text.split('\n') {
+            if para.trim().is_empty() { continue; }
+            for line in self.ui_wrap_text(para, 26, max_w.max(120) as usize) { out.push(line); }
+        }
+        if out.is_empty() { out.push(String::new()); }
+        out
+    }
+
+    fn open_dict_note_editor(&mut self, p: &DictPanelState) {
+        let quote = if p.quote.trim().is_empty() { p.word.clone() } else { p.quote.clone() };
+        let len = if p.len > 0 { p.len } else { quote.chars().count().max(1) };
+        let old = self.notes.iter().find(|n| n.book_id == p.book_id && n.chapter == p.chapter && n.char_offset == p.char_offset && n.len == len).cloned();
+        let default_style = self.default_note_style();
+        // 从阅读记录等非阅读页进入时，先跳到原文位置，编辑器只在阅读页渲染
+        if self.screen != Screen::Reader {
+            self.locate_record(&p.book_id, p.chapter, p.char_offset);
+            if self.screen != Screen::Reader || self.reader.is_none() {
+                if self.message.trim().is_empty() { self.message = "正在打开原文，请稍后再试".to_string(); }
+                self.dict_panel = None;
+                self.flash = true;
+                return;
+            }
+        }
+        self.note_editor = Some(NoteEditor {
+            book_id: p.book_id.clone(), book_title: p.book_title.clone(),
+            chapter: p.chapter, chapter_title: p.chapter_title.clone(),
+            char_offset: p.char_offset, len, quote,
+            style: old.as_ref().map(|n| n.style).unwrap_or(default_style),
+            text: old.map(|n| n.note).unwrap_or_default(),
+        });
+        self.dict_panel = None;
+        self.flash = true;
+    }
+
+    pub(super) fn render_dict_panel(&mut self, canvas: &mut Canvas) {
+        let Some(p) = self.dict_panel.clone() else { return };
+        let top = sh() - 880;
+        canvas.fill_rect(0, 0, sw(), sh(), 255);
+        canvas.fill_rect(0, top, sw(), 880, 255);
+        canvas.fill_rect(0, top, sw(), 3, 0);
+        canvas.fill_round_rect(sw() / 2 - 44, top + 12, 88, 6, 3, G_BORDER);
+        let title = if p.status == 2 && p.meaning.is_empty() { "查词".to_string() } else { self.ui_fit_text(&p.word, 40, 900) };
+        self.ui_font.draw_text(canvas, 56, top + 34, &title, 40, 0);
+        if p.status == 1 && !p.source.is_empty() {
+            let sw_ = self.ui_text_width(&p.source, 22) as i32;
+            self.ui_font.draw_text(canvas, sw() - 56 - 96 - sw_ - 16, top + 48, &p.source, 22, G_MUTED);
+        }
+        self.ui_font.draw_text(canvas, sw() - 56 - 64, top + 48, "关闭", 24, G_MUTED);
+        // 查的词栏
+        let bar_y = top + 104;
+        canvas.fill_round_rect(56, bar_y, sw() - 112, 64, 14, 242);
+        canvas.stroke_round_rect(56, bar_y, sw() - 112, 64, 14, 2.0, G_BORDER_SOFT);
+        self.ui_font.draw_text(canvas, 80, bar_y + 18, "查的词：", 22, G_MUTED);
+        let wfit = self.ui_fit_text(&p.word, 26, 620);
+        self.ui_draw_text(canvas, 190, bar_y + 16, &wfit, 26, G_INK);
+        let edit_lbl = "改词 ✎";
+        let ew = self.ui_text_width(edit_lbl, 21) as i32;
+        self.ui_font.draw_text(canvas, sw() - 56 - 24 - ew, bar_y + 20, edit_lbl, 21, G_MUTED);
+        if p.truncated {
+            self.ui_font.draw_text(canvas, 56, bar_y + 74, "词条过长，已自动截取前 8 字", 20, G_MUTED_SOFT);
+        }
+        // 词典切换 chips
+        let chips_y = top + 224;
+        for (ci, &ri) in p.candidates.iter().enumerate().take(4) {
+            let Some(rname) = self.dict_rules.get(ri).map(|r| r.name.clone()) else { continue };
+            let cx = 56 + ci as i32 * 212;
+            let cw = 200;
+            let on = p.pos == ci && p.status != 2;
+            if on { canvas.fill_round_rect(cx, chips_y, cw, 56, 28, 0); }
+            else { canvas.fill_round_rect(cx, chips_y, cw, 56, 28, 255); canvas.stroke_round_rect(cx, chips_y, cw, 56, 28, 2.0, G_BORDER); }
+            let name = self.ui_fit_text(&rname, 22, cw - 24);
+            let tw = self.ui_text_width(&name, 22) as i32;
+            self.ui_font.draw_text(canvas, cx + (cw - tw) / 2, chips_y + 15, &name, 22, if on { 255 } else { G_INK2 });
+        }
+        // 释义卡
+        let card_y = top + 300;
+        let card_h = 372;
+        draw_ui_card(canvas, 56, card_y, sw() - 112, card_h, G_BORDER, 2.0);
+        if p.status == 0 {
+            self.ui_font.draw_text(canvas, 84, card_y + 20, "查询中", 20, G_MUTED);
+            let msg = format!("正在请求「{}」…", if p.source.is_empty() { "词典".to_string() } else { p.source.clone() });
+            self.ui_draw_text(canvas, 84, card_y + 76, &msg, 28, G_INK2);
+            canvas.fill_round_rect(84, card_y + 150, 760, 16, 8, G_SUNK);
+            canvas.fill_round_rect(84, card_y + 186, 520, 16, 8, 242);
+        } else if p.status == 1 {
+            self.ui_font.draw_text(canvas, 84, card_y + 16, "释义", 20, G_MUTED);
+            let lines = self.dict_meaning_lines(&p.meaning);
+            let per = 7usize;
+            let pages = ((lines.len() + per - 1) / per).max(1);
+            if self.dict_panel_page >= pages { self.dict_panel_page = pages - 1; }
+            let page = self.dict_panel_page;
+            for i in 0..per {
+                let idx = page * per + i;
+                let Some(line) = lines.get(idx) else { break };
+                self.ui_draw_text(canvas, 84, card_y + 60 + i as i32 * 42, line, 26, G_INK);
+            }
+            let src = format!("来源：{}", if p.source.is_empty() { "词典".to_string() } else { p.source.clone() });
+            self.ui_font.draw_text(canvas, 84, card_y + card_h - 34, &src, 19, G_MUTED);
+            if pages > 1 {
+                let hint = format!("第 {}/{} 页 · 点此翻页", page + 1, pages);
+                let hw = self.ui_text_width(&hint, 19) as i32;
+                self.ui_font.draw_text(canvas, sw() - 56 - 24 - hw, card_y + card_h - 34, &hint, 19, G_MUTED);
+            }
+        } else {
+            canvas.stroke_round_rect(sw() / 2 - 24, card_y + 42, 48, 48, 24, 3.0, G_MUTED);
+            let t = self.ui_fit_text(if p.error.trim().is_empty() { "没有查到结果" } else { &p.error }, 32, sw() - 200);
+            let tw = self.ui_text_width(&t, 32) as i32;
+            self.ui_draw_text(canvas, (sw() - tw) / 2, card_y + 112, &t, 32, 0);
+            let detail = if p.detail.trim().is_empty() { "可尝试重试、换词典或手动改词".to_string() } else { p.detail.clone() };
+            let dlines = self.clamp_lines(&detail, 22, sw() - 280, 2);
+            for (i, line) in dlines.iter().enumerate() {
+                let lw = self.ui_text_width(line, 22) as i32;
+                self.ui_draw_text(canvas, (sw() - lw) / 2, card_y + 186 + i as i32 * 38, line, 22, G_INK2);
+            }
+            self.ui_font.draw_text(canvas, 96, card_y + 288, "· 词典规则未配置，或当前词典暂不可用", 20, G_MUTED_SOFT);
+            self.ui_font.draw_text(canvas, 96, card_y + 322, "· 网络不可用，或词条含生僻字", 20, G_MUTED_SOFT);
+        }
+        // 状态行
+        let status = if p.status == 1 {
+            format!("查询成功 · {:.1}s · 已存入查词记录", p.cost_ms as f64 / 1000.0)
+        } else if p.status == 0 { "正在查询…".to_string() } else { "查询未成功".to_string() };
+        self.ui_font.draw_text(canvas, 56, top + 690, &status, 20, G_MUTED);
+        // 底部按钮
+        let by = top + 776;
+        match p.status {
+            1 => {
+                self.draw_button(canvas, 56, by, 160, 80, "复制", 28, false);
+                self.draw_button(canvas, 232, by, 180, 80, "写想法", 28, false);
+                self.draw_button(canvas, 428, by, 200, 80, "定位原文", 28, false);
+                self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, "关闭", 28, true);
+            }
+            2 => {
+                self.draw_button(canvas, 56, by, 180, 80, "重试", 28, true);
+                self.draw_button(canvas, 252, by, 180, 80, "换词典", 28, false);
+                self.draw_button(canvas, 448, by, 180, 80, "改词", 28, false);
+                self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, "关闭", 28, false);
+            }
+            _ => {
+                self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, "取消", 28, false);
+            }
+        }
+    }
+
+    pub(super) fn tap_dict_panel(&mut self, x: i32, y: i32) {
+        let Some(p) = self.dict_panel.clone() else { return };
+        let top = sh() - 880;
+        let by = top + 776;
+        if y >= by && y < by + 80 {
+            match p.status {
+                1 => {
+                    if x >= 56 && x < 216 { self.message = format!("已复制：{}", p.word); self.flash = true; return; }
+                    if x >= 232 && x < 412 { self.open_dict_note_editor(&p); return; }
+                    if x >= 428 && x < 628 {
+                        self.dict_panel = None;
+                        self.locate_record(&p.book_id, p.chapter, p.char_offset);
+                        return;
+                    }
+                    if x >= sw() - 56 - 260 { self.dict_panel = None; self.flash = true; return; }
+                    return;
+                }
+                2 => {
+                    if x >= 56 && x < 236 {
+                        let cands = if p.candidates.is_empty() { self.dict_candidates(&p.word) } else { p.candidates.clone() };
+                        let token = self.dict_token.wrapping_add(1);
+                        self.dict_token = token;
+                        if let Some(ps) = self.dict_panel.as_mut() {
+                            ps.candidates = cands; ps.pos = 0; ps.token = token;
+                            ps.started = std::time::Instant::now();
+                            ps.status = if ps.candidates.is_empty() { 2 } else { 0 };
+                            ps.error.clear(); ps.detail.clear(); ps.meaning.clear();
+                            if ps.candidates.is_empty() { ps.error = "词典规则未配置".to_string(); }
+                        }
+                        self.dict_panel_page = 0;
+                        if self.dict_panel.as_ref().map(|x| x.status == 0).unwrap_or(false) { self.send_dict_request(); }
+                        self.flash = true;
+                        return;
+                    }
+                    if x >= 252 && x < 432 {
+                        let n = p.candidates.len();
+                        if n == 0 { self.message = "没有可用的网络词典".to_string(); self.flash = true; return; }
+                        let token = self.dict_token.wrapping_add(1);
+                        self.dict_token = token;
+                        if let Some(ps) = self.dict_panel.as_mut() {
+                            ps.pos = (ps.pos + 1) % n; ps.token = token;
+                            ps.started = std::time::Instant::now();
+                            ps.status = 0; ps.error.clear(); ps.detail.clear(); ps.meaning.clear();
+                            ps.from_history = false;
+                        }
+                        self.dict_panel_page = 0;
+                        self.send_dict_request();
+                        return;
+                    }
+                    if x >= 448 && x < 628 { self.edit_dict_word(); return; }
+                    if x >= sw() - 56 - 260 { self.dict_panel = None; self.flash = true; return; }
+                    return;
+                }
+                _ => {
+                    if x >= sw() - 56 - 260 { self.dict_panel = None; self.flash = true; }
+                    return;
+                }
+            }
+        }
+        if y < top { self.dict_panel = None; self.flash = true; return; }
+        if y < top + 72 && x >= sw() - 56 - 100 { self.dict_panel = None; self.flash = true; return; }
+        let bar_y = top + 104;
+        if y >= bar_y && y < bar_y + 64 && x >= sw() - 56 - 24 - 220 { self.edit_dict_word(); return; }
+        let chips_y = top + 224;
+        if y >= chips_y && y < chips_y + 56 {
+            for (ci, &ri) in p.candidates.iter().enumerate().take(4) {
+                let cx = 56 + ci as i32 * 212;
+                if x >= cx && x < cx + 200 {
+                    if ci != p.pos || p.status == 2 {
+                        let _ = ri;
+                        let cands = if p.candidates.is_empty() { self.dict_candidates(&p.word) } else { p.candidates.clone() };
+                        let token = self.dict_token.wrapping_add(1);
+                        self.dict_token = token;
+                        if let Some(ps) = self.dict_panel.as_mut() {
+                            ps.candidates = cands; ps.pos = ci; ps.token = token;
+                            ps.started = std::time::Instant::now();
+                            ps.status = 0; ps.error.clear(); ps.detail.clear(); ps.meaning.clear();
+                            ps.from_history = false;
+                        }
+                        self.dict_panel_page = 0;
+                        self.send_dict_request();
+                    }
+                    return;
+                }
+            }
+        }
+        let card_y = top + 300;
+        if p.status == 1 && y >= card_y && y < card_y + 372 && x >= 56 && x < sw() - 56 {
+            let lines = self.dict_meaning_lines(&p.meaning);
+            let pages = ((lines.len() + 6) / 7).max(1);
+            if pages > 1 {
+                self.dict_panel_page = (self.dict_panel_page + 1) % pages;
+                self.flash = true;
+            }
+            return;
+        }
+    }
+
+}
+
+pub(super) fn note_style_name(style: u8) -> &'static str {
+    match style { 0 => "反白", 1 => "下划线", _ => "波浪线" }
+}
+
+/// 把词典规则抓到的 HTML / 文本清洗成便于阅读的纯文本释义
+fn clean_dict_meaning(raw: &str) -> String {
+    let s = raw.trim();
+    if s.is_empty() { return String::new(); }
+    let text = if s.contains('<') && s.contains('>') {
+        legado_ipc::html::html_to_text(s)
+    } else { s.to_string() };
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let t = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        let t = t.trim();
+        if t.is_empty() { continue; }
+        if t == "收藏 | 分享到：" || t == "《海词汉语词典》 编者的话" || t == "海词 权威词典 翻译 英 汉" { continue; }
+        lines.push(t.to_string());
+    }
+    let mut out = lines.join("\n");
+    // 旧版整页规则（tag.body@all）会带上站点头尾：尽量截到词条内容位置
+    if let Some(pos) = out.find("鼠标划词 开启 关闭 X ") {
+        out = out[pos + "鼠标划词 开启 关闭 X ".len()..].to_string();
+    } else if let Some(pos) = out.find("关闭 X ") {
+        if pos < 260 { out = out[pos + "关闭 X ".len()..].to_string(); }
+    }
+    if let Some(pos) = out.find(" 收藏 | 分享到：") {
+        out.truncate(pos);
+    }
+    let out = out.trim().to_string();
+    if out.chars().count() > 1400 {
+        format!("{}…", out.chars().take(1400).collect::<String>())
+    } else { out }
+}
+
+/// 时间戳 → 本地 YYYY-MM-DD HH:MM
+pub(super) fn format_ts_full(ts: i64) -> String {
+    if ts <= 0 { return String::new(); }
+    let secs = ts as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
+    if ok { format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min) } else { String::new() }
 }
 
 impl App {

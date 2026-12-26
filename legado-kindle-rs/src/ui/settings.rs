@@ -185,15 +185,15 @@ impl App {
     pub(super) fn tap_settings(&mut self, x: i32, y: i32) {
         // 右上角「退出软件」
         if x >= sw() - 40 - 148 && x <= sw() - 40 && y >= 16 && y <= 72 {
-            self.dialog = Some(Dialog { text: "退出 legado-kindle？".to_string(), detail: "退出后会回到系统界面，阅读进度已自动保存".to_string(), action: DialogAction::Exit });
+            self.dialog = Some(Dialog { text: "退出阅读？".to_string(), detail: "退出后会回到系统界面，阅读进度已自动保存".to_string(), action: DialogAction::Exit });
             self.flash = false;
             return;
         }
         let lx = 40i32; let lw = 364i32;
         // 左栏（方案 B）：快捷开关是无边框列表行，整行只切换开关
         for i in 0..5i32 {
-            let ry = 552 + i * 88;
-            if x >= lx && x <= lx + lw && y >= ry && y < ry + 88 {
+            let ry = 512 + i * 110;
+            if x >= lx && x <= lx + lw && y >= ry && y < ry + 104 {
                 match i {
                     0 => {
                         self.config.dark_mode = !self.config.dark_mode;
@@ -210,10 +210,10 @@ impl App {
         }
         // 左栏服务卡片：开关区只切换启用；点卡片其余区域进入配置子页（开关列与上方对齐）
         for i in 0..3i32 {
-            let ry = 1056 + i * 112;
-            if x >= lx && x <= lx + lw && y >= ry && y < ry + 102 {
+            let ry = 1106 + i * 110;
+            if x >= lx && x <= lx + lw && y >= ry && y < ry + 104 {
                 let tx = lx + lw - 18 - 92;
-                let on_toggle = x >= tx && x <= tx + 92 && y >= ry + 27 && y <= ry + 75;
+                let on_toggle = x >= tx && x <= tx + 92 && y >= ry + 28 && y <= ry + 76;
                 if i == 0 {
                     if on_toggle { self.toggle_fnreader_enabled(); } else { self.open_fnreader_settings(); }
                 } else if i == 1 {
@@ -268,7 +268,7 @@ impl App {
                     0 => { self.open_sources_screen(); }
                     1 => { self.open_replace_screen(0, Screen::Settings); }
                     2 => { self.open_file_manage(Screen::Settings); }
-                    3 => { self.settings_panel = Some(1); self.flash = true; }
+                    3 => { self.open_backup_restore(); }
                     _ => { self.open_stats_screen(); }
                 }
                 return;
@@ -529,6 +529,12 @@ impl App {
                 self.replace_rules = self.store.load_replace_rules();
                 self.highlight_rules = self.store.load_highlight_rules();
                 self.cache_records = self.store.load_cache_records();
+                self.notes = self.store.load_notes();
+                self.dict_history = self.store.load_dict_history();
+                self.dict_rules = self.store.load_dict_rules();
+                self.txt_toc_rules = self.store.load_txt_toc_rules();
+                self.note_detail = None;
+                self.dict_panel = None;
                 self.cover_cache_clear();
                 self.chapter_images.clear();
                 self.scaled_images.clear();
@@ -554,101 +560,128 @@ impl App {
     }
 
     pub(super) fn render_settings_panel(&mut self, canvas: &mut Canvas) {
-        let Some(panel) = self.settings_panel else { return; };
+        // 仅「关于」保留底部面板（备份与恢复已改为整屏页 Screen::BackupRestore）
+        let Some(_panel) = self.settings_panel else { return; };
         const TOP: i32 = 430;
         canvas.fill_rect(0, TOP, SCREEN_W as i32, NAV_Y - TOP, 255);
         canvas.fill_rect(0, TOP, SCREEN_W as i32, 3, 170);
-        let title = match panel { 1 => "备份与恢复", 3 => "从备份恢复", 4 => "WebDAV 设置", _ => "关于" };
-        self.ui_draw_text(canvas, 56, TOP + 26, title, 34, G_INK);
+        self.ui_draw_text(canvas, 56, TOP + 26, "关于", 34, G_INK);
         self.draw_button(canvas, SCREEN_W as i32 - 56 - 160, TOP + 18, 160, 60, "关闭", FS_META, false);
         let rows_y = TOP + 96;
-        let rx = 56i32; let rw = SCREEN_W as i32 - 112;
-        if panel == 1 {
-            // 对齐 legado-eink 备份与恢复：备份/恢复 + 只保留最新备份 + 恢复忽略项
-            let backups = crate::backup::list_backups(&self.store);
-            let latest = backups.first().and_then(|p| p.file_name()).and_then(|s| s.to_str()).unwrap_or("暂无").to_string();
-            let y0 = rows_y;
-            self.draw_sheet_row(canvas, rx, y0, rw, 88, "立即备份", false);
-            let t = truncate(&latest, 20);
-            let tw = self.ui_text_width(&t, FS_META) as i32;
-            self.ui_draw_text(canvas, rx + rw - 24 - tw, y0 + 30, &t, FS_META, G_MUTED_SOFT);
-            let y1 = rows_y + 96;
-            self.draw_sheet_row(canvas, rx, y1, rw, 88, "从备份恢复…", false);
-            let t2 = format!("{} 份", backups.len());
-            let tw2 = self.ui_text_width(&t2, FS_META) as i32;
-            self.ui_draw_text(canvas, rx + rw - 24 - tw2, y1 + 30, &t2, FS_META, G_MUTED_SOFT);
-            // 行 2：只保留最新备份
-            let y2 = rows_y + 2 * 96;
-            self.draw_sheet_row(canvas, rx, y2, rw, 88, "只保留最新备份", false);
-            self.draw_toggle_switch(canvas, rx + rw - 24 - 92, y2 + (88 - 48) / 2, self.config.backup_only_latest);
-            // 行 3：备份到 WebDAV（对齐 legado-eink AppWebDav）
-            let y3 = rows_y + 3 * 96;
-            self.draw_sheet_row(canvas, rx, y3, rw, 88, "备份到 WebDAV", false);
-            self.draw_toggle_switch(canvas, rx + rw - 24 - 92, y3 + (88 - 48) / 2, self.config.webdav_backup_enabled);
-            // 行 4：WebDAV 设置
-            let y4 = rows_y + 4 * 96;
-            self.draw_sheet_row(canvas, rx, y4, rw, 88, "WebDAV 设置…", false);
-            let wd_t = if self.webdav_configured() { "已配置" } else { "未配置" };
-            let wd_w = self.ui_text_width(wd_t, FS_META) as i32;
-            self.ui_draw_text(canvas, rx + rw - 24 - wd_w, y4 + 30, wd_t, FS_META, G_MUTED_SOFT);
-            let toggles: [(&str, bool); 3] = [
-                ("恢复忽略阅读配置", self.config.restore_ignore_read),
-                ("恢复忽略书架布局", self.config.restore_ignore_shelf),
-                ("恢复忽略显示设置", self.config.restore_ignore_display),
-            ];
-            for (i, (lab, on)) in toggles.iter().enumerate() {
-                let y = rows_y + (5 + i) as i32 * 96;
-                self.draw_sheet_row(canvas, rx, y, rw, 88, lab, false);
-                self.draw_toggle_switch(canvas, rx + rw - 24 - 92, y + (88 - 48) / 2, *on);
-            }
-            let info_y = rows_y + 8 * 96 + 6;
-            let lines = [
-                format!("备份目录：{}", crate::backup::backup_dir(&self.store).display()),
-                "备份内容：书架与进度、书源、规则设置（净化/高亮/字典/TXT目录）、朗读引擎、配置".to_string(),
-                "WebDAV：开启后立即备份会同时上传 backup日期-设备名.zip，恢复列表会列出云端备份".to_string(),
-            ];
-            for (i, line) in lines.iter().enumerate() {
-                let t = truncate(line, 54);
-                self.ui_draw_text(canvas, rx + 16, info_y + i as i32 * 44, &t, FS_META, G_MUTED_SOFT);
-            }
-        } else if panel == 3 {
+        let enabled_rules = self.replace_rules.iter().filter(|r| r.is_enabled).count()
+            + self.highlight_rules.iter().filter(|r| r.is_enabled).count()
+            + self.dict_rules.iter().filter(|r| r.enabled).count()
+            + self.txt_toc_rules.iter().filter(|r| r.enable).count();
+        let lines = [
+            format!("阅读 v{}", APP_VERSION),
+            "Rust 原生版 · 墨水屏直绘".to_string(),
+            format!("应用目录：{}", truncate(&self.store.root.display().to_string(), 46)),
+            format!("字体：{}", truncate(&self.config.font_path, 46)),
+            format!("书架 {} 本 · 书源 {} 个 · 规则 {} 条", self.books.len(), self.sources.len(), enabled_rules),
+        ];
+        for (i, line) in lines.iter().enumerate() {
+            self.ui_draw_text(canvas, 72, rows_y + 12 + i as i32 * 68, line, 28, if i == 0 { G_INK } else { G_MUTED });
+        }
+    }
+
+    pub(super) fn tap_settings_panel(&mut self, x: i32, y: i32) {
+        let Some(_panel) = self.settings_panel else { return; };
+        const TOP: i32 = 430;
+        if y < TOP
+            || (y >= TOP + 18 && y <= TOP + 78 && x >= SCREEN_W as i32 - 56 - 160 && x <= SCREEN_W as i32 - 56) {
+            self.settings_panel = None;
+            self.flash = true;
+        }
+    }
+
+    // ======================= 备份与恢复（整屏页） =======================
+
+    pub(super) fn open_backup_restore(&mut self) {
+        self.backup_view = 1;
+        self.backup_page = 0;
+        self.message.clear();
+        self.screen = Screen::BackupRestore;
+        self.flash = true;
+    }
+
+    fn draw_br_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str) {
+        const BR_X: i32 = 56;
+        const BR_W: i32 = SCREEN_W as i32 - 112;
+        const BR_H: i32 = 100;
+        draw_ui_card(canvas, BR_X, y, BR_W, BR_H, G_BORDER, 2.0);
+        self.ui_font.draw_text(canvas, BR_X + 28, y + 20, label, 27, G_INK);
+        if !value.is_empty() {
+            let val = self.ui_fit_text(value, 25, 560);
+            let vw = self.ui_text_width(&val, 25) as i32;
+            self.ui_draw_text(canvas, BR_X + BR_W - 28 - vw, y + 22, &val, 25, G_INK2);
+        }
+        if !sub.is_empty() {
+            let s = self.ui_fit_text(sub, 20, BR_W - 56);
+            self.ui_draw_text(canvas, BR_X + 28, y + 62, &s, 20, G_MUTED_SOFT);
+        }
+    }
+
+    fn draw_br_toggle_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, sub: &str, on: bool) {
+        const BR_X: i32 = 56;
+        const BR_W: i32 = SCREEN_W as i32 - 112;
+        const BR_H: i32 = 100;
+        draw_ui_card(canvas, BR_X, y, BR_W, BR_H, G_BORDER, 2.0);
+        self.ui_font.draw_text(canvas, BR_X + 28, y + 20, label, 27, G_INK);
+        if !sub.is_empty() {
+            let s = self.ui_fit_text(sub, 20, BR_W - 56 - 120);
+            self.ui_draw_text(canvas, BR_X + 28, y + 62, &s, 20, G_MUTED_SOFT);
+        }
+        self.draw_toggle_switch(canvas, BR_X + BR_W - 28 - 92, y + (BR_H - 48) / 2, on);
+    }
+
+    pub(super) fn render_backup_restore(&mut self, canvas: &mut Canvas) {
+        const BR_X: i32 = 56;
+        const BR_W: i32 = SCREEN_W as i32 - 112;
+        const BR_STEP: i32 = 108;
+        const BR_Y0: i32 = 124;
+        let backups = crate::backup::list_backups(&self.store);
+        let wd_state = if self.webdav_configured() { "已配置" } else { "未配置" };
+        let title = match self.backup_view { 3 => "从备份恢复", 4 => "WebDAV 设置", _ => "备份与恢复" };
+        self.ui_font.draw_text(canvas, 56, 22, title, FS_H1, G_INK);
+        let meta = format!("本地 {} 份 · WebDAV {}", backups.len(), wd_state);
+        let mw = self.ui_font.text_width(&meta, FS_META) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+
+        if self.backup_view == 3 {
             let remotes = self.webdav_backups.clone();
             let locals = crate::backup::list_backups(&self.store);
-            const PER: usize = 9;
+            const PER: usize = 10;
             let total = remotes.len() + locals.len();
             let pages = ((total + PER - 1) / PER).max(1);
             if self.backup_page >= pages { self.backup_page = pages - 1; }
             if total == 0 {
-                self.ui_draw_text_centered(canvas, rx, rows_y, rw, (NAV_Y - rows_y - 20).max(100), "还没有备份文件，先点「立即备份」", FS_BODY, G_MUTED);
+                self.ui_draw_text_centered(canvas, BR_X, BR_Y0, BR_W, 260, "还没有备份文件，先点「立即备份」", FS_BODY, G_MUTED);
             }
             for i in 0..PER {
                 let idx = self.backup_page * PER + i;
                 if idx >= total { break; }
-                let y = rows_y + i as i32 * 96;
+                let y = BR_Y0 + i as i32 * BR_STEP;
                 if idx < remotes.len() {
                     let (name, size) = &remotes[idx];
-                    self.draw_sheet_row(canvas, rx, y, rw, 88, &truncate(name, 28), false);
                     let meta = format!("WebDAV · {} KB", (size / 1024).max(1));
-                    let tw = self.ui_text_width(&meta, FS_META) as i32;
-                    self.ui_draw_text(canvas, rx + rw - 24 - tw, y + 30, &meta, FS_META, G_MUTED_SOFT);
+                    self.draw_br_row(canvas, y, &truncate(name, 34), &meta, "");
                 } else {
                     let p = &locals[idx - remotes.len()];
                     let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("backup.zip");
-                    self.draw_sheet_row(canvas, rx, y, rw, 88, &truncate(name, 28), false);
                     let size = p.metadata().map(|m| m.len()).unwrap_or(0);
                     let meta = format!("本地 · {} KB", (size / 1024).max(1));
-                    let tw = self.ui_text_width(&meta, FS_META) as i32;
-                    self.ui_draw_text(canvas, rx + rw - 24 - tw, y + 30, &meta, FS_META, G_MUTED_SOFT);
+                    self.draw_br_row(canvas, y, &truncate(name, 34), &meta, "");
                 }
             }
             if pages > 1 {
-                let py = 1404;
-                self.draw_button(canvas, rx + rw - 620, py, 300, 76, "上一页", FS_BODY, false);
-                self.draw_button(canvas, rx + rw - 300, py, 300, 76, "下一页", FS_BODY, false);
+                let py = 1268;
+                self.draw_button(canvas, BR_X + BR_W - 620, py, 300, 76, "上一页", FS_BODY, false);
+                self.draw_button(canvas, BR_X + BR_W - 300, py, 300, 76, "下一页", FS_BODY, false);
                 let info = format!("第 {} / {} 页 · 共 {} 份", self.backup_page + 1, pages, total);
-                self.ui_draw_text(canvas, rx, py + 26, &info, FS_META, G_MUTED);
+                self.ui_draw_text(canvas, BR_X, py + 26, &info, FS_META, G_MUTED);
             }
-        } else if panel == 4 {
+        } else if self.backup_view == 4 {
             let fields: [(&str, String); 5] = [
                 ("服务器地址", self.config.webdav_url.clone()),
                 ("账号", self.config.webdav_account.clone()),
@@ -657,80 +690,91 @@ impl App {
                 ("设备名", self.webdav_device()),
             ];
             for (i, (lab, val)) in fields.iter().enumerate() {
-                let y = rows_y + i as i32 * 96;
-                self.draw_sheet_row(canvas, rx, y, rw, 88, lab, false);
-                let shown = truncate(val, 26);
-                let tw = self.ui_text_width(&shown, FS_META) as i32;
-                self.ui_draw_text(canvas, rx + rw - 24 - tw, y + 30, &shown, FS_META, G_MUTED_SOFT);
+                let y = BR_Y0 + i as i32 * BR_STEP;
+                self.draw_br_row(canvas, y, lab, &truncate(val, 26), "");
             }
-            let y5 = rows_y + 5 * 96;
-            self.draw_sheet_row(canvas, rx, y5, rw, 88, "测试连接", false);
-            let info_y = rows_y + 6 * 96 + 10;
+            let y5 = BR_Y0 + 5 * BR_STEP;
+            self.draw_br_row(canvas, y5, "测试连接", "", "点击测试 WebDAV 连接是否可用");
+            let info_y = y5 + BR_STEP + 6;
             let lines = [
                 "点上面各行可编辑（英文/符号键盘）；默认地址为坚果云 WebDAV",
                 "「备份到 WebDAV」打开后，立即备份会同时上传到该目录",
                 "也可在网页端「在线资源 → WebDAV」填写（需开启 Web 服务）",
             ];
             for (i, line) in lines.iter().enumerate() {
-                self.ui_draw_text(canvas, rx + 16, info_y + i as i32 * 46, line, FS_META, G_MUTED_SOFT);
+                self.ui_draw_text(canvas, BR_X + 8, info_y + i as i32 * 46, line, FS_META, G_MUTED_SOFT);
             }
         } else {
-            let enabled_rules = self.replace_rules.iter().filter(|r| r.is_enabled).count()
-                + self.highlight_rules.iter().filter(|r| r.is_enabled).count()
-                + self.dict_rules.iter().filter(|r| r.enabled).count()
-                + self.txt_toc_rules.iter().filter(|r| r.enable).count();
+            let latest = backups.first().and_then(|p| p.file_name()).and_then(|s| s.to_str()).unwrap_or("暂无").to_string();
+            let ry = |i: i32| BR_Y0 + i * BR_STEP;
+            self.draw_br_row(canvas, ry(0), "立即备份", &truncate(&latest, 24), "打包书架、书源、规则与配置到本地备份目录");
+            self.draw_br_row(canvas, ry(1), "从备份恢复…", &format!("{} 份", backups.len()), "选择一份本地或 WebDAV 备份覆盖恢复");
+            self.draw_br_toggle_row(canvas, ry(2), "只保留最新备份", "开启后新备份会删除旧备份", self.config.backup_only_latest);
+            self.draw_br_toggle_row(canvas, ry(3), "备份到 WebDAV", "开启后立即备份同时上传到 WebDAV", self.config.webdav_backup_enabled);
+            self.draw_br_row(canvas, ry(4), "WebDAV 设置…", if self.webdav_configured() { "已配置" } else { "未配置" }, "服务器地址 / 账号 / 密码 / 目录 / 设备名");
+            self.draw_br_toggle_row(canvas, ry(5), "恢复忽略阅读配置", "恢复时保留本机阅读进度与阅读设置", self.config.restore_ignore_read);
+            self.draw_br_toggle_row(canvas, ry(6), "恢复忽略书架布局", "恢复时保留本机书架布局与筛选", self.config.restore_ignore_shelf);
+            self.draw_br_toggle_row(canvas, ry(7), "恢复忽略显示设置", "恢复时保留本机亮度、字体、刷新等显示设置", self.config.restore_ignore_display);
+            let info_y = ry(8) + 4;
             let lines = [
-                format!("legado-kindle v{}", APP_VERSION),
-                "Rust 原生版 · 墨水屏直绘".to_string(),
-                format!("应用目录：{}", truncate(&self.store.root.display().to_string(), 46)),
-                format!("字体：{}", truncate(&self.config.font_path, 46)),
-                format!("书架 {} 本 · 书源 {} 个 · 规则 {} 条", self.books.len(), self.sources.len(), enabled_rules),
+                format!("备份目录：{}", crate::backup::backup_dir(&self.store).display()),
+                "备份内容：书架与进度、书源、规则设置（净化/高亮/字典/TXT目录）、朗读引擎、配置".to_string(),
+                "WebDAV：开启后立即备份会同时上传 backup日期-设备名.zip，恢复列表会列出云端备份".to_string(),
             ];
             for (i, line) in lines.iter().enumerate() {
-                self.ui_draw_text(canvas, 72, rows_y + 12 + i as i32 * 68, line, 28, if i == 0 { G_INK } else { G_MUTED });
+                let t = self.ui_fit_text(line, FS_META, BR_W - 16);
+                self.ui_draw_text(canvas, BR_X + 8, info_y + i as i32 * 42, &t, FS_META, G_MUTED_SOFT);
             }
         }
+        if !self.message.is_empty() {
+            let m = truncate(&self.message, 56);
+            self.ui_draw_text_centered(canvas, 56, 1528, SCREEN_W as i32 - 112, 40, &m, FS_META, G_MUTED);
+        }
+        self.draw_bottom_back(canvas);
+        let hint = if self.backup_view == 1 { "备份保存在本机 · 开启 WebDAV 可同时上传" } else { "点任意一项查看或操作" };
+        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, 24, G_MUTED);
     }
 
-    pub(super) fn tap_settings_panel(&mut self, x: i32, y: i32) {
-        let Some(panel) = self.settings_panel else { return; };
-        const TOP: i32 = 430;
-        if y < TOP {
-            self.settings_panel = None;
+    pub(super) fn tap_backup_restore(&mut self, x: i32, y: i32) {
+        if self.bottom_back_hit(x, y) {
+            if self.backup_view != 1 {
+                self.backup_view = 1;
+                self.backup_page = 0;
+            } else {
+                self.screen = Screen::Settings;
+            }
+            self.message.clear();
             self.flash = true;
             return;
         }
-        if y >= TOP + 18 && y <= TOP + 78 && x >= SCREEN_W as i32 - 56 - 160 && x <= SCREEN_W as i32 - 56 {
-            self.settings_panel = None;
-            self.flash = true;
-            return;
-        }
-        let rows_y = TOP + 96;
-        if y < rows_y { return; }
-        if panel == 3 {
+        const BR_X: i32 = 56;
+        const BR_W: i32 = SCREEN_W as i32 - 112;
+        const BR_STEP: i32 = 108;
+        const BR_Y0: i32 = 124;
+        if x < BR_X || x > BR_X + BR_W || y < BR_Y0 { return; }
+        let row = ((y - BR_Y0) / BR_STEP) as usize;
+        let ry = BR_Y0 + row as i32 * BR_STEP;
+        if y > ry + 100 { return; }
+        if self.backup_view == 3 {
             let remotes = self.webdav_backups.clone();
             let locals = crate::backup::list_backups(&self.store);
-            const PER: usize = 9;
+            const PER: usize = 10;
             let total = remotes.len() + locals.len();
             let pages = ((total + PER - 1) / PER).max(1);
-            if pages > 1 && y >= 1404 && y <= 1480 {
-                let rx = 56i32;
-                let rw = SCREEN_W as i32 - 112;
-                if x >= rx + rw - 620 && x <= rx + rw - 320 {
+            if pages > 1 && y >= 1268 && y <= 1344 {
+                if x >= BR_X + BR_W - 620 && x <= BR_X + BR_W - 320 {
                     if self.backup_page > 0 { self.backup_page -= 1; self.flash = true; }
                     return;
                 }
-                if x >= rx + rw - 300 && x <= rx + rw {
+                if x >= BR_X + BR_W - 300 && x <= BR_X + BR_W {
                     if self.backup_page + 1 < pages { self.backup_page += 1; self.flash = true; }
                     return;
                 }
             }
-            let row = ((y - rows_y) / 96) as usize;
             if row < PER {
                 let idx = self.backup_page * PER + row;
                 if idx < remotes.len() {
                     let name = remotes[idx].0.clone();
-                    self.settings_panel = None;
                     self.dialog = Some(Dialog {
                         text: format!("从 WebDAV 恢复 {}？", truncate(&name, 14)),
                         detail: "将下载备份并覆盖当前书架、书源、规则与配置".to_string(),
@@ -739,7 +783,6 @@ impl App {
                     self.flash = true;
                 } else if let Some(p) = locals.get(idx - remotes.len()) {
                     let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("backup.zip");
-                    self.settings_panel = None;
                     self.dialog = Some(Dialog {
                         text: format!("从备份恢复 {}？", truncate(name, 16)),
                         detail: "将覆盖当前书架、书源、规则与配置（忽略项生效）".to_string(),
@@ -750,8 +793,7 @@ impl App {
             }
             return;
         }
-        if panel == 4 {
-            let row = ((y - rows_y) / 96) as usize;
+        if self.backup_view == 4 {
             if row < 5 {
                 let cur = match row {
                     0 => self.config.webdav_url.clone(),
@@ -770,61 +812,52 @@ impl App {
             }
             return;
         }
-        let row = ((y - rows_y) / 96) as usize;
-        if panel == 1 {
-            match row {
-                0 => {
-                    self.settings_panel = None;
-                    self.settings_do_backup();
-                }
-                1 => {
-                    self.backup_page = 0;
-                    self.webdav_backups.clear();
-                    if self.config.webdav_backup_enabled && self.webdav_configured() {
-                        match self.webdav_list_backups() {
-                            Ok(list) => { self.webdav_backups = list; }
-                            Err(e) => { self.message = format!("WebDAV 列表失败：{}", truncate(&e, 22)); }
-                        }
+        match row {
+            0 => { self.settings_do_backup(); }
+            1 => {
+                self.backup_page = 0;
+                self.webdav_backups.clear();
+                if self.config.webdav_backup_enabled && self.webdav_configured() {
+                    match self.webdav_list_backups() {
+                        Ok(list) => { self.webdav_backups = list; }
+                        Err(e) => { self.message = format!("WebDAV 列表失败：{}", truncate(&e, 22)); }
                     }
-                    self.settings_panel = Some(3);
-                    self.flash = true;
                 }
-                2 => {
-                    self.config.backup_only_latest = !self.config.backup_only_latest;
-                    self.store.save_config(&self.config);
-                    self.message = if self.config.backup_only_latest { "只保留最新备份：开".to_string() } else { "只保留最新备份：关".to_string() };
-                    self.flash = true;
-                }
-                3 => {
-                    self.config.webdav_backup_enabled = !self.config.webdav_backup_enabled;
-                    self.store.save_config(&self.config);
-                    self.message = if self.config.webdav_backup_enabled { "备份到 WebDAV：开".to_string() } else { "备份到 WebDAV：关".to_string() };
-                    self.flash = true;
-                }
-                4 => {
-                    self.settings_panel = Some(4);
-                    self.flash = true;
-                }
-                5 => {
-                    self.config.restore_ignore_read = !self.config.restore_ignore_read;
-                    self.store.save_config(&self.config);
-                    self.message = if self.config.restore_ignore_read { "恢复时忽略阅读配置：开".to_string() } else { "恢复时忽略阅读配置：关".to_string() };
-                    self.flash = true;
-                }
-                6 => {
-                    self.config.restore_ignore_shelf = !self.config.restore_ignore_shelf;
-                    self.store.save_config(&self.config);
-                    self.message = if self.config.restore_ignore_shelf { "恢复时忽略书架布局：开".to_string() } else { "恢复时忽略书架布局：关".to_string() };
-                    self.flash = true;
-                }
-                7 => {
-                    self.config.restore_ignore_display = !self.config.restore_ignore_display;
-                    self.store.save_config(&self.config);
-                    self.message = if self.config.restore_ignore_display { "恢复时忽略显示设置：开".to_string() } else { "恢复时忽略显示设置：关".to_string() };
-                    self.flash = true;
-                }
-                _ => {}
+                self.backup_view = 3;
+                self.flash = true;
             }
+            2 => {
+                self.config.backup_only_latest = !self.config.backup_only_latest;
+                self.store.save_config(&self.config);
+                self.message = if self.config.backup_only_latest { "只保留最新备份：开".to_string() } else { "只保留最新备份：关".to_string() };
+                self.flash = true;
+            }
+            3 => {
+                self.config.webdav_backup_enabled = !self.config.webdav_backup_enabled;
+                self.store.save_config(&self.config);
+                self.message = if self.config.webdav_backup_enabled { "备份到 WebDAV：开".to_string() } else { "备份到 WebDAV：关".to_string() };
+                self.flash = true;
+            }
+            4 => { self.backup_view = 4; self.flash = true; }
+            5 => {
+                self.config.restore_ignore_read = !self.config.restore_ignore_read;
+                self.store.save_config(&self.config);
+                self.message = if self.config.restore_ignore_read { "恢复时忽略阅读配置：开".to_string() } else { "恢复时忽略阅读配置：关".to_string() };
+                self.flash = true;
+            }
+            6 => {
+                self.config.restore_ignore_shelf = !self.config.restore_ignore_shelf;
+                self.store.save_config(&self.config);
+                self.message = if self.config.restore_ignore_shelf { "恢复时忽略书架布局：开".to_string() } else { "恢复时忽略书架布局：关".to_string() };
+                self.flash = true;
+            }
+            7 => {
+                self.config.restore_ignore_display = !self.config.restore_ignore_display;
+                self.store.save_config(&self.config);
+                self.message = if self.config.restore_ignore_display { "恢复时忽略显示设置：开".to_string() } else { "恢复时忽略显示设置：关".to_string() };
+                self.flash = true;
+            }
+            _ => {}
         }
     }
 }

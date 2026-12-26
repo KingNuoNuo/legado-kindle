@@ -237,7 +237,7 @@ pub(super) fn merge_bookorbit_shelf(lib: &mut Vec<Book>, payload: &Value, base: 
                 read_simulating: false,
                 sim_start_date: String::new(),
                 sim_start_chapter: None,
-                sim_daily_chapters: 2,
+                sim_daily_chapters: 2, charset: String::new(),
             });
         }
         applied += 1;

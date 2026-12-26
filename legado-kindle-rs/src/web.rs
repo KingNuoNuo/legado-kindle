@@ -770,7 +770,7 @@ fn add_book_by_url(store: &Store, url: &str, hint_origin: Option<&str>) -> Resul
         book_url: url.to_string(), toc_url: toc_url.clone(), source_url: source_url_used.clone(),
         intro: intro.clone(), cover_url: cover_url.clone(), latest_chapter: latest.clone(),
         favorite: false, collection: String::new(), category: String::new(),
-        re_segment: false, read_simulating: false, sim_start_date: String::new(), sim_start_chapter: None, sim_daily_chapters: 2,
+        re_segment: false, read_simulating: false, sim_start_date: String::new(), sim_start_chapter: None, sim_daily_chapters: 2, charset: String::new(),
     };
     // 在线封面交给 worker 下载/解码/缩放并落 cover.bin；失败不影响加书
     if !cover_url.is_empty() {

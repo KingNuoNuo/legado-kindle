@@ -287,8 +287,11 @@ impl App {
     // ======================= 状态操作 =======================
 
     pub(super) fn open_file_manage(&mut self, back: Screen) {
+        self.open_file_manage_at(back, PathBuf::from("/mnt/us/books"));
+    }
+
+    pub(super) fn open_file_manage_at(&mut self, back: Screen, dir: PathBuf) {
         self.file_manage_back = back;
-        let dir = PathBuf::from("/mnt/us/books");
         let mut st = FileManageState::new(if dir.is_dir() { dir } else { PathBuf::from(FM_ROOT) });
         compute_storage(&mut st);
         self.file_manage = Some(st);

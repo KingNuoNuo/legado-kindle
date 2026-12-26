@@ -16,7 +16,9 @@ use std::thread;
 mod interact;
 mod online;
 mod notes;
+mod records;
 mod reader;
+mod reader_more;
 mod render;
 mod settings;
 mod sources;
@@ -177,28 +179,33 @@ fn READER_TOOL_Y() -> i32 { sh() - 118 }
 const READER_TOOL_W: i32 = 138;
 const READER_TOOL_H: i32 = 96;
 /// 阅读页「更多」弹出菜单：3 列 2 行（5 项），面板底部紧贴底部工具栏上沿
-const READER_MENU_ROWS: i32 = 2;
+const READER_MENU_ROWS: i32 = 3;
 const READER_MENU_ITEM_W: i32 = 368;
 const READER_MENU_ITEM_H: i32 = 96;
 const READER_MENU_ROW_STEP: i32 = 116;
 fn READER_MENU_BOT() -> i32 { READER_BAR_Y() }
 fn READER_MENU_TOP() -> i32 { READER_MENU_BOT() - (86 + (READER_MENU_ROWS - 1) * READER_MENU_ROW_STEP + READER_MENU_ITEM_H + 16) }
 fn READER_MENU_ITEM_Y0() -> i32 { READER_MENU_TOP() + 86 }
-/// 亮度弹出菜单：双行（亮度 / 暖光），面板底部紧贴底部工具栏上沿
+/// 亮度弹出菜单：双行（亮度 / 暖光），面板底部紧贴底部工具栏上沿。
+/// 已移除右侧「完成」按钮：进度条与 - / + / 快关按钮统一向右延伸到右侧版心边距。
 const BR_ROW_H: i32 = 64;
 fn BR_PANEL_H() -> i32 { 16 + BR_ROW_H * 2 + 12 + 16 }
 fn BR_PANEL_TOP() -> i32 { READER_BAR_Y() - BR_PANEL_H() }
 fn BR_ROW1_Y() -> i32 { BR_PANEL_TOP() + 16 }
 fn BR_ROW2_Y() -> i32 { BR_ROW1_Y() + BR_ROW_H + 12 }
-fn BR_BAR_X() -> i32 { sw() - 1032 }
-const BR_BAR_W: i32 = 330;
-fn BR_MINUS_X() -> i32 { sw() - 686 }
-fn BR_PLUS_X() -> i32 { sw() - 574 }
-const BR_STEP_W: i32 = 104;
-fn BR_QUICK_X() -> i32 { sw() - 462 }
-const BR_QUICK_W: i32 = 146;
-fn BR_DONE_X() -> i32 { sw() - 296 }
-const BR_DONE_W: i32 = 240;
+/// 左侧文字标签列宽（亮度 / 暖光数值），进度条从 56+184=240 开始
+const BR_LABEL_W: i32 = 184;
+const BR_GAP: i32 = 12;
+const BR_STEP_W: i32 = 132;
+const BR_QUICK_W: i32 = 200;
+fn BR_QUICK_X() -> i32 { sw() - 56 - BR_QUICK_W }
+fn BR_PLUS_X() -> i32 { BR_QUICK_X() - BR_GAP - BR_STEP_W }
+fn BR_MINUS_X() -> i32 { BR_PLUS_X() - BR_GAP - BR_STEP_W }
+fn BR_BAR_X() -> i32 { 56 + BR_LABEL_W }
+fn BR_BAR_W() -> i32 { (BR_MINUS_X() - 16 - BR_BAR_X()).max(120) }
+/// 自动翻页底部细进度条：高 6px、距屏幕底边 8px，左右与版心对齐
+const AUTO_BAR_H: i32 = 6;
+const AUTO_BAR_BOTTOM: i32 = 8;
 /// 书签页：7 行/页，卡片 142 高、行距 150，删除按钮右侧垂直居中
 const BOOKMARK_ROWS: usize = 7;
 const BOOKMARK_TOP: i32 = 130;
@@ -355,7 +362,7 @@ const CACHE_ACT_GAP: i32 = 16;
 const CACHE_FAIL_SHOW: usize = 8;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, RuleEdit, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings, Stats, FilePicker, FileManage, Notes, Records, FeedbackHint, CategoryManage, FnReaderSettings, OpdsSettings, BookOrbitSettings }
+pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, RuleEdit, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings, Stats, FilePicker, FileManage, Notes, Records, RecordsExport, RecordsBackup, FeedbackHint, CategoryManage, FnReaderSettings, OpdsSettings, BookOrbitSettings, BackupRestore, ReaderEdit, ReaderCharset, ReaderEffectiveReplace, ReaderLog }
 
 #[derive(Clone, Debug)]
 pub struct SelState {
@@ -380,12 +387,57 @@ pub struct NoteEditor {
     pub text: String,
 }
 
+/// 查词结果面板状态
+#[derive(Clone)]
+pub struct DictPanelState {
+    /// 当前查询词条（可手动改词）
+    pub word: String,
+    /// 选区原文
+    pub quote: String,
+    pub book_id: String,
+    pub book_title: String,
+    pub chapter: usize,
+    pub chapter_title: String,
+    pub char_offset: usize,
+    pub len: usize,
+    /// 0 加载中 1 成功 2 失败
+    pub status: u8,
+    pub meaning: String,
+    pub source: String,
+    pub error: String,
+    pub detail: String,
+    /// 候选词典规则下标（按匹配度排序）
+    pub candidates: Vec<usize>,
+    pub pos: usize,
+    pub cost_ms: u64,
+    pub truncated: bool,
+    /// 是否已写入查词记录
+    pub saved: bool,
+    pub from_history: bool,
+    /// 请求令牌：丢弃过期回包
+    pub token: u64,
+    /// 请求开始时间（计算耗时）
+    pub started: std::time::Instant,
+}
+
+/// 导出完成结果
+#[derive(Clone)]
+pub struct ExportResult {
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub count: usize,
+    pub counts: [usize; 4],
+    pub ts: i64,
+    pub url: String,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum ExploreView { Kinds, Books }
 
 /// 弹出键盘当前服务的输入目标；新增输入框时在这里加变体并接入 open/submit 分支
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum KeyboardTarget { Search, ReaderSearch, CacheStart, CacheEnd, ShelfSearch, ShelfNewCat, WebDav, SourceSearch, SourceField, SourceGroup, SourceUrl, SourceDebug, SourceCookie, SourceCheckKey, NetworkInput, FileRename, FileNewFolder, NoteText, RuleField, FnReaderBase, FnReaderToken, OpdsUrl, OpdsUser, OpdsPass, BookOrbitUrl, BookOrbitApiKey, BookOrbitUser, BookOrbitPass, BookTitle, BookAuthor }
+pub enum KeyboardTarget { Search, ReaderSearch, CacheStart, CacheEnd, ShelfSearch, ShelfNewCat, WebDav, SourceSearch, SourceField, SourceGroup, SourceUrl, SourceDebug, SourceCookie, SourceCheckKey, NetworkInput, FileRename, FileNewFolder, NoteText, RuleField, FnReaderBase, FnReaderToken, OpdsUrl, OpdsUser, OpdsPass, BookOrbitUrl, BookOrbitApiKey, BookOrbitUser, BookOrbitPass, BookTitle, BookAuthor, ReaderEdit, RecordsSearch, DictWord }
 
 /// 规则自定义编辑草稿：替换净化 / 高亮 / 字典 / TXT 目录
 #[derive(Clone)]
@@ -499,6 +551,14 @@ pub enum DialogAction {
     ClearCache,
     DeleteBookDeep(String),
     Exit,
+    /// 阅读页「更多 → 获取进度」：确认应用云端进度
+    ReaderApplyProgress(usize, usize),
+    /// 阅读页「更多 → 更新目录」：确认重新拉取目录
+    ReaderUpdateToc,
+    /// 删除单条笔记/划线
+    DeleteNote { book_id: String, chapter: usize, char_offset: usize, len: usize },
+    /// 阅读记录多选删除（记录 key 列表）
+    DeleteRecords(Vec<String>),
 }
 
 #[derive(Clone, PartialEq)]
@@ -668,6 +728,8 @@ enum PendingJob {
     CoverExtract { book_id: String, started: std::time::Instant },
     /// 更换封面弹窗：收集候选封面并生成预览
     CoverCandidates { started: std::time::Instant },
+    /// 词典查询（token 对应查词面板请求）
+    DictLookup { token: u64, rule_idx: usize },
 }
 
 #[derive(Clone)]
@@ -794,8 +856,10 @@ pub struct App {
     pub stats: StatsState,
     /// 统计页衬线大数字字体（STSong，懒加载；加载失败回退正文字体）
     pub stats_serif: Option<FontCtx>,
-    /// 我的页弹出面板：1 备份与恢复 2 关于
+    /// 我的页弹出面板：2 关于（备份与恢复已改为整屏页 Screen::BackupRestore）
     pub settings_panel: Option<u8>,
+    /// 备份与恢复整屏页子视图：1 主页面 3 从备份恢复列表 4 WebDAV 设置
+    pub backup_view: u8,
     /// 从备份恢复列表的页码
     backup_page: usize,
     /// WebDAV 上的备份列表（name, size），打开恢复列表时刷新
@@ -851,6 +915,8 @@ pub struct App {
     pub bright_toolbar: bool,
     /// 阅读正文顶部导航栏/底部工具栏是否显示（默认沉浸隐藏，点击屏幕中央切换）
     pub reader_chrome: bool,
+    /// 自动翻页底部进度条进度（0.0..=1.0，由主循环按停留时间推进）
+    pub auto_turn_progress: f32,
     pub quit: bool,
     /// 翻页后进度延迟落盘（参考 KOReader 定时保存/休眠保存），避免每翻一页都写 library.json
     progress_dirty: bool,
@@ -895,6 +961,32 @@ pub struct App {
     /// 可复用弹出键盘（默认收起）；其他页面可调用 open_keyboard 复用
     pub keyboard: PopupKeyboard,
     pub keyboard_target: KeyboardTarget,
+    /// 阅读更多 → 编辑内容草稿（整屏编辑器，保存后写回当前章节正文）
+    pub reader_edit: Option<String>,
+    /// 编辑内容当前滚动到的段落/行起始字节（保持光标可见）
+    pub reader_edit_scroll: usize,
+    /// 编辑内容正文缓存：按 `` 拆分后的行列表（避免每帧重排）
+    pub reader_edit_rows: Vec<String>,
+    /// 阅读更多 → 编码设置当前选择（0 自动 1 UTF-8 2 GBK 3 Big5）
+    pub reader_charset_sel: u8,
+    /// 阅读更多 → 运行日志：已读取并脱敏的最近日志行
+    pub reader_log_lines: Vec<String>,
+    /// 运行日志当前页码（按每页 LOG_ROWS_PER_PAGE 行分页）
+    pub reader_log_page: usize,
+    /// 编辑内容：复用独立 Ime 承载整章文本（键盘未打开时作为草稿，打开后由键盘编辑）
+    pub reader_edit_ime: Ime,
+    /// 编辑内容：键盘焦点是否激活（true 时键盘在编辑正文）
+    pub reader_edit_focus: bool,
+    /// 获取进度：云端进度（章号, 进度百分比, 时间描述）；None 未拉取
+    pub reader_progress_remote: Option<(usize, u32, String)>,
+    /// 获取进度：当前状态文本（读取中/失败原因）
+    pub reader_progress_status: String,
+    /// 更新目录：当前目录章节数（展示用）
+    pub reader_update_toc_status: String,
+    /// 生效替换列表页码
+    pub reader_eff_page: usize,
+    /// 阅读更多 → 查看生效替换：是否处于整屏列表页 */
+    pub reader_effective: bool,
     pub search_hits: Vec<SearchHit>,
     pub search_keyword: String,
     pub search_page: usize,
@@ -932,6 +1024,34 @@ pub struct App {
     pub records_page: usize,
     /// 阅读记录页返回目标（从正文工具栏进入则回正文，从我的进入则回我的）
     pub records_back: Screen,
+    /// 点击已有标记弹出的笔记详情
+    pub note_detail: Option<BookNote>,
+    /// 查词结果面板
+    pub dict_panel: Option<DictPanelState>,
+    /// 查词面板释义翻页
+    pub dict_panel_page: usize,
+    /// 查词请求令牌自增
+    dict_token: u64,
+    /// 阅读记录搜索关键词与书籍筛选
+    pub records_search: String,
+    pub records_book: Option<String>,
+    /// 阅读记录书籍选择浮层：0 关闭 1 筛选 2 导出选书
+    pub records_book_picker: u8,
+    pub records_book_page: usize,
+    /// 阅读记录多选
+    pub records_select: bool,
+    pub records_selected: HashSet<String>,
+    /// 导出页选项与结果
+    pub records_export_scope: u8,
+    pub records_export_book: Option<String>,
+    pub records_export_inc: [bool; 4],
+    pub records_export_opts: u8,
+    pub records_export_result: Option<ExportResult>,
+    /// 阅读记录自动备份后台任务与结果
+    records_backup_rx: Option<Receiver<crate::backup::RecordsBackupResult>>,
+    records_backup_manual: bool,
+    pub records_backup_msg: String,
+    pub records_backup_ok: bool,
     /// 字典规则 / TXT 目录规则
     pub dict_rules: Vec<DictRule>,
     pub dict_page: usize,
@@ -1636,9 +1756,9 @@ impl App {
             screen: Screen::Shelf, reader: None, shelf_page: 0, library_back: Screen::Shelf, shelf_filter: 1, shelf_menu: false, source_page: 0,
             src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false, fnreader: FnReaderState::default(), opds: OpdsState::default(), bookorbit: BookOrbitState::default(),
             lib_status: 0, lib_format: 0, lib_page: 0, lib_manage: false, lib_selected: HashSet::new(), lib_files: None,
-            shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, settings_panel: None, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
+            shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, settings_panel: None, backup_view: 1, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
             import_job: None, open_job: None, prefetch_recent: HashMap::new(),
-            message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None,
+            message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None,
             client,
             pending: None,
             cache: None,
@@ -1666,6 +1786,19 @@ impl App {
             discover_need_load: false,
             ime: Ime::new(),
             cache_ime: Ime::new(),
+            reader_edit: None,
+            reader_edit_scroll: 0,
+            reader_edit_rows: Vec::new(),
+            reader_charset_sel: 0,
+            reader_log_lines: Vec::new(),
+            reader_log_page: 0,
+            reader_edit_ime: Ime::new(),
+            reader_edit_focus: false,
+            reader_progress_remote: None,
+            reader_progress_status: String::new(),
+            reader_update_toc_status: String::new(),
+            reader_eff_page: 0,
+            reader_effective: false,
             keyboard: PopupKeyboard::new(),
             keyboard_target: KeyboardTarget::Search,
             search_hits: Vec::new(),
@@ -1698,6 +1831,25 @@ impl App {
             records_filter: 0,
             records_page: 0,
             records_back: Screen::Settings,
+            note_detail: None,
+            dict_panel: None,
+            dict_panel_page: 0,
+            dict_token: 0,
+            records_search: String::new(),
+            records_book: None,
+            records_book_picker: 0,
+            records_book_page: 0,
+            records_select: false,
+            records_selected: HashSet::new(),
+            records_export_scope: 0,
+            records_export_book: None,
+            records_export_inc: [true, true, true, false],
+            records_export_opts: 0b0111,
+            records_export_result: None,
+            records_backup_rx: None,
+            records_backup_manual: false,
+            records_backup_msg: String::new(),
+            records_backup_ok: true,
             dict_rules: store_dict_rules,
             dict_page: 0,
             txt_toc_rules: store_txt_toc_rules,
@@ -1940,7 +2092,7 @@ impl App {
     }
 
     fn shelf_books(&self) -> Vec<Book> {
-        let mut v = self.books.clone();
+        let mut v: Vec<Book> = self.books.clone();
         match self.shelf_filter {
             1 => v.retain(|b| self.book_percent(b) < 100),
             _ => {}
@@ -1982,8 +2134,13 @@ impl App {
             };
             let fmt_ok = self.shelf_fmt == 0 || Self::book_fmt_code(b) == self.shelf_fmt;
             let q_ok = if q.is_empty() { true } else {
-                let fname = std::path::Path::new(&b.source_path).file_name().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-                b.title.to_lowercase().contains(&q) || b.author.to_lowercase().contains(&q) || fname.contains(&q)
+                let title_l = b.title.to_lowercase();
+                let author_l = b.author.to_lowercase();
+                // 文件名仅在标题/作者均不命中时才需要做路径拆解
+                title_l.contains(&q) || author_l.contains(&q) || {
+                    let fname = std::path::Path::new(&b.source_path).file_name().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                    fname.contains(&q)
+                }
             };
             st_ok && fmt_ok && q_ok
         }).cloned().collect()
@@ -1996,12 +2153,17 @@ impl App {
 
     fn sort_shelf_books(&self, v: &mut Vec<Book>) {
         let sort = self.shelf_sort;
+        // 文件大小排序：一次性读取并缓存大小，避免 O(n log n) 次 syscall
+        if sort == 5 {
+            // sort_by_cached_key 只对每个 key 计算一次，避免每帧 O(n log n) 次 read_dir/metadata
+            v.sort_by_cached_key(|b| std::cmp::Reverse(Self::book_file_size(b)));
+            return;
+        }
         v.sort_by(|a, b| match sort {
             1 => b.added_at.cmp(&a.added_at),
             2 => a.title.cmp(&b.title),
             3 => a.author.cmp(&b.author),
             4 => a.format.cmp(&b.format),
-            5 => Self::book_file_size(b).cmp(&Self::book_file_size(a)),
             6 => self.book_percent(b).cmp(&self.book_percent(a)),
             7 => b.favorite.cmp(&a.favorite).then(a.title.cmp(&b.title)),
             _ => b.last_read.cmp(&a.last_read),
@@ -2744,6 +2906,27 @@ impl App {
         let book_id = self.reader.as_ref().map(|r| r.book_id.clone()).unwrap_or_default();
         let reseg = self.books.iter().find(|b| b.id == book_id).map(|b| b.re_segment).unwrap_or(false);
         let mut cleaned = if reseg { resegment_text(text) } else { text.to_string() };
+        // 去除相同标题（开源阅读菜单项）：正文首行与当前章节标题相同则去掉
+        if self.config.same_title_removed {
+            let ch_title = self.reader.as_ref()
+                .and_then(|r| r.chapters.get(r.chapter))
+                .map(|c| c.title.trim().to_string())
+                .unwrap_or_default();
+            if !ch_title.is_empty() {
+                let mut it = cleaned.splitn(2, '\n');
+                if let Some(first) = it.next() {
+                    if first.trim() == ch_title {
+                        cleaned = it.next().unwrap_or("").to_string();
+                    }
+                }
+            }
+        }
+        // 倒序内容（开源阅读菜单项）：按段落反转正文
+        if self.config.reverse_content {
+            let mut lines: Vec<&str> = cleaned.lines().collect();
+            lines.reverse();
+            cleaned = lines.join("\n");
+        }
         cleaned = self.apply_replace_rules(&cleaned);
         if self.config.compress_empty_lines { cleaned = compress_blank_lines(&cleaned); }
         if self.config.chinese_convert { cleaned = crate::chinese::to_simplified(&cleaned); }
@@ -2778,6 +2961,7 @@ impl App {
             c.tip_header_left, c.tip_header_middle, c.tip_header_right, c.tip_footer_left, c.tip_footer_middle, c.tip_footer_right,
             c.show_header_line as u8, c.show_footer_line as u8,
         );
+        s.push_str(&format!("str={}|rev={}|", c.same_title_removed as u8, c.reverse_content as u8));
         let mut rules: Vec<&ReplaceRule> = self.replace_rules.iter().filter(|r| r.is_enabled && !r.pattern.is_empty()).collect();
         rules.sort_by_key(|r| r.order);
         for r in rules {
@@ -2965,7 +3149,19 @@ impl App {
     /// 当前是否处于菜单/弹窗/面板/选择列表等浮层（用于非闪刷新与关闭时整屏非闪恢复）。
     pub fn overlay_open(&self) -> bool {
         self.reader_chrome || self.reader_menu_open() || self.shelf_menu || self.shelf_sheet.is_some() || self.settings_panel.is_some() || self.dialog.is_some()
+            || self.note_detail.is_some() || self.dict_panel.is_some() || self.records_book_picker != 0
             || (self.screen == Screen::Discover && (self.discover_source_picker || self.discover_kind_picker))
+    }
+
+    /// 自动翻页进度条是否显示：仅阅读页、开关开启且无工具栏/弹层/选区面板遮挡
+    pub fn auto_turn_bar_visible(&self) -> bool {
+        self.screen == Screen::Reader
+            && self.config.auto_page_turn
+            && !self.overlay_open()
+            && self.sel.is_none()
+            && self.note_editor.is_none()
+            && self.note_detail.is_none()
+            && self.dict_panel.is_none()
     }
 
     /// 阅读页底部菜单/排版面板是否展开（展开只做局部刷新，关闭时整页恢复）
@@ -3517,5 +3713,31 @@ mod tests {
         cfg.text_justify = false;
         let pages = paginate(&mut font, &text, &cfg);
         assert!(!pages.is_empty());
+    }
+
+    #[test]
+    fn brightness_panel_extends_to_right_margin() {
+        // 移除「完成」后：进度条与按钮统一延伸到右侧版心边距 56px
+        assert_eq!(BR_QUICK_X() + BR_QUICK_W, sw() - 56);
+        assert_eq!(BR_BAR_X(), 240);
+        assert_eq!(BR_MINUS_X() + BR_STEP_W + BR_GAP, BR_PLUS_X());
+        assert_eq!(BR_PLUS_X() + BR_STEP_W + BR_GAP, BR_QUICK_X());
+        assert_eq!(BR_BAR_X() + BR_BAR_W() + 16, BR_MINUS_X());
+        assert!(BR_BAR_W() >= 400);
+    }
+
+    #[test]
+    fn auto_turn_bar_draws_black_fill_by_fraction() {
+        let mut c = Canvas::new();
+        render::draw_auto_turn_bar(&mut c, 72, 1682, 1128, 0.5);
+        let row = 1685usize;
+        let at = |x: usize| c.buf[row * 1272 + x];
+        assert_eq!(at(72 + 200), 0, "进度条已填充区域应为黑色");
+        assert_eq!(at(72 + 700), G_SUNK, "未填充区域应为浅灰轨道");
+        assert!(at(72 + 560) < 40);
+        assert!(at(72 + 572) > 200);
+        let mut c0 = Canvas::new();
+        render::draw_auto_turn_bar(&mut c0, 72, 1682, 1128, 0.0);
+        assert_eq!(c0.buf[row * 1272 + 72 + 10], G_SUNK, "0% 只显示浅灰轨道");
     }
 }

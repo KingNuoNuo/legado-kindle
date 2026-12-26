@@ -128,6 +128,9 @@ impl App {
             KeyboardTarget::FileRename | KeyboardTarget::FileNewFolder => self.submit_file_name(),
             KeyboardTarget::NoteText => self.submit_note_text(),
             KeyboardTarget::RuleField => self.submit_rule_field(),
+            KeyboardTarget::ReaderEdit => self.submit_reader_edit(),
+            KeyboardTarget::RecordsSearch => self.submit_records_search(),
+            KeyboardTarget::DictWord => self.submit_dict_word(),
         }
     }
 
@@ -162,7 +165,7 @@ impl App {
             | KeyboardTarget::BookOrbitUrl | KeyboardTarget::BookOrbitApiKey | KeyboardTarget::BookOrbitUser | KeyboardTarget::BookOrbitPass
             | KeyboardTarget::BookTitle | KeyboardTarget::BookAuthor
             | KeyboardTarget::FileRename | KeyboardTarget::FileNewFolder | KeyboardTarget::NoteText
-            | KeyboardTarget::RuleField)
+            | KeyboardTarget::RuleField | KeyboardTarget::DictWord)
     }
 
     pub(super) fn tap_keyboard_popup(&mut self, x: i32, y: i32) {
@@ -188,9 +191,10 @@ impl App {
             | KeyboardTarget::BookOrbitUrl | KeyboardTarget::BookOrbitApiKey | KeyboardTarget::BookOrbitUser | KeyboardTarget::BookOrbitPass
             | KeyboardTarget::BookTitle | KeyboardTarget::BookAuthor
             | KeyboardTarget::FileRename | KeyboardTarget::FileNewFolder | KeyboardTarget::NoteText
-            | KeyboardTarget::RuleField => keyboard::tap(x, y, &mut self.keyboard, &mut self.ime),
+            | KeyboardTarget::RuleField | KeyboardTarget::RecordsSearch | KeyboardTarget::DictWord => keyboard::tap(x, y, &mut self.keyboard, &mut self.ime),
             KeyboardTarget::CacheStart | KeyboardTarget::CacheEnd => keyboard::tap(x, y, &mut self.keyboard, &mut self.cache_ime),
             KeyboardTarget::WebDav => keyboard::tap(x, y, &mut self.keyboard, &mut self.webdav_ime),
+            KeyboardTarget::ReaderEdit => keyboard::tap(x, y, &mut self.keyboard, &mut self.reader_edit_ime),
         };
         match action {
             KeyboardAction::Close => self.close_keyboard(),
@@ -642,7 +646,8 @@ impl App {
 
     pub(super) fn handle_swipe(&mut self, left: bool) {
         if self.screen == Screen::Reader {
-            if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some() { return; }
+            if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some()
+                || self.note_editor.is_some() || self.note_detail.is_some() || self.dict_panel.is_some() { return; }
             if left { self.next_page(); } else { self.prev_page(); }
         } else if self.screen == Screen::Shelf {
             self.shelf_change_page(if left { 1 } else { -1 });
@@ -701,6 +706,8 @@ impl App {
             self.message.clear();
         }
         if self.dialog.is_some() { self.handle_dialog_tap(x, y); return; }
+        if self.dict_panel.is_some() && self.screen != Screen::Reader { self.tap_dict_panel(x, y); return; }
+        if self.records_book_picker != 0 { self.tap_records_book_picker(x, y); return; }
         if self.book_actions.is_some() { self.tap_book_actions(x, y); return; }
         if self.shelf_sheet.is_some() {
             if y >= NAV_Y {
@@ -753,8 +760,15 @@ impl App {
             Screen::FileManage => self.tap_file_manage(x, y),
             Screen::Notes => self.tap_notes_page(x, y),
             Screen::Records => self.tap_records_page(x, y),
+            Screen::RecordsExport => self.tap_records_export(x, y),
+            Screen::RecordsBackup => self.tap_records_backup(x, y),
             Screen::FeedbackHint => self.tap_feedback_hint(x, y),
             Screen::CategoryManage => self.tap_category_manage(x, y),
+            Screen::BackupRestore => self.tap_backup_restore(x, y),
+            Screen::ReaderEdit => self.tap_reader_edit(x, y),
+            Screen::ReaderCharset => self.tap_reader_charset(x, y),
+            Screen::ReaderEffectiveReplace => self.tap_reader_effective_replace(x, y),
+            Screen::ReaderLog => self.tap_reader_log(x, y),
         }
     }
 
@@ -807,6 +821,18 @@ impl App {
                 super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 780, 28);
                 true
             }
+            (Screen::Records, KeyboardTarget::RecordsSearch) => {
+                if y < 284 || y > 360 || x < 56 || x > 816 { return false; }
+                let has = !self.records_search.is_empty() || !self.ime.display().trim().is_empty();
+                if has && x >= 816 - 24 - 90 {
+                    self.records_search.clear();
+                    self.ime.clear();
+                    self.records_page = 0;
+                    return true;
+                }
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 630, 26);
+                true
+            }
             (Screen::Cache, KeyboardTarget::CacheStart) | (Screen::Cache, KeyboardTarget::CacheEnd) => {
                 let row_y = if self.keyboard_target == KeyboardTarget::CacheStart { CACHE_ROW_START_Y } else { CACHE_ROW_END_Y };
                 let bx = CACHE_STEP_X[2];
@@ -830,7 +856,7 @@ impl App {
             }
             return;
         }
-        if self.dialog.is_some() || self.shelf_menu || self.book_actions.is_some() { return; }
+        if self.dialog.is_some() || self.shelf_menu || self.book_actions.is_some() || self.note_detail.is_some() || self.dict_panel.is_some() || self.records_book_picker != 0 { return; }
         match self.screen {
             Screen::Shelf => {
                 let mut picked: Option<Book> = None;
@@ -1104,6 +1130,20 @@ impl App {
                 self.message = if removed_file { format!("已删除《{}》及本地文件", truncate(&title, 14)) } else { format!("已删除《{}》", truncate(&title, 16)) };
             }
             DialogAction::ClearCache => { self.settings_clear_cache(); }
+            DialogAction::ReaderApplyProgress(ch, _) => { self.apply_reader_progress(ch); }
+            DialogAction::ReaderUpdateToc => { self.do_reader_update_toc(); }
+            DialogAction::DeleteNote { book_id, chapter, char_offset, len } => {
+                self.notes.retain(|n| !(n.book_id == book_id && n.chapter == chapter && n.char_offset == char_offset && n.len == len));
+                self.store.save_notes(&self.notes);
+                if let Some(d) = &self.note_detail {
+                    if d.book_id == book_id && d.chapter == chapter && d.char_offset == char_offset && d.len == len {
+                        self.note_detail = None;
+                    }
+                }
+                self.sel = None;
+                self.message = "已删除笔记".to_string();
+            }
+            DialogAction::DeleteRecords(keys) => { self.delete_records_by_keys(&keys); }
             DialogAction::Exit => { self.flush_fnreader_progress_blocking(); self.stats_flush(); self.save_progress(); self.store.save_config_now(&self.config); self.quit = true; return; }
         }
         self.dialog = None;

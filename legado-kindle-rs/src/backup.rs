@@ -10,8 +10,11 @@ use legado_ipc::WorkerRequest;
 pub const BACKUP_FILES: &[&str] = &[
     "library.json", "config.json", "sources.json", "replace_rules.json",
     "highlight_rules.json", "dict_rules.json", "txt_toc_rules.json", "http_tts.json", "cache_stats.json",
-    "reading_history.json",
+    "reading_history.json", "notes.json", "dict_history.json",
 ];
+
+/// 阅读记录自动备份包含的数据文件（笔记与划线、查词记录、书签、阅读历史）。
+pub const RECORDS_BACKUP_FILES: &[&str] = &["notes.json", "dict_history.json", "library.json", "reading_history.json"];
 
 pub fn backup_dir(store: &Store) -> PathBuf { store.root.join("backup") }
 
@@ -132,6 +135,133 @@ fn merge_config(cur: &ReadConfig, mut bak: ReadConfig, ignore: &RestoreIgnore) -
     bak.network_proxy_mode = cur.network_proxy_mode; bak.network_proxy = cur.network_proxy.clone();
     bak.network_user_agent = cur.network_user_agent.clone(); bak.source_check_timeout_secs = cur.source_check_timeout_secs;
     bak
+}
+
+/// 阅读记录自动备份目录：backup/records/
+pub fn records_backup_dir(store: &Store) -> PathBuf { backup_dir(store).join("records") }
+
+fn is_records_backup_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.starts_with("records-") && n.ends_with(".zip")
+}
+
+/// 本机阅读记录备份列表（按文件名倒序，最新在前）。
+pub fn list_records_backups(store: &Store) -> Vec<PathBuf> {
+    let dir = records_backup_dir(store);
+    let mut out: Vec<PathBuf> = match fs::read_dir(&dir) {
+        Ok(rd) => rd.flatten().map(|e| e.path())
+            .filter(|p| p.is_file() && p.file_name().and_then(|s| s.to_str()).map(is_records_backup_name).unwrap_or(false))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    out.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
+    out
+}
+
+/// 阅读记录自动备份文件名：records-YYYYMMDD-HHMMSS.zip
+pub fn records_backup_name() -> String { format!("records-{}.zip", date_time_str()) }
+
+/// WebDAV 上的阅读记录备份名：backup-records-YYYYMMDD-HHMMSS-<设备名>.zip
+/// （以 backup 开头，可在「备份与恢复 → 从 WebDAV 恢复」列表中看到）
+pub fn webdav_records_name(device: &str) -> String {
+    let d: String = device.trim().chars().map(|c| if c == '/' || c == '\\' || c.is_whitespace() { '_' } else { c }).collect();
+    let d = if d.is_empty() { "Kindle".to_string() } else { d };
+    format!("backup-records-{}-{}.zip", date_time_str(), d)
+}
+
+/// 只保留最近 keep 份阅读记录备份（0 = 全部保留）。
+pub fn prune_records_backups(store: &Store, keep: u8) {
+    if keep == 0 { return; }
+    for p in list_records_backups(store).into_iter().skip(keep as usize) {
+        let _ = fs::remove_file(p);
+    }
+}
+
+/// 创建阅读记录备份（notes / dict_history / library / reading_history），并按保留份数清理旧文件。
+pub fn create_records_backup(store: &Store, keep: u8) -> Result<(String, usize, PathBuf), String> {
+    let dir = records_backup_dir(store);
+    fs::create_dir_all(&dir).map_err(|e| format!("创建备份目录失败：{}", e))?;
+    let name = records_backup_name();
+    let target = dir.join(&name);
+    let files: Vec<String> = RECORDS_BACKUP_FILES.iter().map(|s| s.to_string()).collect();
+    let req = WorkerRequest::BackupCreate { target: target.display().to_string(), files };
+    let val = crate::worker::pooled_request(&store.root, req, Duration::from_secs(60)).map_err(|e| format!("创建备份失败：{}", e))?;
+    let count = val.as_u64().unwrap_or(0) as usize;
+    prune_records_backups(store, keep);
+    Ok((name, count, target))
+}
+
+/// 自 since 以来阅读记录相关数据文件是否有变更（按 mtime 判断；since<=0 视为有变更）。
+pub fn records_dirty_since(store: &Store, since: i64) -> bool {
+    if since <= 0 { return true; }
+    for f in RECORDS_BACKUP_FILES {
+        let p = store.dir.join(f);
+        if let Ok(meta) = fs::metadata(&p) {
+            if let Ok(m) = meta.modified() {
+                if let Ok(d) = m.duration_since(std::time::UNIX_EPOCH) {
+                    if d.as_secs() as i64 > since { return true; }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// WebDAV 上传参数（阅读记录自动备份用）
+#[derive(Clone)]
+pub struct WebdavUpload {
+    pub root_url: String,
+    pub remote_name: String,
+    pub account: String,
+    pub password: String,
+}
+
+/// 后台自动备份结果
+pub struct RecordsBackupResult {
+    pub ok: bool,
+    pub name: String,
+    pub count: usize,
+    pub size: u64,
+    /// 上传成功的 WebDAV 文件名；失败时保留错误说明
+    pub remote: String,
+    pub msg: String,
+}
+
+/// 后台线程执行阅读记录备份（可按配置同时上传 WebDAV），通过 channel 回传结果。
+pub fn spawn_records_backup(store_root: PathBuf, keep: u8, webdav: Option<WebdavUpload>) -> std::sync::mpsc::Receiver<RecordsBackupResult> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new().name("records-backup".to_string()).spawn(move || {
+        let store = Store::new(store_root);
+        let (name, count, target) = match create_records_backup(&store, keep) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = tx.send(RecordsBackupResult { ok: false, name: String::new(), count: 0, size: 0, remote: String::new(), msg: e });
+                return;
+            }
+        };
+        let size = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+        let mut remote = String::new();
+        let mut msg = format!("已备份 {} 项", count);
+        if let Some(wd) = webdav {
+            let mk = WorkerRequest::Webdav {
+                action: "mkdir".to_string(), url: wd.root_url.clone(),
+                account: wd.account.clone(), password: wd.password.clone(),
+                file: String::new(), timeout: 15,
+            };
+            let _ = crate::worker::pooled_request(&store.root, mk, Duration::from_secs(22));
+            let up = WorkerRequest::Webdav {
+                action: "upload".to_string(), url: format!("{}{}", wd.root_url, wd.remote_name),
+                account: wd.account, password: wd.password,
+                file: target.display().to_string(), timeout: 30,
+            };
+            match crate::worker::pooled_request(&store.root, up, Duration::from_secs(36)) {
+                Ok(_) => { remote = wd.remote_name.clone(); msg = format!("已备份 {} 项，并上传 WebDAV", count); }
+                Err(e) => { msg = format!("已备份 {} 项；WebDAV 上传失败：{}", count, e); }
+            }
+        }
+        let _ = tx.send(RecordsBackupResult { ok: true, name, count, size, remote, msg });
+    });
+    rx
 }
 
 #[cfg(test)]

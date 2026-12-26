@@ -257,8 +257,16 @@ impl Store {
                 if !rules.iter().any(|r| r.name == d.name) { rules.push(d); }
             }
         }
+        // 旧默认海词中文规则整页抓 body 噪音大：迁移到释义块选择器 id.cy@all
+        let mut migrated = false;
+        for r in rules.iter_mut() {
+            if r.url_rule.trim() == "https://hanyu.dict.cn/{{key}}" && r.show_rule.trim() == "tag.body@all" {
+                r.show_rule = "id.cy@all".to_string();
+                migrated = true;
+            }
+        }
         rules.sort_by_key(|r| r.sort_number);
-        if rules.len() != before || !existed {
+        if rules.len() != before || !existed || migrated {
             self.save_dict_rules(&rules);
         }
         rules
@@ -557,6 +565,29 @@ impl Store {
         removed
     }
 
+    /// 查找文件已登记的编码设置（本地 TXT 重读时沿用用户在「更多 → 设置编码」里的选择）。
+    fn book_charset_for(&self, path: &Path) -> String {
+        let ps = path.display().to_string();
+        self.load_library().into_iter().find(|b| b.source_path == ps)
+            .map(|b| b.charset.trim().to_string()).unwrap_or_default()
+    }
+
+    /// 按指定编码重新解析本地 TXT 并覆盖该书的章节缓存（用于「更多 → 设置编码」）。
+    pub fn reimport_with_charset(&self, book: &Book, charset: &str) -> Result<Vec<Chapter>, String> {
+        let path = Path::new(&book.source_path);
+        if !path.is_file() { return Err("源文件不存在".to_string()); }
+        let txt_rules: Vec<String> = self.load_txt_toc_rules().into_iter()
+            .filter(|r| r.enable && !r.rule.trim().is_empty())
+            .map(|r| r.rule)
+            .collect();
+        let req = WorkerRequest::ImportBook {
+            path: book.source_path.clone(), txt_rules, charset: charset.to_string(),
+        };
+        crate::worker::pooled_request(&self.root, req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
+        let chapters = self.load_chapters(&book.id)?;
+        Ok(chapters)
+    }
+
     /// 解析文件并生成书籍数据（章节/图片/封面），不修改 library.json；可在后台线程调用。
     /// 本地书籍解析/缓存写入全部交给 legado-engine；这里只发起同步请求并转换元数据。
     pub fn prepare_import(&self, path: &Path) -> Result<Book, String> {
@@ -564,7 +595,8 @@ impl Store {
             .filter(|r| r.enable && !r.rule.trim().is_empty())
             .map(|r| r.rule)
             .collect();
-        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules };
+        let charset = self.book_charset_for(path);
+        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset };
         let val = crate::worker::pooled_request(&self.root, req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
         let imported: ImportedBook = serde_json::from_value(val).map_err(|e| format!("导入结果格式错误: {}", e))?;
         Ok(imported.into())
@@ -576,7 +608,8 @@ impl Store {
             .filter(|r| r.enable && !r.rule.trim().is_empty())
             .map(|r| r.rule)
             .collect();
-        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules };
+        let charset = self.book_charset_for(path);
+        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset };
         let val = client.request_sync(req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
         let imported: ImportedBook = serde_json::from_value(val).map_err(|e| format!("导入结果格式错误: {}", e))?;
         Ok(imported.into())

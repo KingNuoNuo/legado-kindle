@@ -239,6 +239,8 @@ impl App {
                 self.bright_toolbar = false;
                 self.set_reader_chrome(false);
                 self.records_page = 0;
+                self.records_select = false;
+                self.records_selected.clear();
                 self.records_back = Screen::Reader;
                 self.screen = Screen::Records;
                 self.flash = true;
@@ -266,6 +268,24 @@ impl App {
                 self.refresh_frontlight();
                 self.flash = true;
             }
+        }
+    }
+
+    /// 底部工具栏按钮命中索引（0 目录 / 1 记录 / 2 排版 / 3 亮度 / 4 更多）
+    pub(super) fn reader_toolbar_index(&self, x: i32, y: i32) -> Option<usize> {
+        if y >= READER_TOOL_Y() && y < READER_TOOL_Y() + READER_TOOL_H
+            && x >= READER_TOOL_X0() && x < READER_TOOL_X0() + READER_TOOL_W * 5
+        {
+            Some(((x - READER_TOOL_X0()) / READER_TOOL_W) as usize)
+        } else {
+            None
+        }
+    }
+
+    /// 底部工具栏命中：5 个工具按钮（目录 / 记录 / 排版 / 亮度 / 更多）
+    pub(super) fn reader_toolbar_tap(&mut self, x: i32, y: i32) {
+        if let Some(idx) = self.reader_toolbar_index(x, y) {
+            self.reader_tool_action(idx);
         }
     }
 
@@ -330,40 +350,38 @@ impl App {
             self.tap_sim_panel(x, y);
             return;
         }
+        if self.note_detail.is_some() { self.tap_note_detail(x, y); return; }
+        if self.dict_panel.is_some() { self.tap_dict_panel(x, y); return; }
         if self.note_editor.is_some() { self.tap_note_editor(x, y); return; }
         if self.sel.is_some() { self.tap_selection_toolbar(x, y); return; }
         let menu = self.reader.as_ref().map(|r| r.menu).unwrap_or(false);
         if menu {
             if self.reader_top_bar_tap(x, y) { return; }
-            let mut hit: Option<i32> = None;
-            for idx in 0..5i32 {
-                let col = idx % 3;
-                let row = idx / 3;
-                let bx = 60 + col * 384;
-                let by = READER_MENU_ITEM_Y0() + row * READER_MENU_ROW_STEP;
-                let (bw, bh) = (READER_MENU_ITEM_W, READER_MENU_ITEM_H);
-                if x >= bx && x < bx + bw && y >= by && y < by + bh { hit = Some(idx); break; }
-            }
-            if let Some(idx) = hit {
-                self.reader_menu_action(idx);
+            let ((px, py, pw, ph), _, _) = self.more_popup_layout();
+            if x >= px && x < px + pw && y >= py && y < py + ph {
+                self.tap_reader_more_popup(x, y);
                 return;
             }
-            let outside = y < READER_MENU_TOP() || y >= READER_MENU_BOT();
-            if outside {
-                if let Some(r) = self.reader.as_mut() { r.menu = false; }
-                self.flash = true;
+            // 点击弹层外：菜单与工具栏一起收起；落到工具栏内则继续响应对应按钮
+            if let Some(r) = self.reader.as_mut() { r.menu = false; }
+            self.message.clear();
+            self.flash = false;
+            if y >= READER_BAR_Y() {
+                match self.reader_toolbar_index(x, y) {
+                    Some(4) => {} // 再次点「更多」只收起菜单，保留工具栏
+                    Some(idx) => self.reader_tool_action(idx),
+                    None => {}
+                }
+            } else {
+                self.set_reader_chrome(false);
             }
             return;
         }
         if self.bright_toolbar {
+            if self.reader_top_bar_tap(x, y) { return; }
             if y >= BR_PANEL_TOP() && y < READER_BAR_Y() {
                 let in_row1 = y >= BR_ROW1_Y() && y < BR_ROW1_Y() + BR_ROW_H;
                 let in_row2 = y >= BR_ROW2_Y() && y < BR_ROW2_Y() + BR_ROW_H;
-                if (in_row1 || in_row2) && x >= BR_DONE_X() && x < BR_DONE_X() + BR_DONE_W {
-                    self.bright_toolbar = false;
-                    self.flash = false;
-                    return;
-                }
                 if in_row1 {
                     if x >= BR_QUICK_X() && x < BR_QUICK_X() + BR_QUICK_W { self.toggle_brightness_quick(); return; }
                     if x >= BR_MINUS_X() && x < BR_MINUS_X() + BR_STEP_W { self.adjust_brightness(-1); return; }
@@ -376,9 +394,18 @@ impl App {
                 return;
             }
             self.bright_toolbar = false;
-            self.flash = false;
-            // 点击底部工具栏区域继续按工具按钮处理；点击其它区域仅关闭弹出菜单
-            if y < READER_BAR_Y() { return; }
+            // 点击弹出面板外：与工具栏一起收起；落到工具栏内则继续响应对应按钮
+            if y >= READER_BAR_Y() {
+                self.flash = false;
+                match self.reader_toolbar_index(x, y) {
+                    Some(3) => {} // 再次点「亮度」收起面板，保留工具栏
+                    Some(idx) => self.reader_tool_action(idx),
+                    None => {}
+                }
+            } else {
+                self.set_reader_chrome(false);
+            }
+            return;
         }
         // 1.5 点中已有标记（反白/下划线）时打开样式面板，可改样式或清除
         if self.tap_note_open(x, y) { return; }
@@ -394,12 +421,7 @@ impl App {
         // 3. 显示导航/工具栏时：顶部返回/书签，底部 5 个工具
         if self.reader_top_bar_tap(x, y) { return; }
         if y >= READER_BAR_Y() {
-            if y >= READER_TOOL_Y() && y < READER_TOOL_Y() + READER_TOOL_H
-                && x >= READER_TOOL_X0() && x < READER_TOOL_X0() + READER_TOOL_W * 5
-            {
-                let idx = ((x - READER_TOOL_X0()) / READER_TOOL_W) as usize;
-                self.reader_tool_action(idx);
-            }
+            self.reader_toolbar_tap(x, y);
             return;
         }
         // 4. 正文区域：左右翻页，点击中央再次收回导航/工具栏
@@ -870,6 +892,20 @@ impl App {
             4 => {
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
                 self.open_replace_screen(0, Screen::Reader);
+            }
+            5 => {
+                self.config.same_title_removed = !self.config.same_title_removed;
+                self.store.save_config(&self.config);
+                if self.reader.is_some() { self.layout_keep_offset(None); }
+                self.message = format!("去除相同标题：{}", if self.config.same_title_removed { "开" } else { "关" });
+                self.flash = false;
+            }
+            6 => {
+                self.config.reverse_content = !self.config.reverse_content;
+                self.store.save_config(&self.config);
+                if self.reader.is_some() { self.layout_keep_offset(None); }
+                self.message = format!("倒序内容：{}", if self.config.reverse_content { "开" } else { "关" });
+                self.flash = false;
             }
             _ => {}
         }
