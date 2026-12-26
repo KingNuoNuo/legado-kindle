@@ -1,0 +1,148 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>我的 · 设备信息卡定稿（三行对齐右栏 · 方案 A）</title><style>
+* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 44px; width:1360px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
+.sub { font-size:16px; line-height:1.55; color:#444; margin:0 0 20px; }
+.scheme-head { display:flex; align-items:center; gap:12px; margin-bottom:6px; flex-wrap:wrap; }
+.tag { display:inline-flex; align-items:center; height:28px; padding:0 12px; border-radius:999px; background:#111; color:#fff; font-size:15px; font-weight:700; }
+.tag.rec { background:#fff; color:#111; border:2px solid #111; }
+.scheme h2 { font-size:21px; margin:0; font-weight:700; }
+.scheme-desc { font-size:15px; line-height:1.55; color:#444; margin:0 0 14px; max-width:1200px; }
+
+.stage { position:relative; display:flex; gap:24px; width:1200px; align-items:flex-start; margin-top:22px; }
+.cap { position:absolute; top:-22px; font-size:13px; color:#555; font-weight:600; letter-spacing:.2px; }
+.leftcap { left:0; }
+.rightcap { left:388px; }
+.align { position:absolute; left:-10px; width:1220px; top:0; height:330px; pointer-events:none; z-index:5; }
+.gline { position:absolute; left:0; width:1220px; height:0; border-top:1px dashed rgba(200,40,40,.38); }
+
+.card { position:relative; width:364px; height:104px; background:#fff; border:2px solid #999; border-radius:12px; box-shadow:0 4px 0 #ccc; overflow:hidden; flex:none; }
+.card.dark { background:#000; border-color:#000; color:#fff; }
+.lstack { display:flex; flex-direction:column; gap:6px; width:364px; flex:none; }
+.big { width:44px; height:44px; display:block; }
+.bi { width:22px; height:22px; flex:none; display:block; }
+
+/* 统一文字网格：主文字 27px @ top 14；辅助文字 21px @ top 58（与右栏设置行一致） */
+.t27 { position:absolute; font-size:27px; line-height:34px; white-space:nowrap; }
+.t21 { position:absolute; font-size:21px; line-height:28px; white-space:nowrap; }
+.m1 { position:absolute; left:20px; top:14px; font-size:27px; line-height:34px; font-weight:600; color:#fff; white-space:nowrap; }
+.f1 { position:absolute; left:20px; top:58px; font-size:21px; line-height:28px; color:#cfcfcf; white-space:nowrap; }
+.b1 { position:absolute; right:18px; top:58px; display:flex; align-items:center; gap:6px; font-size:21px; line-height:28px; white-space:nowrap; }
+
+/* 右栏参照 */
+.rstack { width:812px; display:flex; flex-direction:column; gap:6px; flex:none; }
+.rrow { position:relative; width:812px; height:104px; background:#fff; border:2px solid #999; border-radius:12px; box-shadow:0 4px 0 #ccc; }
+.ric { position:absolute; left:30px; top:30px; width:44px; height:44px; color:#000; }
+.ric svg { width:44px; height:44px; display:block; }
+.rlab { position:absolute; left:102px; top:14px; font-size:27px; line-height:34px; color:#000; white-space:nowrap; }
+.rsub { position:absolute; left:102px; top:58px; font-size:21px; line-height:28px; color:#666; white-space:nowrap; }
+.tog { position:absolute; right:252px; top:28px; width:92px; height:48px; border-radius:24px; }
+.tog.on { background:#000; }
+.tog.on .knob { position:absolute; right:4px; top:4px; width:40px; height:40px; border-radius:50%; background:#fff; }
+.tog.off { background:#fff; border:2px solid #999; }
+.tog.off .knob { position:absolute; left:4px; top:4px; width:36px; height:36px; border-radius:50%; background:#666; }
+.btns { position:absolute; right:24px; top:20px; display:flex; gap:12px; }
+.sbtn { width:100px; height:64px; background:#eee; border:2px solid #999; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:28px; color:#000; }
+
+.notes { margin-top:16px; background:#fff; border:1px solid #d4d4d4; border-radius:10px; padding:12px 16px; font-size:14px; line-height:1.65; color:#333; width:1200px; }
+.notes b { color:#111; }
+.notes ul { margin:4px 0 0; padding-left:20px; }
+.notes li { margin-bottom:4px; }
+.variants { display:flex; gap:36px; margin-top:16px; }
+.vcap { font-size:14px; color:#444; font-weight:600; margin-bottom:8px; }
+</style></head>
+<body>
+
+<svg width="0" height="0" style="position:absolute;display:none" aria-hidden="true">
+  <symbol id="i-batt" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4.5" y="9.5" width="11.5" height="5" rx="1" fill="currentColor"/><path d="M21 10v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9.5a14 14 0 0119 0M6 13a9 9 0 0112 0M9.5 16.5a4.2 4.2 0 015 0" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><circle cx="12" cy="20" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="i-bt" viewBox="0 0 24 24"><path d="M12 3v18l5-4-5-4 5-4-5-2zM7 7l10 10M7 17L17 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 10-2.3 5.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M20 5v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<h1>我的 · 设备信息卡定稿（三行对齐右栏 · 方案 A）</h1>
+<div class="sub">三张 364×104 卡片（间距 6）逐行对齐右栏「屏幕亮度 / 暖光调节 / 刷新模式」（y=138 / 248 / 358）。文字与右栏共用同一网格：主文字 27px 落在 top 14，辅助文字 21px 落在 top 58，图标 44px 落在 top 30（无线图标 left 20 与第一、三行文字左缘对齐）。<br/>第一行深色头牌：机型 27px（同「屏幕亮度」）、固件带冒号 21px（同「屏幕亮度」下方小字）、电量 21px 同副行；第二行取消文字标签，只留无线/蓝牙图标与状态文字；第三行「Web 访问地址」27px 同「刷新模式」，地址 21px 同其下方小字。</div>
+<div class="scheme">
+  <div class="scheme-head"><span class="tag rec">方案 A · 定稿</span><h2>三行卡片 · 与右栏逐行对齐</h2></div>
+  <p class="scheme-desc">左栏 364px 不变；三张卡分别对齐右栏三行，虚线为对齐参考线。</p>
+  <div class="stage">
+      <div class="cap leftcap">左栏 · 364px（定稿）</div>
+      <div class="cap rightcap">右栏 · 812px（现有三行，作为字号与基线参照）</div>
+      <div class="align"><div class="gline" style="top:0px"></div><div class="gline" style="top:104px"></div><div class="gline" style="top:110px"></div><div class="gline" style="top:214px"></div><div class="gline" style="top:220px"></div><div class="gline" style="top:324px"></div></div>
+      <div class="lstack"><div class="card dark">
+      <div class="m1">Kindle Paperwhite 6</div>
+      <div class="f1">固件：5.20.2.0.1</div>
+      <div class="b1" style="color:#fff"><svg class="bi"><use href="#i-batt"/></svg><span>96%</span></div>
+    </div>
+<div class="card">
+      <div style="position:absolute;left:20px;top:30px;width:44px;height:44px;color:#000"><svg class="big"><use href="#i-wifi"/></svg></div>
+      <div class="t27" style="left:102px;top:35px;color:#000">已连接</div>
+      <div style="position:absolute;left:200px;top:30px;width:44px;height:44px;color:#999"><svg class="big"><use href="#i-bt"/></svg></div>
+      <div class="t27" style="left:272px;top:35px;color:#666">关闭</div>
+    </div>
+<div class="card">
+      <div class="t27" style="left:20px;top:14px;color:#666">Web 访问地址</div>
+      <div class="t21" style="left:20px;top:58px;color:#000">http://10.0.0.147:1122</div>
+    </div></div>
+      <div class="rstack"><div class="rrow">
+      <div class="ric"><svg class=""><use href="#i-sun"/></svg></div>
+      <div class="rlab">屏幕亮度</div>
+      <div class="rsub">20 / 24</div>
+      <div class="tog on"><div class="knob"></div></div><div class="btns"><div class="sbtn">-</div><div class="sbtn">+</div></div>
+    </div><div class="rrow">
+      <div class="ric"><svg class=""><use href="#i-moon"/></svg></div>
+      <div class="rlab">暖光调节</div>
+      <div class="rsub">0 / 24</div>
+      <div class="tog off"><div class="knob"></div></div><div class="btns"><div class="sbtn">-</div><div class="sbtn">+</div></div>
+    </div><div class="rrow">
+      <div class="ric"><svg class=""><use href="#i-refresh"/></svg></div>
+      <div class="rlab">刷新模式</div>
+      <div class="rsub">均衡</div>
+      <div class="btns"><div class="sbtn">-</div><div class="sbtn">+</div></div>
+    </div></div>
+    </div>
+  <div class="notes"><b>对齐规则（实现同款坐标）</b><ul>
+    <li>第一行（深色）：机型 x=20 / top 14 / 27px；固件「固件：xxx」x=20 / top 58 / 21px；电量图标 22px + 21px 右对齐，落在副行基线。</li>
+    <li>第二行：无线图标 44px 在 x=20 / top 30（左边缘与第一、三行文字 x=20 对齐），状态文字 27px 在 x=102、与图标同一水平中线（cy=52）；蓝牙图标在 x=200 / top 30，状态文字在 x=272、同样垂直居中（与右栏「暖光调节」图标、文字同尺寸）。</li>
+    <li>第三行：标签「Web 访问地址」x=20 / top 14 / 27px（同「刷新模式」）；地址 x=20 / top 58 / 21px（同其下方小字）。</li>
+    <li>动态降字号：机型 27→20、地址 21→15、电量 21→16，均用 <code>ui_fit_text</code> 不换行截断。</li>
+  </ul></div>
+</div>
+<div class="scheme" style="margin-top:30px">
+  <div class="scheme-head"><span class="tag">状态变体</span><h2>Web 未开启 / 离线未知</h2></div>
+  <div class="variants">
+    <div><div class="vcap">① Web 服务未开启：地址行显示提示文案（21px 灰）</div><div class="lstack"><div class="card dark">
+      <div class="m1">Kindle Paperwhite 6</div>
+      <div class="f1">固件：5.20.2.0.1</div>
+      <div class="b1" style="color:#fff"><svg class="bi"><use href="#i-batt"/></svg><span>96%</span></div>
+    </div>
+<div class="card">
+      <div style="position:absolute;left:20px;top:30px;width:44px;height:44px;color:#000"><svg class="big"><use href="#i-wifi"/></svg></div>
+      <div class="t27" style="left:102px;top:35px;color:#000">已连接</div>
+      <div style="position:absolute;left:200px;top:30px;width:44px;height:44px;color:#999"><svg class="big"><use href="#i-bt"/></svg></div>
+      <div class="t27" style="left:272px;top:35px;color:#666">关闭</div>
+    </div>
+<div class="card">
+      <div class="t27" style="left:20px;top:14px;color:#666">Web 访问地址</div>
+      <div class="t21" style="left:20px;top:58px;color:#666">Web 服务未开启</div>
+    </div></div></div>
+    <div><div class="vcap">② 离线 / 未知：电量与固件变灰，无线/蓝牙状态跟随</div><div class="lstack"><div class="card dark">
+      <div class="m1">Kindle Paperwhite 6</div>
+      <div class="f1">固件：未知</div>
+      <div class="b1" style="color:#ccc"><svg class="bi"><use href="#i-batt"/></svg><span>未知</span></div>
+    </div>
+<div class="card">
+      <div style="position:absolute;left:20px;top:30px;width:44px;height:44px;color:#999"><svg class="big"><use href="#i-wifi"/></svg></div>
+      <div class="t27" style="left:102px;top:35px;color:#666">关闭</div>
+      <div style="position:absolute;left:200px;top:30px;width:44px;height:44px;color:#000"><svg class="big"><use href="#i-bt"/></svg></div>
+      <div class="t27" style="left:272px;top:35px;color:#000">开启</div>
+    </div>
+<div class="card">
+      <div class="t27" style="left:20px;top:14px;color:#666">Web 访问地址</div>
+      <div class="t21" style="left:20px;top:58px;color:#666">未连接</div>
+    </div></div></div>
+  </div>
+</div>
+</body></html>
