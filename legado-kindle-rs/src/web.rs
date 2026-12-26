@@ -486,7 +486,7 @@ fn find_book(library: &[Book], key: &str) -> Option<Book> {
     }).cloned()
 }
 
-fn book_summary(b: &Book) -> Value {
+fn book_summary(store: &Store, b: &Book) -> Value {
     let origin_name = b.source_url.clone();
     json!({
         "name": b.title,
@@ -502,6 +502,8 @@ fn book_summary(b: &Book) -> Value {
         "chapterCount": b.chapter_count,
         "isLocal": !b.is_online,
         "coverUrl": b.cover_url,
+        "hasCover": store.cover_path(&b.id).is_file(),
+        "lastRead": b.last_read,
         "intro": b.intro,
         "totalWordCount": 0,
         "_id": b.id,
@@ -1372,7 +1374,7 @@ fn handle_api(store: &Store, method: &str, path: &str, query: &HashMap<String, S
         }
         ("GET", "/bookshelf/list") => {
             let lib = store.load_library();
-            Some(api_ok(Value::Array(lib.iter().map(book_summary).collect())))
+            Some(api_ok(Value::Array(lib.iter().map(|b| book_summary(store, b)).collect())))
         }
         ("GET", "/getBookshelf") => {
             let lib = store.load_library();

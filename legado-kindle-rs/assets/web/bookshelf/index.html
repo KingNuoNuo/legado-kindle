@@ -49,6 +49,39 @@
     .bar { display:flex; align-items:center; gap:8px; padding:8px 11px; background:var(--accent-soft);
            border-radius:10px; margin-bottom:10px; font-size:12.5px; color:var(--accent); font-weight:600; }
     .bar .grow { flex:1; }
+
+    /* 继续阅读卡片 */
+    .cont { display:flex; gap:14px; background:var(--card); border-radius:var(--radius);
+            box-shadow:var(--shadow); padding:16px; margin-bottom:14px; }
+    .cont .cv { position:relative; flex:0 0 76px; width:76px; height:106px; border-radius:8px;
+                overflow:hidden; background:var(--accent-soft); color:var(--accent);
+                display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:700; }
+    .cont .cv img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+    .cont .info { flex:1; min-width:0; display:flex; flex-direction:column; min-height:106px; }
+    .cont .tag { display:flex; align-items:center; justify-content:space-between; gap:8px;
+                 font-size:11px; font-weight:700; color:var(--accent); letter-spacing:.4px; }
+    .cont .tag .pct { font-weight:600; color:var(--ink2); letter-spacing:0; }
+    .cont .nm { font-size:16px; font-weight:700; line-height:1.35; margin-top:2px; word-break:break-all;
+                display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .cont .meta { font-size:11.5px; color:var(--ink2); margin-top:3px; word-break:break-all;
+                  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .cont .pbar { height:6px; border-radius:999px; background:var(--bg2); overflow:hidden; margin-top:auto; }
+    .cont .pbar i { display:block; height:100%; border-radius:999px; background:var(--accent); }
+    .cont .foot { display:flex; align-items:center; gap:8px; margin-top:7px; }
+    .cont .stat { flex:1; min-width:0; font-size:11.5px; color:var(--ink2); }
+    .cont .go { text-decoration:none; white-space:nowrap; flex:0 0 auto; }
+
+    /* 墨水屏模式：白底黑框、无阴影圆角 */
+    body[data-eink="on"] .cont { background:#fff; border:2px solid #000; border-radius:0;
+                                 box-shadow:none; padding:14px; }
+    body[data-eink="on"] .cont .cv { background:#fff; border:2px solid #000; border-radius:0; color:#000; }
+    body[data-eink="on"] .cont .cv img { filter:grayscale(1) contrast(1.05); }
+    body[data-eink="on"] .cont .tag { color:#000; }
+    body[data-eink="on"] .cont .meta,
+    body[data-eink="on"] .cont .stat { color:#333; }
+    body[data-eink="on"] .cont .pbar { background:#fff; border:1px solid #000; border-radius:0; height:8px; }
+    body[data-eink="on"] .cont .pbar i { background:#000; border-radius:0; }
+    body[data-eink="on"] .cont .go { border-radius:0; }
 </style>
 </head>
 <body>
@@ -68,6 +101,7 @@
 
     <!-- 书架列表 -->
     <div class="pane on" id="paneList">
+        <div id="contCard"></div>
         <div class="panel">
             <h2>我的书架<span class="hint" id="count">加载中…</span></h2>
             <div class="row">
@@ -169,6 +203,44 @@
         });
     }
 
+    /* ---------- 继续阅读卡片 ---------- */
+
+    function renderContinueCard() {
+        var box = $('contCard');
+        if (!box) return;
+        if (!books.length) { box.innerHTML = ''; return; }
+        var hero = books.reduce(function (best, b) {
+            if (!best) return b;
+            return ((Number(b.lastRead) || 0) > (Number(best.lastRead) || 0)) ? b : best;
+        }, null);
+        var url = hero.bookUrl || '';
+        var total = parseInt(hero.chapterCount, 10) || 0;
+        var idx = parseInt(hero.durChapterIndex, 10) || 0;
+        if (total > 0) idx = Math.min(Math.max(idx, 0), total - 1);
+        var pct = total > 0 ? Math.round((idx + 1) / total * 100) : 0;
+        pct = Math.max(0, Math.min(100, pct));
+        var stat = total > 0
+            ? ('读至 第 ' + (idx + 1) + ' / ' + total + ' 章')
+            : (hero.isLocal ? '本地书籍' : '阅读进度未记录');
+        var title = cleanName(hero);
+        var initial = title ? title.charAt(0) : '书';
+        var cover = hero.hasCover && url
+            ? '<img src="/cover?path=' + encodeURIComponent(url) + '" alt=""/>' : '';
+        box.innerHTML = '<div class="cont">' +
+            '<div class="cv">' + esc(initial) + cover + '</div>' +
+            '<div class="info">' +
+            '<div class="tag"><span>继续阅读</span>' +
+            (total > 0 ? '<span class="pct">已读 ' + pct + '%</span>' : '') + '</div>' +
+            '<div class="nm">' + esc(title) + '</div>' +
+            '<div class="meta">' + esc(hero.author || '未知作者') + '</div>' +
+            '<div class="pbar"><i style="width:' + pct + '%"></i></div>' +
+            '<div class="foot"><span class="stat">' + esc(stat) + '</span>' +
+            '<a class="btn primary sm go" href="/reader?url=' + encodeURIComponent(url) +
+            '">继续阅读</a></div></div></div>';
+        var img = box.querySelector('.cv img');
+        if (img) img.addEventListener('error', function () { img.style.display = 'none'; });
+    }
+
     /* ---------- 书架列表 ---------- */
 
     function renderList() {
@@ -182,6 +254,7 @@
         });
 
         $('count').textContent = books.length ? ('共 ' + books.length + ' 本') : '空';
+        renderContinueCard();
 
         if (!list.length) {
             box.innerHTML = '<div class="empty">' +
@@ -404,6 +477,10 @@
     $('btnSearch').addEventListener('click', doSearch);
     $('searchKey').addEventListener('keydown', function (e) {
         if (e.key === 'Enter') doSearch();
+    });
+
+    window.addEventListener('pageshow', function (e) {
+        if (e.persisted) loadList();
     });
 
     loadList();
