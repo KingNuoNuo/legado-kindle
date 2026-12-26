@@ -45,7 +45,7 @@ use bookorbit::BookOrbitState;
 use bookactions::BookActionsState;
 
 /// 应用版本号（与 KPM manifest 保持一致）
-pub const APP_VERSION: &str = "0.4.0";
+pub const APP_VERSION: &str = "0.4.1";
 
 use std::fs;
 use std::time::Duration;
@@ -624,6 +624,22 @@ pub struct Dialog {
     pub action: DialogAction,
 }
 
+/// 远程书籍加载弹窗（书库点击远程书后：下载文件 / 获取目录期间显示，避免像卡住）。
+#[derive(Clone)]
+pub struct LoadModal {
+    /// 书名（已清理）
+    pub title: String,
+    /// 当前阶段说明（不含省略号与耗时）
+    pub stage: String,
+    /// 0 取目录/元数据（不定进度）· 1 OPDS 下载 · 2 BookOrbit 下载
+    pub kind: u8,
+    pub started: std::time::Instant,
+    /// 已知总大小时的百分比（0..=100）；None 表示不定进度
+    pub percent: Option<u8>,
+    /// 最近一次重绘对应的动画帧（主循环节流用）
+    pub frame: u64,
+}
+
 #[derive(Clone)]
 struct SwitchSearchCtx {
     cur_source: String,
@@ -929,6 +945,8 @@ pub struct App {
     progress_dirty: bool,
     progress_dirty_turns: u32,
     pub dialog: Option<Dialog>,
+    /// 远程书籍加载弹窗（下载 / 取目录进度）
+    pub load_modal: Option<LoadModal>,
     pub client: Option<WorkerClient>,
     pending: Option<PendingJob>,
     /// 离线缓存任务（等待间隔或请求中）；与 pending 分开，间隔期间不阻塞页面请求
@@ -1767,7 +1785,7 @@ impl App {
             lib_status: 0, lib_format: 0, lib_page: 0, lib_manage: false, lib_selected: HashSet::new(), lib_files: None,
             shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, settings_panel: None, update_state: update::UpdateState::Idle, backup_view: 1, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
             import_job: None, open_job: None, prefetch_recent: HashMap::new(),
-            message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None,
+            message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None, load_modal: None,
             client,
             pending: None,
             cache: None,
@@ -2208,8 +2226,12 @@ impl App {
             }
             _ => {}
         }
-        // 本机（kind 9）：按本机分类筛选
-        let mut v = self.shelf_lib_base();
+        // 本机（kind 9）：按分类筛选；「喜爱 / 收藏夹」对全部来源生效（含飞牛 / OPDS / BookOrbit 远程书）
+        let mut v = if matches!(self.shelf_local_cat, 1 | 2) {
+            self.shelf_filter_books(false)
+        } else {
+            self.shelf_lib_base()
+        };
         match self.shelf_local_cat {
             1 => v.retain(|b| b.favorite),
             2 => v.retain(|b| !b.collection.trim().is_empty()),
@@ -2283,18 +2305,19 @@ impl App {
             }
         } else if y + 16 + 42 + 60 <= bottom_limit {
             out.push((y, 16, 255, String::new(), String::new(), 0)); y += 16;
-            out.push((y, 42, 254, String::new(), "本机分类".to_string(), 0)); y += 42;
+            out.push((y, 42, 254, String::new(), "分类与收藏".to_string(), 0)); y += 42;
             let mut push_cat = |out: &mut Vec<(i32, i32, u8, String, String, usize)>, y: &mut i32, kind: u8, name: String, label: String, n: usize| {
                 if *y + 60 <= bottom_limit {
                     out.push((*y, 60, kind, name, label, n));
                     *y += 60;
                 }
             };
-            let fav_n = base.iter().filter(|b| b.favorite).count();
+            // 喜爱 / 收藏夹为全局集合：本机与远程书都计入
+            let fav_n = self.books.iter().filter(|b| b.favorite).count();
             push_cat(&mut out, &mut y, 1, String::new(), "喜爱".to_string(), fav_n);
-            let has_collections = !self.config.lib_collections.is_empty() || base.iter().any(|b| !b.collection.trim().is_empty());
+            let has_collections = !self.config.lib_collections.is_empty() || self.books.iter().any(|b| !b.collection.trim().is_empty());
             if has_collections {
-                let n = base.iter().filter(|b| !b.collection.trim().is_empty()).count();
+                let n = self.books.iter().filter(|b| !b.collection.trim().is_empty()).count();
                 push_cat(&mut out, &mut y, 2, String::new(), "收藏夹".to_string(), n);
             }
             let cats: Vec<String> = self.config.lib_categories.iter().filter(|c| !c.trim().is_empty()).cloned().collect();
@@ -3174,8 +3197,48 @@ impl App {
     /// 当前是否处于菜单/弹窗/面板/选择列表等浮层（用于非闪刷新与关闭时整屏非闪恢复）。
     pub fn overlay_open(&self) -> bool {
         self.reader_chrome || self.reader_menu_open() || self.shelf_menu || self.shelf_sheet.is_some() || self.settings_panel.is_some() || self.dialog.is_some()
+            || self.load_modal.is_some()
             || self.note_detail.is_some() || self.dict_panel.is_some() || self.records_book_picker != 0
             || (self.screen == Screen::Discover && (self.discover_source_picker || self.discover_kind_picker))
+    }
+
+    /// 远程书籍加载弹窗是否显示（主循环据此提高唤醒频率）。
+    pub fn load_modal_active(&self) -> bool {
+        self.load_modal.is_some()
+    }
+
+    /// 主循环每轮调用：推进加载弹窗动画帧、读取下载进度文件；有变化时置 flash 触发重绘。
+    pub fn tick_load_modal(&mut self) {
+        let Some(mut m) = self.load_modal.take() else { return };
+        let mut changed = false;
+        let frame = (m.started.elapsed().as_millis() as u64) / 300;
+        if frame != m.frame { m.frame = frame; changed = true; }
+        if m.kind == 1 || m.kind == 2 {
+            let sub = if m.kind == 1 { "opds" } else { "bookorbit" };
+            let path = self.store.root.join("import").join(sub).join(".download-progress");
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                let (mut done, mut total) = (0u64, 0u64);
+                let mut stage = String::new();
+                for line in text.lines() {
+                    if let Some((k, v)) = line.split_once('=') {
+                        match k.trim() {
+                            "downloaded" => done = v.trim().parse().unwrap_or(0),
+                            "total" => total = v.trim().parse().unwrap_or(0),
+                            "stage" => stage = v.trim().to_string(),
+                            _ => {}
+                        }
+                    }
+                }
+                if !stage.is_empty() && stage != "download" && m.stage != "正在导入书籍" {
+                    m.stage = "正在导入书籍".to_string();
+                    changed = true;
+                }
+                let pct = if total > 0 { Some(((done.min(total) * 100) / total) as u8) } else { None };
+                if pct != m.percent { m.percent = pct; changed = true; }
+            }
+        }
+        self.load_modal = Some(m);
+        if changed { self.flash = true; }
     }
 
     /// 自动翻页进度条是否显示：仅阅读页、开关开启且无工具栏/弹层/选区面板遮挡

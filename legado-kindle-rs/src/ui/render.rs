@@ -115,6 +115,7 @@ impl App {
         if self.dict_panel.is_some() && self.screen != Screen::Reader { self.render_dict_panel(canvas); }
         if self.records_book_picker != 0 && matches!(self.screen, Screen::Records | Screen::RecordsExport) { self.render_records_book_picker(canvas); }
         if self.dialog.is_some() { self.render_dialog(canvas); }
+        if self.load_modal.is_some() { self.render_load_modal(canvas); }
         if self.keyboard.open { self.render_keyboard(canvas); }
         if self.config.dark_mode {
             for b in canvas.buf.iter_mut() { *b = 255 - *b; }
@@ -939,7 +940,7 @@ impl App {
                 let plabel = if pct >= 100 { "已读完".to_string() } else if pct > 0 { format!("已读 {}%", pct) } else { "未读".to_string() };
                 self.ui_font.draw_text(canvas, tx + bar_w + 14, bar_y - 8, &plabel, FS_META, G_MUTED);
                 if !manage {
-                    if !is_remote && !b.collection.trim().is_empty() {
+                    if !b.collection.trim().is_empty() {
                         let cx0 = tx + bar_w + 126;
                         let cw = 150i32;
                         canvas.fill_round_rect(cx0, y + 120, cw, 40, 20, 255);
@@ -1313,10 +1314,7 @@ impl App {
             }
             ShelfSheet::Actions(id) => {
                 let fav = self.books.iter().find(|b| b.id == id).map(|b| b.favorite).unwrap_or(false);
-                let mut items: Vec<&str> = vec![if fav { "取消喜爱" } else { "喜爱" }, "书籍详情"];
-                if !self.config.lib_collections.is_empty() { items.push("收藏夹…"); }
-                items.push("分类…");
-                items.push("移出书架");
+                let items: Vec<&str> = vec![if fav { "取消喜爱" } else { "喜爱" }, "书籍详情", "收藏夹…", "分类…", "移出书架"];
                 for (i, lab) in items.iter().enumerate() {
                     self.draw_sheet_row(canvas, 56, rows_y + i as i32 * SHELF_SHEET_ROW, sw() - 112, 88, lab, false);
                 }
@@ -1327,6 +1325,7 @@ impl App {
                 for c in self.config.lib_collections.clone() {
                     items.push((c.clone(), cur == c));
                 }
+                items.push(("＋ 新建收藏夹…".to_string(), false));
                 for (i, (lab, sel)) in items.iter().enumerate() {
                     if i >= 10 { break; }
                     self.draw_sheet_row(canvas, 56, rows_y + i as i32 * SHELF_SHEET_ROW, sw() - 112, 88, lab, *sel);
@@ -1383,10 +1382,7 @@ impl App {
             }
             ShelfSheet::Actions(id) => {
                 let fav = self.books.iter().find(|b| b.id == id).map(|b| b.favorite).unwrap_or(false);
-                let mut items: Vec<&str> = vec![if fav { "取消喜爱" } else { "喜爱" }, "书籍详情"];
-                if !self.config.lib_collections.is_empty() { items.push("收藏夹…"); }
-                items.push("分类…");
-                items.push("移出书架");
+                let items: Vec<&str> = vec![if fav { "取消喜爱" } else { "喜爱" }, "书籍详情", "收藏夹…", "分类…", "移出书架"];
                 match items.get(row).copied() {
                     Some("喜爱") | Some("取消喜爱") => { self.toggle_favorite(&id); self.shelf_sheet = None; }
                     Some("书籍详情") => {
@@ -1414,6 +1410,13 @@ impl App {
                     let c = self.config.lib_collections[row - 1].clone();
                     self.assign_collection(&id, &c);
                     self.shelf_sheet = None;
+                } else if row == n + 1 {
+                    // 新建收藏夹并直接归入该书（键盘确认走 submit_shelf_new_name kind=2）
+                    self.shelf_new_kind = 2;
+                    self.shelf_new_book = id;
+                    self.shelf_sheet = None;
+                    self.ime.clear();
+                    self.open_keyboard(KeyboardTarget::ShelfNewCat);
                 }
             }
             ShelfSheet::Category(id) => {
@@ -2452,9 +2455,9 @@ impl App {
             Some(v) => if charging { format!("{}% 充电中", v) } else { format!("{}%", v) },
             None => "未知".to_string(),
         };
-        // 设备信息卡「地址」只在 Web 服务开启且 WiFi 已连接时显示完整地址
+        // 设备信息卡「地址」只在 Web 服务开启且 WiFi 已连接时显示完整地址（前缀「地址:」由卡片绘制）
         let addr = if self.web.is_none() {
-            "Web 服务未开启".to_string()
+            "未开启".to_string()
         } else if wifi_conn {
             self.web_address()
         } else {
@@ -2465,9 +2468,12 @@ impl App {
 
     /// 设备信息卡（三行版 · 方案 A）：x=40、y=138，三张 364×104 卡片（间距 6），
     /// 与右栏「屏幕亮度 / 暖光调节 / 刷新模式」三行逐行对齐（138 / 248 / 358）。
-    /// 第一张为深色头牌（机型 / 固件，不显示电量），第二张为无线与蓝牙（图标紧贴状态文字，WiFi 与蓝牙墨迹等高），第三张为 Web 访问地址。
+    /// 第一张为深色头牌（机型 / 固件，不显示电量）；第二张为三格等分「无线 / 蓝牙 / 电池」，细线分隔、
+    /// 每格 X 轴居中，图标墨迹高 28（与「暖光调节」文字等高）、状态文字 21px（与「0 / 24」同字号）；
+    /// 第三张为「Web 访问」：标题 27px 黑色，下方「地址:」灰色前缀紧贴地址（21px）。
     fn draw_device_info_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32) {
-        let (model, firmware, _batt, addr, wifi_on, wifi_conn, bt_on) = self.device_info_values();
+        let (model, firmware, batt_text, addr, wifi_on, wifi_conn, bt_on) = self.device_info_values();
+        let (batt_pct, _batt_charging) = self.battery_status_cached();
         let addr_ok = self.web.is_some() && wifi_conn;
         let row_h = 104i32;
         let inner_w = w - 40;
@@ -2488,33 +2494,62 @@ impl App {
         let fw_shown = self.ui_fit_text(&fw_text, ffs, inner_w);
         self.ui_draw_text(canvas, x + 20, row1 + 58, &fw_shown, ffs, 204);
 
-        // ---------- 第二张：无线 / 蓝牙（图标紧贴状态文字；两者墨迹等高） ----------
+        // ---------- 第二张：无线 / 蓝牙 / 电池 三格等分（细线分隔，每格 X 轴居中） ----------
         let row2 = y + 110;
         draw_ui_card(canvas, x, row2, w, row_h, G_BORDER, 2.0);
-        let cy = (row2 + 52) as f32;
-        let ink_h = 34.0f32;
-        let stroke = 3.0f32;
-        let gap = 8i32;
-        let wifi_text = if wifi_conn { "已连接" } else if wifi_on { "已开启" } else { "关闭" };
-        let wx = (x + 20) as f32;
-        crate::icon::draw_status_wifi(canvas, wx, cy, ink_h, stroke, if wifi_on { G_INK } else { G_BORDER }, wifi_on);
-        let wifi_tx = (wx + crate::icon::status_wifi_width(ink_h, stroke)).round() as i32 + gap;
-        self.ui_draw_text_ink(canvas, wifi_tx, row2 + 52, wifi_text, 27, if wifi_on { G_INK } else { G_MUTED });
-        let bt_text = if bt_on { "开启" } else { "关闭" };
-        let bt_tw = self.ui_text_width(bt_text, 27) as i32;
-        let bt_tx = x + w - 20 - bt_tw;
-        let bx = bt_tx as f32 - gap as f32 - crate::icon::status_bt_width(ink_h, stroke);
-        crate::icon::draw_status_bluetooth(canvas, bx, cy, ink_h, stroke, if bt_on { G_INK } else { G_BORDER }, bt_on);
-        self.ui_draw_text_ink(canvas, bt_tx, row2 + 52, bt_text, 27, if bt_on { G_INK } else { G_MUTED });
+        let ink_h = 28.0f32;
+        let icon_cy = (row2 + 31) as f32; // 图标墨迹带 top 17..45，中心 y=31（与右栏 27px 标签同高）
+        let text_cy = row2 + 72;          // 文字 21px 行高 28，top 58 → 中心 y=72（与右栏小字同基线）
+        // 三格边界（卡片内坐标）：0..121 / 121..242 / 242..364；分隔线 1px，上下各内缩 18px
+        let cell_x = [x, x + 121, x + 242];
+        let cell_w = [121i32, 121, w - 242];
+        canvas.fill_rect(x + 121, row2 + 18, 1, 68, 201);
+        canvas.fill_rect(x + 242, row2 + 18, 1, 68, 201);
 
-        // ---------- 第三张：Web 访问地址（标签 27px 对齐刷新模式，地址 21px 对齐刷新模式下方小字） ----------
+        // 无线：图标墨迹 35.5×28，状态文字 21px
+        let wifi_text = if wifi_conn { "已连接" } else if wifi_on { "已开启" } else { "关闭" };
+        let wifi_w = crate::icon::status_wifi_width(ink_h, 3.0);
+        let wifi_x = cell_x[0] as f32 + (cell_w[0] as f32 - wifi_w) * 0.5;
+        crate::icon::draw_status_wifi(canvas, wifi_x, icon_cy, ink_h, 3.0, if wifi_on { G_INK } else { G_BORDER }, wifi_on);
+        let wifi_tw = self.ui_text_width(wifi_text, 21) as i32;
+        let wifi_tx = cell_x[0] + (cell_w[0] - wifi_tw) / 2;
+        self.ui_draw_text_ink(canvas, wifi_tx, text_cy, wifi_text, 21, if wifi_on { G_INK } else { G_MUTED });
+
+        // 蓝牙：圆角方框轮廓 28×28 + 内部符文（关闭态整体灰色，无斜杠）
+        let bt_text = if bt_on { "开启" } else { "关闭" };
+        let bt_w = crate::icon::status_bt_outline_width(ink_h);
+        let bt_x = cell_x[1] as f32 + (cell_w[1] as f32 - bt_w) * 0.5;
+        crate::icon::draw_status_bluetooth_outline(canvas, bt_x + bt_w * 0.5, icon_cy, ink_h, if bt_on { G_INK } else { G_BORDER });
+        let bt_tw = self.ui_text_width(bt_text, 21) as i32;
+        let bt_tx = cell_x[1] + (cell_w[1] - bt_tw) / 2;
+        self.ui_draw_text_ink(canvas, bt_tx, text_cy, bt_text, 21, if bt_on { G_INK } else { G_MUTED });
+
+        // 电池：图标 56×28 等比（不变形），文字 21px 超宽时 21→17 逐级缩小
+        let bat_w = crate::icon::status_battery_width(ink_h);
+        let bat_x = cell_x[2] as f32 + (cell_w[2] as f32 - bat_w) * 0.5;
+        let bat_on = batt_pct.is_some();
+        crate::icon::draw_status_battery(canvas, bat_x, icon_cy, ink_h, batt_pct, if bat_on { G_INK } else { G_BORDER });
+        let mut bfs = 21u32;
+        let bat_max_w = cell_w[2] - 8;
+        while bfs > 17 && self.ui_text_width(&batt_text, bfs) as i32 > bat_max_w { bfs -= 2; }
+        let bat_tw = self.ui_text_width(&batt_text, bfs) as i32;
+        let bat_tx = cell_x[2] + (cell_w[2] - bat_tw) / 2;
+        self.ui_draw_text_ink(canvas, bat_tx, text_cy, &batt_text, bfs, if bat_on { G_INK } else { G_MUTED });
+
+        // ---------- 第三张：Web 访问（标题 27px 黑色；下方「地址:」灰色前缀紧贴地址 21px） ----------
         let row3 = y + 220;
         draw_ui_card(canvas, x, row3, w, row_h, G_BORDER, 2.0);
-        self.ui_draw_text(canvas, x + 20, row3 + 14, "Web 访问地址", 27, G_MUTED);
+        self.ui_draw_text(canvas, x + 20, row3 + 14, "Web 访问", 27, G_INK);
+        let prefix = "地址:";
+        let prefix_w = self.ui_text_width(prefix, 21) as i32;
+        let addr_max = (inner_w - prefix_w).max(40);
         let mut afs = 21u32;
-        while afs > 15 && self.ui_text_width(&addr, afs) as i32 > inner_w { afs -= 1; }
-        let addr_shown = self.ui_fit_text(&addr, afs, inner_w);
-        self.ui_draw_text(canvas, x + 20, row3 + 58, &addr_shown, afs, if addr_ok { G_INK } else { G_MUTED });
+        while afs > 15 && self.ui_text_width(&addr, afs) as i32 > addr_max { afs -= 1; }
+        let addr_shown = self.ui_fit_text(&addr, afs, addr_max);
+        // 前缀与地址共用同一条基线：按字号差补偿地址行 top（不再按墨迹中心对齐，避免「地址:」与 http 错开）
+        self.ui_draw_text(canvas, x + 20, row3 + 58, prefix, 21, G_MUTED);
+        let dy = ((21 - afs) as f32 * self.ui_font.scale).round() as i32;
+        self.ui_draw_text(canvas, x + 20 + prefix_w, row3 + 58 + dy, &addr_shown, afs, if addr_ok { G_INK } else { G_MUTED });
     }
 
     fn render_settings(&mut self, canvas: &mut Canvas) {
@@ -4532,6 +4567,64 @@ impl App {
         }
         self.draw_button(canvas, 180, 980, 380, 120, "取消", FS_BUTTON, false);
         self.draw_button(canvas, 712, 980, 380, 120, "确定", FS_BUTTON, true);
+    }
+
+    /// 远程书籍加载弹窗：书名 + 阶段 + 进度条（已知总大小按百分比填充，否则往返不定进度）+ 已用时。
+    fn render_load_modal(&mut self, canvas: &mut Canvas) {
+        let Some(m) = self.load_modal.clone() else { return };
+        let w = 860i32;
+        let h = 460i32;
+        let x = (SCREEN_W as i32 - w) / 2;
+        let y = 620i32;
+        draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
+        canvas.stroke_round_rect(x + 12, y + 12, w - 24, h - 24, Canvas::ui_radius(w - 24, h - 24), 1.5, G_BORDER_SOFT);
+
+        let title = "正在加载";
+        let tw = self.ui_text_width(title, 34) as i32;
+        self.ui_draw_text(canvas, x + (w - tw) / 2, y + 40, title, 34, G_INK);
+
+        let bt = self.ui_fit_text(&m.title, 28, w - 120);
+        let bw = self.ui_text_width(&bt, 28) as i32;
+        self.ui_draw_text(canvas, x + (w - bw) / 2, y + 96, &bt, 28, G_INK2);
+
+        if let Some(p) = m.percent {
+            let big = format!("{}%", p);
+            let ptw = self.ui_text_width(&big, 56) as i32;
+            self.ui_draw_text(canvas, x + (w - ptw) / 2, y + 150, &big, 56, G_INK);
+            let sub = format!("{}…", m.stage);
+            let sw_ = self.ui_text_width(&sub, 26) as i32;
+            self.ui_draw_text(canvas, x + (w - sw_) / 2, y + 224, &sub, 26, G_MUTED);
+        } else {
+            let sub = format!("{}…", m.stage);
+            let sw_ = self.ui_text_width(&sub, 30) as i32;
+            self.ui_draw_text(canvas, x + (w - sw_) / 2, y + 176, &sub, 30, G_INK);
+        }
+
+        // 进度条：640×18 圆角 9
+        let bar_x = x + 110;
+        let bar_w = w - 220;
+        let bar_y = y + 282;
+        let bar_h = 18i32;
+        canvas.fill_round_rect(bar_x, bar_y, bar_w, bar_h, bar_h / 2, G_SUNK);
+        if let Some(p) = m.percent {
+            let fw = ((bar_w as f32) * (p.min(100) as f32 / 100.0)).round() as i32;
+            if fw > 0 { canvas.fill_round_rect(bar_x, bar_y, fw.min(bar_w), bar_h, bar_h / 2, G_INK); }
+        } else {
+            // 不定进度：一段黑色滑块按三角波往返（1.4s 一个来回），表明仍在工作
+            let seg_w = (bar_w * 2 / 5).max(bar_h);
+            let span = (bar_w - seg_w).max(1) as f32;
+            let phase = ((m.started.elapsed().as_millis() as f32) / 1400.0) % 1.0;
+            let frac = if phase < 0.5 { phase * 2.0 } else { (1.0 - phase) * 2.0 };
+            let sx = bar_x + (span * frac).round() as i32;
+            canvas.fill_round_rect(sx, bar_y, seg_w, bar_h, bar_h / 2, G_INK);
+        }
+
+        let elapsed = format!("已用时 {} 秒", m.started.elapsed().as_secs());
+        let ew = self.ui_text_width(&elapsed, 22) as i32;
+        self.ui_draw_text(canvas, x + (w - ew) / 2, y + 324, &elapsed, 22, G_MUTED);
+        let hint = "远程书库较慢时请耐心等待，完成后自动进入阅读";
+        let hw = self.ui_text_width(hint, 22) as i32;
+        self.ui_draw_text(canvas, x + (w - hw) / 2, y + 368, hint, 22, G_MUTED_SOFT);
     }
 }
 

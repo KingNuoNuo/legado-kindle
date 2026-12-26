@@ -733,7 +733,7 @@ impl Framebuffer {
     fn set_mtk_fast_mode(&mut self, on: bool) {
         if self.backend != Backend::MtkEbc { return; }
         let flags: u32 = UPDATE_FLAGS_FAST_MODE | if on { UPDATE_FLAGS_MODE_FAST_FLAG } else { 0 };
-        let r = unsafe { libc::ioctl(self.fd, IOCTL_MXCFB_SET_UPDATE_FLAGS_MTK, &flags as *const u32) };
+        let r = unsafe { libc::ioctl(self.fd, IOCTL_MXCFB_SET_UPDATE_FLAGS_MTK as _, &flags as *const u32) };
         if r < 0 {
             eprintln!("fb: MXCFB_SET_UPDATE_FLAGS_MTK({}) failed: {}", on, std::io::Error::last_os_error());
         } else {

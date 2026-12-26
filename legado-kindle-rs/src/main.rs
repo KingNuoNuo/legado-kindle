@@ -852,6 +852,7 @@ fn main() {
         app.poll_records_backup();
         app.tick_cover_flash();
         app.tick_update_progress();
+        app.tick_load_modal();
         if app.flash && !screensaver_active {
             let overlay = app.overlay_open();
             let t0 = std::time::Instant::now();
@@ -925,6 +926,10 @@ fn main() {
         if app.update_downloading() {
             // 下载/安装更新期间定时读进度文件刷新百分比
             timeout = if timeout < 0 { 400 } else { timeout.min(400) };
+        }
+        if app.load_modal_active() {
+            // 远程书籍加载弹窗：定时推进动画并读取下载进度文件
+            timeout = if timeout < 0 { 300 } else { timeout.min(300) };
         }
         if app.records_backup_pending() {
             timeout = if timeout < 0 { 400 } else { timeout.min(400) };

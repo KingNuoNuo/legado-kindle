@@ -950,6 +950,8 @@ impl App {
 
     pub fn on_worker_result(&mut self, res: Result<serde_json::Value, String>) {
         let pending = match self.pending.take() { Some(p) => p, None => return };
+        // 任何后台任务返回即收起远程书籍加载弹窗（成功进入下一步 / 失败改走提示）
+        self.load_modal = None;
         match pending {
             PendingJob::SearchAll { key, switch, origin } => self.finish_search_all(&key, switch, origin, res),
             PendingJob::SearchOne { key, sources, idx, ok, fail, hits } => self.finish_search_one(key, sources, idx, ok, fail, hits, res),

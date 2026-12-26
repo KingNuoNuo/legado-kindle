@@ -493,7 +493,17 @@ impl App {
             req,
             Duration::from_secs(120),
         );
-        if !ok {
+        if ok {
+            self.load_modal = Some(LoadModal {
+                title: clean_book_title(&b.title),
+                stage: "正在下载远程文件".to_string(),
+                kind: 1,
+                started,
+                percent: None,
+                frame: 0,
+            });
+            self.flash = true;
+        } else {
             self.message = "OPDS 下载失败：后台任务启动失败".to_string();
             self.flash = true;
         }

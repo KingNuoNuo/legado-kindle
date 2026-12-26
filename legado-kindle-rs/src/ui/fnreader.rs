@@ -995,7 +995,17 @@ impl App {
             req,
             Duration::from_secs(45),
         );
-        if !started {
+        if started {
+            self.load_modal = Some(LoadModal {
+                title: clean_book_title(&b.title),
+                stage: "正在获取书籍目录".to_string(),
+                kind: 0,
+                started: std::time::Instant::now(),
+                percent: None,
+                frame: 0,
+            });
+            self.flash = true;
+        } else {
             self.message = "无法启动后台任务".to_string();
             self.flash = true;
         }

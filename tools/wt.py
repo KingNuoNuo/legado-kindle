@@ -50,18 +50,17 @@ USER = os.environ.get("TARGET_USER", "jinyu")
 REMOTE_ROOT = os.environ.get("WT_REMOTE_ROOT", "/home/jinyu/wt")
 LOCAL_ROOT = os.environ.get("WT_LOCAL_ROOT", r"D:\deepseek\legado-kindle-wt")
 
-# 远端 ~/.cargo/config.toml 只为 gnueabihf 配了交叉链接器:
-#   [target.armv7-unknown-linux-gnueabihf] linker = "arm-linux-gnueabihf-gcc"
-# musleabihf 没有对应 linker, 直接 build 会退化成用本机 x86 cc 链接并报
-# "relocations in generic ELF (EM: 40)". 因此默认用 gnueabihf.
-DEFAULT_TARGET = "armv7-unknown-linux-gnueabihf"
+# 默认目标为静态 musl: 单个包覆盖全部 15 款机型, 不依赖设备的 /lib/ld-linux*.so.3
+# 与 glibc 符号版本 (0.3.139 起改回动态 glibc 导致老固件无法启动)。
+# musl 目标用 rustc 自带的 rust-lld 链接 (静态、自包含 musl libc); glibc 动态目标仅作
+# --target 备用。
+DEFAULT_TARGET = "armv7-unknown-linux-musleabihf"
+MUSL_RUSTFLAGS = "-C linker=rust-lld"
 
-# 目标 -> 交叉链接器; 远端 cargo config 未覆盖的目标在此显式指定
+# 目标 -> 交叉链接器 (仅 glibc 动态目标需要; musl 目标走 MUSL_RUSTFLAGS)
 CROSS_LINKERS = {
     "armv7-unknown-linux-gnueabihf": "arm-linux-gnueabihf-gcc",
     "armv7-unknown-linux-gnueabi": "arm-linux-gnueabi-gcc",
-    "armv7-unknown-linux-musleabihf": "arm-linux-gnueabihf-gcc",
-    "armv7-unknown-linux-musleabi": "arm-linux-gnueabi-gcc",
 }
 
 # 真机 (Kindle): SSH 2222, Web 1122, 用户 root
@@ -333,20 +332,44 @@ def cmd_build(args):
     crate = "%s/legado-kindle-rs" % rp
     linker = CROSS_LINKERS.get(target)
     linker_env = ""
-    if linker:
+    if "musl" in target:
+        # 静态 musl: 用 rust-lld 链接, 不经过 arm-linux-gnueabihf-gcc (避免链到 glibc)
+        linker_env = 'export RUSTFLAGS="%s"\n' % MUSL_RUSTFLAGS
+    elif linker:
         # 远端 cargo config 只覆盖了 gnueabihf; 其余目标这里显式指定,
         # 否则会退化成用本机 x86 cc 链接 ARM 目标而失败
         linker_env = ("export CARGO_TARGET_%s_LINKER=%s\n"
                       % (target.upper().replace("-", "_"), linker))
+    env_key = target.replace("-", "_")
+    engine_env = ""
+    if "musl" in target:
+        # legado-engine 的 C 依赖（rquickjs / ring）在 musl 目标下需要显式交叉编译器与 32 位 time_t
+        engine_env = (
+            "export LIBCLANG_PATH=$(ls -d /usr/lib/llvm-*/lib 2>/dev/null | head -1)\n"
+            "export CC_%s=arm-linux-gnueabihf-gcc\n"
+            "export CXX_%s=arm-linux-gnueabihf-g++\n"
+            "export AR_%s=arm-linux-gnueabihf-ar\n"
+            "export CFLAGS_%s='-D_TIME_BITS=32 -D_FILE_OFFSET_BITS=32'\n"
+            "export CXXFLAGS_%s='-D_TIME_BITS=32 -D_FILE_OFFSET_BITS=32'\n"
+            % (env_key, env_key, env_key, env_key, env_key))
+    engine_dir = "%s/legado-engine" % rp
     script = (
         "set -e\n"
         "export PATH=$HOME/.cargo/bin:$PATH\n"
-        + linker_env +
-        "cd %s\n"
-        "cargo build --release --target %s 2>&1 | tail -60\n"
-        "echo BUILD_RC=$?\n"
-        "ls -lh target/%s/release/legado-kindle 2>/dev/null || echo NO_BIN\n"
-        % (crate, target, target))
+        + linker_env
+        + ("cd %s\n"
+           "cargo build --release --target %s 2>&1 | tail -60\n"
+           "echo BUILD_RC=$?\n"
+           "ls -lh target/%s/release/legado-kindle 2>/dev/null || echo NO_BIN\n"
+           "if [ -d %s ]; then\n"
+           "  cd %s\n"
+           % (crate, target, target, engine_dir, engine_dir))
+        + engine_env
+        + ("  RUSTFLAGS=\"%s\" cargo build --release --target %s 2>&1 | tail -40\n"
+           "  echo ENGINE_RC=$?\n"
+           "  ls -lh target/%s/release/legado-engine 2>/dev/null || echo NO_ENGINE\n"
+           "fi\n"
+           % (MUSL_RUSTFLAGS if "musl" in target else "", target, target)))
     client = connect()
     try:
         out, err, rc = remote_exec(client, script, timeout=3600)
@@ -356,6 +379,10 @@ def cmd_build(args):
         if "BUILD_RC=0" not in out or "NO_BIN" in out:
             die("编译未通过")
         print("OK 产物: %s/target/%s/release/legado-kindle" % (crate, target))
+        if "ENGINE_RC=0" in out and "NO_ENGINE" not in out:
+            print("OK 产物: %s/target/%s/release/legado-engine" % (engine_dir, target))
+        elif "ENGINE_RC=" in out:
+            die("legado-engine 编译未通过")
     finally:
         client.close()
 

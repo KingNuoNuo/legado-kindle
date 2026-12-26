@@ -573,32 +573,58 @@ pub fn download(base: &str, api_key: &str, params: &Value, secs: u32, save_dir: 
     let rb = if !api_key.trim().is_empty() { rb.header("Authorization", format!("Bearer {}", api_key.trim())) } else { rb };
     let resp = rb.send().map_err(|e| send_err(&url, secs, e))?;
     let mut resp = finish_response(resp, secs, "下载", false)?;
-    if let Some(len) = resp.content_length() {
-        if len > MAX_DOWNLOAD_BYTES { bail!("BookOrbit 文件过大（{} MB）", len / 1048576); }
-    }
+    let total = resp.content_length().unwrap_or(0);
+    if total > MAX_DOWNLOAD_BYTES { bail!("BookOrbit 文件过大（{} MB）", total / 1048576); }
     fs::create_dir_all(dir).with_context(|| format!("创建 BookOrbit 下载目录失败: {}", dir.display()))?;
+    // 下载进度文件：与 OPDS 同格式，主程序「正在加载」弹窗轮询显示百分比
+    let progress_path = dir.join(super::opds::DOWNLOAD_PROGRESS_FILE);
+    super::opds::write_download_progress(&progress_path, 0, total);
     let dest = dir.join(&name);
     let tmp = dir.join(format!(".{}.{}.tmp", name, std::process::id()));
-    let mut f = fs::File::create(&tmp).with_context(|| format!("创建临时文件失败: {}", tmp.display()))?;
+    let mut f = match fs::File::create(&tmp) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = fs::remove_file(&progress_path);
+            return Err(anyhow!("创建临时文件失败: {e}"));
+        }
+    };
     let mut written: u64 = 0;
     let mut buf = [0u8; 64 * 1024];
+    let mut last_emit = std::time::Instant::now();
+    let mut last_bytes: u64 = 0;
     loop {
         let n = match resp.read(&mut buf) {
             Ok(n) => n,
-            Err(e) => { drop(f); let _ = fs::remove_file(&tmp); bail!("BookOrbit 下载读取失败: {e}"); }
+            Err(e) => {
+                drop(f);
+                let _ = fs::remove_file(&tmp);
+                let _ = fs::remove_file(&progress_path);
+                bail!("BookOrbit 下载读取失败: {e}");
+            }
         };
         if n == 0 { break; }
         written += n as u64;
         if written > MAX_DOWNLOAD_BYTES {
-            drop(f); let _ = fs::remove_file(&tmp);
+            drop(f);
+            let _ = fs::remove_file(&tmp);
+            let _ = fs::remove_file(&progress_path);
             bail!("BookOrbit 文件过大（超过 {} MB）", MAX_DOWNLOAD_BYTES / 1048576);
         }
         if let Err(e) = f.write_all(&buf[..n]) {
-            drop(f); let _ = fs::remove_file(&tmp);
+            drop(f);
+            let _ = fs::remove_file(&tmp);
+            let _ = fs::remove_file(&progress_path);
             bail!("写入 BookOrbit 下载文件失败: {e}");
+        }
+        let now = std::time::Instant::now();
+        if written.saturating_sub(last_bytes) >= 256 * 1024 || now.duration_since(last_emit).as_millis() >= 200 {
+            last_bytes = written;
+            last_emit = now;
+            super::opds::write_download_progress(&progress_path, written, total);
         }
     }
     drop(f);
+    let _ = fs::remove_file(&progress_path);
     if written == 0 {
         let _ = fs::remove_file(&tmp);
         bail!("BookOrbit 下载失败：文件为空");

@@ -288,6 +288,85 @@ pub fn draw_status_bluetooth(canvas: &mut Canvas, x: f32, cy: f32, ink_h: f32, s
     }
 }
 
+/// 蓝牙（轮廓版，设备信息卡三格用）墨迹宽度：圆角方框 1:1，等于 ink_h。
+pub fn status_bt_outline_width(ink_h: f32) -> f32 {
+    ink_h.max(1.0)
+}
+
+/// 蓝牙（轮廓版）：28×28 圆角方框 + 内部符文，以 (cx, cy) 为中心，墨迹正好 ink_h × ink_h。
+/// 方框圆角 7.5/28、描边 2.5/28；符文墨迹高 17/28、描边 2.4/28（按 28 网格等比缩放，不变形）。
+/// 关闭态由调用方传入灰色，不再画斜杠。
+pub fn draw_status_bluetooth_outline(canvas: &mut Canvas, cx: f32, cy: f32, ink_h: f32, gray: u8) {
+    let s = ink_h.max(6.0) / 28.0;
+    let stroke = 2.5 * s;
+    // 方框描边中心线：外廓正好是 [cx - ink_h/2, cx + ink_h/2]
+    let half = ink_h * 0.5 - stroke * 0.5;
+    let r = (7.5 * s).min(half).max(0.0);
+    let (x0, y0, x1, y1) = (cx - half, cy - half, cx + half, cy + half);
+    let mut pts: Vec<(f32, f32)> = Vec::with_capacity(40);
+    // 顺序：上边 → 右上角 → 右边 → 右下角 → 下边 → 左下角 → 左边 → 左上角
+    let corners = [
+        (x1 - r, y0 + r, -90.0f32),
+        (x1 - r, y1 - r, 0.0),
+        (x0 + r, y1 - r, 90.0),
+        (x0 + r, y0 + r, 180.0),
+    ];
+    for &(ccx, ccy, start) in corners.iter() {
+        for k in 0..=8 {
+            let a = (start + 90.0 * k as f32 / 8.0).to_radians();
+            pts.push((ccx + r * a.cos(), ccy + r * a.sin()));
+        }
+    }
+    canvas.stroke_polyline(&pts, stroke, gray, true);
+    // 内部符文（网格宽 10 / 高 18.4，墨迹高 17s，描边 2.4s）
+    let rs = (17.0 - 2.4) / 18.4 * s;
+    let rstroke = 2.4 * s;
+    let p = |vx: f32, vy: f32| (cx + (vx - 12.0) * rs, cy + (vy - 12.0) * rs);
+    let rune = [p(7.0, 7.4), p(17.0, 16.6), p(12.0, 21.2), p(12.0, 2.8), p(17.0, 7.4), p(7.0, 16.6)];
+    canvas.stroke_polyline(&rune, rstroke, gray, false);
+}
+
+/// 电池状态图标墨迹宽度（56×28 等比，宽高比固定 2:1，不随电量变形）。
+pub fn status_battery_width(ink_h: f32) -> f32 {
+    ink_h.max(1.0) * 2.0
+}
+
+/// 电池状态图标（设备信息卡三格用）：按 56×28 网格等比缩放，墨迹 ink_h 高 × 2*ink_h 宽。
+/// 外壳 50×28（描边 3，圆角 6.5）、内白 44×22；内腔填充 36×14，宽度 = 36 × 电量%（<5% 至少 3px）；
+/// 正极 5×9 圆角帽紧贴外壳右侧。pct = None 时只画空壳。
+pub fn draw_status_battery(canvas: &mut Canvas, x: f32, cy: f32, ink_h: f32, pct: Option<u32>, gray: u8) {
+    let s = ink_h.max(6.0) / 28.0;
+    let ox = x.round() as i32;
+    let oy = (cy - ink_h * 0.5).round() as i32;
+    let h = ink_h.round() as i32;
+    let w = (50.0 * s).round() as i32;
+    // 外壳
+    canvas.fill_round_rect(ox, oy, w, h, (6.5 * s).round() as i32, gray);
+    // 内白（描边 3）
+    let inset = (3.0 * s).round() as i32;
+    canvas.fill_round_rect(ox + inset, oy + inset, w - inset * 2, h - inset * 2, (3.5 * s).round() as i32, 255);
+    // 正极
+    let tx = ox + (50.5 * s).round() as i32;
+    let ty = oy + (9.5 * s).round() as i32;
+    let tw = ((5.0 * s).round() as i32).max(1);
+    let th = ((9.0 * s).round() as i32).max(1);
+    canvas.fill_round_rect(tx, ty, tw, th, (2.5 * s).round() as i32, gray);
+    // 电量填充（内腔 36×14，内缩 7）
+    if let Some(p) = pct {
+        let p = p.min(100);
+        if p > 0 {
+            let pad = (7.0 * s).round() as i32;
+            let fx = ox + pad;
+            let fy = oy + pad;
+            let fh = (14.0 * s).round() as i32;
+            let max_w = (w - pad * 2).max(1);
+            let mut fw = (36.0 * s * p as f32 / 100.0).round() as i32;
+            fw = fw.max(((3.0 * s).round() as i32).max(1));
+            canvas.fill_round_rect(fx, fy, fw.min(max_w), fh, (2.5 * s).round() as i32, gray);
+        }
+    }
+}
+
 /// WiFi 墨迹宽度（含圆弧端点描边外扩）
 pub fn status_wifi_width(ink_h: f32, stroke: f32) -> f32 {
     let r_dot = 0.08 * ink_h;

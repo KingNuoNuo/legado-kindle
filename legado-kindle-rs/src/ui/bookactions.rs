@@ -686,14 +686,10 @@ impl App {
                             self.flash = true;
                         }
                         1 => {
-                            if self.config.lib_collections.is_empty() {
-                                self.message = "暂无收藏夹，可在分类管理中添加".to_string();
-                                self.flash = true;
-                            } else {
-                                self.book_actions = None;
-                                self.shelf_sheet = Some(ShelfSheet::Collection(id));
-                                self.flash = true;
-                            }
+                            // 始终打开收藏夹选择弹层：没有收藏夹时可直接「＋ 新建收藏夹…」
+                            self.book_actions = None;
+                            self.shelf_sheet = Some(ShelfSheet::Collection(id));
+                            self.flash = true;
                         }
                         _ => {
                             self.book_actions = None;

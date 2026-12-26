@@ -10,6 +10,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
 use sxd_document::dom::{ChildOfElement, ChildOfRoot, Element};
@@ -151,26 +152,73 @@ pub fn download(
     let mut req = client.get(&abs);
     let auth = auth_header(username, password);
     if !auth.is_empty() { req = req.header("Authorization", auth); }
-    let resp = req.send().map_err(|e| send_err(&abs, secs, e))?;
+    let mut resp = req.send().map_err(|e| send_err(&abs, secs, e))?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         let text = resp.text().unwrap_or_default();
         return Err(map_http_error(status, &text, "下载"));
     }
-    let bytes = resp.bytes().map_err(|e| send_err(&abs, secs, e))?;
-    if bytes.is_empty() { bail!("OPDS 下载失败：文件为空"); }
     std::fs::create_dir_all(dir).with_context(|| format!("创建 OPDS 下载目录失败: {}", dir.display()))?;
+    // 下载进度文件：与 BookOrbit 同格式，主程序「正在加载」弹窗轮询显示百分比
+    let progress_path = dir.join(DOWNLOAD_PROGRESS_FILE);
+    let total = resp.content_length().unwrap_or(0);
+    write_download_progress(&progress_path, 0, total);
     let dest = dir.join(name);
     let tmp = dir.join(format!(".{}.{}.tmp", name, std::process::id()));
-    if let Err(e) = std::fs::write(&tmp, &bytes) {
+    let mut f = match std::fs::File::create(&tmp) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = std::fs::remove_file(&progress_path);
+            return Err(anyhow!("创建 OPDS 下载临时文件失败: {e}"));
+        }
+    };
+    let mut written: u64 = 0;
+    let mut buf = [0u8; 64 * 1024];
+    let mut last_emit = std::time::Instant::now();
+    let mut last_bytes: u64 = 0;
+    loop {
+        let n = match resp.read(&mut buf) {
+            Ok(n) => n,
+            Err(e) => {
+                drop(f);
+                let _ = std::fs::remove_file(&tmp);
+                let _ = std::fs::remove_file(&progress_path);
+                return Err(anyhow!("OPDS 下载读取失败: {e}"));
+            }
+        };
+        if n == 0 { break; }
+        written += n as u64;
+        if let Err(e) = f.write_all(&buf[..n]) {
+            drop(f);
+            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_file(&progress_path);
+            return Err(anyhow!("写入 OPDS 下载文件失败: {e}"));
+        }
+        let now = std::time::Instant::now();
+        if written.saturating_sub(last_bytes) >= 256 * 1024 || now.duration_since(last_emit).as_millis() >= 200 {
+            last_bytes = written;
+            last_emit = now;
+            write_download_progress(&progress_path, written, total);
+        }
+    }
+    drop(f);
+    let _ = std::fs::remove_file(&progress_path);
+    if written == 0 {
         let _ = std::fs::remove_file(&tmp);
-        return Err(anyhow!("写入 OPDS 下载文件失败: {e}"));
+        bail!("OPDS 下载失败：文件为空");
     }
     if let Err(e) = std::fs::rename(&tmp, &dest) {
         let _ = std::fs::remove_file(&tmp);
         return Err(anyhow!("保存 OPDS 下载文件失败: {e}"));
     }
-    Ok(json!({ "path": dest.display().to_string(), "bytes": bytes.len() }))
+    Ok(json!({ "path": dest.display().to_string(), "bytes": written }))
+}
+
+/// 下载进度文件（位于下载目录内）：主程序读取 downloaded/total 显示百分比。
+pub(crate) const DOWNLOAD_PROGRESS_FILE: &str = ".download-progress";
+
+pub(crate) fn write_download_progress(path: &Path, done: u64, total: u64) {
+    let _ = std::fs::write(path, format!("stage=download\ndownloaded={done}\ntotal={total}\n"));
 }
 
 fn truncate(s: &str, max_chars: usize) -> String {

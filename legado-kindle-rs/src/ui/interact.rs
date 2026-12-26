@@ -558,6 +558,8 @@ impl App {
                 other => other,
             }
         } else { ev };
+        // 加载弹窗显示期间吞掉输入，避免误触背后的书库操作
+        if self.load_modal.is_some() { return; }
         if self.font_picker {
             if let UiEvent::Tap(x, y) = &ev { self.tap_font_picker(*x, *y); }
             return;
