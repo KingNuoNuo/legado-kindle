@@ -45,7 +45,7 @@ use bookorbit::BookOrbitState;
 use bookactions::BookActionsState;
 
 /// 应用版本号（与 KPM manifest 保持一致）
-pub const APP_VERSION: &str = "0.3.142";
+pub const APP_VERSION: &str = "0.3.143";
 
 use std::fs;
 use std::time::Duration;

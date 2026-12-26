@@ -915,8 +915,12 @@ function go(delta) {
 var cacheRunning = false;
 
 function updateCacheBtn() {
-  setBtn('btnCache', cacheRunning ? 'stopDown' : 'down',
-         cacheRunning ? '停止缓存' : '缓存', cacheRunning);
+  var b = document.getElementById('btnCache');
+  if (!b) return;
+  b.classList.toggle('on', cacheRunning);
+  setIcon('btnCache', cacheRunning ? 'stopDown' : 'down');
+  var l = b.querySelector('.lbl');
+  if (l) l.textContent = cacheRunning ? '停止缓存' : '缓存';
 }
 
 /* 一个按钮：没在缓存就开缓存，在缓存就停 */
