@@ -123,13 +123,18 @@ fn sidecar_cover(path: &Path) -> Option<Vec<u8>> {
 
 /// 解析本地书籍并写入章节/图片/封面缓存，返回元数据（不修改 library.json）。
 pub fn import_book(data_dir: &Path, path: &Path, txt_rules: &[String]) -> anyhow::Result<ImportedBook> {
+    import_book_with_charset(data_dir, path, txt_rules, "")
+}
+
+/// 同 import_book，但可指定本地 TXT 的文本编码（"" = 自动识别）。
+pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[String], charset: &str) -> anyhow::Result<ImportedBook> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     let mut ep_images: Vec<(String, Vec<u8>)> = Vec::new();
     let mut ep_cover: Option<Vec<u8>> = None;
     let (title, author, chapters, format) = match ext.as_str() {
         "txt" => {
             let bytes = fs::read(path).with_context(|| format!("读取失败: {}", path.display()))?;
-            let chapters = legado_parse::txt::parse_txt_with_rules(&bytes, txt_rules);
+            let chapters = legado_parse::txt::parse_txt_with_rules_charset(&bytes, txt_rules, charset);
             let (t, a) = analyze_name_author(path);
             (t, a, chapters, "txt")
         }

@@ -253,6 +253,29 @@ pub fn parse_txt_with_rules(bytes: &[u8], rules: &[String]) -> Vec<Chapter> {
     parse_text_with_rules(&decode_text(bytes), rules)
 }
 
+/// 按指定编码解码（空/自动走 decode_text）："UTF-8" / "GBK" / "Big5"（大小写不敏感）。
+pub fn decode_text_charset(bytes: &[u8], charset: &str) -> String {
+    let cs = charset.trim().to_ascii_lowercase();
+    match cs.as_str() {
+        "" | "auto" => decode_text(bytes),
+        "utf-8" | "utf8" => {
+            if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                String::from_utf8_lossy(&bytes[3..]).to_string()
+            } else {
+                String::from_utf8_lossy(bytes).to_string()
+            }
+        }
+        "gbk" | "gb18030" | "gb2312" => GB18030.decode(bytes).0.to_string(),
+        "big5" => BIG5.decode(bytes).0.to_string(),
+        _ => decode_text(bytes),
+    }
+}
+
+/// 按指定编码解码后切分章节（空 charset 等价 parse_txt_with_rules）。
+pub fn parse_txt_with_rules_charset(bytes: &[u8], rules: &[String], charset: &str) -> Vec<Chapter> {
+    parse_text_with_rules(&decode_text_charset(bytes, charset), rules)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

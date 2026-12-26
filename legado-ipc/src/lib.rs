@@ -191,6 +191,9 @@ pub enum WorkerRequest {
         path: String,
         #[serde(default)]
         txt_rules: Vec<String>,
+        /// 本地 TXT 指定编码："" 自动，"UTF-8" / "GBK" / "Big5"
+        #[serde(default)]
+        charset: String,
     },
     /// 旧 EPUB 懒升级：有正文图片时重导入，否则只标记图片缓存已完成。
     UpgradeLocalBook {
@@ -236,6 +239,14 @@ pub enum WorkerRequest {
     /// 将灰度 raw 缓存（YDR1）编码为 PNG，返回 base64（Web 封面接口使用）。
     ImagePng {
         path: String,
+    },
+    /// 词典查询：url_rule 中的 {{key}} 替换为关键词后抓取页面，再按 show_rule 解析。
+    DictLookup {
+        url_rule: String,
+        #[serde(default)]
+        show_rule: String,
+        key: String,
+        timeout: u32,
     },
     /// 备份：把 data_dir 下的指定文件打包为 zip（target 为完整输出路径）。
     BackupCreate {
@@ -346,6 +357,7 @@ impl WorkerRequest {
             WorkerRequest::CoverOnline { .. } => "cover_online",
             WorkerRequest::CoverCandidates { .. } => "cover_candidates",
             WorkerRequest::ImagePng { .. } => "image_png",
+            WorkerRequest::DictLookup { .. } => "dict_lookup",
             WorkerRequest::BackupCreate { .. } => "backup_create",
             WorkerRequest::BackupRestore { .. } => "backup_restore",
             WorkerRequest::FeedbackSubmit { .. } => "feedback_submit",

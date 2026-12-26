@@ -188,6 +188,19 @@ fn parse_dav_entries(xml: &str) -> Vec<Value> {
     out
 }
 
+/// 查询参数百分号编码（UTF-8），用于词典 {{key}} 替换。
+fn pct_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.' | b'~') {
+            out.push(*b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
 fn need_source(req: &Value) -> anyhow::Result<BookSource> {
     let v = req.get("source").cloned().ok_or_else(|| anyhow::anyhow!("missing source"))?;
     Ok(serde_json::from_value::<BookSource>(v)?)
@@ -487,7 +500,8 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
                 .and_then(|v| v.as_array())
                 .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
                 .unwrap_or_default();
-            let book = legado_core::local_book::import_book(&cache_dir, Path::new(&path), &rules)?;
+            let charset = req.get("charset").and_then(|v| v.as_str()).unwrap_or("");
+            let book = legado_core::local_book::import_book_with_charset(&cache_dir, Path::new(&path), &rules, charset)?;
             Ok(serde_json::to_value(book)?)
         }
         "upgrade_local_book" => {
@@ -538,6 +552,19 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             let path = need_str(req, "path")?;
             let png = legado_core::local_book::encode_png_file(Path::new(&path))?;
             Ok(Value::String(base64::engine::general_purpose::STANDARD.encode(png)))
+        }
+        "dict_lookup" => {
+            let url_rule = need_str(req, "url_rule")?;
+            let show_rule = req.get("show_rule").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let key = need_str(req, "key")?;
+            let timeout = need_i32(req, "timeout", 15).clamp(1, 60) as u64;
+            let key_enc = pct_encode(key.trim());
+            let url = url_rule.replace("{{key}}", &key_enc).replace("%s", &key_enc);
+            let html = client.fetch_text(&url, None, timeout)?;
+            let show = show_rule.trim();
+            let show = if show.is_empty() { "tag.body@all" } else { show };
+            let values = legado_core::parser::rule_engine::RuleEngine::eval_rule_on(show, &html, &url, true);
+            Ok(json!({ "url": url, "values": values }))
         }
         "backup_create" => {
             let target = need_str(req, "target")?;
