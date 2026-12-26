@@ -8,10 +8,10 @@
 
 ## 下载
 
-最新发布：[v0.3.141 · 一隅阅读应用内更新与 YIYU READER 安装器 0.1.2](https://github.com/KingNuoNuo/legado-kindle/releases/tag/v0.3.141)（2026-12-25 发布）
+最新发布：[v0.4.1 · 远程加载进度与收藏夹](https://github.com/KingNuoNuo/legado-kindle/releases/tag/v0.4.1)（2026-12-26 发布）
 
 - `yiyu-reader-installer_0.1.2_x64.exe` · 8.67 MB · SHA-256 `405c21ebc1d75f7ad3931e2263f999499f433147a3328daf712cdcf71ed279f0`
-- Kindle 端安装包 `yiyu-reader_0.3.141_kindlehf-kindlepw2.kpkg` 同页下载；更新清单作为 Release 附件 `manifest.json` 发布，默认地址 `https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json`（镜像：`https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json`）
+- Kindle 端安装包 `yiyu-reader_0.4.1_kindlehf-kindlepw2.kpkg` 同页下载；更新清单作为 Release 附件 `manifest.json` 发布，默认地址 `https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json`（镜像：`https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json`）
 
 设计文档：`docs/design/PC_INSTALLER_DESIGN.md`；UI 稿：`docs/design/pc-installer/`（含 `01`–`08` 分屏与 `overview.png` 总览）。
 
