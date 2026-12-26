@@ -42,6 +42,7 @@ MARKER_RUN_PID=/tmp/legado-kindle-run.pid
 MARKER_APP_PID=/tmp/legado-kindle-app.pid
 INSTANCE_LOCK=/tmp/legado-kindle.lock
 RESTORE_LOCK=/tmp/legado-kindle-restore.lock
+SYSFS=${LEGADO_SYSFS:-/sys}
 
 # 原子文件锁（noclobber），所有锁与标记只放在 /tmp，设备重启自动清空。
 acquire_lock_file() {
@@ -88,12 +89,48 @@ preflight_query() {
 
 preflight_fail() {
   msg=$1
+  show=${2:-$1}
   echo "=== $(date) preflight failed: $msg ===" >> "$LOG" 2>&1
   release_lock_file "$INSTANCE_LOCK"
   if command -v eips >/dev/null 2>&1; then
-    eips "legado-kindle: $msg" >/dev/null 2>&1 || true
+    eips "legado-kindle: $show" >/dev/null 2>&1 || true
   fi
   exit 4
+}
+
+# 判断 USB 大容量存储是否真的在向主机导出。
+# 只看 LUN file 非空会在部分机型拔线/弹出后因残留路径误判，需结合 connected / online / udc 状态。
+usb_storage_exported() {
+  lun=""
+  for f in "$SYSFS"/devices/platform/*/gadget/gadget-lun*/file "$SYSFS"/devices/platform/*/gadget/lun*/file; do
+    [ -f "$f" ] || continue
+    if [ -s "$f" ]; then lun=$f; break; fi
+  done
+  [ -n "$lun" ] || return 1
+  lun_dir=${lun%/file}
+  gadget_dir=${lun_dir%/*}
+  if [ -f "$gadget_dir/connected" ]; then
+    case "$(cat "$gadget_dir/connected" 2>/dev/null)" in
+      0) return 1 ;;
+    esac
+  fi
+  if [ -f "$lun_dir/online" ]; then
+    case "$(cat "$lun_dir/online" 2>/dev/null)" in
+      0) return 1 ;;
+    esac
+  fi
+  if [ -f "$gadget_dir/online" ]; then
+    case "$(cat "$gadget_dir/online" 2>/dev/null)" in
+      0) return 1 ;;
+    esac
+  fi
+  for f in "$SYSFS"/class/udc/*/state; do
+    [ -f "$f" ] || continue
+    case "$(cat "$f" 2>/dev/null)" in
+      "not attached"|"not-attached") return 1 ;;
+    esac
+  done
+  return 0
 }
 
 # 启动前预检（参考 kindle-legado preflight）：避免在原厂 GUI 未就绪、设备休眠、
@@ -124,12 +161,9 @@ preflight_check() {
   if pidof weread_ui >/dev/null 2>&1 || [ -e /mnt/us/weread/runs/active ] || [ -e /mnt/us/wrdev/runs/active ]; then
     preflight_fail "另一个阅读应用正在运行"
   fi
-  for f in /sys/devices/platform/*/gadget/gadget-lun*/file /sys/devices/platform/*/gadget/lun*/file; do
-    [ -f "$f" ] || continue
-    if [ -s "$f" ]; then
-      preflight_fail "USB 存储已导出，请先安全弹出"
-    fi
-  done
+  if usb_storage_exported; then
+    preflight_fail "USB 存储已导出，请先安全弹出" "USB storage active, eject/unplug first"
+  fi
   if [ -r /proc/mounts ]; then
     if ! awk '$2=="/mnt/us" { n++; if ($4 ~ /(^|,)rw(,|$)/) rw=1 } END { exit !(n==1 && rw) }' /proc/mounts; then
       preflight_fail "/mnt/us 不可写（USB 导出或挂载异常）"
