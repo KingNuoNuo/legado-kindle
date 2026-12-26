@@ -2790,11 +2790,10 @@ impl App {
                 let mw = self.reader_tip_width(&m, hsize);
                 self.draw_reader_tip(canvas, &m, hsize, (sw() - mw) / 2, cy, false, ml, right);
             }
+            // 页眉右选「无」时不绘制任何内容，不再回退显示时间 + 蓝牙 + WiFi + 电量状态簇
             if !r.is_empty() {
                 let rw = self.reader_tip_width(&r, hsize);
                 self.draw_reader_tip(canvas, &r, hsize, right - rw, cy, false, ml, right);
-            } else {
-                self.draw_status_cluster(canvas, right, cy);
             }
             if self.config.show_header_line { canvas.fill_rect(ml, PAGE_HEADER_H - 2, sw() - ml - mr, 2, G_BORDER_SOFT); }
         }
