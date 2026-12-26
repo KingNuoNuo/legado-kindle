@@ -192,6 +192,14 @@ impl App {
         self.flash = true;
     }
 
+    /// 规则启用状态/内容变化后，如果阅读器仍持有当前章节，立即按新规则重新分页，
+    /// 返回阅读页时高亮/净化直接生效，无需退出书籍重新打开。
+    pub(super) fn refresh_reader_after_rule_change(&mut self) {
+        if self.reader.is_some() {
+            self.layout_keep_offset(None);
+        }
+    }
+
     fn toggle_rule_field(&mut self, idx: usize) {
         let Some(st) = self.rule_edit.as_mut() else { return };
         match &mut st.draft {
@@ -232,6 +240,7 @@ impl App {
                     }
                 };
                 self.store.save_replace_rules(&self.replace_rules);
+                self.refresh_reader_after_rule_change();
                 new_page = pos / 7;
                 self.replace_page = new_page;
                 saved_name = r.name;
@@ -263,6 +272,7 @@ impl App {
                     }
                 };
                 self.store.save_highlight_rules(&self.highlight_rules);
+                self.refresh_reader_after_rule_change();
                 new_page = pos / 7;
                 self.highlight_page = new_page;
                 saved_name = r.name;

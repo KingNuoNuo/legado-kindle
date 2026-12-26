@@ -480,6 +480,7 @@ impl App {
                                 2 => { for r in self.dict_rules.iter_mut() { r.enabled = true; } self.store.save_dict_rules(&self.dict_rules); }
                                 _ => { for r in self.txt_toc_rules.iter_mut() { r.enable = true; } self.store.save_txt_toc_rules(&self.txt_toc_rules); }
                             }
+                            if tab <= 1 { self.refresh_reader_after_rule_change(); }
                             self.message = "已全部启用".to_string();
                             self.flash = true;
                         }
@@ -490,6 +491,7 @@ impl App {
                                 2 => { for r in self.dict_rules.iter_mut() { r.enabled = false; } self.store.save_dict_rules(&self.dict_rules); }
                                 _ => { for r in self.txt_toc_rules.iter_mut() { r.enable = false; } self.store.save_txt_toc_rules(&self.txt_toc_rules); }
                             }
+                            if tab <= 1 { self.refresh_reader_after_rule_change(); }
                             self.message = "已全部停用".to_string();
                             self.flash = true;
                         }
@@ -523,6 +525,7 @@ impl App {
                         2 => { self.dict_rules[idx].enabled = !self.dict_rules[idx].enabled; self.store.save_dict_rules(&self.dict_rules); }
                         _ => { self.txt_toc_rules[idx].enable = !self.txt_toc_rules[idx].enable; self.store.save_txt_toc_rules(&self.txt_toc_rules); }
                     }
+                    if tab <= 1 { self.refresh_reader_after_rule_change(); }
                     self.message.clear();
                     self.flash = true;
                 } else {
@@ -534,6 +537,9 @@ impl App {
         // 底部操作栏：返回设置靠左，上一页/下一页靠右
         if y >= SUB_BOTTOM_Y80 && y < SUB_BOTTOM_Y80 + BOTTOM_ROW_H {
             if x >= rx && x < rx + BACK_BTN_W {
+                if self.replace_back == Screen::Reader {
+                    self.refresh_reader_after_rule_change();
+                }
                 self.screen = self.replace_back;
                 self.flash = true;
             } else if x >= 800 && x < 1000 {
