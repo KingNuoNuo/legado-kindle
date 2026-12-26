@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>手动安装文件对照</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#141311;--ink2:#4F4D47;--ink3:#85817A;--red:#A8382A;--paper:#F6F2E8;--surface:#FFFDF8;--line:#E3DCCF;--soft:#EFE9DC;--mono:"Cascadia Mono","Consolas","SFMono-Regular",monospace;--sans:"Microsoft YaHei","Segoe UI",sans-serif}
+body{width:1600px;height:900px;background:var(--paper);font-family:var(--sans);color:var(--ink);padding:38px 44px 34px;display:flex;flex-direction:column;gap:22px}
+.head{display:flex;align-items:baseline;gap:14px}
+.head .seal{width:12px;height:12px;border-radius:3px;background:var(--red);margin-top:6px}
+.head h1{font-size:30px;letter-spacing:.5px}
+.head span{font-size:15px;color:var(--ink3)}
+.grid{flex:1;display:grid;grid-template-columns:1fr 330px 1fr;gap:24px;min-height:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:22px 24px;display:flex;flex-direction:column;min-height:0}
+.panel h2{font-size:17px;margin-bottom:14px;display:flex;align-items:center;gap:9px}
+.panel h2 small{font-size:12px;color:var(--ink3);font-weight:400}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--red);display:inline-block}
+.tree{font-family:var(--mono);font-size:16px;line-height:1.85;color:var(--ink2);white-space:pre}
+.tree b{color:var(--ink);font-weight:600}
+.tree .dir{color:var(--ink);font-weight:700}
+.tree .root{color:var(--ink);font-weight:700}
+.tag{font-family:var(--sans);font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:1px;white-space:nowrap}
+.tag.app{background:#F7E8E5;color:var(--red)}
+.tag.assets{background:#EEE8DB;color:var(--ink2)}
+.tag.meta{background:#E7EFE8;color:#2E6B4F}
+.tag.entry{background:#F3EAD9;color:#7A5520}
+.tag.faint{background:var(--soft);color:var(--ink3)}
+.hint{margin-top:auto;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--ink3);line-height:1.65}
+.ops{display:flex;flex-direction:column;justify-content:center;gap:15px;padding:0 2px}
+.op{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:11px 13px;display:flex;gap:10px;align-items:flex-start;box-shadow:0 2px 0 rgba(20,19,17,.03)}
+.op .n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.op b{display:block;font-size:14px;margin-bottom:2px}
+.op span{display:block;font-size:12.5px;color:var(--ink2);line-height:1.5}
+.op code{font-family:var(--mono);font-size:12px;background:var(--soft);padding:0 4px;border-radius:3px}
+.arrow{font-size:16px;color:var(--red);margin:0 3px}
+.legend{display:flex;gap:16px;font-size:12.5px;color:var(--ink3);align-items:center}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+</style></head><body>
+<div class="head"><span class="seal"></span><h1>手动安装 · 文件对照</h1><span>把解压包里的文件放到 Kindle 对应位置</span></div>
+<div class="grid">
+  <div class="panel">
+    <h2><span class="dot"></span>解压后的安装包 <small>yiyu-reader_0.3.140_kindlehf-kindlepw2.kpkg</small></h2>
+    <div class="tree"><span class="dir">app/</span>
+├─ <b>legado-kindle</b><span class="tag app">程序</span>
+├─ <b>legado-engine</b><span class="tag app">后台引擎</span>
+├─ <b>run.sh</b><span class="tag app">启动脚本</span>
+└─ <b>ui-font.ttf</b><span class="tag assets">字体</span>
+<span class="dir">assets/</span>
+├─ <b>icon.png</b><span class="tag assets">图标</span>
+├─ <b>splash.png</b><span class="tag assets">开屏图</span>
+└─ <b>splash.bin</b><span class="tag assets">预解码开屏</span>
+<b>manifest.json</b><span class="tag meta">清单</span>
+<b>md5sums.txt</b><span class="tag meta">校验值</span></div>
+    <div class="hint">另外还有 <code>install.sh</code>、<code>uninstall.sh</code>、<code>launch.sh</code>，手动安装用不到，可忽略。</div>
+  </div>
+  <div class="ops">
+    <div class="op"><span class="n">1</span><div><b>运行文件 → <code>bin/</code></b><span>app 里的 legado-kindle、legado-engine、run.sh 复制到 legado-kindle/bin/</span></div></div>
+    <div class="op"><span class="n">2</span><div><b>资源文件 → <code>assets/</code></b><span>ui-font.ttf 与 assets 里的三个文件复制到 legado-kindle/assets/</span></div></div>
+    <div class="op"><span class="n">3</span><div><b>清单 → <code>legado-kindle/</code></b><span>manifest.json、md5sums.txt 放到应用根目录</span></div></div>
+    <div class="op"><span class="n">4</span><div><b>复制书库入口</b><span>从安装器导出 <code>data/launchers/documents/legado-kindle.sh</code></span></div></div>
+    <div class="op"><span class="n">5</span><div><b>LanguageBreak：KUAL</b><span>整个复制 <code>data/launchers/extensions/legado-kindle/</code></span></div></div>
+  </div>
+  <div class="panel">
+    <h2><span class="dot"></span>Kindle 根目录 <small>Windows 上显示为「Kindle 盘符」</small></h2>
+    <div class="tree"><span class="root">Kindle 盘符/</span>
+├─ <span class="dir">legado-kindle/</span>
+│  ├─ <span class="dir">bin/</span>
+│  │  ├─ legado-kindle
+│  │  ├─ legado-engine
+│  │  └─ run.sh
+│  ├─ <span class="dir">assets/</span>
+│  │  ├─ ui-font.ttf
+│  │  ├─ icon.png
+│  │  ├─ splash.png
+│  │  └─ splash.bin
+│  ├─ manifest.json
+│  └─ md5sums.txt
+├─ <span class="dir">documents/</span>
+│  └─ <b>legado-kindle.sh</b><span class="tag entry">书库入口</span>
+└─ <span class="dir">extensions/</span><span class="tag faint">旧款 KUAL 可选</span>
+   └─ <span class="dir">legado-kindle/</span>
+      ├─ config.xml
+      ├─ menu.json
+      └─ <span class="dir">bin/</span> start.sh · status.sh</div>
+    <div class="hint">目录名称必须完全一致：<b>legado-kindle</b>、<b>bin</b>、<b>assets</b>；应用首次启动会自动创建 data、cache、logs 等子目录。</div>
+  </div>
+</div>
+</body></html>

@@ -851,6 +851,7 @@ fn main() {
         }
         app.poll_records_backup();
         app.tick_cover_flash();
+        app.tick_update_progress();
         if app.flash && !screensaver_active {
             let overlay = app.overlay_open();
             let t0 = std::time::Instant::now();
@@ -920,6 +921,10 @@ fn main() {
         }
         if let Some(ms) = app.cover_flash_wake_ms() {
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+        }
+        if app.update_downloading() {
+            // 下载/安装更新期间定时读进度文件刷新百分比
+            timeout = if timeout < 0 { 400 } else { timeout.min(400) };
         }
         if app.records_backup_pending() {
             timeout = if timeout < 0 { 400 } else { timeout.min(400) };

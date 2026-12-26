@@ -38,7 +38,7 @@ pub fn load_config(key: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-pub const DEFAULT_REPO_URL: &str = "https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo";
+pub const DEFAULT_REPO_URL: &str = "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json";
 
 pub fn app_info() -> AppInfo {
     let _ = std::fs::create_dir_all(logs_dir());

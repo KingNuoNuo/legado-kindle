@@ -1196,6 +1196,8 @@ impl App {
             PendingJob::CoverExtract { book_id, started } => self.finish_cover_extract(&book_id, started, res),
             PendingJob::CoverCandidates { started } => self.finish_cover_candidates(started, res),
             PendingJob::DictLookup { token, rule_idx } => self.finish_dict_lookup(token, rule_idx, res),
+            PendingJob::UpdateCheck { manifest_url } => self.finish_update_check(&manifest_url, res),
+            PendingJob::UpdateInstall { version } => self.finish_update_install(&version, res),
         }
     }
 

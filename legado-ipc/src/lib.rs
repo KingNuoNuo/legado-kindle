@@ -155,6 +155,19 @@ pub enum WorkerRequest {
         chapter_index: i32,
     },
     HttpGet { url: String, timeout: u32 },
+    /// 应用内自更新：下载更新包到安装目录，校验 SHA-256 与包内校验清单后原子替换程序文件。
+    /// `version` 为更新清单声明的版本号，用于核对包内 manifest.json。
+    UpdateInstall {
+        url: String,
+        #[serde(default)]
+        sha256: String,
+        #[serde(default)]
+        size: u64,
+        #[serde(default)]
+        version: Vec<u32>,
+        #[serde(default)]
+        timeout: u32,
+    },
     Search { source: Value, key: String, page: i32 },
     Explore { source: Value, url_rule: String, page: i32 },
     ExploreKinds { source: Value },
@@ -341,6 +354,7 @@ impl WorkerRequest {
             WorkerRequest::BookBundle { .. } => "book_bundle",
             WorkerRequest::Content { .. } => "content",
             WorkerRequest::HttpGet { .. } => "http_get",
+            WorkerRequest::UpdateInstall { .. } => "update_install",
             WorkerRequest::Search { .. } => "search",
             WorkerRequest::Explore { .. } => "explore",
             WorkerRequest::ExploreKinds { .. } => "explore_kinds",
@@ -449,6 +463,20 @@ mod tests {
             }
             other => panic!("期望 FnReader，实际 {other:?}"),
         }
+    }
+
+    #[test]
+    fn update_install_op_and_defaults() {
+        let v = json!({"op": "update_install", "url": "https://example.com/a.kpkg"});
+        let req: WorkerRequest = serde_json::from_value(v).expect("反序列化 UpdateInstall");
+        assert_eq!(req.op(), "update_install");
+        let fields = req.fields();
+        assert!(fields.get("op").is_none());
+        assert_eq!(fields["url"], "https://example.com/a.kpkg");
+        assert_eq!(fields["sha256"], "");
+        assert_eq!(fields["size"], 0);
+        assert!(fields["version"].as_array().map(|a| a.is_empty()).unwrap_or(false));
+        assert_eq!(fields["timeout"], 0);
     }
 }
 

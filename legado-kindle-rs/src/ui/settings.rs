@@ -639,6 +639,7 @@ impl App {
         for (i, line) in lines.iter().enumerate() {
             self.ui_draw_text(canvas, 72, rows_y + 12 + i as i32 * 68, line, 28, if i == 0 { G_INK } else { G_MUTED });
         }
+        self.render_update_section(canvas);
     }
 
     pub(super) fn tap_settings_panel(&mut self, x: i32, y: i32) {
@@ -648,6 +649,11 @@ impl App {
             || (y >= TOP + 18 && y <= TOP + 78 && x >= SCREEN_W as i32 - 56 - 160 && x <= SCREEN_W as i32 - 56) {
             self.settings_panel = None;
             self.flash = true;
+            return;
+        }
+        let (bx, by, bw, bh) = Self::update_button_rect();
+        if x >= bx && x < bx + bw && y >= by && y < by + bh {
+            self.tap_update_button();
         }
     }
 

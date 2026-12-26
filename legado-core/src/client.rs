@@ -286,6 +286,49 @@ impl LegadoClient {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
+    /// 流式下载到本地文件（应用内自更新用）：返回 (字节数, SHA-256 十六进制小写)。
+    /// 超过 `max_bytes` 立即中止；`progress(已下载, 总长度提示)` 在每个分块后回调。
+    /// 显式发送 `Accept-Encoding: identity`，避免压缩包被 HTTP 层透明解压。
+    pub fn download_to_file(
+        &self,
+        url: &str,
+        dest: &Path,
+        max_bytes: u64,
+        timeout_secs: u64,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> anyhow::Result<(u64, String)> {
+        use sha2::{Digest as _, Sha256};
+        use std::io::Write as _;
+        let client = self.http.client();
+        let req = client
+            .get(url)
+            .timeout(Duration::from_secs(timeout_secs.clamp(10, 600)))
+            .header("Accept-Encoding", "identity");
+        let mut file = std::fs::File::create(dest)?;
+        let mut hasher = Sha256::new();
+        let mut written = 0u64;
+        self.rt.block_on(async {
+            let mut resp = req.send().await?;
+            if !resp.status().is_success() {
+                anyhow::bail!("HTTP {}", resp.status());
+            }
+            let total = resp.content_length();
+            progress(0, total);
+            while let Some(chunk) = resp.chunk().await? {
+                written += chunk.len() as u64;
+                if written > max_bytes {
+                    anyhow::bail!("响应过大（超过 {} 字节）", max_bytes);
+                }
+                file.write_all(&chunk)?;
+                hasher.update(&chunk);
+                progress(written, total);
+            }
+            Ok::<(), anyhow::Error>(())
+        })?;
+        file.flush()?;
+        Ok((written, hex::encode(hasher.finalize())))
+    }
+
     /// WebDAV 请求（备份/恢复，对齐 legado-eink AppWebDav）：method 为 PROPFIND/MKCOL/PUT/GET/DELETE，
     /// 返回 (状态码, 响应体)。
     pub fn webdav_request(&self, method: &str, url: &str, account: &str, password: &str, body: Option<Vec<u8>>, depth: &str, timeout_secs: u64) -> anyhow::Result<(u16, Vec<u8>)> {

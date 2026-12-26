@@ -78,7 +78,7 @@
   async function loadContext() {
     try {
       ctx = await invoke("feedback_context");
-      $("fbVer").textContent = "legado-kindle 安装器 v" + (ctx.installer_version || "");
+      $("fbVer").textContent = "YIYU READER 安装器 v" + (ctx.installer_version || "");
       const lines = [];
       lines.push("PC 安装器 v" + (ctx.installer_version || "") + " · " + (ctx.os || "Windows"));
       if (ctx.device) {

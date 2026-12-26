@@ -1,4 +1,4 @@
-/* legado-kindle 安装器前端：原生 JS，无构建步骤 */
+/* YIYU READER 安装器前端：原生 JS，无构建步骤 */
 (function () {
   "use strict";
 
@@ -9,7 +9,7 @@
         throw new Error("Tauri 运行时不可用，请通过桌面应用启动");
       };
 
-  const DEFAULT_REPO = "https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo";
+  const DEFAULT_REPO = "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json";
 
   const STEPS = [
     { title: "安装包", sub: "选择要安装的包" },
@@ -44,6 +44,9 @@
     done: null,
     ejectMessage: "",
     appInfo: null,
+    launcherMsg: "",
+    launcherMsgFull: "",
+    launcherErr: false,
   };
 
   const errText = (e) => (typeof e === "string" ? e : e && e.message ? e.message : String(e));
@@ -174,13 +177,14 @@
     }).join("");
     const foot = document.getElementById("sideFoot");
     const updated = state.methods && state.methods.updated ? state.methods.updated : "2026-12-26";
-    const ver = state.appInfo && state.appInfo.version ? state.appInfo.version : "0.1.0";
-    foot.innerHTML = `<button class="side-link" type="button" onclick="App.openFeedback()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0-9 9v4a2 2 0 0 0 2 2h1v-6H4"/><path d="M21 16v-4a9 9 0 0 0-18 0"/><path d="M21 18v-4h-2v6h1a2 2 0 0 0 2-2z"/><path d="M12 21h2a3 3 0 0 0 3-3"/></svg>问题反馈</button><div>规则库 ${esc(updated)}<br>安装器 v${esc(ver)} · 绿色版 · 数据 ./data</div>`;
+    const ver = state.appInfo && state.appInfo.version ? state.appInfo.version : "0.1.2";
+    const lmsg = state.launcherMsg ? `<div class="side-msg${state.launcherErr ? " err" : ""}" title="${esc(state.launcherMsgFull)}">${esc(state.launcherMsg)}</div>` : "";
+    foot.innerHTML = `<button class="side-link" type="button" onclick="App.exportLaunchers()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 16l2.5-2.5"/></svg>导出启动脚本</button>${lmsg}<button class="side-link" type="button" onclick="App.openFeedback()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0-9 9v4a2 2 0 0 0 2 2h1v-6H4"/><path d="M21 16v-4a9 9 0 0 0-18 0"/><path d="M21 18v-4h-2v6h1a2 2 0 0 0 2-2z"/><path d="M12 21h2a3 3 0 0 0 3-3"/></svg>问题反馈</button><div>规则库 ${esc(updated)}<br>安装器 v${esc(ver)} · 绿色版 · 数据 ./data</div>`;
   }
 
   function renderHead() {
     const heads = {
-      1: ["选择安装包", "选择要安装到 Kindle 的 legado-kindle 安装包，支持本地 .kpkg 文件或仓库地址。"],
+      1: ["选择安装包", "选择要安装到 Kindle 的 YIYU READER 安装包，支持本地 .kpkg 文件或仓库地址。"],
       2: ["连接 Kindle", "用 USB 数据线连接 Kindle 并解锁屏幕，安装器会自动识别设备。"],
       3: ["选择越狱方式", "请手动选择设备实际使用的越狱方式；安装器据所选方式分配部署方式（KPM 部署、KUAL 扩展或直接部署）。规则更新于 " + ((state.methods && state.methods.updated) || "2026-12-26") + "。"],
       4: ["正在安装", "全程通过 USB 写入并回读校验，无需在 Kindle 上确认或点击。"],
@@ -307,7 +311,7 @@
       ? `<span class="mono">${esc(dev.installed_version)}</span>${verSrc ? `<span class="ver-src">${esc(verSrc)}</span>` : ""}`
       : `<span class="ver-none">未检测到</span>`;
     const verCheck = dev.installed_version
-      ? `<div class="ck ok"><span class="ic">✓</span><div>检测已装版本<small>legado-kindle ${esc(dev.installed_version)}${verSrc ? " · " + esc(verSrc) : ""}</small></div></div>`
+      ? `<div class="ck ok"><span class="ic">✓</span><div>检测已装版本<small>YIYU READER ${esc(dev.installed_version)}${verSrc ? " · " + esc(verSrc) : ""}</small></div></div>`
       : `<div class="ck miss"><span class="ic">!</span><div>检测已装版本<small>未读取到已安装版本，将按全新安装处理</small></div></div>`;
     h += `<div class="grid2">
       <div class="card devcard">
@@ -336,7 +340,7 @@
         <div class="infobox"><b>关于 MTP：</b>2024 款 Kindle（含 PW6）以 MTP 连接，没有盘符。安装器通过 Windows 便携设备接口读写 Internal Storage，不需要手动复制文件。</div>
       </div>
     </div>`;
-    h += drivePicker();
+    if (dev.transport !== "mtp") h += drivePicker();
     h += versionBanner(dev);
     return h;
   }
@@ -869,6 +873,21 @@
     },
     currentDeviceId() {
       return state.deviceId || null;
+    },
+    async exportLaunchers() {
+      state.launcherMsg = "正在导出…";
+      state.launcherMsgFull = "";
+      state.launcherErr = false;
+      render();
+      try {
+        const dir = await invoke("export_launchers");
+        state.launcherMsgFull = dir || "";
+        state.launcherMsg = "已导出到 data/launchers";
+      } catch (e) {
+        state.launcherMsg = errText(e);
+        state.launcherErr = true;
+      }
+      render();
     },
     openFeedback() {
       if (window.Feedback && window.Feedback.open) window.Feedback.open();

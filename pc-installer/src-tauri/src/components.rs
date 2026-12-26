@@ -1,7 +1,6 @@
 //! 主要组件清单与 MD5 校验：安装包根目录的 `md5sums.txt` 由 APP 打包脚本生成，
 //! 安装器据此核对包内文件，并在写入后回读设备文件计算 MD5 逐项比对。
 
-use crate::md5::md5_file;
 use crate::models::{ComponentCheck, ComponentHash};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -57,10 +56,12 @@ pub fn expected_components(files: &[String], extract_dir: &Path) -> Result<Vec<C
             continue;
         }
         let local = extract_dir.join(pkg_path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let actual_md5 = md5_file(&local).map_err(|e| format!("计算 {pkg_path} 的 MD5 失败：{e}"))?;
-        let size = std::fs::metadata(&local).map(|m| m.len()).unwrap_or(0);
+        let raw = std::fs::read(&local).map_err(|e| format!("读取 {pkg_path} 失败：{e}"))?;
+        let data = crate::package::device_script_bytes(pkg_path, &raw);
+        let actual_md5 = crate::md5::md5_bytes(&data);
+        let size = data.len() as u64;
         if let Some(declared) = md5sums.get(*pkg_path) {
-            if declared != &actual_md5 {
+            if declared != &actual_md5 && declared != &crate::md5::md5_bytes(&raw) {
                 return Err(format!(
                     "安装包内 md5sums.txt 与文件不一致：{pkg_path}（清单 {declared}，实际 {actual_md5}）"
                 ));

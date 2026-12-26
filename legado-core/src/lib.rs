@@ -7,3 +7,4 @@ pub mod util;
 pub mod client;
 pub mod local_book;
 pub mod backup;
+pub mod update;

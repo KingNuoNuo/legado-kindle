@@ -45,6 +45,23 @@ fn open_logs_dir() -> Result<(), String> {
     Ok(())
 }
 
+/// 把内置的通用启动入口脚本导出到 exe 同级 data/launchers，并打开该文件夹（供手动安装 USB 复制）。
+#[tauri::command]
+fn export_launchers() -> Result<String, String> {
+    let dir = paths::data_dir().join("launchers");
+    let files = installer::export_launchers(&dir)?;
+    paths::log_line(&format!(
+        "export launchers dir={} files={}",
+        dir.display(),
+        files.len()
+    ));
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+    }
+    Ok(dir.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 fn inspect_package(path: String) -> Result<PackageInfo, String> {
     package::inspect_kpkg(&std::path::PathBuf::from(path))
@@ -261,6 +278,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             open_logs_dir,
+            export_launchers,
             inspect_package,
             fetch_latest_package,
             list_devices,

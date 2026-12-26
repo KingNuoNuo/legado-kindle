@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>安装器导出启动脚本</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#141311;--ink2:#4F4D47;--ink3:#85817A;--red:#A8382A;--paper:#F6F2E8;--surface:#FFFDF8;--line:#E3DCCF;--soft:#EFE9DC;--ok:#2E6B4F;--mono:"Cascadia Mono","Consolas","SFMono-Regular",monospace;--sans:"Microsoft YaHei","Segoe UI",sans-serif}
+body{width:1600px;height:720px;background:var(--paper);font-family:var(--sans);color:var(--ink);padding:32px 44px 28px;display:flex;flex-direction:column;gap:18px}
+.head{display:flex;align-items:baseline;gap:14px}
+.head .seal{width:12px;height:12px;border-radius:3px;background:var(--red);margin-top:6px}
+.head h1{font-size:30px;letter-spacing:.5px}
+.head span{font-size:15px;color:var(--ink3)}
+.cols{flex:1;display:grid;grid-template-columns:340px 1fr 1fr;gap:24px;min-height:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px 22px;display:flex;flex-direction:column;min-height:0}
+.panel h2{font-size:16px;margin-bottom:12px;display:flex;align-items:center;gap:9px}
+.panel h2 small{font-size:12px;color:var(--ink3);font-weight:400}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--red);display:inline-block}
+.side{background:#F1EEE7;border:1px solid #D9D4C9;border-radius:14px;padding:16px 13px 12px;display:flex;flex-direction:column;flex:1;min-height:0;font-family:"Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif}
+.side .brand{font-size:15px;font-weight:700;padding:0 4px;letter-spacing:.2px}
+.side .brand small{display:block;font-size:11px;font-weight:400;color:#807C72;margin-top:2px}
+.side .steps{margin-top:14px;display:flex;flex-direction:column;gap:3px}
+.side .st{display:flex;gap:8px;padding:5px 7px;border-radius:8px;color:#807C72;font-size:12px;align-items:center}
+.side .st .n{width:19px;height:19px;border-radius:50%;border:1.5px solid #CFCABE;background:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex:none}
+.side .st.active{background:#fff;box-shadow:inset 0 0 0 1px #E2DED4;color:#171614;font-weight:600}
+.side .st.active .n{background:#171614;border-color:#171614;color:#fff}
+.side .foot{margin-top:auto;border-top:1px solid #E2DED4;padding:11px 4px 0;font-size:10.5px;color:#807C72;line-height:1.7}
+.sbtn{display:flex;align-items:center;gap:7px;width:100%;margin-bottom:7px;padding:8px 9px;border:1px solid #E2DED4;border-radius:8px;background:#fff;font-size:12px;font-weight:600;color:#4B4943;position:relative}
+.sbtn.hi{border:2px solid var(--red);color:var(--ink);box-shadow:0 0 0 4px rgba(168,56,42,.10)}
+.sbtn .ic{width:14px;height:14px;display:inline-block;flex:none}
+.sbtn .tag{margin-left:auto;font-size:10px;font-weight:700;color:var(--red);background:#FBF1EE;border:1px solid rgba(168,56,42,.3);border-radius:999px;padding:1px 7px}
+.smsg{font-size:10.5px;color:var(--ok);margin:-3px 2px 7px}
+.tree{font-family:var(--mono);font-size:15px;line-height:1.9;color:var(--ink2);white-space:pre}
+.tree .root,.tree .dir{color:var(--ink);font-weight:700}
+.tree b{color:var(--ink);font-weight:600}
+.tag{font-family:var(--sans);font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:1px;white-space:nowrap}
+.tag.entry{background:#F3EAD9;color:#7A5520}
+.tag.kual{background:#F7E8E5;color:var(--red)}
+.hint{margin-top:auto;padding-top:12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink3);line-height:1.6}
+.hint code{font-family:var(--mono);font-size:11.5px;background:var(--soft);padding:1px 4px;border-radius:3px;color:var(--ink2)}
+.flow{display:flex;flex-direction:column;gap:10px;flex:1}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start}
+.step .n{flex:none;width:22px;height:22px;border-radius:50%;background:var(--ink);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.step b{display:block;font-size:13.5px;margin-bottom:2px}
+.step span{display:block;font-size:12px;color:var(--ink2);line-height:1.5}
+.step code{font-family:var(--mono);font-size:11.5px;background:var(--soft);padding:0 4px;border-radius:3px}
+.arrow{text-align:center;color:var(--red);font-size:18px;line-height:1;margin:-4px 0}
+.footbar{background:#EFE6D6;border:1px solid #E0D1B6;border-radius:12px;padding:9px 16px;font-size:12.5px;color:#5B4A30;display:flex;align-items:center;gap:10px}
+.footbar b{color:#3E321F}
+</style></head><body>
+<div class="head"><span class="seal"></span><h1>启动脚本已内置在安装器里</h1><span>通用文件，点一下导出，直接复制到 Kindle，不需要手写</span></div>
+<div class="cols">
+  <div class="panel">
+    <h2><span class="dot"></span>安装器左下角 <small>YIYU READER 安装器</small></h2>
+    <div class="side">
+      <div class="brand">YIYU READER 安装器<small>Kindle 原生阅读器 · 桌面安装向导</small></div>
+      <div class="steps">
+        <div class="st active"><span class="n">1</span>安装包</div>
+        <div class="st"><span class="n">2</span>连接设备</div>
+        <div class="st"><span class="n">3</span>越狱方式</div>
+      </div>
+      <div class="foot">
+        <div class="sbtn hi"><span class="ic">▣</span>导出启动脚本<span class="tag">点这里</span></div>
+        <div class="smsg">已导出到 data/launchers</div>
+        <div class="sbtn"><span class="ic">◌</span>问题反馈</div>
+        <div>规则库 2026-12-26<br>安装器 v0.1.0 · 绿色版 · 数据 ./data</div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2><span class="dot"></span>生成的现成文件 <small>exe 同级 data/launchers/</small></h2>
+    <div class="tree"><span class="root">data/launchers/</span>
+├─ <span class="dir">documents/</span>
+│  └─ <b>legado-kindle.sh</b><span class="tag entry">书库入口</span>
+└─ <span class="dir">extensions/</span>
+   └─ <span class="dir">legado-kindle/</span><span class="tag kual">KUAL 扩展</span>
+      ├─ config.xml
+      ├─ menu.json
+      └─ <span class="dir">bin/</span>
+         ├─ start.sh
+         └─ status.sh</div>
+    <div class="hint">全部为 UTF-8 / LF 文本，内容与安装器写入设备的一致；重新导出会覆盖为最新版本。</div>
+  </div>
+  <div class="panel">
+    <h2><span class="dot"></span>复制到 Kindle 根目录 <small>按越狱方式二选一</small></h2>
+    <div class="flow">
+      <div class="step"><span class="n">1</span><div><b>大多数机型 · 书库启动</b><span>把 <code>documents/legado-kindle.sh</code> 复制到 Kindle 的 <code>documents/</code> 文件夹。</span></div></div>
+      <div class="arrow">▼</div>
+      <div class="step"><span class="n">2</span><div><b>LanguageBreak / KUAL</b><span>把 <code>extensions/legado-kindle/</code> 整个文件夹复制到 Kindle 的 <code>extensions/</code>，4 个文件不用改。</span></div></div>
+      <div class="arrow">▼</div>
+      <div class="step"><span class="n">3</span><div><b>用安装器安装更省事</b><span>安装器会按所选越狱方式自动写入对应入口并回读校验，不需要手动复制。</span></div></div>
+    </div>
+  </div>
+</div>
+<div class="footbar"><b>提示：</b>安装器正常安装时已自动写入启动入口；只有「手动安装（USB 复制）」才需要从 data/launchers 复制这些现成文件。</div>
+</body></html>

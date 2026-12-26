@@ -340,6 +340,17 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             let text = client.fetch_text(&url, referer, timeout)?;
             Ok(Value::String(text))
         }
+        "update_install" => {
+            let url = need_str(req, "url")?;
+            let sha256 = req.get("sha256").and_then(|v| v.as_str()).unwrap_or("");
+            let size = req.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+            let version: Vec<u32> = req.get("version")
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|n| n.as_u64()).map(|n| n as u32).collect())
+                .unwrap_or_default();
+            let timeout = need_i32(req, "timeout", 300).clamp(10, 600) as u64;
+            legado_core::update::install_from_url(client, root_dir, &url, sha256, size, &version, timeout)
+        }
         "fnreader" => {
             let action = need_str(req, "action")?;
             let base = need_str(req, "base")?;

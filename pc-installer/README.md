@@ -1,6 +1,6 @@
-# legado-kindle PC 安装器（Tauri 2 · 绿色版）
+# YIYU READER PC 安装器（Tauri 2 · 绿色版）
 
-legado-kindle 项目的 PC 端安装器：通过 USB 把 [legado-kindle](https://github.com/KingNuoNuo/legado-eink) 装到 Kindle 上。**绿色软件**：单个 exe 双击即用，不需要安装、不写注册表、不需要管理员权限；运行数据与日志都在 exe 同级目录，删掉整个文件夹即彻底卸载。
+一隅阅读（YIYU READER）的 PC 端安装器：通过 USB 把 [YIYU READER](https://github.com/KingNuoNuo/legado-eink) 装到 Kindle 上。**绿色软件**：单个 exe 双击即用，不需要安装、不写注册表、不需要管理员权限；运行数据与日志都在 exe 同级目录，删掉整个文件夹即彻底卸载。
 
 安装包经 USB 由 PC 直接写入 Kindle 最终目录，写入完成后重新打开设备通道回读版本与主要组件 MD5；USB 连接时设备停在 USB 画面也不影响安装，全程无需在 Kindle 上点击。
 
@@ -8,18 +8,19 @@ legado-kindle 项目的 PC 端安装器：通过 USB 把 [legado-kindle](https:/
 
 ## 下载
 
-最新发布：[v0.1.0 · 绿色版 PC 安装器](https://github.com/KingNuoNuo/legado-kindle/releases/tag/v0.1.0)（2026-12-23 发布）
+最新发布：[v0.3.141 · 一隅阅读应用内更新与 YIYU READER 安装器 0.1.2](https://github.com/KingNuoNuo/legado-kindle/releases/tag/v0.3.141)（2026-12-25 发布）
 
-- `legado-kindle-installer_0.1.0_x64.exe` · 8.47 MB · SHA-256 `900fc1a7907c89a47f77fca6fcd47536b3ac557f85ee72e05e6e8c0562fea87e`
+- `yiyu-reader-installer_0.1.2_x64.exe` · 8.67 MB · SHA-256 `405c21ebc1d75f7ad3931e2263f999499f433147a3328daf712cdcf71ed279f0`
+- Kindle 端安装包 `yiyu-reader_0.3.141_kindlehf-kindlepw2.kpkg` 同页下载；更新清单作为 Release 附件 `manifest.json` 发布，默认地址 `https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json`（镜像：`https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json`）
 
 设计文档：`design/PC_INSTALLER_DESIGN.md`；UI 稿：`design/pc-installer/`（含 `01`–`08` 分屏与 `overview.png` 总览）。
 
 ## 运行目录布局
 
-把 `legado-kindle-installer.exe` 放到任意可写目录（不要放 `Program Files`），首次运行后自动生成：
+把 `yiyu-reader-installer.exe` 放到任意可写目录（不要放 `Program Files`），首次运行后自动生成：
 
 ```
-legado-kindle-installer.exe   主程序（前端资源、规则库已内嵌，单文件即可运行）
+yiyu-reader-installer.exe   主程序（前端资源、规则库已内嵌，单文件即可运行）
 config.json                   （可选）覆盖默认仓库地址
 data/                         WebView2 数据目录（缓存、localStorage）
 logs/install.log              安装日志（超过 2 MB 轮转为 install.old.log）
@@ -28,7 +29,7 @@ logs/install.log              安装日志（超过 2 MB 轮转为 install.old.l
 `config.json` 示例：
 
 ```json
-{ "repo_url": "https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo" }
+{ "repo_url": "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json" }
 ```
 
 运行依赖：Windows 11 自带 WebView2 Runtime；Windows 10 若未安装，首次启动会提示，安装 Microsoft Edge WebView2 Evergreen Runtime 即可（系统组件，不随本软件安装）。
@@ -69,7 +70,7 @@ design/
 ```powershell
 cd src-tauri
 cargo test                 # 单元测试
-cargo build --release      # 产出 target/release/legado-kindle-installer.exe（单文件绿色版）
+cargo build --release      # 产出 target/release/yiyu-reader-installer.exe（单文件绿色版）
 ```
 
 无需 Tauri CLI，也不产出 NSIS/MSI 安装包；把生成的 exe 复制到任意目录即可分发。
@@ -79,7 +80,7 @@ cargo build --release      # 产出 target/release/legado-kindle-installer.exe�
 0. 启动时先弹出「你的 Kindle 是否已经越狱？」：选「是，继续安装」进入向导；选「否，退出」关闭安装器。弹窗下方列出各越狱方式的开源链接（Véra 官方指南、WinterBreak、AdBreak、SpringBreak、SpiderCat、Shadow、LanguageBreak 的 GitHub 仓库与 KindleModding 越狱文档），点击用默认浏览器打开。
 1. 选择安装包：官方/仓库 manifest 地址，或本地 `.kpkg`（也可直接拖进窗口）。
 2. 用 USB 连接 Kindle，安装器自动识别型号、固件、通道、越狱状态与**真实已装 APP 版本**。
-   - **MTP 设备**（新款 Kindle，无盘符）：通过 WPD 便携设备接口读写 Internal Storage。
+   - **MTP 设备**（新款 Kindle，无盘符）：通过 WPD 便携设备接口读写 Internal Storage；识别到 MTP 设备后不再显示「旧款 Kindle · USB 大容量存储」盘符选择区。
    - **旧款 Kindle · USB 大容量存储**：自动识别要求盘符根目录有 `documents`，且带 `system` / `legado-kindle` / `kindle-legado` / `kpm` / `kmc` / `libkh` / `.jailbreak` / `extensions` / `documents/legado-kindle.sh` 等 Kindle 特征（`system/version` 等）。识别不到或盘符不对时，第二步会列出含 `documents` / `system` 的盘符并标注 Kindle 特征，按「使用此盘符」手动选择；只接受含 `documents` 的盘符根目录，避免误写系统盘。
    - 已装版本按优先级读取：① 应用安装清单 `/mnt/us/legado-kindle/manifest.json`；② KPM 安装记录 `/mnt/us/kmc/kpm/packages/legado-kindle/manifest.json`（兼容 `/mnt/us/kpm/packages/legado-kindle/manifest.json`）；③ 已装主程序 `/mnt/us/legado-kindle/bin/legado-kindle` 二进制内嵌版本（适用于 `wt.py deploy` / 手工部署等无元数据的安装）；④ 旧版结果文件 `/mnt/us/legado-kindle/install-result.txt` 与 `install-result.prev.txt`（仅 `status=ok` 时采用，新版不再写入，仅作旧设备兜底）；⑤ 旧暂存清单 `/mnt/us/legado-kindle/import/legado-kindle/manifest.json`。
 3. **手动选择越狱方式**（不依赖固件/机型检测，不自动推荐、不灰掉）：列表固定展示 Véra（hdnext）、WinterBreak、AdBreak、LanguageBreak、其他方式 / 已越狱，并标出各自部署方式；未选择时不能进入下一步。
@@ -90,7 +91,8 @@ cargo build --release      # 产出 target/release/legado-kindle-installer.exe�
 4. 安装器对比安装包版本与已装版本，在设备页和安装前确认框提示 **升级安装 / 重新安装 / 降级安装 / 全新安装**：升级与重装保留数据；降级会给出备份提示并使用「仍然降级安装」确认按钮。
 5. 点击「开始安装」后按 7 步执行：`verify`（校验 `.kpkg`）→ `space`（检查设备空间）→ `extract`（本地解包并生成待校验组件）→ `deploy`（写入 `/mnt/us/legado-kindle/{bin,assets,manifest.json,md5sums.txt}`）→ `entry`（按所选方式写 KPM 记录、KUAL 扩展入口或直接启动器，并清理旧版 scriptlet/结果文件）→ `version`（重开 USB 通道回读应用清单版本、主程序与对应启动入口存在）→ `md5`（回读 7 个主要组件文件计算 MD5 并逐项比对）。
 6. 全部通过后进入完成页，显示安装方式（KPM 部署 / KUAL 扩展 / 直接部署）、启动方式、版本变化与 MD5 校验结果；KUAL 扩展显示「打开 KUAL → 点击「启动 一隅阅读」」，其余显示在书库点击《一隅阅读》。可打开日志文件夹或安全弹出。任一环节失败（含组件缺失或哈希不一致）留在步骤 4 并列出差异组件，可「重新校验 MD5」（仅回读校验）或「重新写入并重试」。
-7. 说明：KPM v0.2.4 的 CLI 不支持本地 `.kpkg` 安装参数，因此 KPM 部署由 PC 等价写入最终目录与 KPM 包目录，不在设备端执行 `kpm install`；启动时由启动器调用 `/var/local/kmc/bin/kpm launch legado-kindle`（失败自动回退直接运行）。
+7. 启动脚本已内置在安装器中：KUAL 扩展（`config.xml`、`menu.json`、`bin/start.sh`、`bin/status.sh`）与直接部署的 `documents/legado-kindle.sh` 由安装器按所选方式自动静默写入并回读校验，无需用户手写。左侧栏底部另有「导出启动脚本」，把同一套通用脚本导出到 exe 同级 `data/launchers/` 并打开文件夹，供手动 USB 复制场景直接使用。
+8. 说明：KPM v0.2.4 的 CLI 不支持本地 `.kpkg` 安装参数，因此 KPM 部署由 PC 等价写入最终目录与 KPM 包目录，不在设备端执行 `kpm install`；启动时由启动器调用 `/var/local/kmc/bin/kpm launch legado-kindle`（失败自动回退直接运行）。
 
 ## 问题反馈
 
@@ -107,19 +109,21 @@ cargo build --release      # 产出 target/release/legado-kindle-installer.exe�
 - 只写 `/mnt/us/legado-kindle/**`、`/mnt/us/kmc/kpm/packages/legado-kindle/**`、`/mnt/us/extensions/legado-kindle/**`、`/mnt/us/documents/legado-kindle.sh`，以及旧版安装器遗留路径的清理（`/mnt/us/documents/legado-kindle-install.sh(.done)`、`/mnt/us/legado-kindle/install-result*.txt`）；不触碰系统分区，不需要管理员权限。
 - `.kpkg` 校验：路径穿越/链接拒绝、总解压体积上限 200 MB、manifest 字段与平台匹配、SHA-256 展示。
 - 主要组件 MD5：安装包根目录 `md5sums.txt` 记录 APP 主要组件 MD5（`legado-kindle-rs/kpm/build_kpm.py` 打包时实时生成）；安装器先核对清单与包内实际文件一致，写入后再重新打开 USB 通道回读设备文件计算 MD5 逐项比对，不一致不进入完成页。
+- Shell 脚本（`.sh`）写入设备前统一规范为 UTF-8 / LF（去 BOM、CRLF→LF），避免 Windows 工作区检出的 CRLF 在设备 BusyBox ash 上报 `unexpected word (expecting do)` 语法错误；打包脚本同样以 LF 写入 `app/run.sh` 与钩子脚本。旧 CRLF 包的 `md5sums.txt` 若记录原始 CRLF 哈希仍可按规范化后的 LF 内容完成校验。
 - 序列号只以打码形式传到前端，日志不记录序列号与原始 WPD 设备路径。
 - 反馈只在你点击「提交反馈」时上送；日志字段不含序列号、阅读数据与书源内容，本地日志也不记录这些提交正文。
 
 ## 当前状态
 
-- `cargo test`：52 项单元测试中 50 项通过、2 项需要外部反馈服务的用例为 ignored——覆盖 `.kpkg` 校验/解包、路径穿越与符号链接拒绝、manifest 字段校验、手动越狱方式与部署方式映射（含 LanguageBreak → KUAL 扩展）、路径映射与三种启动器/菜单配置（`sh -n` 语法检查、menu.json 解析、config.xml 内容）、PC 写入最终布局 / KPM 目录同步 / KUAL 扩展写入并移除旧书库 scriptlet、KUAL 扩展盘符特征检测、回读版本与 MD5 一致/不一致/清单缺失、主要组件清单解析/比对、MD5 标准向量与流式文件哈希、已装版本来源优先级与二进制内嵌版本提取、MTP 写入分块（按设备 optimalTransferSize，上限 64 KB）、大容量存储通道读写与盘符探测/手动盘符校验、WPD 设备枚举调用、绿色目录与日志时间戳、反馈字段校验（含固件版本必填与格式）与请求体组装、日志截尾、反馈设备标识。
-- 界面/交互验证：通过 CDP 驱动 release 版安装器验证了设备页盘符选择器、步骤 3 手动选择与 KPM / KUAL 扩展 / 直接部署提示、步骤 4 七步进度与错误重试、完成页启动方式与部署方式展示。
+- `cargo test`：55 项单元测试中 53 项通过、2 项需要外部反馈服务的用例为 ignored——覆盖 `.kpkg` 校验/解包、路径穿越与符号链接拒绝、manifest 字段校验、手动越狱方式与部署方式映射（含 LanguageBreak → KUAL 扩展）、路径映射与三种启动器/菜单配置（`sh -n` 语法检查、menu.json 解析、config.xml 内容）、PC 写入最终布局 / KPM 目录同步 / KUAL 扩展写入并移除旧书库 scriptlet、通用启动脚本导出、Shell 脚本 CRLF/BOM 规范化与旧包 MD5 兼容、KUAL 扩展盘符特征检测、回读版本与 MD5 一致/不一致/清单缺失、主要组件清单解析/比对、MD5 标准向量与流式文件哈希、已装版本来源优先级与二进制内嵌版本提取、MTP 写入分块（按设备 optimalTransferSize，上限 64 KB）、大容量存储通道读写与盘符探测/手动盘符校验、WPD 设备枚举调用、绿色目录与日志时间戳、反馈字段校验（含固件版本必填与格式）与请求体组装、日志截尾、反馈设备标识。
+- 界面/交互验证：通过 CDP 驱动 release 版安装器验证了设备页盘符选择器、检测到 MTP 设备时隐藏旧款盘符选择区、侧栏「导出启动脚本」、步骤 3 手动选择与 KPM / KUAL 扩展 / 直接部署提示、步骤 4 七步进度与错误重试、完成页启动方式与部署方式展示。
+- CRLF 测试包验证：构造 `app/run.sh` 为 CRLF、`md5sums.txt` 记录原始 CRLF 哈希的 0.3.140 安装包，经临时盘符 `W:` 以直接部署安装成功，写入设备后的 `bin/run.sh` 为 LF 且 7 个主要组件 MD5 一致。
 - **真机验证（Kindle Paperwhite 6 · MTP）**：用新安装器从 0.3.138 升级到 0.3.139，手动选择 Véra（hdnext）→ KPM 部署，写入 9 个文件 16.4 MB，7 个主要组件 MD5 一致，版本回读 `0.3.139`；SSH 独立复核根应用清单、KPM 包清单、`md5sums.txt` 与 7 个文件实际 md5 完全一致，旧 scriptlet / install-result 已清除。
 - **LanguageBreak → KUAL 扩展路径验证**：用临时盘符 `W:`（模拟仅含 `documents` 的旧款设备，并预置旧 `documents/legado-kindle.sh`）选择 LanguageBreak，安装器写入 9 个应用文件及 `extensions/legado-kindle/{config.xml,menu.json,bin/start.sh,bin/status.sh}`，旧书库 scriptlet 被移除、无 `kmc` 目录，全新安装回读 `0.3.139` 且 7 个组件 MD5 一致；完成页显示「打开 KUAL → 点击「启动 一隅阅读」」与安装方式「KUAL 扩展」。
 - **直接部署路径验证**：选择「其他方式 / 已越狱」时写 `documents/legado-kindle.sh` 直接 `exec sh .../bin/run.sh`，不写 KPM 记录；早期临时盘符 `W:` 直接部署实测成功，当前由单元测试覆盖布局、清理与启动器语法。
 - APP 打包验证：`legado-kindle-rs/kpm/build_kpm.py` 生成的 `.kpkg` 根目录附带 `md5sums.txt`，组件 MD5 与包内实际文件一致。
 - 反馈服务端联调（`cargo test -- --ignored`）：联通 `/api/v1/feedback` 列表接口；提交通道用一张损坏图片触发服务端 400（不落库）验证了错误回传。
-- `cargo build --release`：产出单文件 `target/release/legado-kindle-installer.exe`；已启动 release 版验证窗口正常渲染，exe 同级生成 `data/`（WebView2）与 `logs/install.log`。
+- `cargo build --release`：产出单文件 `target/release/yiyu-reader-installer.exe`；已启动 release 版验证窗口正常渲染，exe 同级生成 `data/`（WebView2）与 `logs/install.log`。
 
 ## 已知限制（P0）
 

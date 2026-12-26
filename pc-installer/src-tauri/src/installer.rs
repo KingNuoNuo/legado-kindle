@@ -126,6 +126,28 @@ echo "未运行"
     .to_string()
 }
 
+/// 把内置的通用启动入口脚本导出到本地目录，供手动安装（USB 复制）使用。
+/// 返回写入的相对路径列表；内容与安装器写入设备的入口完全一致。
+pub fn export_launchers(dir: &Path) -> Result<Vec<String>, String> {
+    let files: [(&str, String); 5] = [
+        ("documents/legado-kindle.sh", build_direct_launcher()),
+        ("extensions/legado-kindle/config.xml", build_kual_config()),
+        ("extensions/legado-kindle/menu.json", build_kual_menu()),
+        ("extensions/legado-kindle/bin/start.sh", build_kual_start()),
+        ("extensions/legado-kindle/bin/status.sh", build_kual_status()),
+    ];
+    let mut written = Vec::with_capacity(files.len());
+    for (rel, content) in files {
+        let path = dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
+        }
+        std::fs::write(&path, content.as_bytes()).map_err(|e| format!("写入 {rel} 失败：{e}"))?;
+        written.push(rel.to_string());
+    }
+    Ok(written)
+}
+
 fn step(
     events: &mut Vec<InstallEvent>,
     emit: &mut dyn FnMut(InstallEvent),
@@ -219,8 +241,9 @@ fn write_extract_file(
     dev_path: &str,
 ) -> Result<u64, String> {
     let local = extract_dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
-    let data = std::fs::read(&local).map_err(|e| format!("读取临时文件 {rel} 失败：{e}"))?;
-    transport.write(dev_path, &data)?;
+    let raw = std::fs::read(&local).map_err(|e| format!("读取临时文件 {rel} 失败：{e}"))?;
+    let data = package::device_script_bytes(rel, &raw);
+    transport.write(dev_path, data.as_ref())?;
     Ok(data.len() as u64)
 }
 
@@ -899,6 +922,42 @@ mod tests {
         let v = verify_install(&dev, "0.3.139", &comps).unwrap();
         assert!(!v.ok);
         assert!(v.message.contains("未读取到安装清单"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn exports_universal_launchers_for_manual_copy() {
+        let root = temp_root("launchers-export");
+        let dir = root.join("launchers");
+        let files = export_launchers(&dir).unwrap();
+        assert_eq!(files.len(), 5);
+        let pairs = [
+            ("documents/legado-kindle.sh", build_direct_launcher()),
+            ("extensions/legado-kindle/config.xml", build_kual_config()),
+            ("extensions/legado-kindle/menu.json", build_kual_menu()),
+            ("extensions/legado-kindle/bin/start.sh", build_kual_start()),
+            ("extensions/legado-kindle/bin/status.sh", build_kual_status()),
+        ];
+        for (rel, expected) in pairs {
+            let text = std::fs::read_to_string(dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))).unwrap();
+            assert_eq!(text, expected, "content mismatch for {rel}");
+            assert!(!text.contains("\r\n"), "CRLF found in {rel}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn normalizes_crlf_when_writing_shell_scripts() {
+        let root = temp_root("crlf-script");
+        let extract = root.join("extract");
+        let device = root.join("device");
+        std::fs::create_dir_all(&extract).unwrap();
+        std::fs::create_dir_all(&device).unwrap();
+        std::fs::write(extract.join("run.sh"), "#!/bin/sh\r\nfor d in a b; do\r\n  echo $d\r\n done\r\n").unwrap();
+        let mut t = crate::transport::MassStorageTransport::new(&device);
+        write_extract_file(&mut t, &extract, "run.sh", "/mnt/us/legado-kindle/bin/run.sh").unwrap();
+        let written = std::fs::read(device.join("legado-kindle/bin/run.sh")).unwrap();
+        assert_eq!(&written[..], b"#!/bin/sh\nfor d in a b; do\n  echo $d\n done\n");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

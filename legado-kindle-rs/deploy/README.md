@@ -83,3 +83,16 @@ Véra 越狱（hdnext 栈，5.17.1–5.19.2 的 11/12 代等机型）自带 KPM�
    `;kpm add-repo https://<你的地址>/manifest.json`
    `;kpm update`
    `;kpm install legado-kindle`
+
+## 应用内自更新（设置 → 关于 → 软件更新）
+
+在 Kindle 上打开一隅阅读，进入 **设置 → 关于**，点「检查更新」即可在线升级：
+
+1. 读取更新清单（默认 `https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json`，与 PC 安装器默认软件源同源），按机型固件（>= 5.16.3 为 `kindlehf`，其余 `kindlepw2`）挑选最新版本的安装包；清单里的安装包地址指向 GitHub Release 资产（`https://github.com/KingNuoNuo/legado-kindle/releases/download/v<版本>/<包名>`）；
+2. 确认后下载 `.kpkg`，后台引擎校验大小与 `sha256`（清单提供时），再解压并核对包内 `md5sums.txt` 与版本号；
+3. 只替换 `/mnt/us/legado-kindle` 下的 `bin/`、`assets/`、`manifest.json`、`md5sums.txt`，`data/`、`cache/`、`logs/` 等阅读数据全部保留；写入失败自动按备份回滚旧文件；
+4. 安装完成后提示退出软件，重新打开即是新版本（当前运行中的旧版程序从 `/tmp` 启动，不受替换影响）。
+
+更新清单地址可用 `config.json` 的 `update_url` 或环境变量 `LEGADO_UPDATE_URL` 覆盖（可填软件源目录地址或完整 `manifest.json` 地址，适合自建 HTTPS 镜像）。
+
+发版时运行 `python legado-kindle-rs/kpm/build_kpm.py`，生成的 `dist/kpm-repo/manifest.json` 会把安装包地址指向 `https://github.com/KingNuoNuo/legado-kindle/releases/download/v<版本>/<包名>`，并自动附带每个安装包的 `sha256`、`size`，以及取自 `legado-kindle-rs/kpm/legado-kindle/release-notes.txt` 的 `notes`（更新说明会显示在关于面板）；把 `dist/kpm/<包名>` 上传到该 Release，同时把 `dist/kpm-repo/manifest.json` 作为 Release 附件上传（供 `https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json` 提供最新清单），再推送 `manifest.json` 即可。

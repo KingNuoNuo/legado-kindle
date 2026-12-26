@@ -27,6 +27,8 @@ input,textarea{user-select:text}
 .side-link{display:flex;align-items:center;gap:7px;width:100%;margin-bottom:10px;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--surface);font:inherit;font-size:12px;font-weight:600;color:var(--ink2);cursor:pointer;text-align:left}
 .side-link:hover{border-color:var(--ink2);color:var(--ink)}
 .side-link svg{flex:none}
+.side-msg{font-size:10.5px;line-height:1.45;color:#2E6B4F;margin:-4px 2px 8px;word-break:break-all}
+.side-msg.err{color:var(--danger)}
 .main{flex:1;min-width:0;padding:24px 32px 16px;overflow:hidden;display:flex;flex-direction:column}
 .page-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px;flex:none}
 .page-head h1{font-size:23px;font-weight:700;letter-spacing:.3px}
