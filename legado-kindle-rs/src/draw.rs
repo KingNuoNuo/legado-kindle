@@ -789,6 +789,84 @@ impl FontCtx {
         self.scratch_cls = cls;
     }
 
+    /// 正文行字符级布局：填充 marks / adv / weights / xs / ws。
+    /// draw_reading_line 与选区手柄/命中检测（reading_line_cells）共用，保证坐标与字形一致。
+    #[allow(clippy::too_many_arguments)]
+    fn reading_line_layout(
+        &mut self, chars: &[char], x: i32, size_px: u32, target_w: i32, justify: bool,
+        allow_line_end: bool, spacing_px: f32, punct_mode: u8,
+        marks: &mut Vec<Option<(f32, f32)>>, adv: &mut Vec<f32>, weights: &mut Vec<f32>,
+        xs: &mut Vec<i32>, ws: &mut Vec<i32>,
+    ) {
+        let n = chars.len();
+        self.reading_punct_marks(chars, size_px, punct_mode, allow_line_end, marks);
+        adv.clear();
+        adv.resize(n, 0.0);
+        let mut natural = 0f32;
+        for i in 0..n {
+            let ch = chars[i];
+            let mut a = self.advance(ch, size_px);
+            if ch != ' ' && ch != '\u{3000}' { a += spacing_px; }
+            if let Some((trim, _)) = marks[i] { a -= trim; }
+            if a < 0.0 { a = 0.0; }
+            adv[i] = a;
+            natural += a;
+        }
+        let lead = chars.iter().take_while(|&&c| c == '\u{3000}').count();
+        let is_word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '\'' | '’' | '-' | '_' | '@' | '#');
+        let no_start = |c: char| matches!(c, '，' | '。' | '、' | '；' | '：' | '！' | '？' | '）' | '》' | '」' | '』' | '】' | '〉' | '”' | '’' | '…' | '—' | '·' | '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '%');
+        let no_end = |c: char| matches!(c, '（' | '《' | '「' | '『' | '【' | '〈' | '“' | '‘' | '(' | '[' | '{' | '￥' | '$');
+        weights.clear();
+        weights.resize(n, 0.0);
+        let mut total_w = 0f32;
+        for i in 0..n {
+            if i < lead || i + 1 >= n { continue; }
+            let cur = chars[i];
+            let next = chars[i + 1];
+            if cur == ' ' { continue; }
+            if next == ' ' { weights[i] = 1.0; total_w += 1.0; continue; }
+            if is_word(cur) && is_word(next) { continue; }
+            if no_start(next) || no_end(cur) { continue; }
+            weights[i] = 1.0;
+            total_w += 1.0;
+        }
+        let extra = if justify && target_w > 0 && total_w > 0.0 && natural < target_w as f32 - 1.0 {
+            (target_w as f32 - natural) / total_w
+        } else { 0.0 };
+        xs.clear();
+        xs.resize(n, 0);
+        ws.clear();
+        ws.resize(n, 0);
+        let mut pen = x as f32;
+        for i in 0..n {
+            let ox = marks[i].map(|(_, o)| o).unwrap_or(0.0);
+            let px = (pen + ox).round() as i32;
+            let w = (adv[i] + extra * weights[i]).round().max(0.0) as i32;
+            xs[i] = px;
+            ws[i] = w;
+            pen += adv[i] + extra * weights[i];
+        }
+    }
+
+    /// 正文行每个字符的绘制左坐标与宽度（含标点挤压与两端对齐），与 draw_reading_line 完全一致。
+    /// 选区手柄、选区命中检测按此定位，避免与两端对齐/标点挤压后的实际字形错位。
+    #[allow(clippy::too_many_arguments)]
+    pub fn reading_line_cells(
+        &mut self, text: &str, x: i32, size_px: u32, target_w: i32, justify: bool,
+        allow_line_end: bool, spacing_px: f32, punct_mode: u8,
+    ) -> Vec<(i32, i32)> {
+        let chars: Vec<char> = text.chars().filter(|&c| c != '\n' && c != '\r').collect();
+        if chars.is_empty() { return Vec::new(); }
+        let mut marks = Vec::new();
+        let mut adv = Vec::new();
+        let mut weights = Vec::new();
+        let mut xs = Vec::new();
+        let mut ws = Vec::new();
+        self.reading_line_layout(&chars, x, size_px, target_w, justify, allow_line_end, spacing_px, punct_mode,
+            &mut marks, &mut adv, &mut weights, &mut xs, &mut ws);
+        xs.into_iter().zip(ws).collect()
+    }
+
     fn blit_glyph(&mut self, canvas: &mut Canvas, ch: char, px: i32, baseline: i32, size_px: u32, color: u8) {
         let psize = ((size_px as f32) * canvas.scale).round().max(1.0) as u32;
         let (gw, gh, gxmin, gymin) = {
@@ -849,42 +927,12 @@ impl FontCtx {
         if chars.is_empty() { self.scratch_chars = chars; return; }
         let n = chars.len();
         let mut marks = std::mem::take(&mut self.scratch_marks);
-        self.reading_punct_marks(&chars, size_px, punct_mode, allow_line_end, &mut marks);
         let mut adv = std::mem::take(&mut self.scratch_adv);
-        adv.clear();
-        adv.resize(n, 0.0);
-        let mut natural = 0f32;
-        for i in 0..n {
-            let ch = chars[i];
-            let mut a = self.advance(ch, size_px);
-            if ch != ' ' && ch != '\u{3000}' { a += spacing_px; }
-            if let Some((trim, _)) = marks[i] { a -= trim; }
-            if a < 0.0 { a = 0.0; }
-            adv[i] = a;
-            natural += a;
-        }
-        let lead = chars.iter().take_while(|&&c| c == '\u{3000}').count();
-        let is_word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '\'' | '’' | '-' | '_' | '@' | '#');
-        let no_start = |c: char| matches!(c, '，' | '。' | '、' | '；' | '：' | '！' | '？' | '）' | '》' | '」' | '』' | '】' | '〉' | '”' | '’' | '…' | '—' | '·' | '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '%');
-        let no_end = |c: char| matches!(c, '（' | '《' | '「' | '『' | '【' | '〈' | '“' | '‘' | '(' | '[' | '{' | '￥' | '$');
         let mut weights = std::mem::take(&mut self.scratch_weights);
-        weights.clear();
-        weights.resize(n, 0.0);
-        let mut total_w = 0f32;
-        for i in 0..n {
-            if i < lead || i + 1 >= n { continue; }
-            let cur = chars[i];
-            let next = chars[i + 1];
-            if cur == ' ' { continue; }
-            if next == ' ' { weights[i] = 1.0; total_w += 1.0; continue; }
-            if is_word(cur) && is_word(next) { continue; }
-            if no_start(next) || no_end(cur) { continue; }
-            weights[i] = 1.0;
-            total_w += 1.0;
-        }
-        let extra = if justify && target_w > 0 && total_w > 0.0 && natural < target_w as f32 - 1.0 {
-            (target_w as f32 - natural) / total_w
-        } else { 0.0 };
+        let mut xs = std::mem::take(&mut self.scratch_xs);
+        let mut ws = std::mem::take(&mut self.scratch_ws);
+        self.reading_line_layout(&chars, x, size_px, target_w, justify, allow_line_end, spacing_px, punct_mode,
+            &mut marks, &mut adv, &mut weights, &mut xs, &mut ws);
         let baseline = line_top + size_px as i32;
         let bold_px = if weight > 0 {
             ((size_px as f32) * (weight as f32 / 1000.0) * 0.55).round().clamp(0.0, 6.0) as i32
@@ -901,22 +949,6 @@ impl FontCtx {
                 let e = sp.end.min(n);
                 for col in s..e { styles[col] = Some(idx); }
             }
-        }
-        // 计算每列绘制坐标（含标点挤压偏移与两端对齐追加间距）
-        let mut pen = x as f32;
-        let mut xs = std::mem::take(&mut self.scratch_xs);
-        xs.clear();
-        xs.resize(n, 0);
-        let mut ws = std::mem::take(&mut self.scratch_ws);
-        ws.clear();
-        ws.resize(n, 0);
-        for i in 0..n {
-            let ox = marks[i].map(|(_, o)| o).unwrap_or(0.0);
-            let px = (pen + ox).round() as i32;
-            let w = (adv[i] + extra * weights[i]).round().max(0.0) as i32;
-            xs[i] = px;
-            ws[i] = w;
-            pen += adv[i] + extra * weights[i];
         }
         // 1) 底色（合并相邻同底色列）
         let fill_top = line_top + (size_px as f32 * 0.06).round() as i32;

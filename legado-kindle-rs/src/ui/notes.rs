@@ -27,9 +27,14 @@ struct SelGeom {
     size: u32,
     line_h: i32,
     ml: i32,
+    max_w: i32,
     tops: Vec<i32>,
     bases: Vec<usize>,
     lines: Vec<String>,
+    justifies: Vec<bool>,
+    do_justify: bool,
+    spacing_px: f32,
+    punct_mode: u8,
 }
 
 impl App {
@@ -126,6 +131,10 @@ impl App {
         let (size, line_h, top, _) = reader_metrics(&self.config, false);
         let ml = self.config.pad_left() as i32;
         let mr = self.config.pad_right() as i32;
+        let max_w = (sw() - ml - mr).max(100);
+        let do_justify = self.config.text_justify;
+        let spacing_px = self.config.letter_spacing * size as f32;
+        let punct_mode = self.config.punct_mode();
         let title_h = if page_idx == 0 { title_block_height(&self.config, size, line_h) } else { 0 };
         let para_gap_px = (size as f32 * self.config.paragraph_spacing.max(0.0)).round() as i32;
         let mut tops = Vec::with_capacity(lines.len());
@@ -146,37 +155,28 @@ impl App {
             }
         }
         let _ = mr;
-        Some(SelGeom { chapter, page_start: start_char, page_end: base, size, line_h, ml, tops, bases, lines })
+        Some(SelGeom { chapter, page_start: start_char, page_end: base, size, line_h, ml, max_w, tops, bases, lines, justifies: jus, do_justify, spacing_px, punct_mode })
     }
 
     fn sel_line_x(&mut self, g: &SelGeom, li: usize, ci: usize) -> i32 {
         let Some(line) = g.lines.get(li) else { return g.ml };
-        let spacing = self.config.letter_spacing * g.size as f32;
-        let mut pen = g.ml as f32;
-        for (i, ch) in line.chars().enumerate() {
-            if i >= ci { break; }
-            let mut a = self.font.advance(ch, g.size);
-            if ch != ' ' && ch != '\u{3000}' { a += spacing; }
-            pen += a;
-        }
-        pen.round() as i32
+        let wrapped = g.justifies.get(li).copied().unwrap_or(false);
+        let cells = self.font.reading_line_cells(line, g.ml, g.size, g.max_w, g.do_justify && wrapped, wrapped, g.spacing_px, g.punct_mode);
+        if cells.is_empty() { return g.ml; }
+        if ci < cells.len() { cells[ci].0 } else { let (x, w) = *cells.last().unwrap(); x + w }
     }
 
     /// 按落点 x 取本行被点中的字符下标（按字形中心判断，超出末尾取末字）。
     fn sel_char_at(&mut self, g: &SelGeom, li: usize, x: i32) -> usize {
         let Some(line) = g.lines.get(li) else { return 0; };
-        let chars: Vec<char> = line.chars().collect();
-        if chars.is_empty() { return 0; }
-        let spacing = self.config.letter_spacing * g.size as f32;
-        let target = (x - g.ml) as f32;
-        let mut pen = 0f32;
-        for (i, ch) in chars.iter().enumerate() {
-            let mut a = self.font.advance(*ch, g.size);
-            if *ch != ' ' && *ch != '\u{3000}' { a += spacing; }
-            if target < pen + a * 0.5 { return i; }
-            pen += a;
+        if line.is_empty() { return 0; }
+        let wrapped = g.justifies.get(li).copied().unwrap_or(false);
+        let cells = self.font.reading_line_cells(line, g.ml, g.size, g.max_w, g.do_justify && wrapped, wrapped, g.spacing_px, g.punct_mode);
+        if cells.is_empty() { return 0; }
+        for (i, (cx, cw)) in cells.iter().enumerate() {
+            if x < cx + cw / 2 { return i; }
         }
-        chars.len() - 1
+        cells.len() - 1
     }
 
     /// 当前页面上按落点取最近的字符边界（绝对章节偏移，范围限制在 page_start..=page_end）。
@@ -189,16 +189,13 @@ impl App {
         if line.is_empty() || image::parse_marker(&line).is_some() {
             return g.bases[li].clamp(g.page_start, g.page_end);
         }
-        let spacing = self.config.letter_spacing * g.size as f32;
-        let target = (x - g.ml) as f32;
-        let mut pen = 0f32;
+        let wrapped = g.justifies.get(li).copied().unwrap_or(false);
+        let cells = self.font.reading_line_cells(&line, g.ml, g.size, g.max_w, g.do_justify && wrapped, wrapped, g.spacing_px, g.punct_mode);
+        if cells.is_empty() { return g.bases[li].clamp(g.page_start, g.page_end); }
         let mut best = 0usize;
-        let mut best_d = target.abs();
-        for (i, ch) in line.chars().enumerate() {
-            let mut a = self.font.advance(ch, g.size);
-            if ch != ' ' && ch != '\u{3000}' { a += spacing; }
-            pen += a;
-            let d = (target - pen).abs();
+        let mut best_d = (x - cells[0].0).abs();
+        for (i, (cx, cw)) in cells.iter().enumerate() {
+            let d = (x - (cx + cw)).abs();
             if d < best_d { best_d = d; best = i + 1; }
         }
         (g.bases[li] + best).clamp(g.page_start, g.page_end)
