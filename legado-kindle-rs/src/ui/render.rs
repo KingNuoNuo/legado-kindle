@@ -1565,10 +1565,10 @@ impl App {
         let text_w = (pbx - 26 - tx).max(200);
         let (pct, meta, foot) = self.hero_progress_info(hero);
         let meta = self.ui_fit_text(&meta, FS_META, text_w);
-        let title_size = 40u32;
+        let title_size = 32u32;
         let hero_title = clean_book_title(&hero.title);
         let title_lines = self.ui_wrap_title_2(&hero_title, title_size, text_w);
-        let title_step = 36i32;
+        let title_step = 40i32;
         let (_, _, title_min_y, _) = self.ui_measure_ink(&title_lines[0], title_size);
         let title_sz = (title_size as f32 * self.ui_font.scale).round() as i32;
         // 按字形墨迹顶边对齐封面顶边（draw_text 的 line_top 含字体上留白）
@@ -2465,30 +2465,14 @@ impl App {
 
     /// 设备信息卡（三行版 · 方案 A）：x=40、y=138，三张 364×104 卡片（间距 6），
     /// 与右栏「屏幕亮度 / 暖光调节 / 刷新模式」三行逐行对齐（138 / 248 / 358）。
-    /// 第一张为深色头牌（机型 / 固件 / 电量），第二张为无线与蓝牙（仅图标 + 状态），第三张为 Web 访问地址。
-    /// 文字坐标与右栏设置行共用同一网格：主文字 27px 落在 y+14，辅助文字 21px 落在 y+58，图标 44px 落在 x+30 / y+30。
+    /// 第一张为深色头牌（机型 / 固件，不显示电量），第二张为无线与蓝牙（图标紧贴状态文字，WiFi 与蓝牙墨迹等高），第三张为 Web 访问地址。
     fn draw_device_info_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32) {
-        fn draw_batt_outline(canvas: &mut Canvas, x: i32, y: i32, size: i32, gray: u8) {
-            let s = size as f32 / 24.0;
-            let bx = x + (2.0 * s).round() as i32;
-            let by = y + (7.0 * s).round() as i32;
-            let bw = (17.0 * s).round().max(1.0) as i32;
-            let bh = (10.0 * s).round().max(1.0) as i32;
-            canvas.stroke_round_rect(bx, by, bw, bh, (2.2 * s).round().max(1.0) as i32, (2.0 * s).max(1.4), gray);
-            canvas.fill_round_rect(
-                x + (4.5 * s).round() as i32, y + (9.5 * s).round() as i32,
-                (11.5 * s).round().max(1.0) as i32, (5.0 * s).round().max(1.0) as i32,
-                (1.0 * s).round().max(1.0) as i32, gray,
-            );
-            canvas.stroke_line(x as f32 + 21.0 * s, y as f32 + 10.0 * s, x as f32 + 21.0 * s, y as f32 + 14.0 * s, (2.0 * s).max(1.4), gray);
-        }
-
-        let (model, firmware, batt, addr, wifi_on, wifi_conn, bt_on) = self.device_info_values();
+        let (model, firmware, _batt, addr, wifi_on, wifi_conn, bt_on) = self.device_info_values();
         let addr_ok = self.web.is_some() && wifi_conn;
         let row_h = 104i32;
         let inner_w = w - 40;
 
-        // ---------- 第一张：深色头牌（机型 27px / 固件 21px / 电量 21px） ----------
+        // ---------- 第一张：深色头牌（机型 27px / 固件 21px） ----------
         let row1 = y;
         draw_ui_card(canvas, x, row1, w, row_h, G_INK, 2.0);
         canvas.fill_round_rect(x + 2, row1 + 2, w - 4, row_h - 4, 10, G_INK);
@@ -2498,32 +2482,30 @@ impl App {
         let model_shown = self.ui_fit_text(&model, mfs, inner_w);
         self.ui_draw_text(canvas, x + 20, row1 + 14, &model_shown, mfs, 255);
 
-        let batt_col = if batt == "未知" { 204u8 } else { 255u8 };
-        let mut bfs = 21u32;
-        while bfs > 16 && self.ui_text_width(&batt, bfs) as i32 > 120 { bfs -= 1; }
-        let batt_shown = self.ui_fit_text(&batt, bfs, 120);
-        let btw = self.ui_text_width(&batt_shown, bfs) as i32;
-        let btotal = 22 + 6 + btw;
-        let bx = x + w - 18 - btotal;
-        draw_batt_outline(canvas, bx, row1 + 58, 22, batt_col);
-        self.ui_draw_text(canvas, bx + 28, row1 + 58, &batt_shown, bfs, batt_col);
-
         let fw_text = format!("固件：{}", firmware);
-        let fw_max = (bx - 14 - (x + 20)).max(80);
         let mut ffs = 21u32;
-        while ffs > 16 && self.ui_text_width(&fw_text, ffs) as i32 > fw_max { ffs -= 1; }
-        let fw_shown = self.ui_fit_text(&fw_text, ffs, fw_max);
+        while ffs > 16 && self.ui_text_width(&fw_text, ffs) as i32 > inner_w { ffs -= 1; }
+        let fw_shown = self.ui_fit_text(&fw_text, ffs, inner_w);
         self.ui_draw_text(canvas, x + 20, row1 + 58, &fw_shown, ffs, 204);
 
-        // ---------- 第二张：无线 / 蓝牙（无标签，图标 44px 对齐右栏图标，状态文字 27px 对齐右栏主文字） ----------
+        // ---------- 第二张：无线 / 蓝牙（图标紧贴状态文字；两者墨迹等高） ----------
         let row2 = y + 110;
         draw_ui_card(canvas, x, row2, w, row_h, G_BORDER, 2.0);
+        let cy = (row2 + 52) as f32;
+        let ink_h = 34.0f32;
+        let stroke = 3.0f32;
+        let gap = 8i32;
         let wifi_text = if wifi_conn { "已连接" } else if wifi_on { "已开启" } else { "关闭" };
-        draw_icon(canvas, Icon::WifiOn, x + 20, row2 + 30, 44, if wifi_on { G_INK } else { G_BORDER });
-        self.ui_draw_text_ink(canvas, x + 102, row2 + 52, wifi_text, 27, if wifi_on { G_INK } else { G_MUTED });
+        let wx = (x + 20) as f32;
+        crate::icon::draw_status_wifi(canvas, wx, cy, ink_h, stroke, if wifi_on { G_INK } else { G_BORDER }, wifi_on);
+        let wifi_tx = (wx + crate::icon::status_wifi_width(ink_h, stroke)).round() as i32 + gap;
+        self.ui_draw_text_ink(canvas, wifi_tx, row2 + 52, wifi_text, 27, if wifi_on { G_INK } else { G_MUTED });
         let bt_text = if bt_on { "开启" } else { "关闭" };
-        draw_icon(canvas, Icon::BluetoothOn, x + w - 164, row2 + 30, 44, if bt_on { G_INK } else { G_BORDER });
-        self.ui_draw_text_ink(canvas, x + w - 92, row2 + 52, bt_text, 27, if bt_on { G_INK } else { G_MUTED });
+        let bt_tw = self.ui_text_width(bt_text, 27) as i32;
+        let bt_tx = x + w - 20 - bt_tw;
+        let bx = bt_tx as f32 - gap as f32 - crate::icon::status_bt_width(ink_h, stroke);
+        crate::icon::draw_status_bluetooth(canvas, bx, cy, ink_h, stroke, if bt_on { G_INK } else { G_BORDER }, bt_on);
+        self.ui_draw_text_ink(canvas, bt_tx, row2 + 52, bt_text, 27, if bt_on { G_INK } else { G_MUTED });
 
         // ---------- 第三张：Web 访问地址（标签 27px 对齐刷新模式，地址 21px 对齐刷新模式下方小字） ----------
         let row3 = y + 220;

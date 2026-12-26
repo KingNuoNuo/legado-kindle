@@ -21,6 +21,8 @@ h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
 .lstack { display:flex; flex-direction:column; gap:6px; width:364px; flex:none; }
 .big { width:44px; height:44px; display:block; }
 .bi { width:22px; height:22px; flex:none; display:block; }
+.wifi44 { width:45px; height:34px; display:block; }
+.bt44 { width:21px; height:34px; display:block; }
 
 /* 统一文字网格：主文字 27px @ top 14；辅助文字 21px @ top 58（与右栏设置行一致） */
 .t27 { position:absolute; font-size:27px; line-height:34px; white-space:nowrap; }
@@ -55,7 +57,7 @@ h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
 
 <svg width="0" height="0" style="position:absolute;display:none" aria-hidden="true">
   <symbol id="i-batt" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4.5" y="9.5" width="11.5" height="5" rx="1" fill="currentColor"/><path d="M21 10v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
-  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9.5a14 14 0 0119 0M6 13a9 9 0 0112 0M9.5 16.5a4.2 4.2 0 015 0" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><circle cx="12" cy="20" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 48 36"><path d="M4.0 13.9 A30 30 0 0 1 44.0 13.9" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M10.0 19.6 A21 21 0 0 1 38.0 19.6" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M16.0 25.2 A12 12 0 0 1 32.0 25.2" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="24" cy="31" r="3" fill="currentColor"/></symbol>
   <symbol id="i-bt" viewBox="0 0 24 24"><path d="M12 3v18l5-4-5-4 5-4-5-2zM7 7l10 10M7 17L17 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
@@ -63,7 +65,7 @@ h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
 </svg>
 
 <h1>我的 · 设备信息卡定稿（三行对齐右栏 · 方案 A）</h1>
-<div class="sub">三张 364×104 卡片（间距 6）逐行对齐右栏「屏幕亮度 / 暖光调节 / 刷新模式」（y=138 / 248 / 358）。文字与右栏共用同一网格：主文字 27px 落在 top 14，辅助文字 21px 落在 top 58，图标 44px 落在 top 30（无线图标 left 20 与第一、三行文字左缘对齐）。<br/>第一行深色头牌：机型 27px（同「屏幕亮度」）、固件带冒号 21px（同「屏幕亮度」下方小字）、电量 21px 同副行；第二行取消文字标签，只留无线/蓝牙图标与状态文字；第三行「Web 访问地址」27px 同「刷新模式」，地址 21px 同其下方小字。</div>
+<div class="sub">三张 364×104 卡片（间距 6）逐行对齐右栏「屏幕亮度 / 暖光调节 / 刷新模式」（y=138 / 248 / 358）。主文字 27px 落在 top 14，辅助文字 21px 落在 top 58。<br/>第一行深色头牌：机型 27px（同「屏幕亮度」）、固件带冒号 21px（同「屏幕亮度」下方小字），不显示电量；第二行取消文字标签，只留无线/蓝牙图标与状态文字，图标紧贴文字且 WiFi 与蓝牙墨迹等高；第三行「Web 访问地址」27px 同「刷新模式」，地址 21px 同其下方小字。</div>
 <div class="scheme">
   <div class="scheme-head"><span class="tag rec">方案 A · 定稿</span><h2>三行卡片 · 与右栏逐行对齐</h2></div>
   <p class="scheme-desc">左栏 364px 不变；三张卡分别对齐右栏三行，虚线为对齐参考线。</p>
@@ -74,13 +76,12 @@ h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
       <div class="lstack"><div class="card dark">
       <div class="m1">Kindle Paperwhite 6</div>
       <div class="f1">固件：5.20.2.0.1</div>
-      <div class="b1" style="color:#fff"><svg class="bi"><use href="#i-batt"/></svg><span>96%</span></div>
     </div>
 <div class="card">
-      <div style="position:absolute;left:20px;top:30px;width:44px;height:44px;color:#000"><svg class="big"><use href="#i-wifi"/></svg></div>
-      <div class="t27" style="left:102px;top:35px;color:#000">已连接</div>
-      <div style="position:absolute;left:200px;top:30px;width:44px;height:44px;color:#999"><svg class="big"><use href="#i-bt"/></svg></div>
-      <div class="t27" style="left:272px;top:35px;color:#666">关闭</div>
+      <div style="position:absolute;left:20px;top:35px;width:45px;height:34px;color:#000"><svg class="wifi44"><use href="#i-wifi"/></svg></div>
+      <div class="t27" style="left:73px;top:35px;color:#000">已连接</div>
+      <div style="position:absolute;left:261px;top:35px;width:21px;height:34px;color:#999"><svg class="bt44"><use href="#i-bt"/></svg></div>
+      <div class="t27" style="left:290px;top:35px;color:#666">关闭</div>
     </div>
 <div class="card">
       <div class="t27" style="left:20px;top:14px;color:#666">Web 访问地址</div>
@@ -104,10 +105,10 @@ h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
     </div></div>
     </div>
   <div class="notes"><b>对齐规则（实现同款坐标）</b><ul>
-    <li>第一行（深色）：机型 x=20 / top 14 / 27px；固件「固件：xxx」x=20 / top 58 / 21px；电量图标 22px + 21px 右对齐，落在副行基线。</li>
-    <li>第二行：无线图标 44px 在 x=20 / top 30（左边缘与第一、三行文字 x=20 对齐），状态文字 27px 在 x=102、与图标同一水平中线（cy=52）；蓝牙图标在 x=200 / top 30，状态文字在 x=272、同样垂直居中（与右栏「暖光调节」图标、文字同尺寸）。</li>
+    <li>第一行（深色）：机型 x=20 / top 14 / 27px；固件「固件：xxx」x=20 / top 58 / 21px；不显示电量。</li>
+    <li>第二行：无线图标（墨迹 45×34，x=20）与状态文字（27px，x=73，间距 8px）紧贴；蓝牙图标（墨迹 21×34）与状态文字（27px，右对齐到 x=344，间距 8px）紧贴；两者墨迹等高 34px、同一水平中线 cy=52。</li>
     <li>第三行：标签「Web 访问地址」x=20 / top 14 / 27px（同「刷新模式」）；地址 x=20 / top 58 / 21px（同其下方小字）。</li>
-    <li>动态降字号：机型 27→20、地址 21→15、电量 21→16，均用 <code>ui_fit_text</code> 不换行截断。</li>
+    <li>动态降字号：机型 27→20、地址 21→15，均用 <code>ui_fit_text</code> 不换行截断。</li>
   </ul></div>
 </div>
 <div class="scheme" style="margin-top:30px">
@@ -116,28 +117,26 @@ h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
     <div><div class="vcap">① Web 服务未开启：地址行显示提示文案（21px 灰）</div><div class="lstack"><div class="card dark">
       <div class="m1">Kindle Paperwhite 6</div>
       <div class="f1">固件：5.20.2.0.1</div>
-      <div class="b1" style="color:#fff"><svg class="bi"><use href="#i-batt"/></svg><span>96%</span></div>
     </div>
 <div class="card">
-      <div style="position:absolute;left:20px;top:30px;width:44px;height:44px;color:#000"><svg class="big"><use href="#i-wifi"/></svg></div>
-      <div class="t27" style="left:102px;top:35px;color:#000">已连接</div>
-      <div style="position:absolute;left:200px;top:30px;width:44px;height:44px;color:#999"><svg class="big"><use href="#i-bt"/></svg></div>
-      <div class="t27" style="left:272px;top:35px;color:#666">关闭</div>
+      <div style="position:absolute;left:20px;top:35px;width:45px;height:34px;color:#000"><svg class="wifi44"><use href="#i-wifi"/></svg></div>
+      <div class="t27" style="left:73px;top:35px;color:#000">已连接</div>
+      <div style="position:absolute;left:261px;top:35px;width:21px;height:34px;color:#999"><svg class="bt44"><use href="#i-bt"/></svg></div>
+      <div class="t27" style="left:290px;top:35px;color:#666">关闭</div>
     </div>
 <div class="card">
       <div class="t27" style="left:20px;top:14px;color:#666">Web 访问地址</div>
       <div class="t21" style="left:20px;top:58px;color:#666">Web 服务未开启</div>
     </div></div></div>
-    <div><div class="vcap">② 离线 / 未知：电量与固件变灰，无线/蓝牙状态跟随</div><div class="lstack"><div class="card dark">
+    <div><div class="vcap">② 离线 / 未知：固件变灰，无线/蓝牙状态跟随</div><div class="lstack"><div class="card dark">
       <div class="m1">Kindle Paperwhite 6</div>
       <div class="f1">固件：未知</div>
-      <div class="b1" style="color:#ccc"><svg class="bi"><use href="#i-batt"/></svg><span>未知</span></div>
     </div>
 <div class="card">
-      <div style="position:absolute;left:20px;top:30px;width:44px;height:44px;color:#999"><svg class="big"><use href="#i-wifi"/></svg></div>
-      <div class="t27" style="left:102px;top:35px;color:#666">关闭</div>
-      <div style="position:absolute;left:200px;top:30px;width:44px;height:44px;color:#000"><svg class="big"><use href="#i-bt"/></svg></div>
-      <div class="t27" style="left:272px;top:35px;color:#000">开启</div>
+      <div style="position:absolute;left:20px;top:35px;width:45px;height:34px;color:#999"><svg class="wifi44"><use href="#i-wifi"/></svg></div>
+      <div class="t27" style="left:73px;top:35px;color:#666">关闭</div>
+      <div style="position:absolute;left:261px;top:35px;width:21px;height:34px;color:#000"><svg class="bt44"><use href="#i-bt"/></svg></div>
+      <div class="t27" style="left:290px;top:35px;color:#000">开启</div>
     </div>
 <div class="card">
       <div class="t27" style="left:20px;top:14px;color:#666">Web 访问地址</div>
