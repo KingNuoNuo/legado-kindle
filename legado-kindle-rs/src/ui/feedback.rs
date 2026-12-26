@@ -68,7 +68,7 @@ impl App {
         // 状态卡片
         draw_ui_card(canvas, 56, 1004, sw() - 112, 132, G_BORDER, 2.0);
         if web_on {
-            self.ui_font.draw_text(canvas, 84, 1028, &format!("Web 服务已开启（端口 {}）", self.web_port()), 24, G_INK);
+            self.ui_font.draw_text(canvas, 84, 1028, &format!("Web 服务已开启：{}", self.web_address()), 24, G_INK);
             self.ui_font.draw_text(canvas, 84, 1070, "如页面无法访问，请检查手机/电脑是否与 Kindle 连接同一个 WiFi。", 20, G_MUTED);
             fb_btn(canvas, &mut self.ui_font, sw() - 280, 1036, 196, 68, "网络设置", 24, false, false);
         } else {

@@ -1607,20 +1607,25 @@ impl App {
         let single = self.books.is_empty();
         let mut cards = vec![(
             if single { (sw() - SHELF_QUICK_W) / 2 } else { SHELF_QUICK_X1 },
-            Icon::Plus, "导入书籍".to_string(), "本地书库 · /mnt/us/books".to_string(),
+            Icon::Plus, "导入书籍".to_string(), "本地书库 · /mnt/us/books".to_string(), FS_META,
         )];
         if !single {
             let web_on = self.web.is_some();
-            let web_sub = if web_on { format!("已开启 · 端口 {}", self.web_port()) } else { "点击开启 · 浏览器无线传书".to_string() };
-            cards.push((SHELF_QUICK_X2, Icon::WifiOn, "Web 传书".to_string(), web_sub));
+            let (web_sub, web_size) = if web_on {
+                (format!("已开启 · {}", self.web_address()), 19u32)
+            } else {
+                ("点击开启 · 浏览器无线传书".to_string(), FS_META)
+            };
+            cards.push((SHELF_QUICK_X2, Icon::WifiOn, "Web 传书".to_string(), web_sub, web_size));
         }
-        for (x, icon, title, sub) in cards {
+        for (x, icon, title, sub, sub_size) in cards {
             draw_ui_card(canvas, x, y, SHELF_QUICK_W, SHELF_QUICK_H, G_BORDER, 2.0);
             let iy = y + (SHELF_QUICK_H - 72) / 2;
             canvas.fill_round_rect(x + 24, iy, 72, 72, 16, G_SURFACE_ALT);
             draw_icon(canvas, icon, x + 24 + 20, iy + 20, 32, 0);
             self.ui_font.draw_text(canvas, x + 116, y + 34, &title, FS_H2, G_INK);
-            self.ui_font.draw_text(canvas, x + 116, y + 96, &sub, FS_META, G_MUTED);
+            let sub_fit = self.ui_fit_text(&sub, sub_size, SHELF_QUICK_W - 116 - 60);
+            self.ui_font.draw_text(canvas, x + 116, y + 96 + (FS_META as i32 - sub_size as i32) / 2, &sub_fit, sub_size, G_MUTED);
             draw_icon(canvas, Icon::ChevronRight, x + SHELF_QUICK_W - 48, y + (SHELF_QUICK_H - 28) / 2, 28, 153);
         }
     }
@@ -1663,7 +1668,7 @@ impl App {
         let items: [(&str, String); 8] = [
             ("书架样式", if self.config.shelf_style == 1 { "列表".to_string() } else { "网格封面".to_string() }),
             ("夜间模式", if self.config.dark_mode { "开".to_string() } else { "关".to_string() }),
-            ("Web 服务", if web_on { format!("开启 · 端口 {}", self.web_port()) } else { "关闭".to_string() }),
+            ("Web 服务", if web_on { self.web_address() } else { "关闭".to_string() }),
             ("书源管理", format!("{} 个", self.sources.len())),
             ("本地书库", "导入 / 管理".to_string()),
             ("重新扫描", "刷新当前书架".to_string()),
@@ -1739,6 +1744,12 @@ impl App {
         std::env::var("LEGADO_WEB_PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(self.config.web_port)
     }
 
+    /// Web 服务完整访问地址（局域网 IP + 实际监听端口）。
+    pub(crate) fn web_address(&self) -> String {
+        let ip = super::network::local_ipv4().unwrap_or_else(|| "无 IP".to_string());
+        format!("http://{}:{}", ip, self.web_port())
+    }
+
     pub(crate) fn toggle_web_service(&mut self) {
         if let Some(mut w) = self.web.take() {
             w.stop();
@@ -1752,7 +1763,7 @@ impl App {
                     self.web = Some(w);
                     self.config.web_enabled = true;
                     self.store.save_config(&self.config);
-                    self.message = format!("Web 服务已开启：端口 {}", port);
+                    self.message = format!("Web 服务已开启：{}", self.web_address());
                 }
                 None => {
                     self.message = "Web 服务开启失败（端口可能被占用）".to_string();
@@ -2441,10 +2452,11 @@ impl App {
             Some(v) => if charging { format!("{}% 充电中", v) } else { format!("{}%", v) },
             None => "未知".to_string(),
         };
-        let addr = if wifi_conn {
-            super::network::local_ipv4()
-                .map(|ip| format!("http://{}:{}", ip, self.web_port()))
-                .unwrap_or_else(|| "无 IP".to_string())
+        // 设备信息卡「地址」只在 Web 服务开启且 WiFi 已连接时显示完整地址
+        let addr = if self.web.is_none() {
+            "Web 服务未开启".to_string()
+        } else if wifi_conn {
+            self.web_address()
         } else {
             "未连接".to_string()
         };
