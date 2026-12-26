@@ -192,8 +192,8 @@ impl App {
         let lx = 40i32; let lw = 364i32;
         // 左栏（方案 B）：快捷开关是无边框列表行，整行只切换开关
         for i in 0..5i32 {
-            let ry = 552 + i * 88;
-            if x >= lx && x <= lx + lw && y >= ry && y < ry + 88 {
+            let ry = 512 + i * 110;
+            if x >= lx && x <= lx + lw && y >= ry && y < ry + 104 {
                 match i {
                     0 => {
                         self.config.dark_mode = !self.config.dark_mode;
@@ -210,10 +210,10 @@ impl App {
         }
         // 左栏服务卡片：开关区只切换启用；点卡片其余区域进入配置子页（开关列与上方对齐）
         for i in 0..3i32 {
-            let ry = 1056 + i * 112;
-            if x >= lx && x <= lx + lw && y >= ry && y < ry + 102 {
+            let ry = 1106 + i * 110;
+            if x >= lx && x <= lx + lw && y >= ry && y < ry + 104 {
                 let tx = lx + lw - 18 - 92;
-                let on_toggle = x >= tx && x <= tx + 92 && y >= ry + 27 && y <= ry + 75;
+                let on_toggle = x >= tx && x <= tx + 92 && y >= ry + 28 && y <= ry + 76;
                 if i == 0 {
                     if on_toggle { self.toggle_fnreader_enabled(); } else { self.open_fnreader_settings(); }
                 } else if i == 1 {
