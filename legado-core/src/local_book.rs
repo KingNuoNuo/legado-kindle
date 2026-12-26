@@ -83,7 +83,7 @@ fn save_chapter_images(data_dir: &Path, id: &str, images: &[(String, Vec<u8>)]) 
         if hash.is_empty() || hash.contains('/') || hash.contains('\\') { continue; }
         write_atomic(&dir.join(format!("{}.bin", hash)), raw)?;
     }
-    write_atomic(&dir.join(".v2"), b"2")?;
+    write_atomic(&dir.join(".v3"), b"3")?;
     Ok(())
 }
 
@@ -101,7 +101,7 @@ fn mark_images_current(data_dir: &Path, id: &str) -> anyhow::Result<()> {
     if !valid_book_id(id) { anyhow::bail!("invalid book_id"); }
     let dir = books_dir(data_dir).join(id).join("images");
     fs::create_dir_all(&dir)?;
-    write_atomic(&dir.join(".v2"), b"2")?;
+    write_atomic(&dir.join(".v3"), b"3")?;
     Ok(())
 }
 
@@ -318,7 +318,7 @@ pub fn extract_book_images(data_dir: &Path, path: &Path, book_id: &str, hashes: 
     Ok(json!({ "extracted": done }))
 }
 
-/// 旧 EPUB 懒升级：有正文图片则重新导入；否则只写 images/.v2 标记完成升级。
+/// 旧 EPUB 懒升级：有正文图片（含固定版式整页图）则重新导入；否则只写 images/.v3 标记完成升级。
 pub fn upgrade_local_book(data_dir: &Path, path: &Path, book_id: &str) -> anyhow::Result<Value> {
     if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
     if legado_parse::epub::has_content_images(path) {
@@ -413,7 +413,7 @@ mod tests {
         fs::write(&book_path, "第一章\n内容").unwrap();
         let out = upgrade_local_book(&data_dir, &book_path, "0123456789abcdef").unwrap();
         assert_eq!(out["upgraded"], false);
-        assert!(data_dir.join("books").join("0123456789abcdef").join("images").join(".v2").is_file());
+        assert!(data_dir.join("books").join("0123456789abcdef").join("images").join(".v3").is_file());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -451,7 +451,7 @@ mod tests {
         fs::write(&book_path, z.finish().unwrap().into_inner()).unwrap();
         let book = import_book(&data_dir, &book_path, &[]).unwrap();
         let book_dir = data_dir.join("books").join(&book.id);
-        assert!(book_dir.join("images").join(".v2").is_file());
+        assert!(book_dir.join("images").join(".v3").is_file());
         let idx: std::collections::HashMap<String, String> =
             serde_json::from_str(&fs::read_to_string(book_dir.join("images.idx")).unwrap()).unwrap();
         assert_eq!(idx.len(), 1, "idx={:?}", idx);

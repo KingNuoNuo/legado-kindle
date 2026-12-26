@@ -475,6 +475,246 @@ fn is_html_item(mt: &str, href: &str) -> bool {
     path.ends_with(".xhtml") || path.ends_with(".html") || path.ends_with(".htm") || path.ends_with(".xht")
 }
 
+
+/// 判断 OPF 是否为固定版式（EPUB3 rendition:layout=pre-paginated / Apple fixed-layout / comic）。
+fn is_fixed_layout(opf: &str) -> bool {
+    let re_meta = Regex::new(r"(?is)<meta\b[^>]*>").unwrap();
+    for m in re_meta.find_iter(opf) {
+        let tag = m.as_str();
+        let prop = attr(tag, "property").unwrap_or_default();
+        let name = attr(tag, "name").unwrap_or_default();
+        let content = attr(tag, "content").unwrap_or_default();
+        if prop.eq_ignore_ascii_case("rendition:layout") {
+            if content.eq_ignore_ascii_case("pre-paginated") { return true; }
+            let rest = &opf[m.end()..];
+            if let Some(pos) = rest.find("</meta>") {
+                let inner = &rest[..pos];
+                if !inner.contains('<') && inner.trim().eq_ignore_ascii_case("pre-paginated") { return true; }
+            }
+        }
+        if name.eq_ignore_ascii_case("fixed-layout") && content.eq_ignore_ascii_case("true") { return true; }
+        if name.eq_ignore_ascii_case("book-type") && content.eq_ignore_ascii_case("comic") { return true; }
+    }
+    let re_spine = Regex::new(r"(?is)<spine\b[^>]*>(.*?)</spine>").unwrap();
+    if let Some(sp) = re_spine.captures(opf) {
+        let re_ref = Regex::new(r"(?is)<itemref\b[^>]*>").unwrap();
+        for m in re_ref.find_iter(&sp[1]) {
+            if let Some(props) = attr(m.as_str(), "properties") {
+                if props.split_whitespace().any(|p| p == "rendition:layout-pre-paginated") { return true; }
+            }
+        }
+    }
+    false
+}
+
+/// 仅读取图片头部的宽高（用于在多个候选图里挑出整页大图）。
+fn image_dimensions(bytes: &[u8]) -> Option<(usize, usize)> {
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let (w, h) = reader.into_dimensions().ok()?;
+    if w == 0 || h == 0 { None } else { Some((w as usize, h as usize)) }
+}
+
+/// 页面上可见的“页码”文本（如 "3" / "第 3 页"）不视为正文，仍按整页图片处理。
+fn is_page_folio(text: &str) -> bool {
+    let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    if t.is_empty() { return true; }
+    if t.chars().count() > 12 { return false; }
+    t.chars().all(|c| c.is_ascii_digit()
+        || "-—–·.()（）第页之".contains(c)
+        || "零一二三四五六七八九十百千".contains(c))
+}
+
+/// 提取 XHTML/SVG 里的 <img src> / <image xlink:href|href> 引用。
+fn find_image_refs(html: &str) -> Vec<String> {
+    let re = Regex::new(r"(?is)<(?:img|image)\b[^>]*>").unwrap();
+    let mut out = Vec::new();
+    for m in re.find_iter(html) {
+        let tag = m.as_str();
+        let src = if tag.len() >= 4 && tag[..4].eq_ignore_ascii_case("<img") {
+            attr_lenient(tag, "src")
+        } else {
+            attr_lenient(tag, "xlink:href").or_else(|| attr_lenient(tag, "href"))
+        };
+        let Some(src) = src else { continue; };
+        let src = src.trim();
+        if src.is_empty() || src.starts_with("data:") || src.starts_with("http://") || src.starts_with("https://") { continue; }
+        out.push(src.to_string());
+    }
+    out
+}
+
+/// 固定版式页有时用 CSS background-image 铺整页图。
+fn find_css_images(html: &str) -> Vec<String> {
+    let re = Regex::new(r#"(?is)url\(\s*['"]?([^'")]+)['"]?\s*\)"#).unwrap();
+    let mut out = Vec::new();
+    for c in re.captures_iter(html) {
+        let s = c[1].trim();
+        let low = s.to_ascii_lowercase();
+        if s.is_empty() || s.starts_with("data:") || s.starts_with("http://") || s.starts_with("https://") { continue; }
+        if [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"].iter().any(|e| low.ends_with(e)) {
+            out.push(s.to_string());
+        }
+    }
+    out
+}
+
+/// 从 SVG 里抽取 <text> 文本（仅用于没有位图的纯矢量页兜底）。
+fn svg_text(svg: &str) -> String {
+    let re = Regex::new(r"(?is)<text\b[^>]*>(.*?)</text\s*>").unwrap();
+    let mut out: Vec<String> = Vec::new();
+    for c in re.captures_iter(svg) {
+        let t = plain_fragment(&c[1]);
+        if !t.is_empty() { out.push(t); }
+    }
+    out.join("\n")
+}
+
+fn push_page_chapter(chapters: &mut Vec<Chapter>, title: &str, hash: &str, w: usize, h: usize) {
+    let title = title.trim();
+    let title = if title.is_empty() { format!("第{}页", chapters.len() + 1) } else { title.to_string() };
+    chapters.push(Chapter { title, text: crate::image::image_marker(hash, w, h), url: String::new() });
+}
+
+/// 把一张整页图片写入正文图片管线并追加一页章节；失败返回 false。
+#[allow(clippy::too_many_arguments)]
+fn push_page_image(
+    zip: &mut ZipArchive<File>,
+    names: &NameMap,
+    full: &str,
+    title: &str,
+    chapters: &mut Vec<Chapter>,
+    images: &mut ImageOut,
+    seen: &mut crate::image::ImageSeen,
+    cover: &mut Option<Vec<u8>>,
+) -> Result<bool, String> {
+    push_page_image_depth(zip, names, full, title, chapters, images, seen, cover, 0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_page_image_depth(
+    zip: &mut ZipArchive<File>,
+    names: &NameMap,
+    full: &str,
+    title: &str,
+    chapters: &mut Vec<Chapter>,
+    images: &mut ImageOut,
+    seen: &mut crate::image::ImageSeen,
+    cover: &mut Option<Vec<u8>>,
+    depth: usize,
+) -> Result<bool, String> {
+    if depth > 4 { return Ok(false); }
+    // 外层是 SVG 包装页（<svg><image href="page.jpg"/></svg>）：继续找里面的位图
+    if full.to_ascii_lowercase().ends_with(".svg") {
+        if let Some(svg) = read_zip_string(zip, names, full) {
+            for href in find_image_refs(&svg) {
+                let img_full = resolve(&dirname(full), &href);
+                if push_page_image_depth(zip, names, &img_full, title, chapters, images, seen, cover, depth + 1)? { return Ok(true); }
+            }
+        }
+        return Ok(false);
+    }
+    let key = norm_zip_key(full);
+    if let Some(cached) = seen.get(&key).cloned() {
+        if let Some((hash, w, h)) = cached {
+            push_page_chapter(chapters, title, &hash, w, h);
+            return Ok(true);
+        }
+        return Ok(false);
+    }
+    let Some(bytes) = zip_image_bytes(zip, names, full) else {
+        seen.insert(key, None);
+        return Ok(false);
+    };
+    // 懒加载模式：只读图片头生成索引与标记，真正解码交给打开章节时按需完成
+    if let ImageOut::Lazy(index) = images {
+        let Some((ow, oh)) = crate::image::image_dims(&bytes) else {
+            seen.insert(key, None);
+            return Ok(false);
+        };
+        let (fw, fh) = legado_ipc::image::fit_dims(ow, oh, 1080, 1600);
+        let hash = crate::image::body_image_hash(&key, bytes.len(), fw, fh);
+        if cover.is_none() { *cover = Some(bytes); }
+        seen.insert(key, Some((hash.clone(), fw, fh)));
+        index.push((hash.clone(), full.to_string()));
+        push_page_chapter(chapters, title, &hash, fw, fh);
+        return Ok(true);
+    }
+    let Some((hash, w, h, data)) = crate::image::add_body_image(seen, key, &bytes) else {
+        return Ok(false);
+    };
+    if cover.is_none() { *cover = Some(bytes); }
+    if let Some(d) = data { images.emit(&hash, &d)?; }
+    push_page_chapter(chapters, title, &hash, w, h);
+    Ok(true)
+}
+
+/// 固定版式书里的一页：直接图片 / SVG / 包一层整页图片的 XHTML 按整页图片处理；
+/// 有实质文字的页面退回可重排正文，避免丢字。
+#[allow(clippy::too_many_arguments)]
+fn fixed_page_chapter(
+    zip: &mut ZipArchive<File>,
+    names: &NameMap,
+    base: &str,
+    id: &str,
+    manifest: &HashMap<String, (String, String, String)>,
+    toc_for_file: &HashMap<String, Vec<TocEntry>>,
+    chapters: &mut Vec<Chapter>,
+    images: &mut ImageOut,
+    seen: &mut crate::image::ImageSeen,
+    cover: &mut Option<Vec<u8>>,
+) -> Result<(), String> {
+    let Some((href, mt, props)) = manifest.get(id) else { return Ok(()); };
+    if props.split_whitespace().any(|p| p == "nav") { return Ok(()); }
+    let full = resolve(base, href);
+    let key = norm_zip_key(&full);
+    let empty: Vec<TocEntry> = Vec::new();
+    let entries = toc_for_file.get(&key).unwrap_or(&empty);
+    let label = entries.first().map(|e| e.title.trim().to_string()).unwrap_or_default();
+    let dir = dirname(&full);
+    if mt.starts_with("image/svg") {
+        if let Some(svg) = read_zip_string(zip, names, &full) {
+            for img_href in find_image_refs(&svg) {
+                let img_full = resolve(&dir, &img_href);
+                if push_page_image(zip, names, &img_full, &label, chapters, images, seen, cover)? { return Ok(()); }
+            }
+            let txt = svg_text(&svg);
+            if !txt.trim().is_empty() { push_chapter(chapters, label, txt); }
+        }
+        return Ok(());
+    }
+    if mt.starts_with("image/") {
+        push_page_image(zip, names, &full, &label, chapters, images, seen, cover)?;
+        return Ok(());
+    }
+    if !(mt.contains("html") || mt.contains("xml")) { return Ok(()); }
+    let Some(content) = read_zip_string(zip, names, &full) else { return Ok(()); };
+    let text = html_to_text(&content);
+    let text_trim = text.trim();
+    if text_trim.is_empty() || is_page_folio(text_trim) {
+        let mut refs = find_image_refs(&content);
+        if refs.is_empty() { refs = find_css_images(&content); }
+        // 多个候选图时优先取面积最大的（排除出版社 logo 之类小图）
+        let mut ranked: Vec<(usize, String)> = refs.into_iter().map(|href| {
+            let img_full = resolve(&dir, &href);
+            let area = zip_image_bytes(zip, names, &img_full)
+                .and_then(|b| image_dimensions(&b))
+                .map(|(w, h)| w.saturating_mul(h))
+                .unwrap_or(0);
+            (area, img_full)
+        }).collect();
+        ranked.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, img_full) in ranked {
+            if push_page_image(zip, names, &img_full, &label, chapters, images, seen, cover)? { return Ok(()); }
+        }
+    }
+    // 有文字或没找到可用页图：按可重排正文解析（保留文字与内嵌图片）
+    let content = rewrite_images(&content, &dir, zip, names, images, seen)?;
+    let mut tmp = Vec::new();
+    chapters_from_html(&content, entries, &mut tmp);
+    chapters.extend(tmp);
+    Ok(())
+}
+
 /// 从 OPF 里找封面图片：properties="cover-image" > <meta name="cover"> > id/href 含 cover。
 /// 旧式 EPUB 的封面常是一张 XHTML 封面页，此时取该页里的第一张图。
 fn extract_cover(opf: &str, base: &str, manifest: &HashMap<String, (String, String, String)>, zip: &mut ZipArchive<File>, names: &NameMap) -> Option<Vec<u8>> {
@@ -572,6 +812,8 @@ pub fn has_content_images(path: &std::path::Path) -> bool {
     let names = build_name_map(&mut zip);
     let Some(opf_path) = find_opf_path(&mut zip, &names) else { return false; };
     let Some(opf) = read_zip_string(&mut zip, &names, &opf_path) else { return false; };
+    // 固定版式书一律重新解析升级（旧版只会把它当纯文本拆章）
+    if is_fixed_layout(&opf) { return true; }
     // 直接统计 manifest 里的图片项：封面图之外只要还有图片，就值得升级一次
     let mut image_count = 0usize;
     for m in RE_ITEM.find_iter(&opf) {
@@ -940,14 +1182,23 @@ fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<Pars
     let mut cover = extract_cover(&opf, &base, &manifest, &mut zip, &names);
 
     // spine 阅读顺序与 spine@toc
-    let mut spine_ids: Vec<String> = Vec::new();
+    struct SpineItem { id: String, props: String }
+    let mut spine_items: Vec<SpineItem> = Vec::new();
     let mut spine_toc: Option<String> = None;
     if let Some(m) = RE_SPINE.find(&opf) { spine_toc = attr(m.as_str(), "toc"); }
     if let Some(sp) = RE_SPINE_BODY.captures(&opf) {
         for m in RE_ITEMREF.find_iter(&sp[1]) {
-            if let Some(id) = attr(m.as_str(), "idref") { spine_ids.push(id); }
+            let tag = m.as_str();
+            if let Some(id) = attr(tag, "idref") {
+                spine_items.push(SpineItem { id, props: attr(tag, "properties").unwrap_or_default() });
+            }
         }
     }
+    // 固定版式判定：OPF 元数据声明，或整条 spine 全是图片（无声明漫画书）
+    let all_spine_images = !spine_items.is_empty() && spine_items.iter().all(|s| {
+        manifest.get(&s.id).map(|(_, mt, _)| mt.starts_with("image/")).unwrap_or(false)
+    });
+    let fixed_global = is_fixed_layout(&opf) || all_spine_images;
 
     // 目录：优先 EPUB3 nav，退回 NCX（manifest → spine@toc → 包内 *.ncx）
     let mut nav_path: Option<String> = None;
@@ -1000,13 +1251,23 @@ fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<Pars
     let mut seen_images: crate::image::ImageSeen = HashMap::new();
     let mut read_paths: std::collections::HashSet<String> = std::collections::HashSet::new();
     let empty: Vec<TocEntry> = Vec::new();
-    for id in &spine_ids {
-        let Some((href, mt, props)) = manifest.get(id) else { continue; };
+    for item in &spine_items {
+        let Some((href, mt, props)) = manifest.get(&item.id) else { continue; };
         if props.split_whitespace().any(|p| p.eq_ignore_ascii_case("nav")) { continue; }
-        if !is_html_item(mt, href) { continue; }
         let full = resolve(&base, href);
         let key = norm_zip_key(&full);
         if read_paths.contains(&key) { continue; }
+        let words: Vec<&str> = item.props.split_whitespace().collect();
+        let item_reflow = words.iter().any(|p| *p == "rendition:layout-reflowable");
+        let item_fixed = words.iter().any(|p| *p == "rendition:layout-pre-paginated");
+        let fixed_item = if item_reflow { false } else if item_fixed { true } else { fixed_global };
+        if fixed_item {
+            fixed_page_chapter(&mut zip, &names, &base, &item.id, &manifest, &toc_for_file,
+                &mut chapters, images, &mut seen_images, &mut cover)?;
+            read_paths.insert(key);
+            continue;
+        }
+        if !is_html_item(mt, href) { continue; }
         let entries = toc_for_file.get(&key).map(|v| v.as_slice()).unwrap_or(&empty);
         add_spine_file(&full, entries, &mut zip, &names, &mut chapters, images, &mut seen_images, &mut read_paths)?;
     }
@@ -1026,8 +1287,8 @@ fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<Pars
     }
     // 封面兜底：无封面元数据时按 spine 顺序取第一张正文图（通常首页就是封面图）
     if cover.is_none() {
-        for id in &spine_ids {
-            let Some((href, mt, props)) = manifest.get(id) else { continue; };
+        for item in &spine_items {
+            let Some((href, mt, props)) = manifest.get(&item.id) else { continue; };
             if props.split_whitespace().any(|p| p.eq_ignore_ascii_case("nav")) { continue; }
             if !is_html_item(mt, href) { continue; }
             if let Some(img) = first_image_of_html(&mut zip, &names, &resolve(&base, href)) {
@@ -1138,6 +1399,97 @@ mod tests {
         assert_eq!(out[0].text, "正文一。");
         assert_eq!(out[1].title, "第2章 继续");
         assert_eq!(out[1].text, "正文二。");
+    }
+
+
+    fn tiny_png(w: u32, h: u32) -> Vec<u8> {
+        use image::ImageEncoder as _;
+        let px = vec![210u8; (w * h) as usize];
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(&px, w, h, image::ExtendedColorType::L8)
+            .unwrap();
+        out
+    }
+
+    fn write_fixed_epub(path: &std::path::Path) {
+        use std::io::Write as _;
+        use zip::write::FileOptions;
+        let file = File::create(path).unwrap();
+        let mut zw = zip::ZipWriter::new(file);
+        let stored = FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let deflated = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        zw.start_file("mimetype", stored).unwrap();
+        zw.write_all(b"application/epub+zip").unwrap();
+        zw.start_file("META-INF/container.xml", deflated).unwrap();
+        zw.write_all(br#"<container version="1.0"><rootfiles><rootfile full-path="OPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#).unwrap();
+        zw.start_file("OPS/package.opf", deflated).unwrap();
+        zw.write_all(r#"<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:title>固定版式测试</dc:title><dc:creator>作者</dc:creator>
+<meta property="rendition:layout">pre-paginated</meta>
+</metadata>
+<manifest>
+<item id="p1" href="Text/p1.xhtml" media-type="application/xhtml+xml"/>
+<item id="p1img" href="img/p1.png" media-type="image/png"/>
+<item id="p2" href="img/p2.png" media-type="image/png"/>
+<item id="p3" href="Text/p3.xhtml" media-type="application/xhtml+xml"/>
+<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+</manifest>
+<spine>
+<itemref idref="p1"/><itemref idref="p2"/><itemref idref="p3" properties="rendition:layout-reflowable"/>
+</spine>
+</package>"#.as_bytes()).unwrap();
+        zw.start_file("OPS/nav.xhtml", deflated).unwrap();
+        zw.write_all(r#"<html><body><nav epub:type="toc"><ol>
+<li><a href="Text/p1.xhtml">封面</a></li>
+<li><a href="img/p2.png">第二页</a></li>
+<li><a href="Text/p3.xhtml">附页</a></li>
+</ol></nav></body></html>"#.as_bytes()).unwrap();
+        zw.start_file("OPS/Text/p1.xhtml", deflated).unwrap();
+        zw.write_all(br#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>p1</title></head><body><svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="../img/p1.png"/></svg></body></html>"#).unwrap();
+        zw.start_file("OPS/Text/p3.xhtml", deflated).unwrap();
+        zw.write_all(r#"<html><body><h1>附页</h1><p>这里是正文内容。</p></body></html>"#.as_bytes()).unwrap();
+        zw.start_file("OPS/img/p1.png", deflated).unwrap();
+        zw.write_all(&tiny_png(3, 4)).unwrap();
+        zw.start_file("OPS/img/p2.png", deflated).unwrap();
+        zw.write_all(&tiny_png(5, 7)).unwrap();
+        zw.finish().unwrap();
+    }
+
+    #[test]
+    fn fixed_layout_meta_variants() {
+        assert!(is_fixed_layout(r#"<metadata><meta property="rendition:layout">pre-paginated</meta></metadata>"#));
+        assert!(is_fixed_layout(r#"<metadata><meta name="fixed-layout" content="true"/></metadata>"#));
+        assert!(is_fixed_layout(r#"<metadata><meta name="book-type" content="comic"/></metadata>"#));
+        assert!(is_fixed_layout(r#"<spine><itemref idref="a" properties="rendition:layout-pre-paginated"/></spine>"#));
+        assert!(!is_fixed_layout(r#"<metadata><meta property="rendition:layout">reflowable</meta></metadata><spine><itemref idref="a"/></spine>"#));
+    }
+
+    #[test]
+    fn fixed_layout_epub_pages_become_image_chapters() {
+        let dir = std::env::temp_dir().join(format!("legado-fixed-epub-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("fixed.epub");
+        write_fixed_epub(&path);
+        let parsed = parse_epub(&path).unwrap();
+        assert_eq!(parsed.title, "固定版式测试");
+        assert_eq!(parsed.chapters.len(), 3, "{:?}", parsed.chapters.iter().map(|c| &c.title).collect::<Vec<_>>());
+        assert_eq!(parsed.chapters[0].title, "封面");
+        let m0 = crate::image::parse_marker(parsed.chapters[0].text.trim()).expect("page marker");
+        assert_eq!((m0.w, m0.h), (3, 4));
+        assert_eq!(parsed.chapters[1].title, "第二页");
+        let m1 = crate::image::parse_marker(parsed.chapters[1].text.trim()).expect("page marker");
+        assert_eq!((m1.w, m1.h), (5, 7));
+        assert_eq!(parsed.chapters[2].title, "附页");
+        assert!(parsed.chapters[2].text.contains("这里是正文内容"), "actual={}", parsed.chapters[2].text);
+        assert_eq!(parsed.images.len(), 2, "page images: {:?}", parsed.images.iter().map(|(h, b)| (h, b.len())).collect::<Vec<_>>());
+        assert!(parsed.images.iter().any(|(h, _)| h == m0.hash));
+        assert!(parsed.images.iter().any(|(h, _)| h == m1.hash));
+        assert!(parsed.cover.is_some());
+        assert!(has_content_images(&path));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

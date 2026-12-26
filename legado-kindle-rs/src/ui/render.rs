@@ -2757,11 +2757,20 @@ impl App {
         for (i, spans) in note_hl.into_iter().enumerate() {
             if i < page_hl.len() { page_hl[i].extend(spans); }
         }
+        // 单页只有一张图片（固定版式 EPUB 整页图）：整屏铺图，隐藏页眉页脚与章节标题
+        let fixed_image: Option<(String, usize, usize)> = {
+            let mut it = lines.iter().filter(|l| !l.trim().is_empty());
+            match (it.next(), it.next()) {
+                (Some(line), None) => image::parse_marker(line).map(|m| (m.hash.to_string(), m.w, m.h)),
+                _ => None,
+            }
+        };
+        let fixed_page = fixed_image.is_some();
         let chrome = self.reader_chrome;
         // 工具栏以浮层覆盖正文，不改变正文分页/位置；排版面板打开时隐藏工具栏
         let chrome_bars = chrome && !self.layout_panel;
-        let show_header = self.config.show_header && !chrome_bars;
-        let show_footer = self.config.show_footer;
+        let show_header = self.config.show_header && !chrome_bars && !fixed_page;
+        let show_footer = self.config.show_footer && !fixed_page;
         let (size, line_h, top, lines_per_page) = reader_metrics(&self.config, false);
         let ml = self.config.pad_left() as i32;
         let mr = self.config.pad_right() as i32;
@@ -2789,7 +2798,7 @@ impl App {
         } else {
             let mut tmp = canvas.blank_like();
             let title_h = if page_idx == 0 { title_block_height(&self.config, size, line_h) } else { 0 };
-            if page_idx == 0 && self.config.title_mode() != 2 {
+            if page_idx == 0 && self.config.title_mode() != 2 && !fixed_page {
                 let ts = self.config.title_size_px(size);
                 let ty = top + self.config.title_top_spacing as i32;
                 let title_s = fit_text(&mut self.font, &chapter_title, ts, max_w);
@@ -2800,9 +2809,20 @@ impl App {
                     self.font.draw_reading_line(&mut tmp, tx, ty, &title_s, ts, 0, 0, false, false, 0.0, tw_w, 0, &[], self.config.title_underline_deco());
                 }
             }
-            let mut y = top + title_h;
             let page_avail_h = lines_per_page.max(1) as f32 * line_h as f32;
             let mut cacheable = true;
+            if let Some((hash, iw, ih)) = &fixed_image {
+                // 固定版式整页图：等比适配整屏居中，不裁切、不加页边距
+                let iw = (*iw).max(1) as f32;
+                let ih = (*ih).max(1) as f32;
+                let scale = (sw() as f32 / iw).min(sh() as f32 / ih);
+                let dw = (iw * scale).round().max(1.0) as i32;
+                let dh = (ih * scale).round().max(1.0) as i32;
+                let img_x = (sw() - dw) / 2;
+                let img_y = (sh() - dh) / 2;
+                if !self.draw_chapter_image(&mut tmp, &book_id, hash, img_x, img_y, dw, dh) { cacheable = false; }
+            } else {
+            let mut y = top + title_h;
             for (i, line) in lines.iter().enumerate() {
                 if y + line_h > area_bottom { break; }
                 if let Some(mi) = image::parse_marker(line) {
@@ -2838,6 +2858,7 @@ impl App {
                     y2 += line_h;
                     if !wrapped2 { y2 += para_gap_px; }
                 }
+            }
             }
             let buf = tmp.buf;
             canvas.buf.copy_from_slice(&buf);

@@ -339,10 +339,10 @@ impl Store {
     fn cover_marker(&self, id: &str) -> PathBuf { self.cache_dir.join("books").join(id).join("cover.v2") }
     pub fn cover_is_current(&self, id: &str) -> bool { self.cover_marker(id).is_file() }
     pub fn images_dir(&self, id: &str) -> PathBuf { self.cache_dir.join("books").join(id).join("images") }
-    pub fn images_are_current(&self, id: &str) -> bool { self.images_dir(id).join(".v2").is_file() }
+    pub fn images_are_current(&self, id: &str) -> bool { self.images_dir(id).join(".v3").is_file() }
     pub fn mark_images_current(&self, id: &str) {
         let dir = self.images_dir(id);
-        if fs::create_dir_all(&dir).is_ok() { let _ = crate::fsutil::write_atomic(&dir.join(".v2"), b"2"); }
+        if fs::create_dir_all(&dir).is_ok() { let _ = crate::fsutil::write_atomic(&dir.join(".v3"), b"3"); }
     }
     pub fn image_path(&self, id: &str, hash: &str) -> PathBuf { self.images_dir(id).join(format!("{}.bin", hash)) }
 
@@ -357,7 +357,7 @@ impl Store {
             crate::fsutil::write_atomic(&dir.join(format!("{}.bin", hash)), raw).map_err(|e| e.to_string())?;
         }
         // 所有图片写完后再落版本标记，避免中途失败被当成完整缓存
-        crate::fsutil::write_atomic(&dir.join(".v2"), b"2").map_err(|e| e.to_string())?;
+        crate::fsutil::write_atomic(&dir.join(".v3"), b"3").map_err(|e| e.to_string())?;
         Ok(())
     }
 

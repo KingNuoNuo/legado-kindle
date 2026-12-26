@@ -1580,6 +1580,11 @@ fn build_page(lines: Vec<String>, justify: Vec<bool>, meta: &[(usize, u16)], ran
 
 fn paginate_with_chrome(font: &mut FontCtx, text: &str, cfg: &ReadConfig, chrome: bool, ranges: &[HlRange]) -> Vec<Page> {
     use crate::draw::{compress_adjacent_class, punct_class};
+    // 整章只有一张图片（固定版式 EPUB 整页图 / 纯插图章）：固定为单页，由阅读页按整页铺图
+    let trimmed = text.trim();
+    if image::parse_marker(trimmed).is_some() {
+        return vec![Page { lines: vec![trimmed.to_string()], start_char: 0, justify: vec![false], hl: vec![Vec::new()] }];
+    }
     let (size, line_h, _top, lines_per_page) = reader_metrics(cfg, chrome);
     let double_col = crate::fb::is_landscape() && cfg.landscape_page_mode == 1;
     let avail_w = (sw() - cfg.pad_left() as i32 - cfg.pad_right() as i32).max(100);
