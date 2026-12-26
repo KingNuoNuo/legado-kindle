@@ -487,7 +487,7 @@ impl App {
                                 0 => self.cycle_layout_option(0),
                                 1 => self.cycle_layout_option(1),
                                 2 => self.cycle_layout_option(2),
-                                3 => { self.config.screen_orientation = (self.config.screen_orientation + 1) % 5; self.layout_after_change(true); }
+                                3 => { self.config.screen_orientation = (self.config.screen_orientation + 1) % 3; self.layout_after_change(true); }
                                 _ => {}
                             }
                             return;

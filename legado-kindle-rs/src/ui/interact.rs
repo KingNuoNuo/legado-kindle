@@ -545,12 +545,16 @@ impl App {
         // 横屏阅读期间触摸层已直接输出 1696×1272 横屏逻辑坐标；
         // 同一批事件内若已离开阅读页（尚未来得及重绘回竖屏），按相反旋转还原为竖屏逻辑坐标。
         let ev = if is_landscape() && self.screen != Screen::Reader {
+            let right = crate::fb::orientation() == crate::fb::ORIENT_RIGHT;
+            let remap = |x: i32, y: i32| -> (i32, i32) {
+                if right { (SCREEN_W as i32 - 1 - y, x) } else { (y, SCREEN_H as i32 - 1 - x) }
+            };
             match ev {
-                UiEvent::Tap(x, y) => UiEvent::Tap(y, SCREEN_H as i32 - 1 - x),
-                UiEvent::LongPress(x, y) => UiEvent::LongPress(y, SCREEN_H as i32 - 1 - x),
-                UiEvent::DragStart(x, y) => UiEvent::DragStart(y, SCREEN_H as i32 - 1 - x),
-                UiEvent::DragMove(x, y) => UiEvent::DragMove(y, SCREEN_H as i32 - 1 - x),
-                UiEvent::DragEnd(x, y) => UiEvent::DragEnd(y, SCREEN_H as i32 - 1 - x),
+                UiEvent::Tap(x, y) => { let (nx, ny) = remap(x, y); UiEvent::Tap(nx, ny) }
+                UiEvent::LongPress(x, y) => { let (nx, ny) = remap(x, y); UiEvent::LongPress(nx, ny) }
+                UiEvent::DragStart(x, y) => { let (nx, ny) = remap(x, y); UiEvent::DragStart(nx, ny) }
+                UiEvent::DragMove(x, y) => { let (nx, ny) = remap(x, y); UiEvent::DragMove(nx, ny) }
+                UiEvent::DragEnd(x, y) => { let (nx, ny) = remap(x, y); UiEvent::DragEnd(nx, ny) }
                 other => other,
             }
         } else { ev };

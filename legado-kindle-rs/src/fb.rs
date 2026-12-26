@@ -6,10 +6,18 @@ use std::ptr;
 /// 逻辑设计基准分辨率（UI 与 Canvas 始终按此坐标绘制），物理分辨率不同时在 present 前缩放。
 pub const SCREEN_W: usize = 1272;
 pub const SCREEN_H: usize = 1696;
-/// 阅读页横屏：逻辑画布切换为 1696×1272，提交帧缓冲时旋转 90°
-static LANDSCAPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn set_landscape(on: bool) { LANDSCAPE.store(on, std::sync::atomic::Ordering::Relaxed); }
-pub fn is_landscape() -> bool { LANDSCAPE.load(std::sync::atomic::Ordering::Relaxed) }
+/// 阅读页屏幕方向：0 竖屏、1 左横、2 右横（横屏时逻辑画布 1696×1272，提交帧缓冲时旋转 90°）
+pub const ORIENT_PORTRAIT: u8 = 0;
+pub const ORIENT_LEFT: u8 = 1;
+pub const ORIENT_RIGHT: u8 = 2;
+static ORIENTATION: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(ORIENT_PORTRAIT);
+pub fn set_orientation(o: u8) {
+    let v = if o == ORIENT_RIGHT { ORIENT_RIGHT } else if o == ORIENT_LEFT { ORIENT_LEFT } else { ORIENT_PORTRAIT };
+    ORIENTATION.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn orientation() -> u8 { ORIENTATION.load(std::sync::atomic::Ordering::Relaxed) }
+pub fn set_landscape(on: bool) { set_orientation(if on { ORIENT_LEFT } else { ORIENT_PORTRAIT }); }
+pub fn is_landscape() -> bool { orientation() != ORIENT_PORTRAIT }
 /// 当前逻辑屏幕宽度（横屏时为 1696）
 pub fn sw() -> i32 { if is_landscape() { SCREEN_H as i32 } else { SCREEN_W as i32 } }
 /// 当前逻辑屏幕高度（横屏时为 1272）
@@ -422,12 +430,20 @@ impl ViewTransform {
         }
     }
     /// 横屏触摸反算：竖屏物理像素 (px, py) -> 横屏逻辑坐标（1696×1272）。
-    /// 与 transpose_landscape_to_portrait 的旋转方向一致：x_land = phys_h - 1 - py，y_land = px。
-    pub fn landscape_logical_from_portrait_phys(&self, px: f32, py: f32) -> (i32, i32) {
+    /// 与 transpose_landscape_to_portrait_dir 的旋转方向一致：
+    /// 左横 x_land = phys_h - 1 - py、y_land = px；右横 x_land = py、y_land = phys_w - 1 - px。
+    pub fn landscape_logical_for_dir(&self, dir: u8, px: f32, py: f32) -> (i32, i32) {
         let lv = self.landscape();
-        let x_land = self.phys_h - 1.0 - py;
-        let y_land = px;
+        let (x_land, y_land) = if dir == ORIENT_RIGHT {
+            (py, self.phys_w - 1.0 - px)
+        } else {
+            (self.phys_h - 1.0 - py, px)
+        };
         lv.logical_from_phys_sized(x_land, y_land, SCREEN_H as f32, SCREEN_W as f32)
+    }
+    /// 左横触摸反算（保留给旧调用与测试）。
+    pub fn landscape_logical_from_portrait_phys(&self, px: f32, py: f32) -> (i32, i32) {
+        self.landscape_logical_for_dir(ORIENT_LEFT, px, py)
     }
 }
 
@@ -445,8 +461,14 @@ pub fn uniform_view_transform(phys_w: usize, phys_h: usize) -> ViewTransform {
 /// 竖屏物理尺寸 w×h（w=phys_w 短边，h=phys_h 长边），输入横屏布局宽 h、高 w，
 /// 输出竖屏布局宽 w、高 h。与 Canvas::set_landscape 及横屏触摸映射使用同一旋转方向。
 pub fn transpose_landscape_to_portrait(src: &[u8], dst: &mut [u8], w: usize, h: usize) {
+    transpose_landscape_to_portrait_dir(src, dst, w, h, ORIENT_LEFT);
+}
+
+/// 按方向转置：左横 dst[(h-1-x)*w + y] = src[y*h + x]；右横 dst[x*w + (w-1-y)] = src[y*h + x]。
+pub fn transpose_landscape_to_portrait_dir(src: &[u8], dst: &mut [u8], w: usize, h: usize, dir: u8) {
     let n = w * h;
     if w == 0 || h == 0 || src.len() < n || dst.len() < n { return; }
+    let right = dir == ORIENT_RIGHT;
     // 32×32 分块，保证读写两侧都落在 L1 缓存行内
     const TILE: usize = 32;
     let mut y0 = 0;
@@ -458,8 +480,12 @@ pub fn transpose_landscape_to_portrait(src: &[u8], dst: &mut [u8], w: usize, h: 
             for y in y0..y1 {
                 let row = y * h;
                 for x in x0..x1 {
-                    let py = h - 1 - x;
-                    dst[py * w + y] = src[row + x];
+                    let v = src[row + x];
+                    if right {
+                        dst[x * w + (w - 1 - y)] = v;
+                    } else {
+                        dst[(h - 1 - x) * w + y] = v;
+                    }
                 }
             }
             x0 = x1;
@@ -771,10 +797,11 @@ impl Framebuffer {
     /// - 传入逻辑 1272×1696 缓冲（如休眠屏保图）时等比缩放到物理帧。
     pub fn present(&mut self, canvas: &[u8], clean: bool, reader_page: bool, overlay: bool, page_dir: i8) {
         let n = self.phys_w * self.phys_h;
-        if is_landscape() && canvas.len() == n {
+        let dir = orientation();
+        if dir != ORIENT_PORTRAIT && canvas.len() == n {
             let mut frame = std::mem::take(&mut self.frame);
             if frame.len() != n { frame.resize(n, 255); }
-            transpose_landscape_to_portrait(canvas, &mut frame, self.phys_w, self.phys_h);
+            transpose_landscape_to_portrait_dir(canvas, &mut frame, self.phys_w, self.phys_h, dir);
             self.present_frame(&frame, clean, reader_page, overlay, page_dir);
             self.frame = frame;
             return;
@@ -980,9 +1007,10 @@ impl Framebuffer {
         let (w, h) = (self.phys_w, self.phys_h);
         let n = w * h;
         let mut tmp = Vec::new();
-        let frame: &[u8] = if is_landscape() && canvas.len() == n {
+        let dir = orientation();
+        let frame: &[u8] = if dir != ORIENT_PORTRAIT && canvas.len() == n {
             tmp.resize(n, 255);
-            transpose_landscape_to_portrait(canvas, &mut tmp, w, h);
+            transpose_landscape_to_portrait_dir(canvas, &mut tmp, w, h, dir);
             &tmp
         } else if canvas.len() == n {
             canvas
@@ -1008,9 +1036,10 @@ impl Framebuffer {
         let (w, h) = (self.phys_w, self.phys_h);
         let n = w * h;
         let mut frame = std::mem::take(&mut self.frame);
-        let src: &[u8] = if is_landscape() && canvas.len() == n {
+        let dir = orientation();
+        let src: &[u8] = if dir != ORIENT_PORTRAIT && canvas.len() == n {
             if frame.len() != n { frame.resize(n, 255); }
-            transpose_landscape_to_portrait(canvas, &mut frame, w, h);
+            transpose_landscape_to_portrait_dir(canvas, &mut frame, w, h, dir);
             &frame
         } else if canvas.len() == n {
             canvas
@@ -1639,6 +1668,29 @@ mod tests {
         // 尺寸不足时不做越界写入
         let mut short = vec![1u8; 3];
         transpose_landscape_to_portrait(&landscape, &mut short, w, h);
+        assert_eq!(short, vec![1u8; 3]);
+    }
+
+    #[test]
+    fn landscape_right_transpose_is_left_rotated_180() {
+        let (w, h) = (4usize, 6usize);
+        let mut landscape = vec![0u8; w * h];
+        for y in 0..w {
+            for x in 0..h { landscape[y * h + x] = (y * 16 + x) as u8; }
+        }
+        let mut left = vec![0u8; w * h];
+        let mut right = vec![0u8; w * h];
+        transpose_landscape_to_portrait(&landscape, &mut left, w, h);
+        transpose_landscape_to_portrait_dir(&landscape, &mut right, w, h, ORIENT_RIGHT);
+        for y in 0..w {
+            for x in 0..h {
+                assert_eq!(right[x * w + (w - 1 - y)], landscape[y * h + x]);
+            }
+        }
+        for i in 0..w * h { assert_eq!(right[i], left[w * h - 1 - i]); }
+        // 尺寸不足时同样不做越界写入
+        let mut short = vec![1u8; 3];
+        transpose_landscape_to_portrait_dir(&landscape, &mut short, w, h, ORIENT_RIGHT);
         assert_eq!(short, vec![1u8; 3]);
     }
 

@@ -180,14 +180,15 @@ impl Input {
         self.view.logical_from_phys(0.0, py).1
     }
     /// 横屏逻辑坐标（1696×1272）：原始 X 轴决定横屏逻辑 y，原始 Y 轴决定横屏逻辑 x，
-    /// 与 Canvas::set_landscape / Framebuffer::transpose_landscape_to_portrait 的旋转方向一致。
+    /// 与 Canvas::set_landscape / Framebuffer::transpose_landscape_to_portrait_dir 的旋转方向一致
+    ///（左横原始 Y 与逻辑 x 反向，右横原始 X 与逻辑 y 反向）。
     fn scale_y_landscape(&self, raw_x: i32) -> i32 {
         let px = raw_to_phys(raw_x, self.max_x, self.view.phys_w);
-        self.view.landscape_logical_from_portrait_phys(px, 0.0).1
+        self.view.landscape_logical_for_dir(crate::fb::orientation(), px, 0.0).1
     }
     fn scale_x_landscape(&self, raw_y: i32) -> i32 {
         let py = raw_to_phys(raw_y, self.max_y, self.view.phys_h);
-        self.view.landscape_logical_from_portrait_phys(0.0, py).0
+        self.view.landscape_logical_for_dir(crate::fb::orientation(), 0.0, py).0
     }
 
     fn start_press(&mut self) {
@@ -987,6 +988,34 @@ mod tests {
                 let px_p = y_land;
                 let py_p = ph as f32 - 1.0 - x_land;
                 let (rx, ry) = v.landscape_logical_from_portrait_phys(px_p, py_p);
+                assert!((rx - lx_l).abs() <= 1 && (ry - ly_l).abs() <= 1,
+                    "device {}x{} point ({},{}) -> ({},{})", pw, ph, lx_l, ly_l, rx, ry);
+            }
+        }
+    }
+
+    #[test]
+    fn landscape_right_touch_maps_like_frame_transpose() {
+        let v = crate::fb::uniform_view_transform(1272, 1696);
+        // 右横：原始 y 增大 -> 横屏逻辑 x 增大；原始 x 增大 -> 横屏逻辑 y 减小
+        let (x0, y0) = v.landscape_logical_for_dir(crate::fb::ORIENT_RIGHT, 5.0, 100.0);
+        let (x1, y1) = v.landscape_logical_for_dir(crate::fb::ORIENT_RIGHT, 5.0, 300.0);
+        assert_eq!((y1 - y0, x1 - x0), (0, 200));
+        assert_eq!(classify_swipe(x1 - x0, y1 - y0), Some(UiEvent::SwipeRight));
+        let (x2, y2) = v.landscape_logical_for_dir(crate::fb::ORIENT_RIGHT, 300.0, 5.0);
+        let (x3, y3) = v.landscape_logical_for_dir(crate::fb::ORIENT_RIGHT, 100.0, 5.0);
+        assert_eq!(x2, x3);
+        assert!(y2 < y3);
+        for (pw, ph) in [(1272usize, 1696usize), (1072, 1448), (1860, 2480), (1236, 1648)] {
+            let v = crate::fb::uniform_view_transform(pw, ph);
+            let lv = v.landscape();
+            for &(lx_l, ly_l) in &[(0i32, 0i32), (100, 100), (848, 636), (1600, 1200), (1695, 1271)] {
+                let x_land = (lv.off_x + lx_l as f32 * lv.scale).round();
+                let y_land = (lv.off_y + ly_l as f32 * lv.scale).round();
+                // 右横转置：x_land = py_p、y_land = pw - 1 - px_p
+                let px_p = pw as f32 - 1.0 - y_land;
+                let py_p = x_land;
+                let (rx, ry) = v.landscape_logical_for_dir(crate::fb::ORIENT_RIGHT, px_p, py_p);
                 assert!((rx - lx_l).abs() <= 1 && (ry - ly_l).abs() <= 1,
                     "device {}x{} point ({},{}) -> ({},{})", pw, ph, lx_l, ly_l, rx, ry);
             }

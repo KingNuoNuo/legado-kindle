@@ -1,5 +1,5 @@
 use crate::draw::{Canvas, FontCtx};
-use crate::fb::{is_landscape, set_landscape, sh, sw, SCREEN_H, SCREEN_W};
+use crate::fb::{is_landscape, set_orientation, sh, sw, SCREEN_H, SCREEN_W};
 use crate::icon::{draw as draw_icon, Icon};
 use crate::image::{self, GrayImage};
 use crate::ime::Ime;
@@ -277,7 +277,7 @@ const LP_PUNCT_MODES: [&str; 5] = ["关", "行尾", "相邻", "相邻+行尾", "
 const LP_TITLE_MODES: [&str; 3] = ["居左", "居中", "隐藏"];
 const LP_TITLE_WEIGHTS: [&str; 3] = ["自动", "加粗", "正常"];
 const LP_UNDERLINE_STYLES: [&str; 6] = ["实线", "虚线", "点线", "双线", "波浪线", "双虚线"];
-const LP_ORIENT_MODES: [&str; 5] = ["跟随", "竖屏", "横屏", "自动", "反向"];
+const LP_ORIENT_MODES: [&str; 3] = ["竖屏", "左横", "右横"];
 const LP_LANDSCAPE_MODES: [&str; 2] = ["单页", "双页"];
 const LP_DARKEN_MODES: [&str; 3] = ["标准", "加深", "极黑"];
 const LP_TIP_NAMES: [&str; 10] = ["无", "书名", "章节名", "时间", "电量", "电量%", "页码", "进度", "页码/总数", "时间+电量"];

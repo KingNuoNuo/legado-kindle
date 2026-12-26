@@ -152,6 +152,12 @@ impl Store {
             cfg.dither_v2 = true;
             self.save_config_now(&cfg);
         }
+        // 屏幕方向精简为三选（0 竖屏 1 左横 2 右横）：旧 2 横屏映射为左横，其余旧值归一为竖屏
+        if !cfg.orientation_v2 {
+            cfg.screen_orientation = if cfg.screen_orientation == 2 { 1 } else { 0 };
+            cfg.orientation_v2 = true;
+            self.save_config_now(&cfg);
+        }
         // 方案 A 尺度迁移：旧的默认 34px/1.55/56/70 自动切到 44px/1.64/72/48
         if (cfg.font_size - 34.0).abs() < 0.01 && (cfg.line_height - 1.55).abs() < 0.01 && cfg.margin_h == 56 && cfg.margin_v == 70 {
             cfg.font_size = 44.0;

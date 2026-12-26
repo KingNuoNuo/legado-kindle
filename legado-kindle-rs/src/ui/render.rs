@@ -63,9 +63,9 @@ fn firmware_display(raw: &str) -> String {
 
 impl App {
     pub fn render(&mut self, canvas: &mut Canvas) {
-        let land = self.screen == Screen::Reader && self.config.screen_orientation == 2;
-        set_landscape(land);
-        canvas.set_landscape(land);
+        let orient = if self.screen == Screen::Reader { self.config.screen_orientation.min(2) } else { 0 };
+        set_orientation(orient);
+        canvas.set_landscape(orient != 0);
         crate::draw::set_text_darken(self.config.text_darken);
         canvas.clear(255);
         match self.screen {
@@ -2446,17 +2446,17 @@ impl App {
         (p.name.to_string(), firmware_display(&p.firmware), batt_s, addr, wifi_on, wifi_conn, bt_on)
     }
 
-    /// 设备信息卡（v4）：x=40、y=138、364×324；状态行置顶（y+0..96）→ 分隔线 →
-    /// 型号（y+106）/ 固件（y+160）→ 分隔线（y+218）→ 地址贴底（y+218..324）。
+    /// 设备信息卡（v5）：x=40、y=138、364×324；状态带（电量 / 无线 / 蓝牙）三等分、
+    /// 图标在上文字在下并各自在格内居中 → 三条分隔线切成等高的型号 / 固件 / 地址三行，消除底部留白。
     fn draw_device_info_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32) {
         let (model, firmware, batt, addr, wifi_on, wifi_conn, bt_on) = self.device_info_values();
         draw_ui_card(canvas, x, y, w, 324, G_BORDER, 2.0);
-        let pad = 12i32;
+        let pad = 16i32;
         let inner_x = x + pad;
         let inner_w = w - pad * 2;
         let inner_r = x + w - pad;
 
-        // 状态行置顶：电量 · 无线 · 蓝牙；25px 放不下时按设计回退到 22px / 26px 图标
+        // 状态带：三等分，图标在上文字在下、各格内居中；字号按最长一项整体自适应 24→16
         let statuses: [(Icon, String, bool); 3] = [
             (Icon::Battery, batt, true),
             (Icon::WifiOn,
@@ -2464,53 +2464,45 @@ impl App {
                 wifi_on),
             (Icon::BluetoothOn, if bt_on { "开启".to_string() } else { "关闭".to_string() }, bt_on),
         ];
-        let (mut isz, mut fs, mut item_gap, mut icon_gap) = (29i32, 25u32, 12i32, 6i32);
-        loop {
-            let mut tw = 0i32;
-            for (i, (_, txt, _)) in statuses.iter().enumerate() {
-                if i > 0 { tw += item_gap; }
-                tw += isz + icon_gap + self.ui_text_width(txt, fs) as i32;
-            }
-            if tw <= inner_w { break; }
-            if fs > 22 {
-                isz = 26; fs = 22; item_gap = 10; icon_gap = 5;
-            } else if fs > 18 {
-                fs -= 1;
-            } else {
-                break;
-            }
+        let slot_w = inner_w / 3;
+        let mut fs = 24u32;
+        while fs > 16 && statuses.iter().any(|(_, txt, _)| self.ui_text_width(txt, fs) as i32 > slot_w - 4) {
+            fs -= 1;
         }
-        let cy = y + 48;
-        let mut cx = inner_x;
+        let isz = 28i32;
         for (i, (icon, txt, active)) in statuses.iter().enumerate() {
-            if i > 0 { cx += item_gap; }
+            let cell_x = inner_x + (inner_w * i as i32) / 3;
+            let cell_r = inner_x + (inner_w * (i as i32 + 1)) / 3;
+            let cw = cell_r - cell_x;
+            let cx = (cell_x + cell_r) / 2;
             let ic_col = if *active { G_INK } else { G_BORDER };
             let tx_col = if *active { G_INK } else { G_MUTED };
-            draw_icon(canvas, *icon, cx, cy - isz / 2, isz, ic_col);
-            cx += isz + icon_gap;
-            self.ui_draw_text_ink(canvas, cx, cy, txt, fs, tx_col);
-            cx += self.ui_text_width(txt, fs) as i32;
+            draw_icon(canvas, *icon, cx - isz / 2, y + 16, isz, ic_col);
+            let shown = if self.ui_text_width(txt, fs) as i32 > cw - 4 {
+                self.ui_fit_text(txt, fs, cw - 4)
+            } else { txt.clone() };
+            self.ui_draw_text_centered(canvas, cell_x, y + 50, cw, 28, &shown, fs, tx_col);
         }
 
-        // 两条分隔线 + 型号 / 固件 / 地址三行（标签与值 25px，冒号右侧收紧 9px，值紧贴冒号）
-        canvas.fill_rect(inner_x, y + 96, inner_w, 1, G_SUNK);
-        canvas.fill_rect(inner_x, y + 218, inner_w, 1, G_SUNK);
-        let rows: [(&str, String, i32); 3] = [
-            ("型号：", model, y + 106 + 22),
-            ("固件：", firmware, y + 160 + 22),
-            ("地址：", addr, y + 218 + 53),
+        // 三条分隔线：状态带下方 y+92，其后 型号 / 固件 / 地址 各占 77/77/78 的等高行
+        canvas.fill_rect(inner_x, y + 92, inner_w, 1, G_SUNK);
+        canvas.fill_rect(inner_x, y + 169, inner_w, 1, G_SUNK);
+        canvas.fill_rect(inner_x, y + 246, inner_w, 1, G_SUNK);
+        let rows: [(&str, &str, i32); 3] = [
+            ("型号", model.as_str(), y + 130),
+            ("固件", firmware.as_str(), y + 207),
+            ("地址", addr.as_str(), y + 284),
         ];
         for (label, val, row_cy) in rows {
-            self.ui_draw_text_ink(canvas, inner_x, row_cy, label, 25, G_MUTED);
-            let lab_w = self.ui_text_width(label, 25) as i32;
-            let vx = inner_x + lab_w - 9;
+            self.ui_draw_text_ink(canvas, inner_x, row_cy, label, 24, G_MUTED);
+            let vx = inner_x + self.ui_text_width(label, 24) as i32 + 10;
             let max_w = (inner_r - vx).max(40);
-            let mut vfs: u32 = 25;
-            while vfs > 18 && self.ui_text_width(&val, vfs) as i32 > max_w { vfs -= 1; }
-            let shown = if self.ui_text_width(&val, vfs) as i32 > max_w {
-                self.ui_fit_text(&val, vfs, max_w)
+            let mut vfs: u32 = 24;
+            while vfs > 16 && self.ui_text_width(val, vfs) as i32 > max_w { vfs -= 1; }
+            let shown = if self.ui_text_width(val, vfs) as i32 > max_w {
+                self.ui_fit_text(val, vfs, max_w)
             } else {
-                val
+                val.to_string()
             };
             self.ui_draw_text_ink(canvas, vx, row_cy, &shown, vfs, G_INK);
         }
@@ -2522,7 +2514,7 @@ impl App {
         self.draw_button(canvas, sw() - 40 - 148, 16, 148, 56, "退出软件", 24, false);
         canvas.fill_rect(40, 92, sw() - 80, 2, G_BORDER_SOFT);
 
-        // 左栏：设备信息卡（v4：去掉概览卡，标题与右栏分组标题同高，卡片 138..462 对齐右栏首/三卡）
+        // 左栏：设备信息卡（v5：去掉概览卡，标题与右栏分组标题同高，卡片 138..462 对齐右栏首/三卡）
         let lx = 40i32; let lw = 364i32;
         self.ui_draw_text(canvas, lx + 2, 104, "设备信息", 22, G_MUTED);
         self.draw_device_info_card(canvas, lx, 138, lw);
@@ -3234,7 +3226,7 @@ impl App {
                 let indent_s = if indent == 0 { "关".to_string() } else { format!("{} 字", indent) };
                 let font_s = self.current_font_name();
                 let punct_s = LP_PUNCT_MODES[self.config.punct_mode() as usize];
-                let orient_s = LP_ORIENT_MODES[self.config.screen_orientation.min(4) as usize];
+                let orient_s = LP_ORIENT_MODES[self.config.screen_orientation.min(2) as usize];
                 let land_s = LP_LANDSCAPE_MODES[self.config.landscape_page_mode.min(1) as usize];
                 let row1 = [("字体", font_s.as_str()), ("缩进", indent_s.as_str()), ("挤压", punct_s), ("屏幕方向", orient_s)];
                 for (i, (k, v)) in row1.iter().enumerate() {

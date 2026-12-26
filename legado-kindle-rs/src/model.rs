@@ -372,9 +372,12 @@ pub struct ReadConfig {
     /// 文字加深：0 标准 1 加深 2 极黑
     #[serde(default)]
     pub text_darken: u8,
-    /// 屏幕方向：0 跟随系统 1 竖屏 2 横屏 3 自动旋转 4 反向竖屏
+    /// 屏幕方向：0 竖屏 1 左横 2 右横
     #[serde(default)]
     pub screen_orientation: u8,
+    /// 屏幕方向配置迁移标记（旧版多档枚举已收敛为 0/1/2）
+    #[serde(default)]
+    pub orientation_v2: bool,
     /// 横屏分页：0 单页 1 双页
     #[serde(default)]
     pub landscape_page_mode: u8,
@@ -825,6 +828,7 @@ impl Default for ReadConfig {
             note_style_last: 0,
             text_darken: 0,
             screen_orientation: 0,
+            orientation_v2: false,
             landscape_page_mode: 0,
             layout_templates: Vec::new(),
         }
