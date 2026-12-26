@@ -15,14 +15,14 @@ const CUR_BTN_GAP: i32 = 10;
 const CUR_RIGHT_X: i32 = CLOSE_X - CUR_BTN_GAP - CUR_BTN_W;
 const CUR_LEFT_X: i32 = CUR_RIGHT_X - CUR_BTN_GAP - CUR_BTN_W;
 const CAND_Y: i32 = PANEL_TOP + 88;
-const CAND_H: i32 = 48;
-const CAND_GAP: i32 = 6;
+const CAND_H: i32 = 56;
+const CAND_GAP: i32 = 4;
 const ASSOC_Y: i32 = CAND_Y;
 const CHAR_Y: i32 = CAND_Y + CAND_H + CAND_GAP;
 const KEY_W: i32 = 116;
 const KEY_GAP: i32 = 8;
 const KEY_H: i32 = 108;
-const ROW_Y: [i32; 4] = [PANEL_TOP + 200, PANEL_TOP + 316, PANEL_TOP + 432, PANEL_TOP + 548];
+const ROW_Y: [i32; 4] = [PANEL_TOP + 208, PANEL_TOP + 324, PANEL_TOP + 440, PANEL_TOP + 556];
 const SHIFT_X: i32 = 20;
 const SHIFT_W: i32 = 180;
 const BACK_X: i32 = 1092;
@@ -138,6 +138,11 @@ fn key_face(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, face: u8, borde
     if border > 0 {
         canvas.stroke_round_rect(x, y, w, h, radius, 2.0, border);
     }
+}
+
+/// 字母键键帽文字：默认小写，按大写键（Shift / Caps）后切为大写。
+fn letter_key_label(ch: char, caps: bool) -> String {
+    if caps { ch.to_ascii_uppercase() } else { ch.to_ascii_lowercase() }.to_string()
 }
 
 fn draw_letter_key(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w: i32, h: i32, hint: &str, ch: &str) {
@@ -257,21 +262,30 @@ fn draw_cursor_btn(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, left: bo
     }
 }
 
-/// 候选格宽度：单字 1 格，3–4 字书名 2 格，5 字以上 3 格。
+/// 候选格宽度：中文单字/两字 1 格，3–4 字 2 格，5 字以上 3 格；英文按字母数折算。
 fn cand_slot_width(text: &str) -> i32 {
-    match text.chars().count() {
-        0..=2 => KEY_W,
-        3..=4 => KEY_W * 2 + KEY_GAP,
-        _ => KEY_W * 3 + KEY_GAP * 2,
+    let n = text.chars().count();
+    if text.is_ascii() {
+        match n {
+            0..=4 => KEY_W,
+            5..=7 => KEY_W * 2 + KEY_GAP,
+            _ => KEY_W * 3 + KEY_GAP * 2,
+        }
+    } else {
+        match n {
+            0..=2 => KEY_W,
+            3..=4 => KEY_W * 2 + KEY_GAP,
+            _ => KEY_W * 3 + KEY_GAP * 2,
+        }
     }
 }
 
 fn cand_font_size(text: &str) -> u32 {
     match text.chars().count() {
-        0..=2 => 34,
-        3..=4 => 28,
-        5..=6 => 24,
-        _ => 20,
+        0..=2 => 40,
+        3..=4 => 34,
+        5..=6 => 30,
+        _ => 26,
     }
 }
 
@@ -487,7 +501,8 @@ pub fn render(
             for (i, ch) in keys.chars().enumerate() {
                 let bx = start + i as i32 * (KEY_W + KEY_GAP);
                 let hint = KB_HINTS[row].get(i).copied().unwrap_or("");
-                draw_letter_key(canvas, ui_font, bx, ry, KEY_W, KEY_H, hint, &ch.to_string());
+                let label = letter_key_label(ch, kb.caps);
+                draw_letter_key(canvas, ui_font, bx, ry, KEY_W, KEY_H, hint, &label);
             }
             if row == 2 {
                 key_face(canvas, BACK_X, ry, BACK_W, KEY_H, G_FN_FILL, G_FN_BORDER, G_FN_DEPTH, 14);
@@ -876,5 +891,38 @@ mod tests {
         tap(20 + 10, ASSOC_Y + 10, &mut kb, &mut ime);
         assert_eq!(ime.text, "三体");
         assert!(ime.pinyin.is_empty());
+    }
+
+    #[test]
+    fn letter_keycaps_are_lowercase_until_shift_locks() {
+        for ch in KB_ROWS.iter().flat_map(|row| row.chars()) {
+            assert_eq!(letter_key_label(ch, false), ch.to_ascii_lowercase().to_string());
+            assert_eq!(letter_key_label(ch, true), ch.to_ascii_uppercase().to_string());
+        }
+        let (mut kb, mut ime) = open_kb();
+        assert!(!kb.caps);
+        // 默认小写：英文模式直接输入小写
+        tap(BTN_LANG_X + 10, ROW_Y[3] + 10, &mut kb, &mut ime);
+        assert!(ime.ascii);
+        tap(r0(0), ROW_Y[0] + 10, &mut kb, &mut ime);
+        assert_eq!(ime.text, "q");
+        // 按大写键后才切大写
+        tap(SHIFT_X + 10, ROW_Y[2] + 10, &mut kb, &mut ime);
+        assert!(kb.caps);
+        tap(r0(0), ROW_Y[0] + 10, &mut kb, &mut ime);
+        assert_eq!(ime.text, "qQ");
+    }
+
+    #[test]
+    fn candidate_text_and_rows_are_enlarged_without_overlap() {
+        assert!(CAND_H >= 56, "候选行高应增大");
+        assert!(cand_font_size("好") >= 40, "单字候选字号应增大");
+        assert!(cand_font_size("你好") >= 40);
+        assert!(cand_font_size("诡秘之主") >= 34);
+        assert!(cand_font_size("异常生物见闻") >= 30);
+        assert!(cand_font_size("异常生物见闻录") >= 26);
+        assert!(cand_font_size("hello") >= 30);
+        assert!(CHAR_Y + CAND_H <= ROW_Y[0], "候选栏不能与键区重叠");
+        assert!(ROW_Y[3] + KEY_H <= crate::fb::SCREEN_H as i32, "键区不能超出屏幕");
     }
 }

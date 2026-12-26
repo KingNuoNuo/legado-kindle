@@ -189,6 +189,132 @@ fn word_dict() -> &'static WordDict {
     })
 }
 
+/// 通用中英文联想词库：由 tools/build_ime_assoc.py 生成。
+struct ImeDict {
+    /// 全拼 -> 中文词（按词频排序）
+    zh_words: HashMap<&'static str, Vec<&'static str>>,
+    /// (全拼, 中文词) 按词频降序，用于拼音前缀联想
+    zh_words_list: Vec<(&'static str, &'static str)>,
+    /// 上文后缀 -> 后续词（中文词序联想）
+    zh_assoc: HashMap<&'static str, Vec<&'static str>>,
+    /// 英文高频词，按词频降序，用于前缀补全
+    en_words: Vec<&'static str>,
+    /// 前一个英文词 -> 下一个词（英文词序联想）
+    en_assoc: HashMap<&'static str, Vec<&'static str>>,
+}
+
+static IME_DICT: OnceLock<ImeDict> = OnceLock::new();
+
+fn ime_dict() -> &'static ImeDict {
+    IME_DICT.get_or_init(|| {
+        let mut zh_words: HashMap<&'static str, Vec<&'static str>> = HashMap::new();
+        let mut zh_words_list: Vec<(&'static str, &'static str)> = Vec::new();
+        for line in include_str!("../assets/ime_zh_words.tsv").lines() {
+            let Some((py, word)) = line.split_once('\t') else { continue; };
+            let py = py.trim();
+            let word = word.trim();
+            if py.is_empty() || word.is_empty() || !py.bytes().all(|b| b.is_ascii_lowercase()) {
+                continue;
+            }
+            zh_words_list.push((py, word));
+            let e = zh_words.entry(py).or_default();
+            if e.len() < 8 && !e.contains(&word) {
+                e.push(word);
+            }
+        }
+        let mut zh_assoc: HashMap<&'static str, Vec<&'static str>> = HashMap::new();
+        for line in include_str!("../assets/ime_zh_assoc.tsv").lines() {
+            let Some((trig, rest)) = line.split_once('\t') else { continue; };
+            let trig = trig.trim();
+            if trig.is_empty() || trig.chars().count() > 6 { continue; }
+            let list = zh_assoc.entry(trig).or_default();
+            for w in rest.split(',') {
+                let w = w.trim();
+                if !w.is_empty() && list.len() < 8 && !list.contains(&w) {
+                    list.push(w);
+                }
+            }
+        }
+        let en_words: Vec<&'static str> = include_str!("../assets/ime_en_words.tsv")
+            .lines()
+            .map(str::trim)
+            .filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase()))
+            .collect();
+        let mut en_assoc: HashMap<&'static str, Vec<&'static str>> = HashMap::new();
+        for line in include_str!("../assets/ime_en_assoc.tsv").lines() {
+            let Some((trig, rest)) = line.split_once('\t') else { continue; };
+            let trig = trig.trim();
+            if trig.is_empty() { continue; }
+            let list = en_assoc.entry(trig).or_default();
+            for w in rest.split(',') {
+                let w = w.trim();
+                if !w.is_empty() && list.len() < 8 && !list.contains(&w) {
+                    list.push(w);
+                }
+            }
+        }
+        ImeDict { zh_words, zh_words_list, zh_assoc, en_words, en_assoc }
+    })
+}
+
+/// 尾部连续 ASCII 字母的起始字节位置。
+fn trailing_alpha_start(s: &str) -> usize {
+    let bytes = s.as_bytes();
+    let mut i = bytes.len();
+    while i > 0 && bytes[i - 1].is_ascii_alphabetic() {
+        i -= 1;
+    }
+    i
+}
+
+fn cap_first(s: &str) -> String {
+    let mut it = s.chars();
+    match it.next() {
+        Some(c) => {
+            let mut out = c.to_ascii_uppercase().to_string();
+            out.push_str(it.as_str());
+            out
+        }
+        None => String::new(),
+    }
+}
+
+fn match_prefix_case(prefix: &str, word: &str) -> String {
+    if !prefix.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false) {
+        return word.to_string();
+    }
+    // 大写锁定下连续输入多个大写字母时，补全保持全大写
+    if prefix.chars().count() > 1 && prefix.chars().all(|c| c.is_ascii_uppercase()) {
+        word.to_ascii_uppercase()
+    } else {
+        cap_first(word)
+    }
+}
+
+/// 英文下一词预测：仅在刚输入空格/句末标点后取前一个英文词作上下文。
+/// 返回（前一个词, 下一词是否为新句开头）。
+fn prev_word_before(before: &str) -> Option<(&str, bool)> {
+    let last = before.chars().last()?;
+    if !last.is_ascii_whitespace() {
+        return None;
+    }
+    let trimmed = before.trim_end();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let new_sentence = trimmed.ends_with('.') || trimmed.ends_with('!') || trimmed.ends_with('?') || trimmed.ends_with('。');
+    let core = trimmed.trim_end_matches(|c: char| matches!(c, '.' | ',' | '!' | '?' | ';' | ':' | '。' | '，' | '！' | '？' | '；' | '：'));
+    let bytes = core.as_bytes();
+    let mut start = bytes.len();
+    while start > 0 && bytes[start - 1].is_ascii_alphabetic() {
+        start -= 1;
+    }
+    if start == bytes.len() {
+        return None;
+    }
+    Some((&core[start..], new_sentence))
+}
+
 fn push_unique(out: &mut Vec<String>, s: &str) {
     if !out.iter().any(|x| x == s) {
         out.push(s.to_string());
@@ -353,48 +479,112 @@ impl Ime {
         (0, String::new())
     }
 
-    /// 上屏后的联想：用光标前文本末尾 2–4 个汉字匹配书名开头。
+    /// 英文模式：拼词时给前缀补全；空格/标点后按前一个词给下一个词预测。
+    fn english_candidates(&self) -> Vec<String> {
+        let before = self.text_before_cursor();
+        let dict = ime_dict();
+        let start = trailing_alpha_start(before);
+        let prefix = &before[start..];
+        let mut out: Vec<String> = Vec::new();
+        if !prefix.is_empty() {
+            let lower = prefix.to_ascii_lowercase();
+            for &w in dict.en_words.iter() {
+                if w.len() > lower.len() && w.starts_with(lower.as_str()) {
+                    let cand = match_prefix_case(prefix, w);
+                    if !out.iter().any(|x| x.eq_ignore_ascii_case(&cand)) {
+                        out.push(cand);
+                    }
+                    if out.len() >= 8 {
+                        break;
+                    }
+                }
+            }
+            return out;
+        }
+        let Some((prev, new_sentence)) = prev_word_before(before) else {
+            return out;
+        };
+        let key = prev.to_ascii_lowercase();
+        if let Some(list) = dict.en_assoc.get(key.as_str()) {
+            for &w in list.iter().take(8) {
+                out.push(if new_sentence { cap_first(w) } else { w.to_string() });
+            }
+        }
+        out
+    }
+
+    /// 上屏后的联想：书名前缀优先，再按上文最长后缀查通用中文续写（含单字起联）。
     fn assoc_by_text(&self) -> Vec<String> {
         let before = self.text_before_cursor();
         let chars: Vec<char> = before.chars().collect();
-        if chars.len() < 2 {
+        if chars.is_empty() {
             return Vec::new();
         }
+        let mut out: Vec<String> = Vec::new();
         let dict = word_dict();
-        let max_len = chars.len().min(4);
-        for len in (2..=max_len).rev() {
-            let start = chars.len() - len;
-            let byte_start: usize = chars[..start].iter().map(|c| c.len_utf8()).sum();
-            let prefix = &before[byte_start..];
-            if let Some(list) = dict.char_prefix.get(prefix) {
-                let out: Vec<String> = list.iter()
-                    .filter(|w| **w != prefix && w.len() > prefix.len())
-                    .map(|w| w.to_string())
-                    .take(9)
-                    .collect();
-                if !out.is_empty() {
-                    return out;
+        if chars.len() >= 2 {
+            let max_len = chars.len().min(4);
+            for len in (2..=max_len).rev() {
+                let start = chars.len() - len;
+                let byte_start: usize = chars[..start].iter().map(|c| c.len_utf8()).sum();
+                let prefix = &before[byte_start..];
+                if let Some(list) = dict.char_prefix.get(prefix) {
+                    for w in list.iter() {
+                        if *w != prefix && w.len() > prefix.len() {
+                            push_unique(&mut out, w);
+                            if out.len() >= 6 {
+                                break;
+                            }
+                        }
+                    }
+                    if !out.is_empty() {
+                        break;
+                    }
                 }
             }
         }
-        Vec::new()
+        let idict = ime_dict();
+        let max_sfx = chars.len().min(6);
+        for len in (1..=max_sfx).rev() {
+            let start = chars.len() - len;
+            let byte_start: usize = chars[..start].iter().map(|c| c.len_utf8()).sum();
+            let suffix = &before[byte_start..];
+            if let Some(list) = idict.zh_assoc.get(suffix) {
+                for &w in list {
+                    if out.len() >= 8 {
+                        break;
+                    }
+                    push_unique(&mut out, w);
+                }
+                break;
+            }
+        }
+        out
     }
 
-    /// 联想推荐（多字书名 / 分类），显示在候选栏第一行；精确优先，未命中按模糊音容错。
+    /// 联想推荐（显示在候选栏第一行）：中文为多字词/书名，英文为补全或下一词。
     pub fn assoc_candidates(&self) -> Vec<String> {
         if self.ascii {
-            return Vec::new();
+            return self.english_candidates();
         }
         if self.pinyin.is_empty() {
             return self.assoc_by_text();
         }
         let dict = word_dict();
+        let idict = ime_dict();
         let mut out: Vec<String> = Vec::new();
+        // 书名精确匹配优先，其次通用中文词
         if let Some(list) = dict.exact.get(self.pinyin.as_str()) {
             for &w in list.iter().take(3) {
                 push_unique(&mut out, w);
             }
         }
+        if let Some(list) = idict.zh_words.get(self.pinyin.as_str()) {
+            for &w in list.iter().take(3) {
+                push_unique(&mut out, w);
+            }
+        }
+        // 书名拼音前缀
         if self.pinyin.len() >= 5 {
             if let Some(list) = dict.head.get(&self.pinyin[..5]) {
                 let mut added = 0;
@@ -404,9 +594,23 @@ impl Ime {
                     }
                     push_unique(&mut out, w);
                     added += 1;
-                    if added >= 3 {
+                    if added >= 2 {
                         break;
                     }
+                }
+            }
+        }
+        // 通用中文词拼音前缀（高频词优先）
+        if self.pinyin.len() >= 2 && out.len() < 8 {
+            let mut added = 0;
+            for &(py, w) in idict.zh_words_list.iter() {
+                if !py.starts_with(self.pinyin.as_str()) || out.iter().any(|x| x == w) {
+                    continue;
+                }
+                push_unique(&mut out, w);
+                added += 1;
+                if added >= 3 || out.len() >= 8 {
+                    break;
                 }
             }
         }
@@ -463,6 +667,31 @@ impl Ime {
         out
     }
 
+    /// 英文候选上屏：补全当前半截词（替换已输入前缀）或插入下一个词，统一补一个空格。
+    fn commit_ascii(&mut self, s: &str) {
+        let ci = self.cursor.min(self.char_len());
+        let cb = self.byte_at(ci);
+        let before = &self.text[..cb];
+        let start = trailing_alpha_start(before);
+        let prefix = before[start..].to_string();
+        let mut insert = String::with_capacity(s.len() + 1);
+        insert.push_str(s);
+        insert.push(' ');
+        if !prefix.is_empty()
+            && s.len() >= prefix.len()
+            && s.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+        {
+            self.text.replace_range(start..cb, &insert);
+            self.cursor = self.text[..start].chars().count() + insert.chars().count();
+        } else {
+            let b = self.byte_at(ci);
+            self.text.insert_str(b, &insert);
+            self.cursor = ci + insert.chars().count();
+        }
+        self.cand_page = 0;
+        self.assoc_page = 0;
+    }
+
     /// 上屏候选：单字只消耗当前音节；书名候选（多字）清空整段拼音；
     /// 拼音为空时是联想补全，只追加匹配后缀之后的部分。
     pub fn commit(&mut self, s: &str) {
@@ -470,8 +699,7 @@ impl Ime {
             return;
         }
         if self.ascii {
-            self.insert_at_cursor(s);
-            self.cand_page = 0;
+            self.commit_ascii(s);
             return;
         }
         if self.pinyin.is_empty() {
@@ -767,5 +995,68 @@ mod tests {
         assert!(ime.assoc_candidates().iter().all(|s| s.chars().count() > 1));
         assert!(ime.char_candidates().iter().all(|s| s.chars().count() == 1));
         assert!(ime.candidates().iter().any(|s| s == "三体"));
+    }
+
+    #[test]
+    fn general_zh_word_and_text_associations() {
+        let mut ime = Ime::new();
+        for ch in "nihao".chars() { ime.push_letter(ch); }
+        let c = ime.assoc_candidates();
+        assert!(c.iter().any(|s| s == "你好"), "candidates={:?}", c);
+        ime.commit("你好");
+        assert_eq!(ime.text, "你好");
+        assert!(ime.pinyin.is_empty());
+        let after = ime.candidates();
+        assert!(after.iter().any(|s| s == "吗" || s == "我"), "after={:?}", after);
+        // 单字起联：输入「我」后也应给出后续词
+        ime.clear();
+        ime.push_char('我');
+        let one = ime.assoc_candidates();
+        assert!(one.iter().any(|s| s == "的" || s == "是" || s == "在"), "one={:?}", one);
+    }
+
+    #[test]
+    fn general_zh_pinyin_prefix_suggests_words() {
+        let mut ime = Ime::new();
+        for ch in "xian".chars() { ime.push_letter(ch); }
+        let c = ime.assoc_candidates();
+        assert!(c.iter().any(|s| s == "现在"), "candidates={:?}", c);
+        ime.clear();
+        for ch in "zhongguo".chars() { ime.push_letter(ch); }
+        assert!(ime.assoc_candidates().iter().any(|s| s == "中国"));
+    }
+
+    #[test]
+    fn english_completion_and_next_word() {
+        let mut ime = Ime::new();
+        ime.toggle_mode();
+        assert!(ime.ascii);
+        for ch in "hel".chars() { ime.push_letter(ch); }
+        let c = ime.assoc_candidates();
+        assert!(c.iter().any(|s| s == "hello"), "candidates={:?}", c);
+        ime.commit("hello");
+        assert_eq!(ime.text, "hello ");
+        assert_eq!(ime.cursor, 6);
+        // 大写锁定输入「HEL」时补全保持全大写
+        ime.clear();
+        for ch in "HEL".chars() { ime.push_letter(ch); }
+        let caps_c = ime.assoc_candidates();
+        assert!(caps_c.iter().any(|s| s == "HELLO"), "caps candidates={:?}", caps_c);
+        // 下一个词：thank 之后应能联想 you
+        ime.clear();
+        for ch in "thank ".chars() { ime.push_letter(ch); }
+        let n = ime.assoc_candidates();
+        assert!(n.iter().any(|s| s == "you"), "next={:?}", n);
+        ime.commit("you");
+        assert_eq!(ime.text, "thank you ");
+        // 手工键入完整单词不误加空格
+        ime.clear();
+        for ch in "abc".chars() { ime.push_letter(ch); }
+        assert_eq!(ime.text, "abc");
+        // 句首大写
+        ime.clear();
+        for ch in "good. ".chars() { ime.push_letter(ch); }
+        let sent = ime.assoc_candidates();
+        assert!(sent.iter().all(|s| s.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false)), "sent={:?}", sent);
     }
 }
