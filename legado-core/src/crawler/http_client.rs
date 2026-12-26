@@ -365,6 +365,15 @@ pub(crate) fn build_source_client(timeout_secs: u64, proxy: Option<&str>, jar: A
 /// `java.post`)。书源用这种写法**读 302 响应的 `Location` 头**完成两步搜索:
 /// 先用搜索词换一个 `searchid`, 再拿它拼结果页地址。跟随后 `Location` 消失,
 /// 脚本在 `location.match(...)` 处抛空引用, 整个搜索直接失败。
+/// 与 [`build_source_client`] 相同，但把 `host` 解析到指定 IP（legado `dnsIp` 选项）。
+pub(crate) fn build_source_client_with_dns(timeout_secs: u64, proxy: Option<&str>, jar: Arc<super::source_session::SourceCookieJar>, host: &str, ip: std::net::IpAddr, port: u16) -> anyhow::Result<Client> {
+    build_source_builder(timeout_secs, proxy)?
+        .resolve(host, std::net::SocketAddr::new(ip, port))
+        .cookie_provider(jar)
+        .build()
+        .map_err(Into::into)
+}
+
 pub(crate) fn build_source_client_no_redirect(timeout_secs: u64, proxy: Option<&str>, jar: Arc<super::source_session::SourceCookieJar>) -> anyhow::Result<Client> {
     build_source_builder(timeout_secs, proxy)?
         .redirect(reqwest::redirect::Policy::none())

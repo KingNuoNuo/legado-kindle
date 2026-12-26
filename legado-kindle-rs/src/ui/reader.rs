@@ -877,23 +877,7 @@ impl App {
         self.bright_toolbar = false;
         match idx {
             0 => {
-                if !self.config.auto_page_turn {
-                    self.config.auto_page_turn = true;
-                    if !matches!(self.config.auto_page_interval, 15 | 30 | 60) { self.config.auto_page_interval = 15; }
-                } else {
-                    self.config.auto_page_interval = match self.config.auto_page_interval {
-                        15 => 30,
-                        30 => 60,
-                        _ => { self.config.auto_page_turn = false; 15 }
-                    };
-                }
-                self.store.save_config(&self.config);
-                self.message = if self.config.auto_page_turn {
-                    format!("自动翻页：{}秒", self.config.auto_page_interval)
-                } else {
-                    "自动翻页：关".to_string()
-                };
-                self.flash = false;
+                self.open_auto_turn_panel();
             }
             1 => {
                 self.config.compress_empty_lines = !self.config.compress_empty_lines;

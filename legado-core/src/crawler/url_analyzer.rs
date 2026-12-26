@@ -43,6 +43,8 @@ pub fn analyze_url(
         let mut web_view = false;
         let mut web_js = None;
         let mut web_view_delay_time = 0u64;
+        let mut body_js = None;
+        let mut dns_ip = None;
 
         if let Some(options) = options {
             let options = parse_url_options(options)?;
@@ -87,6 +89,12 @@ pub fn analyze_url(
             }
             if let Some(value) = options.get("webViewDelayTime") {
                 web_view_delay_time = parse_i64(value).unwrap_or(0).max(0) as u64;
+            }
+            if let Some(value) = options.get("bodyJs").and_then(Value::as_str) {
+                if !value.trim().is_empty() { body_js = Some(value.to_string()); }
+            }
+            if let Some(value) = options.get("dnsIp").and_then(Value::as_str) {
+                if !value.trim().is_empty() { dns_ip = Some(value.to_string()); }
             }
             if let Some(script) = options.get("js").and_then(Value::as_str) {
                 if !script.trim().is_empty() {
@@ -141,6 +149,8 @@ pub fn analyze_url(
             web_view,
             web_js,
             web_view_delay_time,
+            body_js,
+            dns_ip,
             // 规则解析出的请求一律由 fetcher 自己跟随 3xx（换域跳转时按新地址
             // 重建 `Host`，见 `fetcher::fetch_inner`）；书源若要读 302 的
             // `Location`，走的是 `java.get/post/head` 那条显式设 false 的路径。
@@ -172,6 +182,9 @@ fn parse_url_options(options: &str) -> Result<Value, AppError> {
     if let Some(value) = eval_options_as_js_literal(trimmed) {
         return Ok(value);
     }
+    if let Some(value) = lenient_json_object(trimmed) {
+        return Ok(value);
+    }
     // 三条路都走不通：用严格 JSON 的报错信息，便于定位格式问题。
     serde_json::from_str::<Value>(trimmed)
         .map_err(|e| AppError::BadRequest(format!("invalid url options: {}", e)))
@@ -188,6 +201,64 @@ fn eval_options_as_js_literal(trimmed: &str) -> Option<Value> {
     // 括号包裹后求值，避免 `{}` 被当作代码块（那是语句，不产生值）。
     let escaped = crate::parser::js::eval_js(&format!("({trimmed})"), "", "").ok()?;
     let value: Value = serde_json::from_str(escaped.trim()).ok()?;
+    value.is_object().then_some(value)
+}
+
+
+/// GSON 宽松模式的近似实现：把对象里 `"key":裸值` 的裸值加上引号后再按 JSON 解析。
+/// 书源 URL 选项常见写法 `{"keyword":{{key}}}`，`{{key}}` 替换成中文后 strict JSON 失败。
+fn lenient_json_object(input: &str) -> Option<Value> {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len() + 16);
+    let mut i = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    while i < chars.len() {
+        let c = chars[i];
+        if in_string {
+            out.push(c);
+            if escaped { escaped = false; }
+            else if c == '\\' { escaped = true; }
+            else if c == '"' { in_string = false; }
+            i += 1;
+            continue;
+        }
+        if c == '"' {
+            in_string = true;
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        if c == ':' {
+            out.push(c);
+            i += 1;
+            while i < chars.len() && chars[i].is_whitespace() { out.push(chars[i]); i += 1; }
+            if i >= chars.len() { break; }
+            let n = chars[i];
+            let starts_value = matches!(n, '"' | '{' | '[' | '-' | '0'..='9')
+                || matches!(n, 't' | 'f' | 'n');
+            if !starts_value {
+                let mut raw = String::new();
+                while i < chars.len() {
+                    let ch = chars[i];
+                    if ch == ',' || ch == '}' || ch == ']' { break; }
+                    raw.push(ch);
+                    i += 1;
+                }
+                let trimmed = raw.trim();
+                out.push('"');
+                for ch in trimmed.chars() {
+                    if ch == '"' || ch == '\\' { out.push('\\'); }
+                    out.push(ch);
+                }
+                out.push('"');
+            }
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    let value: Value = serde_json::from_str(&out).ok()?;
     value.is_object().then_some(value)
 }
 

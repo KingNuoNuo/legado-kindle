@@ -1797,7 +1797,7 @@ fn handle_api(store: &Store, method: &str, path: &str, query: &HashMap<String, S
             if key.is_empty() { return Some(api_err("请填写搜索关键词")); }
             let sources: Vec<Value> = store.load_sources().into_iter().filter(source_enabled).collect();
             if sources.is_empty() { return Some(api_err("没有启用的书源")); }
-            let threads = store.load_config().search_threads.clamp(1, 8);
+            let threads = store.load_config().search_threads.clamp(1, 16);
             match worker_sync(store, WorkerRequest::SearchAll { key: key.clone(), sources, threads }, Duration::from_secs(80)) {
                 Ok(v) => {
                     let hits = v.get("hits").and_then(|x| x.as_array()).cloned().unwrap_or_default();

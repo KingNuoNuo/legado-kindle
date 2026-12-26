@@ -43,6 +43,12 @@ pub struct RequestSpec {
     pub web_view: bool,
     pub web_js: Option<String>,
     pub web_view_delay_time: u64,
+    /// 响应体后处理脚本（legado `bodyJs`）：脚本返回的新 body 替换原响应。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_js: Option<String>,
+    /// 自定义解析 IP（legado `dnsIp`）：把 URL 主机解析到指定 IP。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_ip: Option<String>,
     /// 是否跟随 3xx。默认 `true`。
     ///
     /// `java.get` / `java.post` / `java.head` 传 `false`（对应 legado 的
@@ -91,6 +97,8 @@ impl Default for RequestSpec {
             web_view: false,
             web_js: None,
             web_view_delay_time: 0,
+            body_js: None,
+            dns_ip: None,
             follow_redirects: true,
             keep_raw_body: false,
         }

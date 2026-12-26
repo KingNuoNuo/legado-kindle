@@ -4,15 +4,60 @@
 //! stderr 直接透传日志。
 use legado_core::client::LegadoClient;
 use legado_core::model::book_source::BookSource;
-use legado_core::model::search::SearchBook;
 use legado_core::parser::replace_rule_js::{apply_rules, ReplaceRuleStep};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::time::Instant;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const MAX_SEARCH_HITS: usize = 120;
+const SEARCH_BATCH_DEADLINE_SECS: u64 = 30;
+
+#[derive(Clone)]
+struct SearchSourceProgress {
+    url: String,
+    name: String,
+    status: u8,
+    count: usize,
+}
+
+struct SearchProgress {
+    key: String,
+    total: usize,
+    sources: Vec<SearchSourceProgress>,
+    hits: Vec<Value>,
+    ok: usize,
+    fail: usize,
+    unfinished: usize,
+    done: usize,
+    finished: bool,
+}
+
+fn write_search_progress(root_dir: &Path, state: &SearchProgress) {
+    let dir = root_dir.join("cache");
+    if std::fs::create_dir_all(&dir).is_err() { return; }
+    let path = dir.join("search-progress.json");
+    let tmp = dir.join(format!("search-progress.json.tmp.{}", std::process::id()));
+    let value = json!({
+        "key": state.key,
+        "total": state.total,
+        "done": state.done,
+        "ok": state.ok,
+        "fail": state.fail,
+        "unfinished": state.unfinished,
+        "finished": state.finished,
+        "sources": state.sources.iter().map(|s| json!({"url": s.url, "name": s.name, "status": s.status, "count": s.count})).collect::<Vec<_>>(),
+        "hits": state.hits,
+    });
+    if let Ok(text) = serde_json::to_string(&value) {
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+}
 
 /// 后台预取任务：由独立线程使用自己的 LegadoClient 抓下一章并写入
 /// books/<book_id>/prefetch/<chapter>.json，不阻塞主请求循环。
@@ -275,64 +320,120 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
         "search_all" => {
             let key = need_str(req, "key")?;
             let sources = req.get("sources").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-            let indexed: Vec<(usize, Value)> = sources.into_iter().enumerate().collect();
-            let total = indexed.len();
-            let want = req.get("threads").and_then(|v| v.as_u64()).unwrap_or(2).clamp(1, 8) as usize;
+            let total = sources.len();
+            let want = req.get("threads").and_then(|v| v.as_u64()).unwrap_or(16).clamp(1, 16) as usize;
             let workers = want.min(total.max(1));
-            let chunk_size = (total + workers - 1) / workers.max(1);
-            let mut per_thread: Vec<Vec<(usize, Result<(String, String, Vec<SearchBook>), String>)>> = Vec::new();
-            std::thread::scope(|scope| {
-                let mut handles = Vec::new();
-                for chunk in indexed.chunks(chunk_size.max(1)) {
-                    let key_ref = &key;
-                    handles.push(scope.spawn(move || {
-                        let mut out: Vec<(usize, Result<(String, String, Vec<SearchBook>), String>)> = Vec::new();
-                        let local_client = LegadoClient::clone(client);
-                        for (idx, sv) in chunk {
-                            let source: BookSource = match serde_json::from_value(sv.clone()) {
-                                Ok(s) => s,
-                                Err(e) => { out.push((*idx, Err(format!("search source parse failed: {}", e)))); continue; }
-                            };
-                            let name = source.book_source_name.clone();
-                            let base = source.book_source_url.clone();
-                            let res = local_client.search(&source, key_ref, 1)
-                                .map(|list| (name.clone(), base.clone(), list))
-                                .map_err(|e| format!("search {} failed: {}", name, e));
-                            out.push((*idx, res));
-                        }
-                        out
-                    }));
-                }
-                for h in handles {
-                    match h.join() {
-                        Ok(v) => per_thread.push(v),
-                        Err(_) => eprintln!("search_all worker thread panicked"),
-                    }
-                }
-            });
-            let mut all: Vec<_> = per_thread.into_iter().flatten().collect();
-            all.sort_by_key(|(idx, _)| *idx);
-            let mut hits: Vec<Value> = Vec::new();
-            let mut ok = 0usize;
-            let mut fail = 0usize;
-            for (_, res) in all {
-                match res {
-                    Ok((name, base, list)) => {
-                        ok += 1;
-                        for b in list {
-                            if b.name.trim().is_empty() { continue; }
-                            hits.push(json!({
-                                "source_url": base,
-                                "source_name": name,
-                                "book": b,
-                            }));
-                        }
-                    }
-                    Err(e) => { fail += 1; eprintln!("{}", e); }
-                }
-                if hits.len() >= MAX_SEARCH_HITS { break; }
+            let mut src_states: Vec<SearchSourceProgress> = Vec::with_capacity(total);
+            for sv in &sources {
+                src_states.push(SearchSourceProgress {
+                    url: sv.get("bookSourceUrl").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    name: sv.get("bookSourceName").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    status: 0,
+                    count: 0,
+                });
             }
-            Ok(json!({ "hits": hits, "ok": ok, "fail": fail }))
+            let state = Arc::new(Mutex::new(SearchProgress {
+                key: key.clone(), total, sources: src_states, hits: Vec::new(),
+                ok: 0, fail: 0, unfinished: 0, done: 0, finished: false,
+            }));
+            write_search_progress(root_dir, &state.lock().unwrap_or_else(|e| e.into_inner()));
+            let next = Arc::new(AtomicUsize::new(0));
+            let finished_flag = Arc::new(AtomicBool::new(false));
+            let deadline = Instant::now() + Duration::from_secs(SEARCH_BATCH_DEADLINE_SECS);
+            let (tx, rx) = mpsc::channel::<()>();
+            for _ in 0..workers {
+                let local_client = LegadoClient::clone(client);
+                let key = key.clone();
+                let sources = sources.clone();
+                let state = state.clone();
+                let next = next.clone();
+                let finished_flag = finished_flag.clone();
+                let tx = tx.clone();
+                let root = root_dir.to_path_buf();
+                let _ = std::thread::spawn(move || loop {
+                    if finished_flag.load(Ordering::SeqCst) { break; }
+                    let idx = next.fetch_add(1, Ordering::SeqCst);
+                    if idx >= sources.len() { break; }
+                    let source: BookSource = match serde_json::from_value(sources[idx].clone()) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            if !finished_flag.load(Ordering::SeqCst) {
+                                let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                                if idx < st.sources.len() { st.sources[idx].status = 3; }
+                                st.fail += 1; st.done += 1;
+                                write_search_progress(&root, &st);
+                            }
+                            eprintln!("search source parse failed: {}", e);
+                            let _ = tx.send(());
+                            continue;
+                        }
+                    };
+                    let name = source.book_source_name.clone();
+                    let base = source.book_source_url.clone();
+                    if !finished_flag.load(Ordering::SeqCst) {
+                        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                        if idx < st.sources.len() { st.sources[idx].status = 1; }
+                    }
+                    let res = local_client.search(&source, &key, 1);
+                    if finished_flag.load(Ordering::SeqCst) { break; }
+                    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                    if finished_flag.load(Ordering::SeqCst) { break; }
+                    if idx < st.sources.len() {
+                        match &res {
+                            Ok(list) => { st.sources[idx].status = 2; st.sources[idx].count = list.len(); }
+                            Err(_) => { st.sources[idx].status = 3; }
+                        }
+                    }
+                    match res {
+                        Ok(list) => {
+                            st.ok += 1;
+                            for b in list {
+                                if b.name.trim().is_empty() { continue; }
+                                if st.hits.len() >= MAX_SEARCH_HITS { break; }
+                                st.hits.push(json!({
+                                    "source_url": base,
+                                    "source_name": name,
+                                    "book": b,
+                                }));
+                            }
+                        }
+                        Err(e) => { st.fail += 1; eprintln!("search {} failed: {}", name, e); }
+                    }
+                    st.done += 1;
+                    write_search_progress(&root, &st);
+                    drop(st);
+                    let _ = tx.send(());
+                });
+            }
+            loop {
+                let done_count = state.lock().unwrap_or_else(|e| e.into_inner()).done;
+                if done_count >= total { break; }
+                let now = Instant::now();
+                if now >= deadline { break; }
+                let wait = (deadline - now).min(Duration::from_millis(100));
+                match rx.recv_timeout(wait) {
+                    Ok(_) => {}
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            finished_flag.store(true, Ordering::SeqCst);
+            drop(tx);
+            let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut unfinished = 0usize;
+            for s in st.sources.iter_mut() {
+                if s.status < 2 { s.status = 4; unfinished += 1; }
+            }
+            st.unfinished = unfinished;
+            st.finished = true;
+            write_search_progress(root_dir, &st);
+            let result = json!({
+                "hits": st.hits.clone(),
+                "ok": st.ok,
+                "fail": st.fail,
+                "unfinished": unfinished,
+            });
+            Ok(result)
         }
         "http_get" => {
             let url = need_str(req, "url")?;

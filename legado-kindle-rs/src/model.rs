@@ -204,6 +204,15 @@ pub struct ReadConfig {
     /// 自动翻页间隔（秒）
     #[serde(default = "default_auto_page_interval")]
     pub auto_page_interval: u32,
+    /// 自动翻页定时提醒（弹出“还再看吗？”）
+    #[serde(default = "default_true")]
+    pub auto_page_reminder: bool,
+    /// 自动翻页提醒间隔（分钟）
+    #[serde(default = "default_auto_page_reminder_minutes")]
+    pub auto_page_reminder_minutes: u32,
+    /// 提醒弹出后未操作自动停止的等待时间（秒）
+    #[serde(default = "default_auto_page_reminder_timeout")]
+    pub auto_page_reminder_timeout_secs: u32,
     /// 配置迁移标记：旧版默认开启的误差扩散抖动已禁用（避免污染白底）
     #[serde(default)]
     pub dither_v2: bool,
@@ -329,7 +338,7 @@ pub struct ReadConfig {
     /// 书源校验超时（秒）
     #[serde(default = "default_source_check_timeout")]
     pub source_check_timeout_secs: u64,
-    /// 书源搜索并发线程数（1..=8，默认 2）
+    /// 书源搜索并发线程数（1..=16，默认 16）
     #[serde(default = "default_search_threads")]
     pub search_threads: u8,
     /// 网络章节预下载范围：0 关闭，1/3/5 表示当前章前后 N 章（默认 3）
@@ -751,7 +760,7 @@ fn default_show_header() -> bool { true }
 fn default_show_footer() -> bool { true }
 fn default_web_enabled() -> bool { false }
 fn default_source_check_timeout() -> u64 { 25 }
-fn default_search_threads() -> u8 { 2 }
+fn default_search_threads() -> u8 { 16 }
 fn default_prefetch_chapters() -> u8 { 3 }
 fn default_underline_width() -> f32 { 1.5 }
 fn default_underline_distance() -> f32 { 2.0 }
@@ -764,6 +773,8 @@ fn default_web_port() -> u16 { 1122 }
 fn default_feedback_server_url() -> String { "http://40.233.123.183:28633".to_string() }
 fn default_cache_interval_ms() -> u64 { 1500 }
 fn default_auto_page_interval() -> u32 { 15 }
+fn default_auto_page_reminder_minutes() -> u32 { 10 }
+fn default_auto_page_reminder_timeout() -> u32 { 15 }
 fn default_true() -> bool { true }
 fn default_auto_backup_freq() -> u8 { 1 }
 fn default_auto_backup_keep() -> u8 { 5 }
@@ -798,6 +809,9 @@ impl Default for ReadConfig {
             page_anim: false,
             auto_page_turn: false,
             auto_page_interval: 15,
+            auto_page_reminder: true,
+            auto_page_reminder_minutes: 10,
+            auto_page_reminder_timeout_secs: 15,
             dither_v2: true,
             page_anim_off_v1: true,
             web_default_off_v1: true,
@@ -842,7 +856,7 @@ impl Default for ReadConfig {
             network_cf_proxy: String::new(),
             network_cf_proxy_key: String::new(),
             source_check_timeout_secs: 25,
-            search_threads: 2,
+            search_threads: 16,
             prefetch_chapters: 3,
             margin_top: 0,
             margin_bottom: 0,

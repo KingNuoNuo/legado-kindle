@@ -1,6 +1,11 @@
 use super::*;
 
 const SR_SIDE_W: i32 = 320;
+const SR_FILTER_N: usize = 7;
+const SR_FILTER_Y0: i32 = 124;
+const SR_FILTER_STEP: i32 = 90;
+const SR_GROUP_Y0: i32 = 818;
+const SR_GROUP_MAX: usize = 6;
 const SR_MAIN_X: i32 = 344;
 const SR_MAIN_W: i32 = 872;
 const SR_ROW_Y0: i32 = 308;
@@ -74,6 +79,13 @@ fn split_groups(s: &str) -> Vec<String> {
     s.split(|c| matches!(c, ',' | '，' | ';' | '；')).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
 }
 fn extra_groups_path(dir: &std::path::Path) -> std::path::PathBuf { dir.join("source_groups.json") }
+fn failed_sources_path(dir: &std::path::Path) -> std::path::PathBuf { dir.join("source_check_failed.json") }
+fn load_failed_sources(dir: &std::path::Path) -> HashSet<String> {
+    fs::read_to_string(failed_sources_path(dir)).ok()
+        .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+        .map(|v| v.into_iter().collect())
+        .unwrap_or_default()
+}
 pub(super) fn load_extra_groups(dir: &std::path::Path) -> Vec<String> {
     fs::read_to_string(extra_groups_path(dir)).ok()
         .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
@@ -187,6 +199,9 @@ impl App {
     pub(super) fn open_sources_screen(&mut self) {
         self.sources = self.store.load_sources();
         self.src_extra_groups = load_extra_groups(&self.store.dir);
+        self.src_failed = load_failed_sources(&self.store.dir);
+        let known: HashSet<String> = self.sources.iter().map(url_of).collect();
+        self.src_failed.retain(|u| known.contains(u));
         self.src_filter = SourceFilter::All;
         self.src_search.clear();
         self.src_sort = 0;
@@ -205,6 +220,12 @@ impl App {
         let _ = fs::create_dir_all(&self.store.dir);
         let _ = fs::write(extra_groups_path(&self.store.dir), serde_json::to_string_pretty(&self.src_extra_groups).unwrap_or_default());
     }
+    fn src_save_failed(&self) {
+        let _ = fs::create_dir_all(&self.store.dir);
+        let mut list: Vec<String> = self.src_failed.iter().cloned().collect();
+        list.sort();
+        let _ = fs::write(failed_sources_path(&self.store.dir), serde_json::to_string_pretty(&list).unwrap_or_default());
+    }
     fn src_all_groups(&self) -> Vec<String> {
         let mut out = self.src_extra_groups.clone();
         for v in &self.sources {
@@ -220,6 +241,7 @@ impl App {
             SourceFilter::Login => has_login(v),
             SourceFilter::NoGroup => groups_of(v).is_empty(),
             SourceFilter::Explore => has_explore(v),
+            SourceFilter::CheckFailed => self.src_failed.contains(&url_of(v)),
             SourceFilter::Group(g) => has_group(v, g),
         }).count()
     }
@@ -233,6 +255,7 @@ impl App {
                 SourceFilter::Login => has_login(v),
                 SourceFilter::NoGroup => groups_of(v).is_empty(),
                 SourceFilter::Explore => has_explore(v),
+                SourceFilter::CheckFailed => self.src_failed.contains(&url_of(v)),
                 SourceFilter::Group(g) => has_group(v, g),
             };
             if !okf { return false; }
@@ -505,6 +528,7 @@ impl App {
             SourceFilter::Login => "需登录".to_string(),
             SourceFilter::NoGroup => "未分组".to_string(),
             SourceFilter::Explore => "有发现".to_string(),
+            SourceFilter::CheckFailed => "校验失败".to_string(),
             SourceFilter::Group(g) => g.clone(),
         }
     }
@@ -610,12 +634,13 @@ impl App {
         // ===== 左侧筛选/分组栏 =====
         canvas.fill_rect(0, 110, SR_SIDE_W, 1466, 244);
         canvas.fill_rect(SR_SIDE_W - 2, 110, 2, 1466, G_BORDER_SOFT);
-        let filters: [(SourceFilter, &str); 6] = [
+        let filters: [(SourceFilter, &str); SR_FILTER_N] = [
             (SourceFilter::All, "全部"), (SourceFilter::Enabled, "启用"), (SourceFilter::Disabled, "禁用"),
             (SourceFilter::Login, "需要登录"), (SourceFilter::NoGroup, "未分组"), (SourceFilter::Explore, "有发现"),
+            (SourceFilter::CheckFailed, "校验失败"),
         ];
         for (i, (f, label)) in filters.iter().enumerate() {
-            let y = 124 + i as i32 * 90;
+            let y = SR_FILTER_Y0 + i as i32 * SR_FILTER_STEP;
             let on = self.src_filter == *f;
             if on { canvas.fill_rect(0, y, SR_SIDE_W, 86, 0); }
             let col = if on { 255 } else { G_INK };
@@ -624,14 +649,14 @@ impl App {
             let cw = self.ui_font.text_width(&cnt, 24) as i32;
             self.ui_font.draw_text_ink_left_center_y(canvas, SR_SIDE_W - 28 - cw, y + 43, &cnt, 24, if on { 225 } else { G_MUTED });
         }
-        canvas.fill_rect(24, 676, SR_SIDE_W - 48, 2, G_SUNK);
-        self.ui_font.draw_text(canvas, 32, 690, "分组", 22, G_MUTED);
+        canvas.fill_rect(24, 766, SR_SIDE_W - 48, 2, G_SUNK);
+        self.ui_font.draw_text(canvas, 32, 780, "分组", 22, G_MUTED);
         let groups = self.src_all_groups();
-        let max_groups = 7usize;
+        let max_groups = SR_GROUP_MAX;
         let show = groups.len().min(max_groups);
         for i in 0..show {
             let g = &groups[i];
-            let y = 728 + i as i32 * 86;
+            let y = SR_GROUP_Y0 + i as i32 * 86;
             let on = self.src_filter == SourceFilter::Group(g.clone());
             if on { canvas.fill_rect(0, y, SR_SIDE_W, 86, 0); }
             let col = if on { 255 } else { G_INK };
@@ -642,7 +667,7 @@ impl App {
             self.ui_font.draw_text_ink_left_center_y(canvas, SR_SIDE_W - 28 - cw, y + 43, &cnt, 24, if on { 225 } else { G_MUTED });
         }
         if groups.len() > max_groups {
-            let y = 728 + max_groups as i32 * 86;
+            let y = SR_GROUP_Y0 + max_groups as i32 * 86;
             self.ui_font.draw_text_ink_left_center_y(canvas, 32, y + 43, "更多分组…", 26, G_MUTED);
         }
         self.ui_font.draw_text_ink_left_center_y(canvas, 32, 1520, "管理分组…", 26, G_MUTED);
@@ -807,13 +832,14 @@ impl App {
                 let (x, y, w) = (SR_MAIN_X, 240, SR_MAIN_W);
                 let groups = self.src_all_groups();
                 let show = groups.len().min(8);
-                let rows = 2 + show + 2;
+                let rows = 3 + show + 2;
                 let h = 80 + rows as i32 * 86 + 16;
                 draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
                 self.ui_font.draw_text(canvas, x + 24, y + 24, "筛选分组", FS_H2, G_INK);
                 let mut labels: Vec<(String, bool)> = Vec::new();
                 labels.push(("全部".to_string(), self.src_filter == SourceFilter::All));
                 labels.push(("未分组".to_string(), self.src_filter == SourceFilter::NoGroup));
+                labels.push(("校验失败".to_string(), self.src_filter == SourceFilter::CheckFailed));
                 for g in groups.iter().take(show) {
                     labels.push((format!("分组：{}", g), self.src_filter == SourceFilter::Group(g.clone())));
                 }
@@ -1018,14 +1044,15 @@ impl App {
                     let (px, py, pw) = (SR_MAIN_X, 240, SR_MAIN_W);
                     let groups = self.src_all_groups();
                     let show = groups.len().min(8);
-                    let rows = 2 + show + 2;
+                    let rows = 3 + show + 2;
                     let h = 80 + rows as i32 * 86 + 16;
                     if x >= px && x < px + pw && y >= py && y < py + h {
                         let row = ((y - (py + 80)) / 86) as usize;
                         if row == 0 { self.src_set_filter(SourceFilter::All); }
                         else if row == 1 { self.src_set_filter(SourceFilter::NoGroup); }
-                        else if row < 2 + show { self.src_set_filter(SourceFilter::Group(groups[row - 2].clone())); }
-                        else if row == 2 + show { self.src_sheet = None; self.open_source_groups(); }
+                        else if row == 2 { self.src_set_filter(SourceFilter::CheckFailed); }
+                        else if row < 3 + show { self.src_set_filter(SourceFilter::Group(groups[row - 3].clone())); }
+                        else if row == 3 + show { self.src_sheet = None; self.open_source_groups(); }
                         else { self.src_sheet = None; self.flash = true; }
                     } else { self.src_sheet = None; self.flash = true; }
                     return;
@@ -1085,23 +1112,23 @@ impl App {
         if self.src_select.is_empty() && self.bottom_back_hit(x, y) { self.screen = Screen::Settings; self.flash = true; return; }
         // 左侧筛选 / 分组
         if x < SR_SIDE_W {
-            for i in 0..6usize {
-                let y0 = 124 + i as i32 * 90;
+            for i in 0..SR_FILTER_N {
+                let y0 = SR_FILTER_Y0 + i as i32 * SR_FILTER_STEP;
                 if y >= y0 && y < y0 + 86 {
-                    let f = match i { 0 => SourceFilter::All, 1 => SourceFilter::Enabled, 2 => SourceFilter::Disabled, 3 => SourceFilter::Login, 4 => SourceFilter::NoGroup, _ => SourceFilter::Explore };
+                    let f = match i { 0 => SourceFilter::All, 1 => SourceFilter::Enabled, 2 => SourceFilter::Disabled, 3 => SourceFilter::Login, 4 => SourceFilter::NoGroup, 5 => SourceFilter::Explore, _ => SourceFilter::CheckFailed };
                     self.src_set_filter(f);
                     return;
                 }
             }
             let groups = self.src_all_groups();
-            let max_groups = 7usize;
+            let max_groups = SR_GROUP_MAX;
             let show = groups.len().min(max_groups);
             for i in 0..show {
-                let y0 = 728 + i as i32 * 86;
+                let y0 = SR_GROUP_Y0 + i as i32 * 86;
                 if y >= y0 && y < y0 + 86 { self.src_set_filter(SourceFilter::Group(groups[i].clone())); return; }
             }
             if groups.len() > max_groups {
-                let y0 = 728 + max_groups as i32 * 86;
+                let y0 = SR_GROUP_Y0 + max_groups as i32 * 86;
                 if y >= y0 && y < y0 + 86 { self.open_source_groups(); return; }
             }
             if y >= 1470 && y < 1560 { self.open_source_groups(); return; }
@@ -2016,7 +2043,7 @@ impl App {
 
     fn send_source_check_next(&mut self, urls: Vec<String>, idx: usize, keyword: String, ok: usize, fail: usize) {
         if idx >= urls.len() {
-            self.message = format!("校验完成：成功 {}，失败 {}", ok, fail);
+            self.message = format!("校验完成：成功 {}，失败 {}（失败项已归入校验失败）", ok, fail);
             self.flash = true;
             return;
         }
@@ -2030,7 +2057,9 @@ impl App {
         let timeout = self.config.source_check_timeout_secs.clamp(5, 120);
         let started = self.send_job(PendingJob::SourceCheck { keyword: keyword.clone(), queue: urls.clone(), idx, ok, fail }, req, Duration::from_secs(timeout));
         if !started {
-            self.src_check.insert(url, SourceCheckState { status: 3, msg: "校验失败：后台任务启动失败".to_string() });
+            self.src_check.insert(url.clone(), SourceCheckState { status: 3, msg: "校验失败：后台任务启动失败".to_string() });
+            self.src_failed.insert(url);
+            self.src_save_failed();
             self.send_source_check_next(urls, idx + 1, keyword, ok, fail + 1);
         }
     }
@@ -2047,7 +2076,11 @@ impl App {
             Err(e) => (false, format!("校验失败：{}", truncate(&e, 36))),
         };
         if success { ok += 1; } else { fail += 1; }
-        if !url.is_empty() { self.src_check.insert(url, SourceCheckState { status: if success { 2 } else { 3 }, msg }); }
+        if !url.is_empty() {
+            if success { self.src_failed.remove(&url); } else { self.src_failed.insert(url.clone()); }
+            self.src_save_failed();
+            self.src_check.insert(url, SourceCheckState { status: if success { 2 } else { 3 }, msg });
+        }
         self.flash = true;
         self.send_source_check_next(queue, idx + 1, keyword.to_string(), ok, fail);
     }

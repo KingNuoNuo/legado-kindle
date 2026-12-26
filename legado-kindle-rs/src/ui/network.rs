@@ -184,7 +184,7 @@ impl App {
         self.config.network_cf_proxy.clear();
         self.config.network_cf_proxy_key.clear();
         self.config.source_check_timeout_secs = 25;
-        self.config.search_threads = 2;
+        self.config.search_threads = 16;
         self.config.prefetch_chapters = 3;
         self.apply_network_config();
         self.net_test_result.clear();
@@ -277,7 +277,7 @@ impl App {
             ("反代".to_string(), rp_summary, "点击进入：启用开关、两条线路配置、自动切换与连接测试"),
             ("默认 User-Agent".to_string(), ua_val, "点击编辑；留空恢复内置默认 UA，对书源与 HTTP 请求生效"),
             ("校验超时".to_string(), timeout_val, "点击切换：10 / 15 / 20 / 25 / 30 / 45 / 60 秒"),
-            ("搜索线程".to_string(), format!("{} 线程", self.config.search_threads.clamp(1, 8)), "点击切换：1 / 2 / 4 / 8 线程；书源搜索并发数（默认 2 线程）"),
+            ("搜索线程".to_string(), format!("{} 线程", self.config.search_threads.clamp(1, 16)), "点击切换：1 / 2 / 4 / 8 / 16 线程；书源搜索并发数（默认 16 线程）"),
             ("Web 服务".to_string(), web_val, "点击开启 / 关闭 Web 传送服务（端口 1122）"),
             ("Web 访问密码".to_string(), pwd_val, "点击设置 / 修改；留空清除密码并关闭 Web 认证"),
             ("章节预下载".to_string(), prefetch_val, "点击切换：关闭 / 前后 1 / 3 / 5 章；默认前后 3 章"),
@@ -349,8 +349,8 @@ impl App {
                 self.flash = true;
             }
             5 => {
-                let cur = self.config.search_threads.clamp(1, 8);
-                let next = match cur { 1 => 2, 2 => 4, 4 => 8, _ => 1 };
+                let cur = self.config.search_threads.clamp(1, 16);
+                let next = match cur { 1 => 2, 2 => 4, 4 => 8, 8 => 16, _ => 1 };
                 self.config.search_threads = next;
                 self.store.save_config(&self.config);
                 self.message = format!("搜索线程：{} 线程", next);

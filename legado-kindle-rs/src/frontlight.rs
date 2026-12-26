@@ -207,6 +207,12 @@ fn exec_lipc_query(bin: &str, args: &[&str]) -> Result<String, String> {
     res
 }
 
+/// 写入 powerd 整数属性（例如 preventScreenSaver=1 阻止自动休眠/屏保）。
+pub fn set_powerd_int(name: &str, value: i32) -> Result<(), String> {
+    let value = value.to_string();
+    exec_lipc(SET_BIN, &[PUBLISHER, name, &value], false).map(|_| ())
+}
+
 /// 读取任意 LIPC 服务的整数属性（只读，带子进程超时保护）。
 pub fn lipc_get_int(publisher: &str, name: &str) -> Option<i32> {
     exec_lipc_query(GET_BIN, &[publisher, name]).ok()?.trim().parse::<i32>().ok()

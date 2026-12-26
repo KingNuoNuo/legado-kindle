@@ -241,8 +241,10 @@ impl App {
             if self.search_searching { self.cancel_search_now(); } else { self.submit_search(); }
             return;
         }
-        // 底部操作栏：搜索中可取消，上一页/下一页在最右
-        if y >= BOTTOM_ROW_Y && y < BOTTOM_ROW_Y + BOTTOM_ROW_H {
+        // 底部操作栏：搜索中可取消，上一页/下一页在最右。
+        // 只处理右侧区域（x >= 320）：左侧书源栏的分页箭头与底部栏同高，
+        // 若这里先命中会把左侧翻页点击直接吞掉（表现为书源列表翻不了页）。
+        if x >= 320 && y >= BOTTOM_ROW_Y && y < BOTTOM_ROW_Y + BOTTOM_ROW_H {
             let filtered: Vec<SearchHit> = self.search_hits.iter()
                 .filter(|h| self.search_filter_url.as_deref().map(|u| h.source_url == u).unwrap_or(true))
                 .cloned().collect();
@@ -269,7 +271,7 @@ impl App {
                 self.flash = true;
                 return;
             }
-            let states = self.search_source_states.clone();
+            let states = self.sorted_search_source_states();
             let per = 9usize;
             let pages = ((states.len() + per - 1) / per).max(1);
             let py = BOTTOM_ROW_Y + (BOTTOM_ROW_H - 64) / 2;
@@ -563,6 +565,14 @@ impl App {
         } else { ev };
         // 加载弹窗显示期间吞掉输入，避免误触背后的书库操作
         if self.load_modal.is_some() { return; }
+        // 自动翻页设置/提醒弹窗：仅响应弹窗内点击，其它输入全部吞掉
+        if self.auto_reminder_open() || self.auto_turn_panel {
+            if let UiEvent::Tap(x, y) = &ev {
+                if self.auto_reminder_open() { self.tap_auto_turn_reminder(*x, *y); }
+                else { self.tap_auto_turn_panel(*x, *y); }
+            }
+            return;
+        }
         if self.font_picker {
             if let UiEvent::Tap(x, y) = &ev { self.tap_font_picker(*x, *y); }
             return;
@@ -577,7 +587,7 @@ impl App {
             UiEvent::SwipeRight => self.handle_swipe(false),
             UiEvent::PageNext => {
                 if self.screen == Screen::Reader {
-                    if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some() || self.note_editor.is_some() { return; }
+                    if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some() || self.note_editor.is_some() || self.auto_turn_panel || self.auto_reminder_open() { return; }
                     self.next_page();
                 } else if self.screen == Screen::Shelf {
                     self.shelf_change_page(1);
@@ -589,7 +599,7 @@ impl App {
             }
             UiEvent::PagePrev => {
                 if self.screen == Screen::Reader {
-                    if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some() || self.note_editor.is_some() { return; }
+                    if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some() || self.note_editor.is_some() || self.auto_turn_panel || self.auto_reminder_open() { return; }
                     self.prev_page();
                 } else if self.screen == Screen::Shelf {
                     self.shelf_change_page(-1);
@@ -715,6 +725,8 @@ impl App {
             self.keyboard.close();
             self.message.clear();
         }
+        if self.auto_reminder_open() { self.tap_auto_turn_reminder(x, y); return; }
+        if self.auto_turn_panel { self.tap_auto_turn_panel(x, y); return; }
         if self.dialog.is_some() { self.handle_dialog_tap(x, y); return; }
         if self.dict_panel.is_some() && self.screen != Screen::Reader { self.tap_dict_panel(x, y); return; }
         if self.records_book_picker != 0 { self.tap_records_book_picker(x, y); return; }

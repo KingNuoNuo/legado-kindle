@@ -982,8 +982,8 @@ function array(value) {
   g.java.nio = types.nio;
   g.javax = {crypto:types.crypto};
   g.Packages.javax = g.javax;
-  g.Packages.okhttp3 = types.okhttp3;
+  g.Packages.okhttp3 = Object.assign({}, types.okhttp3, g.Packages.okhttp3 || {});
   // `Packages.android.util.Base64`：Android 专有命名空间，不属于 `Packages.java`，
   // 因此不能挂在 g.java 上 —— 书源写的就是 `Packages.android.util.Base64.decode(...)`。
-  g.Packages.android = types.android;
+  g.Packages.android = Object.assign({}, g.Packages.android || {}, types.android);
 })(globalThis);

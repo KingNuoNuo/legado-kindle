@@ -129,6 +129,42 @@ fn auto_turn_progress_fraction(elapsed_ms: u64, interval_ms: u64) -> f32 {
     (step as f32 / iv as f32).clamp(0.0, 1.0)
 }
 
+
+/// 自动翻页期间的防休眠守卫：开启时把 powerd 的 preventScreenSaver 置 1，
+/// 结束/退出时恢复原值（仅当原值为 0 时才写回 0，避免覆盖用户已开启的设置）。
+struct AutoAwakeGuard {
+    held: bool,
+    restore_zero: bool,
+}
+
+impl AutoAwakeGuard {
+    fn new() -> Self { Self { held: false, restore_zero: false } }
+    fn set(&mut self, on: bool) {
+        if on && !self.held {
+            let prev = crate::frontlight::lipc_get_int("com.lab126.powerd", "preventScreenSaver").unwrap_or(0);
+            if prev == 0 {
+                let _ = crate::frontlight::set_powerd_int("preventScreenSaver", 1);
+                self.restore_zero = true;
+            } else {
+                self.restore_zero = false;
+            }
+            self.held = true;
+            eprintln!("auto page: preventScreenSaver on (prev={})", prev);
+        } else if !on && self.held {
+            if self.restore_zero {
+                let _ = crate::frontlight::set_powerd_int("preventScreenSaver", 0);
+            }
+            self.held = false;
+            self.restore_zero = false;
+            eprintln!("auto page: preventScreenSaver restored");
+        }
+    }
+}
+
+impl Drop for AutoAwakeGuard {
+    fn drop(&mut self) { self.set(false); }
+}
+
 /// 翻页方向：同一本书内章节/页号变大 = 下一页(+1)，变小 = 上一页(-1)。
 fn page_turn_dir(before: &Option<(String, usize, usize)>, after: &Option<(String, usize, usize)>) -> i8 {
     match (before, after) {
@@ -793,6 +829,10 @@ fn main() {
     let mut screensaver_active = false;
     /// 自动翻页下一次触发时间（对齐开源阅读自动翻页；菜单/浮层/休眠时暂停并重置）
     let mut auto_turn_next: Option<std::time::Instant> = None;
+    /// 自动翻页定时提醒到期时间
+    let mut auto_reminder_due: Option<std::time::Instant> = None;
+    /// 自动翻页期间保持屏幕唤醒（preventScreenSaver）
+    let mut auto_awake = AutoAwakeGuard::new();
 
     loop {
         if app.quit { eprintln!("quit requested"); break; }
@@ -853,6 +893,9 @@ fn main() {
         app.tick_cover_flash();
         app.tick_update_progress();
         app.tick_load_modal();
+        app.tick_search_progress();
+        app.stop_auto_turn_if_not_reader();
+        app.tick_auto_turn_reminder();
         if app.flash && !screensaver_active {
             let overlay = app.overlay_open();
             let t0 = std::time::Instant::now();
@@ -935,6 +978,10 @@ fn main() {
             // 远程书籍加载弹窗：定时推进动画并读取下载进度文件
             timeout = if timeout < 0 { 300 } else { timeout.min(300) };
         }
+        if app.search_progress_active() {
+            // 搜索页读取引擎写入的增量进度文件（每完成一个书源刷新一次结果）
+            timeout = if timeout < 0 { 250 } else { timeout.min(250) };
+        }
         if app.records_backup_pending() {
             timeout = if timeout < 0 { 400 } else { timeout.min(400) };
         }
@@ -961,10 +1008,42 @@ fn main() {
         if let Some(ms) = keys.next_scan_ms() {
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
-        let auto_active = app.auto_turn_bar_visible() && !screensaver_active && !cover_closed;
+        let mut auto_active = app.auto_turn_bar_visible() && !screensaver_active && !cover_closed;
         let auto_interval = std::time::Duration::from_secs(app.config.auto_page_interval.max(1) as u64);
         let auto_iv_ms = auto_interval.as_millis().max(1) as u64;
         let auto_tick_ms = auto_turn_tick_ms(auto_iv_ms);
+        // 自动翻页期间阻止设备休眠（提醒弹窗等待用户响应时也保持唤醒）
+        let keep_awake = app.config.auto_page_turn && !screensaver_active && !cover_closed
+            && (auto_active || app.auto_reminder_open());
+        auto_awake.set(keep_awake);
+        // 定时提醒：连续自动翻页到点后弹出“还再看吗？”
+        if app.auto_reminder_open() {
+            auto_reminder_due = None;
+        } else if app.config.auto_page_turn && app.config.auto_page_reminder {
+            if auto_active {
+                let mins = app.config.auto_page_reminder_minutes.max(1) as u64;
+                let rem_iv = std::time::Duration::from_secs(mins * 60);
+                let now = std::time::Instant::now();
+                let due = *auto_reminder_due.get_or_insert(now + rem_iv);
+                if now >= due {
+                    app.open_auto_turn_reminder();
+                    auto_active = false;
+                    auto_reminder_due = None;
+                    timeout = if timeout < 0 { 1 } else { timeout.min(1) };
+                } else {
+                    let wait = due.saturating_duration_since(now).as_millis().min(i32::MAX as u128).max(1) as i32;
+                    timeout = if timeout < 0 { wait } else { timeout.min(wait) };
+                }
+            } else {
+                auto_reminder_due = None;
+            }
+        } else {
+            auto_reminder_due = None;
+        }
+        if app.auto_reminder_open() {
+            let rem = app.auto_reminder_remaining_ms().max(1).min(i32::MAX as u64) as i32;
+            timeout = if timeout < 0 { rem } else { timeout.min(rem) };
+        }
         if auto_active {
             let now = std::time::Instant::now();
             let due = *auto_turn_next.get_or_insert(now + auto_interval);

@@ -136,6 +136,8 @@ impl App {
         if self.dict_panel.is_some() && self.screen != Screen::Reader { self.render_dict_panel(canvas); }
         if self.records_book_picker != 0 && matches!(self.screen, Screen::Records | Screen::RecordsExport) { self.render_records_book_picker(canvas); }
         if self.dialog.is_some() { self.render_dialog(canvas); }
+        if self.auto_turn_panel { self.render_auto_turn_panel(canvas); }
+        if self.auto_reminder_open() { self.render_auto_turn_reminder(canvas); }
         if self.load_modal.is_some() { self.render_load_modal(canvas); }
         if self.keyboard.open { self.render_keyboard(canvas); }
         if self.config.dark_mode {
@@ -3972,7 +3974,7 @@ impl App {
         let cnt = self.search_hits.len().to_string();
         let cw = self.ui_text_width(&cnt, 20) as i32;
         self.ui_draw_text_ink(canvas, 288 - cw, all_y + 44, &cnt, 20, if all_sel { 220 } else { G_MUTED });
-        let states = self.search_source_states.clone();
+        let states = self.sorted_search_source_states();
         let per = 9usize;
         let pages = ((states.len() + per - 1) / per).max(1);
         if self.search_src_page >= pages { self.search_src_page = pages - 1; }
@@ -3996,6 +3998,7 @@ impl App {
                 0 => "等待".to_string(),
                 1 => "搜索中".to_string(),
                 2 => format!("完成 {} 条", st.count),
+                4 => "超时".to_string(),
                 _ => "失败".to_string(),
             };
             self.ui_draw_text_ink(canvas, 36, y + 70, &status, 19, if selected { 220 } else { G_MUTED });

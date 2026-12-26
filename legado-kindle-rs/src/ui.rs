@@ -19,6 +19,7 @@ mod notes;
 mod records;
 mod reader;
 mod reader_more;
+mod auto_turn;
 mod render;
 mod settings;
 mod sources;
@@ -568,7 +569,7 @@ pub enum DialogAction {
 }
 
 #[derive(Clone, PartialEq)]
-pub enum SourceFilter { All, Enabled, Disabled, Login, NoGroup, Explore, Group(String) }
+pub enum SourceFilter { All, Enabled, Disabled, Login, NoGroup, Explore, CheckFailed, Group(String) }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum SourceSheet { Sort, GroupPick, Batch, BatchGroup, ImportMenu }
@@ -839,6 +840,8 @@ pub struct App {
     pub src_sheet: Option<SourceSheet>,
     pub src_more: Option<String>,
     pub src_check: HashMap<String, SourceCheckState>,
+    /// 最近一次校验失败的书源 URL（持久化到 data/source_check_failed.json）
+    pub src_failed: HashSet<String>,
     pub src_check_keyword: String,
     pub src_extra_groups: Vec<String>,
     pub src_group_page: usize,
@@ -966,6 +969,10 @@ pub struct App {
     pub reader_chrome: bool,
     /// 自动翻页底部进度条进度（0.0..=1.0，由主循环按停留时间推进）
     pub auto_turn_progress: f32,
+    /// 自动翻页设置弹窗是否展开
+    pub auto_turn_panel: bool,
+    /// 自动翻页提醒弹窗起始时间（None 表示未显示）
+    pub auto_reminder_since: Option<std::time::Instant>,
     pub quit: bool,
     /// 翻页后进度延迟落盘（参考 KOReader 定时保存/休眠保存），避免每翻一页都写 library.json
     progress_dirty: bool,
@@ -1053,6 +1060,8 @@ pub struct App {
     pub search_current: String,
     search_started: Option<std::time::Instant>,
     search_cancel: bool,
+    /// 搜索进度文件去重签名: (done, ok, fail, hits_len)
+    search_progress_sig: (usize, usize, usize, usize),
     pub detail: Option<BookDetailState>,
     pub replace_rules: Vec<ReplaceRule>,
     pub replace_page: usize,
@@ -1811,11 +1820,11 @@ impl App {
         let mut app = App {
             store, config, font, ui_font, cover_font: None, cover_font_path, books, sources,
             screen: Screen::Shelf, reader: None, shelf_page: 0, library_back: Screen::Shelf, shelf_filter: 1, shelf_menu: false, source_page: 0,
-            src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false, px_input_field: 0, px_test_result: String::new(), px_test_ok: false, fnreader: FnReaderState::default(), opds: OpdsState::default(), bookorbit: BookOrbitState::default(),
+            src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_failed: HashSet::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false, px_input_field: 0, px_test_result: String::new(), px_test_ok: false, fnreader: FnReaderState::default(), opds: OpdsState::default(), bookorbit: BookOrbitState::default(),
             lib_status: 0, lib_format: 0, lib_page: 0, lib_manage: false, lib_selected: HashSet::new(), lib_files: None,
             shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, settings_panel: None, update_state: update::UpdateState::Idle, backup_view: 1, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
             import_job: None, open_job: None, image_job: None, prefetch_recent: HashMap::new(),
-            message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None, load_modal: None,
+            message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, auto_turn_panel: false, auto_reminder_since: None, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None, load_modal: None,
             client,
             pending: None,
             cache: None,
@@ -1872,6 +1881,7 @@ impl App {
             search_current: String::new(),
             search_started: None,
             search_cancel: false,
+            search_progress_sig: (0, 0, 0, 0),
             detail: None,
             replace_rules: store_replace_rules,
             replace_page: 0,
@@ -2751,6 +2761,15 @@ impl App {
     }
 
     fn finish_open_book(&mut self, book: Book, chapters: Vec<Chapter>) {
+        // 切换书籍时停止自动翻页，避免打开下一本书后继续自动翻页
+        let auto_was_on = self.config.auto_page_turn;
+        if auto_was_on {
+            self.config.auto_page_turn = false;
+            self.store.save_config(&self.config);
+        }
+        self.auto_turn_panel = false;
+        self.auto_reminder_since = None;
+        self.auto_turn_progress = 0.0;
         // 切书前先落盘并强制回传上一本飞牛书的进度（reader 即将被覆盖）
         if self.reader.is_some() {
             self.save_progress();
@@ -2769,6 +2788,7 @@ impl App {
         self.reader_chrome = false;
         self.screen = Screen::Reader;
         self.message.clear();
+        if auto_was_on { self.message = "已切换书籍，自动翻页已停止".to_string(); }
         self.stats_enter_book();
         self.ensure_chapter(chapter, ChapterLoad::Open { offset });
         self.flash = true;
@@ -3281,6 +3301,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
     /// 当前是否处于菜单/弹窗/面板/选择列表等浮层（用于非闪刷新与关闭时整屏非闪恢复）。
     pub fn overlay_open(&self) -> bool {
         self.reader_chrome || self.reader_menu_open() || self.shelf_menu || self.shelf_sheet.is_some() || self.settings_panel.is_some() || self.dialog.is_some()
+            || self.auto_turn_panel || self.auto_reminder_since.is_some()
             || self.load_modal.is_some()
             || self.note_detail.is_some() || self.dict_panel.is_some() || self.records_book_picker != 0
             || (self.screen == Screen::Discover && (self.discover_source_picker || self.discover_kind_picker))

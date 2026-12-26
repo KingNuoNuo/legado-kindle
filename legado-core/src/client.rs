@@ -1,4 +1,4 @@
-use crate::crawler::fetcher::{fetch_with_client, FetchResponse};
+use crate::crawler::fetcher::FetchResponse;
 use crate::crawler::http_client::{HttpClient, ProxyMode};
 use crate::crawler::source_session::SourceHttpContext;
 use crate::crawler::url_analyzer::{absolute_url, analyze_url};
@@ -8,7 +8,7 @@ use crate::model::book_source::{BookSource, ExploreKind};
 use crate::model::search::SearchBook;
 use crate::parser::js::{self, JsBookContext};
 use crate::parser::rule_engine::RuleEngine;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
@@ -112,6 +112,59 @@ impl LegadoClient {
         self.http.source_context(&self.user_ns, &source.book_source_url, None)
     }
 
+
+    /// 执行书源 `loginCheckJs`：legado 在每次拿到响应后运行脚本，允许脚本
+    /// 返回新的 StrResponse 替换当前响应（过验证/刷新 token/换线路）。
+    fn apply_login_check(&self, source: &BookSource, res: FetchResponse, key: &str, page: i32) -> FetchResponse {
+        let Some(script) = source.login_check_js.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+            return res;
+        };
+        let headers_obj: serde_json::Map<String, Value> = res
+            .headers
+            .iter()
+            .map(|(k, v)| (k.to_ascii_lowercase(), Value::String(v.clone())))
+            .collect();
+        let envelope = json!({
+            "body": res.body.clone(),
+            "url": res.url.clone(),
+            "code": res.status,
+            "headers": headers_obj,
+            "isSuccessful": res.is_successful,
+            "call_time": 0,
+        });
+        let envelope_text = envelope.to_string();
+        let mut bindings = HashMap::new();
+        bindings.insert("result".to_string(), js::resp_binding(&envelope));
+        let Ok(ctx) = self.source_ctx(source) else { return res; };
+        let output = js::with_http_context(ctx, || {
+            js::with_source(source, || {
+                js::with_search_context(key, page, || {
+                    js::with_base_response(&envelope_text, || {
+                        js::set_last_response(&envelope_text);
+                        js::eval_js_with_bindings(script, &res.body, &res.url, &bindings)
+                    })
+                })
+            })
+        });
+        self.drain_logs();
+        let Ok(text) = output else { return res; };
+        let trimmed = text.trim();
+        if trimmed.is_empty() { return res; }
+        let Ok(parsed) = serde_json::from_str::<Value>(trimmed) else { return res; };
+        let is_envelope = parsed.get("__respEnvelope").and_then(|v| v.as_bool()).unwrap_or(false)
+            || (parsed.get("body").is_some() && parsed.get("code").is_some());
+        if !is_envelope { return res; }
+        let body = parsed.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let url = parsed.get("url").and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty()).unwrap_or(&res.url).to_string();
+        let status = parsed.get("code").and_then(|v| v.as_u64()).unwrap_or(res.status as u64) as u16;
+        let headers: Vec<(String, String)> = parsed.get("headers").and_then(|v| v.as_object())
+            .map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))).collect())
+            .unwrap_or_else(|| res.headers.clone());
+        let is_successful = parsed.get("isSuccessful").and_then(|v| v.as_bool())
+            .unwrap_or(status >= 200 && status < 300);
+        FetchResponse { body, url, status, headers, is_successful, ..res }
+    }
     fn fetch_rule(&self, source: &BookSource, rule: &str, key: &str, page: i32, base: &str) -> anyhow::Result<FetchResponse> {
         let ctx = self.source_ctx(source)?;
         let request_ctx = ctx.clone();
@@ -135,7 +188,27 @@ impl LegadoClient {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .filter(|value| Some(*value) != request_ctx.proxy.as_deref());
-        let client = if let Some(proxy) = custom_proxy {
+        let body_js = spec.body_js.clone();
+        let dns_ip = spec.dns_ip.clone();
+        let client = if let Some(ip_str) = dns_ip.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            match (ip_str.parse::<std::net::IpAddr>(), url::Url::parse(&spec.url)) {
+                (Ok(ip), Ok(parsed)) => {
+                    let host = parsed.host_str().unwrap_or("").to_string();
+                    let port = parsed.port_or_known_default().unwrap_or(443);
+                    if host.is_empty() {
+                        request_ctx.client.clone()
+                    } else {
+                        crate::crawler::http_client::build_source_client_with_dns(
+                            request_ctx.timeout_secs,
+                            request_ctx.proxy.as_deref(),
+                            request_ctx.session.cookies.clone(),
+                            &host, ip, port,
+                        )?
+                    }
+                }
+                _ => request_ctx.client.clone(),
+            }
+        } else if let Some(proxy) = custom_proxy {
             if spec.follow_redirects {
                 crate::crawler::http_client::build_source_client(
                     request_ctx.timeout_secs,
@@ -154,13 +227,25 @@ impl LegadoClient {
         } else {
             request_ctx.client_no_redirect.clone()
         };
-        let mut res = self.rt.block_on(fetch_with_client(&client, spec))?;
+        let mut res = self.rt.block_on(request_ctx.session.request(&client, spec, source.concurrent_rate.as_deref()))?;
         let target_url = crate::crawler::reverse_proxy::unwrap_url_str(&res.url);
         if target_url != res.url {
             res.url = target_url;
             res.body = crate::crawler::reverse_proxy::normalize_proxied_html(&res.body);
         }
-        Ok(res)
+        if let Some(script) = body_js.as_deref() {
+            let ctx = self.source_ctx(source)?;
+            let out = js::with_http_context(ctx, || {
+                js::with_source(source, || {
+                    js::with_search_context(key, page, || {
+                        js::eval_js_url(script, &res.body, key, page, &source.book_source_url, &res.url)
+                    })
+                })
+            });
+            self.drain_logs();
+            if let Ok(body) = out { res.body = body; }
+        }
+        Ok(self.apply_login_check(source, res, key, page))
     }
 
     fn drain_logs(&self) -> Vec<String> {

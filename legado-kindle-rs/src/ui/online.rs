@@ -175,7 +175,7 @@ impl App {
         let sources = self.enabled_source_values();
         self.message = if switch.is_some() { "正在搜索可换书源...".to_string() } else { "正在搜索...".to_string() };
         self.flash = true;
-        let req = WorkerRequest::SearchAll { sources, key: key.clone(), threads: self.config.search_threads.clamp(1, 8) };
+        let req = WorkerRequest::SearchAll { sources, key: key.clone(), threads: self.config.search_threads.clamp(1, 16) };
         let origin = self.screen;
         self.send_job(PendingJob::SearchAll { key, switch, origin }, req, Duration::from_secs(75));
     }
@@ -212,7 +212,13 @@ impl App {
         self.search_src_page = 0;
         self.message.clear();
         if let Some(s0) = self.search_source_states.first_mut() { s0.status = 1; }
-        self.send_search_one(key, sources, 0, 0, 0, Vec::new());
+        self.search_progress_sig = (0, 0, 0, 0);
+        let _ = std::fs::remove_file(self.store.root.join("cache").join("search-progress.json"));
+        self.message = "正在搜索...".to_string();
+        let req = WorkerRequest::SearchAll { sources, key: key.clone(), threads: self.config.search_threads.clamp(1, 16) };
+        let origin = self.screen;
+        let started = self.send_job(PendingJob::SearchAll { key, switch: None, origin }, req, Duration::from_secs(45));
+        if !started { self.search_searching = false; }
         self.flash = true;
     }
 
@@ -231,7 +237,7 @@ impl App {
 
     /// 立即打断当前搜索：杀掉后台任务并立刻结束搜索态
     pub(super) fn cancel_search_now(&mut self) {
-        if matches!(self.pending, Some(PendingJob::SearchOne { .. })) {
+        if matches!(self.pending, Some(PendingJob::SearchOne { .. }) | Some(PendingJob::SearchAll { switch: None, .. })) {
             if let Some(c) = self.client.as_mut() { c.cancel_async(); }
             self.pending = None;
         }
@@ -314,6 +320,76 @@ impl App {
         self.flash = true;
     }
 
+    /// 左侧书源列表显示顺序：有结果的源优先（条数多的在前），其次搜索中、等待、
+    /// 失败/超时；同组内保持原书源顺序。进度文件仍按原始索引更新 search_source_states。
+    pub fn sorted_search_source_states(&self) -> Vec<SearchSourceState> {
+        let mut indexed: Vec<(usize, SearchSourceState)> = self.search_source_states.iter().cloned().enumerate().collect();
+        indexed.sort_by_key(|(idx, st)| {
+            let group = if st.count > 0 {
+                0
+            } else if st.status == 1 {
+                1
+            } else if st.status == 0 {
+                2
+            } else {
+                3
+            };
+            let count_key = if st.count > 0 { -(st.count as i64) } else { 0 };
+            (group, count_key, *idx)
+        });
+        indexed.into_iter().map(|(_, st)| st).collect()
+    }
+
+    /// 搜索页批量任务进行中（用于主循环缩短 poll 超时、定时读进度文件）。
+    pub fn search_progress_active(&self) -> bool {
+        self.search_searching && matches!(self.pending, Some(PendingJob::SearchAll { switch: None, .. }))
+    }
+
+    /// 主循环每轮调用：读取引擎写入的 `cache/search-progress.json`，增量更新搜索结果。
+    pub fn tick_search_progress(&mut self) {
+        if !self.search_progress_active() { return; }
+        let path = self.store.root.join("cache").join("search-progress.json");
+        let Ok(text) = std::fs::read_to_string(&path) else { return; };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return; };
+        if v.get("key").and_then(|x| x.as_str()) != Some(self.search_keyword.as_str()) { return; }
+        let done = v.get("done").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+        let ok = v.get("ok").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+        let fail = v.get("fail").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+        let hits_len = v.get("hits").and_then(|x| x.as_array()).map(|a| a.len()).unwrap_or(0);
+        let sig = (done, ok, fail, hits_len);
+        if sig == self.search_progress_sig { return; }
+        self.search_progress_sig = sig;
+        self.search_done = done.min(self.search_total);
+        self.search_ok = ok;
+        self.search_fail = fail;
+        if let Some(arr) = v.get("sources").and_then(|x| x.as_array()) {
+            let mut current = String::new();
+            for (i, s) in arr.iter().enumerate() {
+                if let Some(st) = self.search_source_states.get_mut(i) {
+                    st.status = s.get("status").and_then(|x| x.as_u64()).unwrap_or(0) as u8;
+                    st.count = s.get("count").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+                    if st.status == 1 && current.is_empty() { current = st.name.clone(); }
+                }
+            }
+            if !current.is_empty() { self.search_current = current; }
+        }
+        if let Some(arr) = v.get("hits").and_then(|x| x.as_array()) {
+            let mut hits = Vec::with_capacity(arr.len());
+            for item in arr {
+                let source_url = item.get("source_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let source_name = item.get("source_name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let book_val = item.get("book").cloned().unwrap_or(serde_json::Value::Null);
+                if let Ok(mut book) = serde_json::from_value::<OnlineSearchBook>(book_val) {
+                    if book.name.trim().is_empty() { continue; }
+                    book.book_url = absolute_url(&source_url, &book.book_url);
+                    hits.push(SearchHit { source_url, source_name, book });
+                }
+            }
+            self.search_hits = hits;
+        }
+        self.flash = true;
+    }
+
     pub(super) fn parse_search_hits(v: &serde_json::Value) -> (Vec<SearchHit>, usize, usize) {
         let mut hits: Vec<SearchHit> = Vec::new();
         if let Some(arr) = v.get("hits").and_then(|x| x.as_array()) {
@@ -337,9 +413,13 @@ impl App {
         let on_origin = self.screen == origin;
         match switch {
             None => {
-                let (mut hits, ok, fail, err_msg) = match res {
-                    Ok(v) => { let (h, o, f) = Self::parse_search_hits(&v); (h, o, f, None) }
-                    Err(e) => (Vec::new(), 0usize, 1usize, Some(e)),
+                let (mut hits, ok, fail, unfinished, err_msg) = match res {
+                    Ok(v) => {
+                        let unfinished = v.get("unfinished").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+                        let (h, o, f) = Self::parse_search_hits(&v);
+                        (h, o, f, unfinished, None)
+                    }
+                    Err(e) => (Vec::new(), 0usize, 1usize, 0usize, Some(e)),
                 };
                 let needle = key.trim().to_lowercase();
                 hits.sort_by_key(|h| {
@@ -350,6 +430,13 @@ impl App {
                 self.search_hits = hits;
                 self.search_keyword = key.to_string();
                 self.search_page = 0;
+                self.search_done = ok + fail + unfinished;
+                self.search_ok = ok;
+                self.search_fail = fail;
+                self.search_current.clear();
+                for st in self.search_source_states.iter_mut() {
+                    if st.status < 2 { st.status = 4; }
+                }
                 if on_origin {
                     self.screen = Screen::Search;
                     self.search_searching = false;
@@ -358,7 +445,8 @@ impl App {
                     } else if n == 0 {
                         if fail > 0 && ok == 0 { format!("搜索失败（{} 个书源出错）", fail) } else { "没有搜索到书籍".to_string() }
                     } else {
-                        format!("找到 {} 条结果（{} 源成功，{} 源失败）", n, ok, fail)
+                        let extra = if unfinished > 0 { format!("，{} 源超时未完成", unfinished) } else { String::new() };
+                        format!("找到 {} 条结果（{} 源成功，{} 源失败{}）", n, ok, fail, extra)
                     };
                     self.flash = true;
                 } else if let Some(e) = err_msg {

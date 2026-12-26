@@ -129,6 +129,8 @@ struct JsSourceInfo {
     /// legado `BookSource.loginUi`：同上，部分书源的 `exploreUrl` 会读它判断登录态。
     login_ui: String,
     headers: Vec<(String, String)>,
+    /// 书源原始 header 文本（`source.header` 在脚本里可读）。
+    header: String,
     header_script: Option<String>,
     http: Option<SourceHttpContext>,
     concurrent_rate: Option<String>,
@@ -285,6 +287,7 @@ pub fn with_source<T>(source: &BookSource, f: impl FnOnce() -> T) -> T {
         login_url: source.login_url.clone().unwrap_or_default(),
         login_ui: source.login_ui.clone().unwrap_or_default(),
         headers,
+        header: source.header.clone().unwrap_or_default(),
         header_script,
         http,
         concurrent_rate: source.concurrent_rate.clone(),
@@ -1288,6 +1291,28 @@ const JS_PRELUDE: &str = r#"(function (g) {
     Object.defineProperty(map, 'get', { value: function (k) { var v = map[S(k).toLowerCase()]; return v === undefined ? null : v; }, enumerable: false });
     return map;
   }
+  function makeUrlObject(rawUrl) {
+    var text = S(rawUrl);
+    var obj = {};
+    try { obj = JSON.parse(g.__url_parse(text, '')) || {}; } catch (_e) { obj = {}; }
+    if (!obj || typeof obj !== 'object' || obj.error) obj = {};
+    obj.href = text;
+    var params = {};
+    var q = S(obj.search || '').replace(/^\?/, '');
+    if (q) {
+      q.split('&').forEach(function (pair) {
+        if (!pair) return;
+        var i = pair.indexOf('=');
+        var k = i < 0 ? pair : pair.slice(0, i);
+        var v = i < 0 ? '' : pair.slice(i + 1);
+        try { k = decodeURIComponent(k); v = decodeURIComponent(v); } catch (_e) {}
+        params[k] = v;
+      });
+    }
+    obj.searchParams = params;
+    obj.toString = function () { return text; };
+    return obj;
+  }
   function Resp(raw) {
     var o;
     try { o = JSON.parse(raw); } catch (e) { o = { body: '', code: 0, url: '', headers: {} }; }
@@ -1412,6 +1437,20 @@ const JS_PRELUDE: &str = r#"(function (g) {
                 return v === undefined ? null : v;
               },
               priorResponse: priorResponse,
+              request: function () {
+                return {
+                  url: function () { return makeUrlObject(finalUrl); },
+                  method: function () { return S(o.__method || 'GET'); },
+                  headers: function () { return headers; },
+                  header: function (k) {
+                    var v = headers[S(k).toLowerCase()];
+                    return v === undefined ? null : v;
+                  },
+                  toString: function () { return finalUrl; }
+                };
+              },
+              networkResponse: function () { return null; },
+              errorBody: function () { return null; },
               body: function () { return null; },
               toString: function () { return finalUrl; }
             };
@@ -1442,21 +1481,21 @@ const JS_PRELUDE: &str = r#"(function (g) {
     } catch (_e) {}
     return Resp(envelope);
   }
-  J.ajax = function (u) { return httpResp(g.__connect(S(u), requestHeaders()), stripUrlOption(S(u))).body(); };
-  J.connect = function (u, h) { return httpResp(g.__connect(S(u), requestHeaders(h)), stripUrlOption(S(u))); };
-  J.get = function (u, h) {
+  J.ajax = function (u, callTimeout) { return httpResp(g.__connect(S(u), requestHeaders(), callTimeout == null ? 0 : Number(callTimeout)), stripUrlOption(S(u))).body(); };
+  J.connect = function (u, h, callTimeout) { return httpResp(g.__connect(S(u), requestHeaders(h), callTimeout == null ? 0 : Number(callTimeout)), stripUrlOption(S(u))); };
+  J.get = function (u, h, t) {
     // AnalyzeRule.get(key) reads variables; explicit HTTP URLs retain the
     // existing one-argument HTTP convenience, and headers select HTTP too.
     if (arguments.length === 1 && !/^(?:https?:)?\/\//i.test(S(u))) return ruleGet(S(u));
     // legado 的 java.get 是 `Jsoup.connect(...).followRedirects(false)`:
     // 书源靠读 302 的 Location 头做两步搜索, 这里必须同样不跟随。
-    return Resp(g.__http('GET', S(u), '', requestHeaders(h), false));
+    return Resp(g.__http('GET', S(u), '', requestHeaders(h), false, t == null ? 0 : Number(t)));
   };
-  J.head = function (u, h) { return httpResp(g.__http('HEAD', S(u), '', requestHeaders(h), false), stripUrlOption(S(u))); };
-  J.post = function (u, b, h) { return httpResp(g.__http('POST', S(u), S(b), requestHeaders(h), false), stripUrlOption(S(u))); };
+  J.head = function (u, h, t) { return httpResp(g.__http('HEAD', S(u), '', requestHeaders(h), false, t == null ? 0 : Number(t)), stripUrlOption(S(u))); };
+  J.post = function (u, b, h, t) { return httpResp(g.__http('POST', S(u), S(b), requestHeaders(h), false, t == null ? 0 : Number(t)), stripUrlOption(S(u))); };
   J.put = function (u, b, h) {
     if (arguments.length < 3) return rulePut(S(u), S(b));
-    return httpResp(g.__http('PUT', S(u), S(b), requestHeaders(h), false), stripUrlOption(S(u)));
+    return httpResp(g.__http('PUT', S(u), S(b), requestHeaders(h), false, 0), stripUrlOption(S(u)));
   };
   /// `java.clearCookie(url)`：清掉该地址下的 Cookie。
   ///
@@ -1485,6 +1524,37 @@ const JS_PRELUDE: &str = r#"(function (g) {
     return '';
   };
 
+  // CookieStore 兼容: legado 的 cookie 对象是 Kotlin object, 提供 getKey / setWebCookie 等。
+  if (g.cookie) {
+    g.cookie.getKey = function (url, key) {
+      return J.getCookie(S(url), S(key));
+    };
+    g.cookie.setWebCookie = function (url, cookie) {
+      g.cookie.setCookie(S(url), S(cookie));
+    };
+    g.cookie.replaceCookie = function (url, cookie) {
+      try { g.cookie.setCookie(S(url), S(cookie)); } catch (_e) {}
+    };
+    g.cookie.cookieToMap = function (cookie) {
+      var out = {};
+      S(cookie == null ? '' : cookie).split(';').forEach(function (pair) {
+        var i = pair.indexOf('=');
+        if (i <= 0) return;
+        var k = pair.slice(0, i).trim();
+        var v = pair.slice(i + 1).trim();
+        if (k) out[k] = v;
+      });
+      return out;
+    };
+    g.cookie.mapToCookie = function (map) {
+      if (!map || typeof map !== 'object') return '';
+      return Object.keys(map).map(function (k) { return k + '=' + S(map[k]); }).join('; ');
+    };
+    g.cookie.clear = function () {
+      try { g.cookie.removeCookie(S((g.source && g.source.bookSourceUrl) || baseUrl || '')); } catch (_e) {}
+    };
+  }
+  J.md5Hex = J.md5Encode;
   function symmetric(t, k, iv) {
     // key/iv/待解密数据都可能是**字节数组**（`hexDecodeToByteArray` /
     // `base64DecodeToByteArray` / `.slice()` 的结果），也可能是普通字符串。
@@ -1534,6 +1604,26 @@ const JS_PRELUDE: &str = r#"(function (g) {
   J.tripleDESEncodeArgsBase64Str = J.tripleDESEncodeBase64Str;
   J.tripleDESDecodeStr = function (d, k, m, p, iv) { return symmetric('DESede/' + S(m) + '/' + S(p), k, iv).decryptStr(d); };
   J.tripleDESDecodeArgsBase64Str = J.tripleDESDecodeStr;
+  J.aesEncodeToByteArray = function (d, k, t, iv) { return symmetric(t, k, iv).encrypt(d); };
+  J.aesDecodeToByteArray = function (d, k, t, iv) {
+    var prev = g.__byteMode; g.__byteMode = true;
+    var raw = '';
+    try { raw = symmetric(t, k, iv).decrypt(d); } finally { g.__byteMode = prev; }
+    var out = []; for (var i = 0; i < raw.length; i++) out.push(raw.charCodeAt(i) & 255);
+    return out;
+  };
+  J.aesEncodeArgsBase64Str = function (d, k, m, p, iv) { return symmetric('AES/' + S(m) + '/' + S(p), k, iv).encryptBase64(d); };
+  J.aesDecodeArgsBase64Str = function (d, k, m, p, iv) { return symmetric('AES/' + S(m) + '/' + S(p), k, iv).decryptStr(d); };
+  J.createAsymmetricCrypto = function (transformation) {
+    return {
+      encrypt: function () { return ''; }, decrypt: function () { return ''; },
+      encryptBase64: function () { return ''; }, decryptStr: function () { return ''; },
+      setPublicKey: function () { return this; }, setPrivateKey: function () { return this; }
+    };
+  };
+  J.createSign = function (algorithm) {
+    return { sign: function () { return ''; }, verify: function () { return false; } };
+  };
 
   J.log = function (m) { g.__log('log', S(m)); return m; };
   J.logType = function (m) { g.__log('log', typeof m); };
@@ -1582,7 +1672,7 @@ const JS_PRELUDE: &str = r#"(function (g) {
     var target = url === undefined || url === null ? '' : S(url).trim();
     if (!target) return text;
     try {
-      var fresh = S(Resp(g.__http('GET', target, '', requestHeaders(), true)).body);
+      var fresh = S(Resp(g.__http('GET', target, '', requestHeaders(), true, 0)).body);
       if (!fresh) return text;
       return webViewEvalDocument(fresh, js) || fresh;
     } catch (_e) {
@@ -1719,11 +1809,20 @@ const JS_PRELUDE: &str = r#"(function (g) {
   // 后面的连接复用 —— 实测某源 3 条线路里 1 条不可达，串行要 20s+，
   // 用户看到的就是「一键测速卡住 / 失败」。这里走宿主的真并发实现（保持
   // 输入顺序返回，与 legado 的 `toList().toTypedArray()` 一致）。
-  J.ajaxAll = function (urls) {
+  J.ajaxAll = function (urls, skipRateLimit) {
     if (typeof urls === 'string') urls = urls.split(',');
     var specs = [];
     for (var i = 0; i < urls.length; i++) specs.push(S(urls[i]));
-    var envelopes = JSON.parse(S(g.__connect_all(JSON.stringify(specs), requestHeaders())));
+    var envelopes = JSON.parse(S(g.__connect_all(JSON.stringify(specs), requestHeaders(), 0)));
+    var out = [];
+    for (var j = 0; j < envelopes.length; j++) out.push(httpResp(JSON.stringify(envelopes[j]), stripUrlOption(specs[j])));
+    return out;
+  };
+  J.ajaxTestAll = function (urls, timeout, skipRateLimit) {
+    if (typeof urls === 'string') urls = urls.split(',');
+    var specs = [];
+    for (var i = 0; i < urls.length; i++) specs.push(S(urls[i]));
+    var envelopes = JSON.parse(S(g.__connect_all(JSON.stringify(specs), requestHeaders(), Number(timeout) || 0)));
     var out = [];
     for (var j = 0; j < envelopes.length; j++) out.push(httpResp(JSON.stringify(envelopes[j]), stripUrlOption(specs[j])));
     return out;
@@ -2304,7 +2403,168 @@ const JS_PRELUDE: &str = r#"(function (g) {
     toString: function () { return this.__parts.join(''); },
     clear: function () { this.__parts = []; return this; }
   };
+  // ── hutool / android / okhttp3 兼容 shim（kindle-legado 与部分书源依赖） ──
+  g.StrUtil = g.StrUtil || {
+    format: function (fmt) {
+      var args = Array.prototype.slice.call(arguments, 1);
+      return S(fmt).replace(/\{\}/g, function () { return args.length ? S(args.shift()) : '{}'; });
+    },
+    isEmpty: function (s) { return s === null || s === undefined || S(s).trim() === ''; },
+    isNotEmpty: function (s) { return !g.StrUtil.isEmpty(s); },
+    reverse: function (s) { return S(s).split('').reverse().join(''); }
+  };
+  g.DigestUtil = g.DigestUtil || {
+    md5Hex: function (input) { return J.md5Encode(S(input)); }
+  };
+  g.URLUtil = g.URLUtil || {
+    encode: function (s) { return encodeURIComponent(S(s)); },
+    decode: function (s) { try { return decodeURIComponent(S(s)); } catch (_e) { return S(s); } }
+  };
+  g.HexUtil = g.HexUtil || {
+    decodeHex: function (hex) { return J.hexDecodeToString(S(hex)); },
+    encodeHex: function (s) {
+      return S(s).split('').map(function (c) { return c.charCodeAt(0).toString(16).padStart(2, '0'); }).join('');
+    },
+    encodeHexStr: function (s) { return g.HexUtil.encodeHex(s); }
+  };
+  g.Base64 = g.Base64 || {
+    encode: function (s, flags) { return J.base64Encode(S(s)); },
+    encodeToString: function (s, flags) { return J.base64Encode(S(s)); },
+    decode: function (s, flags) { return J.base64Decode(S(s)); }
+  };
   g.Packages = { java: J };
+  g.Packages.cn = {
+    hutool: {
+      core: {
+        util: { StrUtil: g.StrUtil },
+        codec: { Base64: g.Base64 }
+      },
+      crypto: { digest: { DigestUtil: g.DigestUtil } }
+    }
+  };
+  g.Packages.android = {
+    os: {
+      Build: {
+        BRAND: 'generic', MODEL: 'Kindle', MANUFACTURER: 'Amazon', DISPLAY: 'Kindle',
+        PRODUCT: 'kindle', DEVICE: 'kindle',
+        VERSION: { SDK_INT: 30, RELEASE: '11' }
+      }
+    },
+    text: {
+      TextUtils: {
+        isEmpty: function (s) { return s === null || s === undefined || S(s).length === 0; },
+        equals: function (a, b) { return S(a) === S(b); },
+        join: function (sep, items) { return Array.isArray(items) ? items.join(S(sep)) : S(items); }
+      }
+    }
+  };
+  // okhttp3 shim：把 OkHttpClient.newCall(request).execute() 映射到宿主 __http。
+  (function () {
+    var okhttp = {};
+    okhttp.MediaType = { parse: function (mt) { return { type: S(mt) }; } };
+    function isMediaType(v) { return v && typeof v === 'object' && v.type !== undefined; }
+    function byteArrayBase64(v) {
+      if (v && typeof v === 'object' && typeof v.__legadoByteArrayBase64 === 'string') return v.__legadoByteArrayBase64;
+      return null;
+    }
+    function requestBody(content, mediaType) {
+      var body = { mediaType: mediaType || null };
+      var b64 = byteArrayBase64(content);
+      if (b64 !== null) { body.bodyBase64 = b64; return body; }
+      body.content = content === undefined || content === null ? '' : S(content);
+      return body;
+    }
+    okhttp.RequestBody = {
+      create: function (first, second) {
+        if (isMediaType(first)) return requestBody(second, first);
+        return requestBody(first, isMediaType(second) ? second : null);
+      }
+    };
+    okhttp.FormBody = { Builder: function () {
+      this._pairs = [];
+      this.add = function (n, v) { this._pairs.push(encodeURIComponent(S(n)) + '=' + encodeURIComponent(S(v))); return this; };
+      this.addEncoded = function (n, v) { this._pairs.push(S(n) + '=' + S(v)); return this; };
+      this.build = function () { return { bodyString: this._pairs.join('&'), isForm: true }; };
+    } };
+    okhttp.Headers = { Builder: function () {
+      this._headers = {};
+      this.add = function (k, v) { this._headers[S(k)] = S(v); return this; };
+      this.set = function (k, v) { this._headers[S(k)] = S(v); return this; };
+      this.build = function () { return this._headers; };
+    } };
+    okhttp.Request = { Builder: function () {
+      this._url = ''; this._method = 'GET'; this._headers = {}; this._body = null;
+      this.url = function (u) { this._url = S(u); return this; };
+      this.method = function (m, b) { this._method = S(m); if (b !== undefined && b !== null) this._body = b; return this; };
+      this.addHeader = function (k, v) { this._headers[S(k)] = S(v); return this; };
+      this.header = function (k, v) { this._headers[S(k)] = S(v); return this; };
+      this.headers = function (h) { if (h && typeof h === 'object') { var s = this; Object.keys(h).forEach(function (k) { s._headers[k] = S(h[k]); }); } return this; };
+      this.post = function (b) { this._method = 'POST'; if (b !== undefined) this._body = b; return this; };
+      this.get = function () { this._method = 'GET'; return this; };
+      this.build = function () { return { url: this._url, method: this._method, headers: this._headers, body: this._body }; };
+    } };
+    okhttp.OkHttpClient = function () {
+      this.newCall = function (request) {
+        return { execute: function () {
+          var headers = {};
+          if (request.headers && typeof request.headers === 'object') {
+            Object.keys(request.headers).forEach(function (k) { headers[S(k)] = S(request.headers[k]); });
+          }
+          var bodyStr = '';
+          var contentType = headers['Content-Type'] || headers['content-type'] || '';
+          if (request.body) {
+            if (request.body.content !== undefined) {
+              bodyStr = S(request.body.content);
+              if (!contentType && request.body.mediaType && request.body.mediaType.type) { headers['Content-Type'] = S(request.body.mediaType.type); }
+            } else if (request.body.bodyString !== undefined) {
+              bodyStr = S(request.body.bodyString);
+              if (!contentType) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+            }
+          }
+          var env = {};
+          try {
+            var method = S(request.method || 'GET').toUpperCase();
+            var raw = g.__http(method, S(request.url || ''), bodyStr, JSON.stringify(headers), true, 0);
+            env = JSON.parse(raw);
+          } catch (_e) { env = { body: '', code: 0, url: S(request.url || ''), headers: {}, isSuccessful: false }; }
+          var responseHeaders = env.headers || {};
+          return {
+            body: function () {
+              var text = S(env.body);
+              return {
+                string: function () { return text; },
+                bytes: function () { return J.strToBytes(text); },
+                charStream: function () { return text; },
+                contentLength: function () { return text.length; }
+              };
+            },
+            string: function () { return S(env.body); },
+            headers: function () { return responseHeaders; },
+            header: function (name) {
+              var k = S(name).toLowerCase();
+              for (var key in responseHeaders) { if (S(key).toLowerCase() === k) return S(responseHeaders[key]); }
+              return '';
+            },
+            code: function () { return Number(env.code) || 0; },
+            isSuccessful: function () { var c = Number(env.code) || 0; return c >= 200 && c < 300; },
+            isRedirect: function () { return false; },
+            message: function () { return ''; },
+            protocol: function () { return { toString: function () { return 'HTTP_2'; } }; }
+          };
+        } };
+      };
+      this.dispatcher = function () { return this; };
+      this.cookieJar = function () { return this; };
+    };
+    okhttp.Call = {};
+    g.Packages.okhttp3 = okhttp;
+    g.OkHttpClient = okhttp.OkHttpClient;
+    g.Request = okhttp.Request;
+    g.MediaType = okhttp.MediaType;
+    g.RequestBody = okhttp.RequestBody;
+    g.FormBody = okhttp.FormBody;
+    g.Headers = okhttp.Headers;
+  })();
 
   // Rhino 的 JavaImporter + with(importer) 语法（部分书源 jsLib 顶层使用）。
   // 把传入的包/类展开为实例属性, with 语句按属性名解析裸类名。
@@ -2371,6 +2631,59 @@ const JS_PRELUDE: &str = r#"(function (g) {
     );
     return true;
   };
+  // legado / kindle-legado 扩展函数（部分为降级实现，保证脚本不因缺方法中断）
+  J.getReadBookConfigMap = function () { return asMap({}); };
+  J.getReadBookConfig = function () { return JSON.stringify({}); };
+  J.getThemeConfigMap = function () { return asMap({}); };
+  J.getThemeConfig = function () { return JSON.stringify({}); };
+  J.getThemeMode = function () { return 'default'; };
+  J.getVerificationCode = function () { return ''; };
+  J.importScript = function (path) {
+    var p = S(path);
+    if (/^https?:/i.test(p)) return J.cacheFile(p);
+    return '';
+  };
+  J.cacheFile = function (url) {
+    try { return J.ajax(S(url)); } catch (_e) { return ''; }
+  };
+  J.downloadFile = function (url) {
+    try { var content = J.ajax(S(url)); if (g.__cache_write_file) return g.__cache_write_file(S(url), content); } catch (_e) {}
+    return '';
+  };
+  J.unGzip = function (data) {
+    var s = typeof data === 'string' ? data : (function () {
+      var o = ''; for (var i = 0; i < data.length; i++) o += String.fromCharCode(Number(data[i]) & 255); return o;
+    })();
+    try { return g.__ungzip(s); } catch (_e) { return ''; }
+  };
+  g.ZipUtil = g.ZipUtil || { unzip: function (data) { return J.unGzip(data); }, unGzip: function (data) { return J.unGzip(data); } };
+  J.refreshTocUrl = function () { return ''; };
+  J.reGetBook = function () { return ''; };
+  J.putImgUrl = function () { return ''; };
+  J.showPhoto = function () { return ''; };
+  J.getSource = function () { return g.source || src; };
+  J.getTag = function () { return S((g.source && g.source.bookSourceName) || ''); };
+  J.getFile = function (path) {
+    var p = S(path);
+    return { exists: function () { return false; }, getAbsolutePath: function () { return p; }, getPath: function () { return p; }, length: function () { return 0; }, delete: function () { return false; } };
+  };
+  J.readFile = function () { return []; };
+  J.readTxtFile = function () { return ''; };
+  J.deleteFile = function () { return false; };
+  J.unzipFile = function (p) { return S(p); };
+  J.un7zFile = J.unzipFile;
+  J.unrarFile = J.unzipFile;
+  J.unArchiveFile = J.unzipFile;
+  J.getTxtInFolder = function () { return ''; };
+  J.getZipStringContent = function () { return ''; };
+  J.getRarStringContent = J.getZipStringContent;
+  J.get7zStringContent = J.getZipStringContent;
+  J.getZipByteArrayContent = function () { return null; };
+  J.getRarByteArrayContent = J.getZipByteArrayContent;
+  J.get7zByteArrayContent = J.getZipByteArrayContent;
+  J.queryBase64TTF = function () { return null; };
+  J.queryTTF = function () { return null; };
+  J.replaceFont = function (text) { return S(text); };
   // `java.randomUUID()`: UUID v4。书源用它生成请求去重键/临时 id。
   J.randomUUID = function () {
     var hex = '0123456789abcdef', out = '';
@@ -2557,7 +2870,7 @@ const JS_PRELUDE: &str = r#"(function (g) {
             opts.headers['Content-Type'] = 'application/x-www-form-urlencoded';
           }
         }
-        var raw = g.__http(opts.method, opts.url, body === null ? '' : body, JSON.stringify(opts.headers));
+        var raw = g.__http(opts.method, opts.url, body === null ? '' : body, JSON.stringify(opts.headers), true, 0);
         var parsed;
         try { parsed = JSON.parse(raw); } catch (e) { parsed = { body: '', code: 0, url: '', headers: {} }; }
         if (parsed === null || typeof parsed !== 'object') parsed = { body: '', code: 0, url: '', headers: {} };
@@ -2835,6 +3148,27 @@ const JS_PRELUDE: &str = r#"(function (g) {
     deleteMemory: function (k) { g.__mem_put(S(k), 'null'); }
   };
 
+  // Java Map 风格方法: legado 的 getLoginInfoMap/getLoginHeaderMap 返回 Map,
+  // 书源会调用 .get(k)/.put(k,v)/.set({...})/.containsKey(k)。
+  function asMap(obj) {
+    obj = obj && typeof obj === 'object' ? obj : {};
+    function def(name, fn) {
+      try { Object.defineProperty(obj, name, { value: fn, enumerable: false, writable: true, configurable: true }); } catch (_e) {}
+    }
+    def('get', function (k) { k = S(k); return Object.prototype.hasOwnProperty.call(this, k) ? this[k] : null; });
+    def('put', function (k, v) { k = S(k); var old = Object.prototype.hasOwnProperty.call(this, k) ? this[k] : null; this[k] = v; return old; });
+    def('set', function (a, b) {
+      if (arguments.length >= 2) { this[S(a)] = b; return this; }
+      if (a && typeof a === 'object') { var self = this; Object.keys(a).forEach(function (k) { self[k] = a[k]; }); }
+      return this;
+    });
+    def('containsKey', function (k) { return Object.prototype.hasOwnProperty.call(this, S(k)); });
+    def('remove', function (k) { k = S(k); var old = Object.prototype.hasOwnProperty.call(this, k) ? this[k] : null; delete this[k]; return old; });
+    def('size', function () { return Object.keys(this).length; });
+    def('isEmpty', function () { return Object.keys(this).length === 0; });
+    def('toJSON', function () { return this; });
+    return obj;
+  }
   var si = JSON.parse(g.__source_info());
   var src = g.source;
   // 正常情况下 si.url 就是书源地址; 为空时（调用方未包 with_source）保留宿主
@@ -2845,6 +3179,21 @@ const JS_PRELUDE: &str = r#"(function (g) {
     src.getKey = function () { return S(si.url); };
   }
   src.bookSourceName = si.name;
+  src.header = si.header || '';
+  src.concurrentRate = si.concurrentRate || '';
+  src.getTag = function () { return S(src.bookSourceName); };
+  src.getSource = function () { return src; };
+  src.getHeaderMap = function () {
+    try {
+      var h = src.header;
+      if (!h) return asMap({});
+      var text = S(h).trim();
+      if (!text) return asMap({});
+      if (text.charAt(0) === '@' || text.charAt(0) === '<') return asMap({});
+      return asMap(JSON.parse(text) || {});
+    } catch (_e) { return asMap({}); }
+  };
+  src.refreshJSLib = function () { if (g.__refresh_js_lib) g.__refresh_js_lib(); return true; };
   // legado BookSource 的注释字段在 JS 里可读可写; 书源常把解密脚本放在这里
   // 再用 `eval(String(source.bookSourceComment))` 取用(issue #13)。
   src.bookSourceComment = si.comment;
@@ -2867,8 +3216,43 @@ const JS_PRELUDE: &str = r#"(function (g) {
   src.setVariable = function (v) { if (!g.__source_set('variable', S(v))) throw new Error('保存书源变量失败'); };
   src.putVariable = src.setVariable;
   src.getLoginInfo = function () { return g.__source_get('loginInfo'); };
-  src.getLoginInfoMap = function () { try { return JSON.parse(src.getLoginInfo() || '{}'); } catch (e) { return {}; } };
-  src.putLoginInfo = function (v) { return g.__source_set('loginInfo', S(v)); };
+  src.getLoginInfoMap = function () {
+    var raw = src.getLoginInfo();
+    var map = {};
+    if (raw) { try { map = JSON.parse(raw) || {}; } catch (_e) { map = {}; } }
+    if ((!raw || Object.keys(map).length === 0) && src.loginUi) {
+      try {
+        var ui = S(src.loginUi).trim();
+        if (ui.charAt(0) === '[') {
+          var rows = JSON.parse(ui);
+          var defaults = {};
+          if (Array.isArray(rows)) {
+            rows.forEach(function (r) {
+              if (r && r.type !== 'button' && r.name) defaults[r.name] = r.default == null ? '' : String(r.default);
+            });
+          }
+          if (Object.keys(defaults).length) {
+            map = defaults;
+            g.__source_set('loginInfo', JSON.stringify(defaults));
+          }
+        }
+      } catch (_e2) {}
+    }
+    return asMap(map);
+  };
+  src.putLoginInfo = function (a, b) {
+    if (arguments.length >= 2) {
+      var m = src.getLoginInfoMap();
+      m[S(a)] = b;
+      return g.__source_set('loginInfo', JSON.stringify(m));
+    }
+    var v = a;
+    if (typeof v === 'string') {
+      try { v = JSON.parse(v); } catch (_e) { return g.__source_set('loginInfo', S(a)); }
+    }
+    return g.__source_set('loginInfo', JSON.stringify(v == null ? {} : v));
+  };
+  src.putLoginInfoMap = src.putLoginInfo;
   src.removeLoginInfo = function () { g.__source_del('loginInfo'); };
   src.getLoginHeader = function () { return g.__source_get('loginHeader'); };
   // legado 的 `getLoginHeaderMap()` 在**没有登录头**时返回 `null`（`BookSource.kt`：
@@ -2883,7 +3267,7 @@ const JS_PRELUDE: &str = r#"(function (g) {
   src.getLoginHeaderMap = function () {
     var raw = src.getLoginHeader();
     if (raw === null || raw === undefined || String(raw).trim() === '' || String(raw).trim() === '{}') return null;
-    try { return JSON.parse(raw); } catch (e) { return null; }
+    try { return asMap(JSON.parse(raw)); } catch (e) { return null; }
   };
   src.putLoginHeader = function (v) {
     var text = typeof v === 'string' ? v : JSON.stringify(v), headers = JSON.parse(text);
@@ -2904,7 +3288,7 @@ const JS_PRELUDE: &str = r#"(function (g) {
     if (arguments.length === 1 && typeof url === 'string') return Resp(currentResponse());
     var m = S(method || 'GET').toUpperCase();
     var h = headers == null ? '' : (typeof headers === 'string' ? headers : JSON.stringify(headers));
-    return Resp(g.__http(m, S(url), body == null ? '' : S(body), requestHeaders(h)));
+    return Resp(g.__http(m, S(url), body == null ? '' : S(body), requestHeaders(h), true, 0));
   };
   // legado 里脚本的 `java` 是 AnalyzeUrl 实例, 它带 `url`/`urlNoQuery`/`ruleUrl`
   // 几个**当前请求地址**字段(`AnalyzeUrl.kt`)。某些书源的 loginCheckJs 直接用
@@ -2998,6 +3382,8 @@ const JS_PRELUDE: &str = r#"(function (g) {
     // 因此按"主键即 bookUrl / 章节 url"补上 —— 与 `source.getKey()`（书源地址）
     // 不是同一个东西，前者是数据主键，后者是书源主键。
     o.getKey = function () { return S(o[keyField]); };
+    o.setReverseToc = function (v) { o.reverseToc = v === undefined ? true : !!v; return true; };
+    if (o.isVip === undefined) o.isVip = false;
     // legado `BaseBook.getCustomVariable()` / `putCustomVariable(value)`:
     // 书籍的"自定义变量"字段。书源用它做标记(加锁状态、上次进度等),
     // 例如 `book.getVariable("custom")` 与 `book.putCustomVariable('')` 会同时出现。
@@ -3295,13 +3681,17 @@ fn eval_js_inner_with_source(
         let cookie_http = source_info.http.clone();
         cookie_obj.set(
             "removeCookie",
-            Func::new(move |url: String| -> bool {
-                cookie_http.as_ref().and_then(|http| cookie_tag_url(&url).map(|url| http.session.cookies.clear_url(&url).is_ok())).unwrap_or(false)
+            Func::new(move |url: String| {
+                if let Some(http) = cookie_http.as_ref() {
+                    if let Some(url) = cookie_tag_url(&url) { let _ = http.session.cookies.clear_url(&url); }
+                }
             }),
         )?;
         let cookie_http = source_info.http.clone();
-        cookie_obj.set("setCookie", Func::new(move |url: String, value: String| -> bool {
-            cookie_http.as_ref().and_then(|http| cookie_tag_url(&url).map(|url| http.session.cookies.set(&url, &value).is_ok())).unwrap_or(false)
+        cookie_obj.set("setCookie", Func::new(move |url: String, value: String| {
+            if let Some(http) = cookie_http.as_ref() {
+                if let Some(url) = cookie_tag_url(&url) { let _ = http.session.cookies.set(&url, &value); }
+            }
         }))?;
         globals.set("cookie", cookie_obj)?;
         globals.set("__source_header_script", source_info.header_script.as_deref().unwrap_or_default())?;
@@ -3348,6 +3738,24 @@ fn eval_js_inner_with_source(
                 url_parse_json(&input, base.0.as_deref().unwrap_or(""))
             }),
         )?;
+        globals.set("__refresh_js_lib", Func::new(|| {
+            JS_LIB_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }))?;
+        globals.set("__ungzip", Func::new(|raw: String| -> String {
+            use std::io::Read as _;
+            let bytes: Vec<u8> = raw.chars().map(|c| c as u8).collect();
+            let mut decoder = flate2::read::GzDecoder::new(&bytes[..]);
+            let mut out = Vec::new();
+            if decoder.read_to_end(&mut out).is_ok() {
+                return String::from_utf8_lossy(&out).into_owned();
+            }
+            let mut decoder = flate2::read::DeflateDecoder::new(&bytes[..]);
+            let mut out = Vec::new();
+            if decoder.read_to_end(&mut out).is_ok() {
+                return String::from_utf8_lossy(&out).into_owned();
+            }
+            String::new()
+        }))?;
         // 浏览器 fetch 桥：一次请求同时拿回解码文本与原始字节，供
         // Response.text()/json()/arrayBuffer()/blob() 与二进制请求体使用。
         let default_headers = source_info.headers.clone();
@@ -3365,12 +3773,13 @@ fn eval_js_inner_with_source(
         globals.set(
             "__http",
             Func::new(
-                move |method: String, url: String, body: String, headers: String, follow: Opt<bool>| -> String {
+                move |method: String, url: String, body: String, headers: String, follow: Opt<bool>, timeout: f64| -> String {
                     // 第五个参数是 legado 的 `followRedirects` 语义: `java.get/head/post`
                     // 传 false(对应 `Jsoup.connect(...).followRedirects(false)`),
                     // 缺省按 true 与原行为一致(`java.ajax`/`java.connect` 等)。
                     let follow = follow.0.unwrap_or(true);
-                    js_http_with_redirect(&method, &url, &body, &headers, &default_headers, follow).to_string()
+                    let timeout_ms = if timeout > 0.0 { Some(timeout) } else { None };
+                    js_http_with_redirect(&method, &url, &body, &headers, &default_headers, follow, timeout_ms).to_string()
                 },
             ),
         )?;
@@ -3389,17 +3798,20 @@ fn eval_js_inner_with_source(
         let default_headers = source_info.headers.clone();
         globals.set(
             "__connect",
-            Func::new(move |spec: String, headers: String| -> String {
-                js_connect(&spec, &headers, &default_headers).to_string()
+            Func::new(move |spec: String, headers: String, timeout: f64| -> String {
+                let timeout_ms = if timeout > 0.0 { Some(timeout) } else { None };
+                js_connect_timeout(&spec, &headers, &default_headers, timeout_ms).to_string()
             }),
         )?;
         let default_headers = source_info.headers.clone();
         globals.set(
             "__connect_all",
-            Func::new(move |specs: String, headers: String| -> String {
-                js_connect_all(&specs, &headers, &default_headers)
+            Func::new(move |specs: String, headers: String, timeout: f64| -> String {
+                let timeout_ms = if timeout > 0.0 { Some(timeout) } else { None };
+                js_connect_all(&specs, &headers, &default_headers, timeout_ms)
             }),
-        )?;        globals.set(
+        )?;
+        globals.set(
             "__sym",
             // 参数打成 JSON 传：`Func::new` 的元组上限是 7 个参数，而这里            // 需要 7 个业务参数 **加** `ctx`（抛异常必需），超上限后
             // `IntoJsFunc` 不成立。打包后签名只剩 `(ctx, json)`。
@@ -3722,6 +4134,8 @@ fn eval_js_inner_with_source(
             // 登录脚本与登录界面: 书源会在 exploreUrl 里 eval(String(source.loginUrl)); login(); 复用其中的函数。
             "loginUrl": source_info.login_url,
             "loginUi": source_info.login_ui,
+            "header": source_info.header,
+            "concurrentRate": source_info.concurrent_rate,
         })
         .to_string();
         globals.set(
@@ -5906,6 +6320,8 @@ fn js_request_with_bytes(
         charset: options["charset"].as_str().map(str::to_string),
         response_type: options.get("type").filter(|value| !value.is_null()).map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string())),
         keep_raw_body: with_raw,
+        timeout: options.get("timeout").and_then(|v| v.as_f64()).filter(|v| *v > 0.0)
+            .map(|ms| std::time::Duration::from_millis(ms.min(600000.0) as u64)),
         ..Default::default()
     };
     let outcome = run_blocking_http(move || -> anyhow::Result<JsonValue> {
@@ -6013,7 +6429,7 @@ fn js_http(
     headers: &str,
     default_headers: &[(String, String)],
 ) -> JsonValue {
-    js_http_with_redirect(method, url, body, headers, default_headers, true)
+    js_http_with_redirect(method, url, body, headers, default_headers, true, None)
 }
 
 /// `__http` 的宿主实现。`follow_redirects` 为 false 时走不跟随 3xx 的 client,
@@ -6025,10 +6441,12 @@ fn js_http_with_redirect(
     headers: &str,
     default_headers: &[(String, String)],
     follow_redirects: bool,
+    timeout_ms: Option<f64>,
 ) -> JsonValue {
     let headers = serde_json::from_str::<JsonValue>(headers).unwrap_or(JsonValue::Null);
     let body = (!body.is_empty() || method.eq_ignore_ascii_case("POST")).then(|| body.to_string());
-    let options = json!({ "follow_redirects": follow_redirects });
+    let mut options = json!({ "follow_redirects": follow_redirects });
+    if let Some(ms) = timeout_ms.filter(|v| *v > 0.0) { options["timeout"] = json!(ms); }
     js_request(method, url, body, &headers, default_headers, &options)
 }
 
@@ -6060,10 +6478,20 @@ fn js_fetch_http(
 
 /// legado `java.ajax(url)` / `java.connect(url, header)`: url 可带 `,{method, body, headers}` 选项。
 fn js_connect(spec: &str, headers: &str, default_headers: &[(String, String)]) -> JsonValue {
+    js_connect_timeout(spec, headers, default_headers, None)
+}
+fn js_connect_timeout(spec: &str, headers: &str, default_headers: &[(String, String)], timeout_ms: Option<f64>) -> JsonValue {
     let (url, options) = crate::crawler::url_analyzer::split_url_options(spec);
-    let options = options
+    let mut options = options
         .and_then(|raw| serde_json::from_str::<JsonValue>(raw).ok())
         .unwrap_or(JsonValue::Null);
+    if let Some(ms) = timeout_ms.filter(|v| *v > 0.0) {
+        if let Some(map) = options.as_object_mut() {
+            map.insert("timeout".to_string(), json!(ms));
+        } else {
+            options = json!({ "timeout": ms });
+        }
+    }
     let method = options
         .get("method")
         .and_then(|v| v.as_str())
@@ -6096,7 +6524,7 @@ fn js_connect(spec: &str, headers: &str, default_headers: &[(String, String)]) -
 ///
 /// 返回值是**按输入顺序**排列的信封数组（与 `toList().toTypedArray()` 一致）：
 /// 书源靠下标把信封和 URL 对上（`rs[i]` ↔ `hs[i]`），顺序错位就会选错线路。
-fn js_connect_all(specs: &str, headers: &str, default_headers: &[(String, String)]) -> String {
+fn js_connect_all(specs: &str, headers: &str, default_headers: &[(String, String)], timeout_ms: Option<f64>) -> String {
     let specs: Vec<String> = serde_json::from_str(specs).unwrap_or_default();
     if specs.is_empty() {
         return "[]".to_string();
@@ -6106,7 +6534,7 @@ fn js_connect_all(specs: &str, headers: &str, default_headers: &[(String, String
     let results: Vec<JsonValue> = std::thread::scope(|scope| {
         let handles: Vec<_> = specs
             .iter()
-            .map(|spec| scope.spawn(|| js_connect(spec, headers, default_headers)))
+            .map(|spec| scope.spawn(move || js_connect_timeout(spec, headers, default_headers, timeout_ms)))
             .collect();
         handles
             .into_iter()
