@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>阅读页 · 点击区域设置（多方案对比）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 26px 30px 36px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .sub { font-size: 16px; color: #555; margin-bottom: 18px; }
+  .row { display: flex; gap: 22px; align-items: flex-start; margin-bottom: 22px; }
+  .case { width: 534px; flex: none; }
+  .case.c1 { width: 636px; }
+  .case h2 { font-size: 19px; margin: 0 0 4px; }
+  .case .tag { font-size: 13px; color: #444; line-height: 1.45; margin-bottom: 8px; min-height: 36px; }
+  .dev { position: relative; background: #fff; border: 2px solid #cfcfcf; border-radius: 12px; overflow: hidden; }
+  .dev .page { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; transform-origin: 0 0; background: #fff; }
+  .dev1 { width: 636px; height: 848px; }
+  .dev1 .page { transform: scale(0.5); }
+  .dev2 { width: 534px; height: 712px; }
+  .dev2 .page { transform: scale(0.42); }
+  /* 阅读页 */
+  .text { position: absolute; left: 72px; top: 120px; width: 1128px; font-size: 44px; line-height: 72px; color: #222; font-family: "Songti SC", "SimSun", serif; }
+  .text p { margin: 0 0 8px; text-indent: 88px; }
+  .bar { position: absolute; left: 0; top: 1548px; width: 1272px; height: 148px; background: #fff; border-top: 3px solid #d9d9d9; }
+  .tool { position: absolute; top: 1578px; width: 138px; height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #222; }
+  .tool .ic { width: 36px; height: 36px; }
+  .tool .lb { font-size: 24px; }
+  .tool.sel { background: #f1f1f1; border-radius: 14px; }
+  /* 更多弹层（与运行时代码同几何：464,854 752×686） */
+  .popup { position: absolute; left: 464px; top: 854px; width: 752px; height: 686px; background: #fff; border-radius: 18px; box-shadow: 0 0 0 2px #9a9a9a, 6px 8px 0 rgba(0,0,0,.14); padding: 12px; display: flex; gap: 16px; }
+  .popup .col { width: 356px; flex: none; }
+  .popup .col .h { height: 30px; line-height: 30px; padding: 0 4px; font-size: 18px; color: #6b6b6b; }
+  .popup .item { height: 72px; border: 2px solid #d6d6d6; border-radius: 12px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .popup .col .item:last-child { margin-bottom: 0; }
+  .popup .item .t { font-size: 25px; font-weight: 600; }
+  .popup .item .v { font-size: 20px; color: #555; }
+  .popup .item .chev { font-size: 28px; color: #888; }
+  .sw { width: 92px; height: 48px; border-radius: 24px; position: relative; flex: none; }
+  .sw.on { background: #111; }
+  .sw.on::after { content: ""; position: absolute; width: 38px; height: 38px; border-radius: 50%; background: #fff; right: 5px; top: 5px; }
+  .sw.off { background: #fff; border: 2px solid #c9c9c9; }
+  .sw.off::after { content: ""; position: absolute; width: 34px; height: 34px; border-radius: 50%; background: #6d6d6d; left: 5px; top: 5px; }
+  /* 子页面通用 */
+  .hdr-t { position: absolute; left: 56px; top: 22px; font-size: 34px; font-weight: 700; }
+  .hdr-m { position: absolute; right: 56px; top: 32px; font-size: 21px; color: #666; }
+  .rule { position: absolute; left: 56px; top: 94px; width: 1160px; height: 2px; background: #d9d9d9; }
+  .intro { position: absolute; left: 72px; top: 118px; font-size: 21px; color: #555; }
+  .bottom-btn { position: absolute; top: 1592px; width: 260px; height: 80px; border-radius: 14px; border: 2px solid #cfcfcf; background: #efefee; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 600; }
+  .bottom-btn.left { left: 56px; }
+  .bottom-btn.right { right: 56px; }
+  /* 点击区域预览图 */
+  .preview { position: absolute; left: 336px; top: 156px; width: 600px; height: 800px; border: 2px solid #bdbdbd; border-radius: 16px; overflow: hidden; background: #fff; }
+  .pv-text { position: absolute; inset: 0; padding: 34px 38px; font-family: "Songti SC", "SimSun", serif; font-size: 19px; line-height: 34px; color: #c4c4c4; }
+  .pv-text p { margin: 0 0 10px; text-indent: 38px; }
+  .zone { position: absolute; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  .zone.side { background: rgba(17,17,17,.06); }
+  .zone.mid { background: rgba(255,255,255,.58); }
+  .zone.b1 { border-right: 2px dashed #9a9a9a; }
+  .zone.b2 { border-left: 2px dashed #9a9a9a; border-right: 2px dashed #9a9a9a; }
+  .zl { display: flex; align-items: center; gap: 8px; font-size: 26px; font-weight: 700; background: #fff; border: 2px solid #b5b5b5; border-radius: 12px; padding: 8px 16px; white-space: nowrap; }
+  .zp { font-size: 22px; color: #444; background: #fff; border-radius: 8px; padding: 3px 10px; }
+  .preview .cap { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 18px; color: #777; }
+  .handle { position: absolute; top: 50%; width: 44px; height: 78px; margin-left: -22px; margin-top: -39px; background: #fff; border: 2px solid #111; border-radius: 22px; display: flex; align-items: center; justify-content: center; gap: 5px; z-index: 3; }
+  .handle i { display: block; width: 4px; height: 34px; background: #111; border-radius: 2px; }
+  /* 方案 A 预设卡片 */
+  .presets { position: absolute; left: 56px; top: 984px; width: 1160px; display: flex; gap: 24px; }
+  .preset { width: 370px; height: 172px; border: 2px solid #cfcfcf; border-radius: 16px; padding: 22px 24px; position: relative; background: #fff; }
+  .preset.on { border: 3px solid #111; padding: 21px 23px; background: #fafafa; }
+  .preset .p-name { font-size: 28px; font-weight: 700; }
+  .preset .p-ratio { font-size: 22px; color: #555; margin-top: 6px; }
+  .preset .p-bar { display: flex; height: 18px; border-radius: 9px; overflow: hidden; margin-top: 24px; border: 1px solid #c9c9c9; }
+  .preset .p-bar i { display: block; height: 100%; background: #a8a8a8; }
+  .preset .p-bar i.mid { background: #111; }
+  .preset .p-tag { position: absolute; right: 18px; top: 18px; background: #111; color: #fff; font-size: 18px; border-radius: 16px; padding: 3px 14px; }
+  .tipbox { position: absolute; left: 56px; width: 1160px; border: 2px solid #d9d9d9; border-radius: 16px; padding: 18px 26px; font-size: 22px; color: #333; line-height: 42px; }
+  /* 方案 B 步进器 */
+  .stepcard { position: absolute; left: 56px; width: 1160px; height: 104px; border: 2px solid #c9c9c9; border-radius: 16px; padding: 0 24px 0 28px; display: flex; align-items: center; justify-content: space-between; background: #fff; }
+  .stepcard.auto { background: #f7f7f7; border-color: #d6d6d6; }
+  .sc-t { font-size: 27px; font-weight: 700; }
+  .sc-s { font-size: 21px; color: #666; margin-top: 4px; }
+  .stepper { display: flex; align-items: center; gap: 12px; }
+  .st-btn { width: 104px; height: 72px; border: 2px solid #c9c9c9; border-radius: 14px; background: #efefee; display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 600; line-height: 1; }
+  .st-val { width: 140px; height: 72px; border: 2px solid #d9d9d9; border-radius: 14px; background: #fafafa; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; }
+  .static-val { font-size: 30px; font-weight: 700; padding-right: 14px; }
+  /* 方案 C 分段选择 */
+  .segcard { position: absolute; left: 56px; width: 1160px; height: 96px; border: 2px solid #c9c9c9; border-radius: 16px; padding: 0 24px 0 28px; display: flex; align-items: center; justify-content: space-between; background: #fff; }
+  .seg { display: flex; gap: 8px; }
+  .sg { width: 132px; height: 68px; border: 2px solid #c9c9c9; border-radius: 12px; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 21px; font-weight: 600; color: #333; }
+  .sg.on { background: #111; border-color: #111; color: #fff; }
+  /* 说明栏 */
+  .notes { flex: 1; min-width: 0; background: #fff; border: 2px solid #d6d6d6; border-radius: 14px; padding: 16px 20px; font-size: 15px; color: #333; line-height: 1.7; }
+  .notes h3 { font-size: 18px; margin: 0 0 6px; }
+  .notes p { margin: 0 0 8px; }
+  .notes code { background: #f1f1f1; border-radius: 5px; padding: 1px 5px; font-size: 12px; }
+  .notes .k { display: inline-block; background: #111; color: #fff; border-radius: 6px; padding: 0 7px; font-size: 12px; margin-right: 5px; }
+  .rec { display: inline-block; border: 2px solid #111; border-radius: 8px; padding: 2px 8px; font-size: 13px; font-weight: 700; margin-right: 6px; }
+</style>
+</head>
+<body>
+  <h1>阅读页 · 「点击区域设置」三个方案</h1>
+  <div class="sub">入口：阅读页「更多 → 点击区域设置 ›」· 画布 1272×1696 真机 1:1 · 沿用灰度白底 / 圆角卡片 / 胶囊与分段控件风格 · 当前默认 左 28% / 中 44% / 右 28%</div>
+
+  <div class="row">
+    <!-- 入口 · 更多弹层（加入 4 项后的目标形态） -->
+    <div class="case c1">
+      <h2>入口 · 更多菜单（新增 4 项后）</h2>
+      <div class="tag">操作列依次为：规则设置 / 点击区域设置 / 编码设置 / 编辑内容 / 更新目录 / 查看生效替换 / 运行日志 / 退出软件（本地 TXT 示例；已配置 WebDAV 时还会插入 获取进度）</div>
+      <div class="dev dev1"><div class="page">
+        <div class="text">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+          <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+        </div>
+        <div class="bar"></div>
+        <div class="tool" style="left:526px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class="lb">目录</span></div>
+        <div class="tool" style="left:664px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M5 4h14v16H5zM8 8h8M8 12h8"/></svg><span class="lb">记录</span></div>
+        <div class="tool" style="left:802px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><span class="lb">排版</span></div>
+        <div class="tool" style="left:940px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span class="lb">亮度</span></div>
+        <div class="tool sel" style="left:1078px"><svg class="ic" viewBox="0 0 24 24" fill="#222"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg><span class="lb">更多</span></div>
+        <div class="popup">
+          <div class="col">
+            <div class="h">开关</div>
+            <div class="item"><span class="t">自动翻页</span><span class="sw off"></span></div>
+            <div class="item"><span class="t">压缩空行</span><span class="sw off"></span></div>
+            <div class="item"><span class="t">重新分段</span><span class="sw off"></span></div>
+            <div class="item"><span class="t">模拟追读</span><span class="sw off"></span></div>
+            <div class="item"><span class="t">去除相同标题</span><span class="sw off"></span></div>
+            <div class="item"><span class="t">倒序内容</span><span class="sw off"></span></div>
+            <div class="item"><span class="t">无线网络</span><span class="sw on"></span></div>
+            <div class="item"><span class="t">蓝牙</span><span class="sw off"></span></div>
+          </div>
+          <div class="col">
+            <div class="h">操作</div>
+            <div class="item"><span class="t">规则设置</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">点击区域设置</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">编码设置</span><span class="v">自动</span></div>
+            <div class="item"><span class="t">编辑内容</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">更新目录</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">查看生效替换</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">运行日志</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">退出软件</span><span class="chev">›</span></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 方案 A -->
+    <div class="case">
+      <h2>方案 A · 预设档位</h2>
+      <div class="tag">上方整页示意图，下方三张预设卡片（带比例条）；点卡片立即生效，当前档黑框 + 当前标签</div>
+      <div class="dev dev2"><div class="page">
+        <div class="hdr-t">点击区域设置</div>
+        <div class="hdr-m">当前：经典 28 / 44 / 28</div>
+        <div class="rule"></div>
+        <div class="intro">点击一种分区立即生效；左右为翻页区，中间为菜单区</div>
+        <div class="preview">
+          <div class="pv-text">
+            <p>山道上没有风，只有鞋底踩过碎石的声音。老人走在前面，偶尔停下来，用棍子拨开路边垂下来的枝条。</p>
+            <p>雾气在山腰聚成一条长长的带子，把远处的镇子遮得只剩下几处屋脊。他忽然想起很多年前也是这样一个早晨，自己第一次跟着父亲出山，走的正是这条路。</p>
+            <p>“到了前面那道岔口，就别再回头看了。”老人说，“走夜路最怕心里惦记着来时的路。”</p>
+          </div>
+          <div class="zone side b1" style="left:0; width:28%">
+            <span class="zl"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>上一页</span>
+            <span class="zp">28%</span>
+          </div>
+          <div class="zone mid b2" style="left:28%; width:44%">
+            <span class="zl"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.4"><path d="M4 7h16M4 12h16M4 17h16"/></svg>呼出菜单</span>
+            <span class="zp">44%</span>
+          </div>
+          <div class="zone side" style="left:72%; width:28%">
+            <span class="zl">下一页<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.4"><path d="M9 5l7 7-7 7"/></svg></span>
+            <span class="zp">28%</span>
+          </div>
+          <div class="cap">页眉 / 页脚常显区不触发翻页</div>
+        </div>
+        <div class="presets">
+          <div class="preset on">
+            <div class="p-name">经典</div>
+            <div class="p-ratio">28 / 44 / 28</div>
+            <div class="p-bar"><i style="width:28%"></i><i class="mid" style="width:44%"></i><i style="width:28%"></i></div>
+            <div class="p-tag">当前</div>
+          </div>
+          <div class="preset">
+            <div class="p-name">宽中央</div>
+            <div class="p-ratio">20 / 60 / 20</div>
+            <div class="p-bar"><i style="width:20%"></i><i class="mid" style="width:60%"></i><i style="width:20%"></i></div>
+          </div>
+          <div class="preset">
+            <div class="p-name">大翻页</div>
+            <div class="p-ratio">35 / 30 / 35</div>
+            <div class="p-bar"><i style="width:35%"></i><i class="mid" style="width:30%"></i><i style="width:35%"></i></div>
+          </div>
+        </div>
+        <div class="tipbox" style="top:1188px">
+          三档预设：<b>经典 28 / 44 / 28</b>（默认，防误触）· <b>宽中央 20 / 60 / 20</b>（中间菜单区更大）· <b>大翻页 35 / 30 / 35</b>（翻页区更大）<br>
+          选择后立即保存并生效；点右下「恢复默认」回到经典档。
+        </div>
+        <div class="bottom-btn left">返回</div>
+        <div class="bottom-btn right">恢复默认</div>
+      </div></div>
+    </div>
+
+    <div class="notes">
+      <h3>方案 A 说明</h3>
+      <p><span class="k">1</span>入口在「更多 → 操作」第 2 项，点开是整屏子页面：标题 + 当前比例 + 分割线，与编码设置 / 生效替换页同骨架。</p>
+      <p><span class="k">2</span>上方 <code>600×800</code> 整页缩略图直观显示 左 / 中 / 右 三区，虚线即分界；旁边标出各占百分比。</p>
+      <p><span class="k">3</span>下方 3 张预设卡片（经典 / 宽中央 / 大翻页），卡片内比例条用浅灰表示翻页区、黑色表示菜单区；当前档黑框 3px + 「当前」胶囊。</p>
+      <p><span class="k">4</span>点卡片即保存并重绘预览；底部左下「返回」、右下「恢复默认」。</p>
+      <p><span class="k">5</span>实现最简单：只需一个枚举值 0/1/2 存进 <code>config.json</code>，无需新增滑块或分段控件。</p>
+      <p style="margin-top:10px"><span class="rec">推荐</span>作为默认方案，选择成本最低，后续可叠加方案 B 的步进器。</p>
+    </div>
+  </div>
+
+  <div class="row">
+    <!-- 方案 B -->
+    <div class="case">
+      <h2>方案 B · 自由调节</h2>
+      <div class="tag">两个步进卡片分别调左 / 右翻页区宽度（±5%），中间菜单区自动补足并保底 20%；预览边界带手柄提示可调</div>
+      <div class="dev dev2"><div class="page">
+        <div class="hdr-t">点击区域设置</div>
+        <div class="hdr-m">左 30% · 中 40% · 右 30%</div>
+        <div class="rule"></div>
+        <div class="intro">用 − / + 以 5% 步进调整左右翻页区，中间菜单区自动补足</div>
+        <div class="preview">
+          <div class="pv-text">
+            <p>山道上没有风，只有鞋底踩过碎石的声音。老人走在前面，偶尔停下来，用棍子拨开路边垂下来的枝条。</p>
+            <p>雾气在山腰聚成一条长长的带子，把远处的镇子遮得只剩下几处屋脊。他忽然想起很多年前也是这样一个早晨，自己第一次跟着父亲出山，走的正是这条路。</p>
+            <p>“到了前面那道岔口，就别再回头看了。”老人说，“走夜路最怕心里惦记着来时的路。”</p>
+          </div>
+          <div class="zone side b1" style="left:0; width:30%">
+            <span class="zl"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>上一页</span>
+            <span class="zp">30%</span>
+          </div>
+          <div class="zone mid b2" style="left:30%; width:40%">
+            <span class="zl"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.4"><path d="M4 7h16M4 12h16M4 17h16"/></svg>呼出菜单</span>
+            <span class="zp">40%</span>
+          </div>
+          <div class="zone side" style="left:70%; width:30%">
+            <span class="zl">下一页<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.4"><path d="M9 5l7 7-7 7"/></svg></span>
+            <span class="zp">30%</span>
+          </div>
+          <div class="handle" style="left:30%"><i></i><i></i></div>
+          <div class="handle" style="left:70%"><i></i><i></i></div>
+          <div class="cap">边界手柄示意可调 · 实际用下方步进按钮调整</div>
+        </div>
+        <div class="stepcard" style="top:990px">
+          <div>
+            <div class="sc-t">左侧翻页区</div>
+            <div class="sc-s">上一页 · 范围 10%–45%</div>
+          </div>
+          <div class="stepper">
+            <div class="st-btn">−</div>
+            <div class="st-val">30%</div>
+            <div class="st-btn">+</div>
+          </div>
+        </div>
+        <div class="stepcard" style="top:1110px">
+          <div>
+            <div class="sc-t">右侧翻页区</div>
+            <div class="sc-s">下一页 · 范围 10%–45%</div>
+          </div>
+          <div class="stepper">
+            <div class="st-btn">−</div>
+            <div class="st-val">30%</div>
+            <div class="st-btn">+</div>
+          </div>
+        </div>
+        <div class="stepcard auto" style="top:1230px">
+          <div>
+            <div class="sc-t">中间菜单区</div>
+            <div class="sc-s">自动计算 · 至少保留 20% 呼出工具栏</div>
+          </div>
+          <div class="static-val">40%</div>
+        </div>
+        <div class="tipbox" style="top:1360px; font-size:21px; line-height:36px">
+          左右两区各自 10%–45%、步进 5%；左右合计最多 80%，超出时对应按钮置灰。<br>
+          任一数值变化后立即保存并刷新上方预览与标题栏数值。
+        </div>
+        <div class="bottom-btn left">返回</div>
+        <div class="bottom-btn right">恢复默认</div>
+      </div></div>
+    </div>
+
+    <!-- 方案 C -->
+    <div class="case">
+      <h2>方案 C · 动作自定义</h2>
+      <div class="tag">宽度沿用当前比例，左 / 中 / 右三区各自从 4 个动作里选一个（分段控件）；至少保留一个翻页区和一个菜单区</div>
+      <div class="dev dev2"><div class="page">
+        <div class="hdr-t">点击区域设置</div>
+        <div class="hdr-m">宽度 28 / 44 / 28</div>
+        <div class="rule"></div>
+        <div class="intro">分别指定左 / 中 / 右三个区域的动作；点选项立即生效</div>
+        <div class="preview">
+          <div class="pv-text">
+            <p>山道上没有风，只有鞋底踩过碎石的声音。老人走在前面，偶尔停下来，用棍子拨开路边垂下来的枝条。</p>
+            <p>雾气在山腰聚成一条长长的带子，把远处的镇子遮得只剩下几处屋脊。他忽然想起很多年前也是这样一个早晨，自己第一次跟着父亲出山，走的正是这条路。</p>
+            <p>“到了前面那道岔口，就别再回头看了。”老人说，“走夜路最怕心里惦记着来时的路。”</p>
+          </div>
+          <div class="zone side b1" style="left:0; width:28%">
+            <span class="zl"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>上一页</span>
+          </div>
+          <div class="zone mid b2" style="left:28%; width:44%">
+            <span class="zl"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.4"><path d="M4 7h16M4 12h16M4 17h16"/></svg>呼出菜单</span>
+          </div>
+          <div class="zone side" style="left:72%; width:28%">
+            <span class="zl">下一页<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.4"><path d="M9 5l7 7-7 7"/></svg></span>
+          </div>
+        </div>
+        <div class="segcard" style="top:990px">
+          <div>
+            <div class="sc-t">左侧区域</div>
+            <div class="sc-s">宽度 28%</div>
+          </div>
+          <div class="seg">
+            <div class="sg on">上一页</div><div class="sg">下一页</div><div class="sg">呼出菜单</div><div class="sg">无操作</div>
+          </div>
+        </div>
+        <div class="segcard" style="top:1110px">
+          <div>
+            <div class="sc-t">中间区域</div>
+            <div class="sc-s">宽度 44%</div>
+          </div>
+          <div class="seg">
+            <div class="sg">上一页</div><div class="sg">下一页</div><div class="sg on">呼出菜单</div><div class="sg">无操作</div>
+          </div>
+        </div>
+        <div class="segcard" style="top:1230px">
+          <div>
+            <div class="sc-t">右侧区域</div>
+            <div class="sc-s">宽度 28%</div>
+          </div>
+          <div class="seg">
+            <div class="sg">上一页</div><div class="sg on">下一页</div><div class="sg">呼出菜单</div><div class="sg">无操作</div>
+          </div>
+        </div>
+        <div class="tipbox" style="top:1360px; font-size:21px; line-height:36px">
+          每个区域可选：上一页 / 下一页 / 呼出菜单 / 无操作。<br>
+          约束：翻页动作至少一个、呼出菜单至少一个，否则不可保存；「无操作」区域点击不翻页也不呼出工具栏。
+        </div>
+        <div class="bottom-btn left">返回</div>
+        <div class="bottom-btn right">恢复默认</div>
+      </div></div>
+    </div>
+
+    <div class="notes">
+      <h3>方案 B / C 说明与对比</h3>
+      <p><span class="rec">B</span><b>自由调节</b>：左 / 右翻页区各自用 <code>[−] [30%] [+]</code> 步进（10%–45%，步进 5%），中间菜单区自动 = 100 − 左 − 右 且保底 20%；预览区虚线边界带双竖线手柄，标题栏实时显示 <code>左 30% · 中 40% · 右 30%</code>。适合手指习惯固定、觉得 28% 太窄或太宽的人。</p>
+      <p><span class="rec">C</span><b>动作自定义</b>：不改宽度，三行卡片分别给左 / 中 / 右区选动作（上一页 / 下一页 / 呼出菜单 / 无操作），分段控件选中黑底白字。可以把中间也设成下一页实现「全屏翻页」，或把菜单挪到左侧适应左手。约束是至少保留一个翻页区和一个菜单区。</p>
+      <p><span class="k">1</span>三者都复用同一套整页预览（600×800，左 / 中 / 右虚线与标签实时跟随当前配置）。</p>
+      <p><span class="k">2</span>生效范围一致：沉浸态与显示工具栏时，正文左 / 中 / 右三区都按新设置；页眉 / 页脚常显区仍不响应翻页。</p>
+      <p><span class="k">3</span>配置存入 <code>config.json</code>（默认 0/1/2 枚举 + 左右宽度或三个动作），重启后保留；「恢复默认」回到 28 / 44 / 28 经典三区。</p>
+      <p><span class="k">4</span>推荐组合：<b>A 做默认页 + B 做「自定义」档</b>最灵活；若只想少改代码，选 A 或 B 单独实现即可；C 适合少量有特殊习惯的用户。</p>
+    </div>
+  </div>
+</body>
+</html>

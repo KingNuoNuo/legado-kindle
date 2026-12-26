@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>阅读记录 · 改版设计稿 v2</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 26px 30px 40px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .sub { font-size: 16px; color: #555; margin-bottom: 16px; line-height: 1.6; }
+  .issues { background: #fff; border: 2px solid #cfcfcf; border-radius: 12px; padding: 14px 20px; margin-bottom: 20px; font-size: 14px; line-height: 1.75; color: #333; }
+  .issues b { color: #111; }
+  .grid { display: flex; flex-wrap: wrap; gap: 26px 24px; }
+  .case { width: 636px; }
+  .case h2 { font-size: 19px; margin: 0 0 4px; }
+  .case .tag { font-size: 13px; color: #444; line-height: 1.5; margin-bottom: 8px; min-height: 58px; }
+  .dev { position: relative; width: 636px; height: 848px; background: #fff; border: 2px solid #cfcfcf; border-radius: 12px; overflow: hidden; }
+  .page { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; transform: scale(0.5); transform-origin: 0 0; background: #fff; color: #111; }
+  .hdr-t { position: absolute; left: 56px; top: 22px; font-size: 34px; font-weight: 700; }
+  .hdr-m { position: absolute; right: 56px; top: 32px; font-size: 21px; color: #666; }
+  .rule { position: absolute; left: 56px; top: 94px; width: 1160px; height: 2px; background: #d9d9d9; }
+  .chip { position: absolute; height: 76px; border: 2px solid #c9c9c9; border-radius: 16px; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; gap: 8px; }
+  .chip.on { background: #111; border-color: #111; color: #fff; }
+  .chip .n { font-size: 19px; color: #777; }
+  .chip.on .n { color: #cfcfcf; }
+  .card { position: absolute; left: 56px; width: 1160px; border: 2px solid #c9c9c9; border-radius: 18px; background: #fff; }
+  .pill { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 16px; border-radius: 20px; background: #111; color: #fff; font-size: 20px; }
+  .pill.light { background: #efefef; color: #333; border: 2px solid #d0d0d0; }
+  .muted { color: #666; }
+  .soft { color: #888; }
+  .btn { position: absolute; height: 80px; border-radius: 14px; border: 2px solid #cfcfcf; background: #efefee; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 600; }
+  .btn.dark { background: #111; border-color: #111; color: #fff; }
+  .btn.sm { height: 64px; font-size: 22px; border-radius: 12px; }
+  .botbar { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; }
+  .info { position: absolute; font-size: 24px; color: #666; }
+  .sw { position: absolute; width: 92px; height: 48px; border-radius: 24px; }
+  .sw.on { background: #111; }
+  .sw.on::after { content: ""; position: absolute; width: 38px; height: 38px; border-radius: 50%; background: #fff; right: 5px; top: 5px; }
+  .sw.off { background: #fff; border: 2px solid #c9c9c9; }
+  .sw.off::after { content: ""; position: absolute; width: 34px; height: 34px; border-radius: 50%; background: #6d6d6d; left: 5px; top: 5px; }
+  .sheet { position: absolute; left: 0; width: 1272px; background: #fff; border-top: 2px solid #9a9a9a; border-radius: 28px 28px 0 0; box-shadow: 0 -8px 0 rgba(0,0,0,.08); }
+  .handle { position: absolute; left: 596px; width: 80px; height: 6px; border-radius: 3px; background: #c9c9c9; }
+  .mask { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; background: rgba(0,0,0,.42); }
+  .rtext { position: absolute; left: 72px; top: 120px; width: 1128px; font-size: 42px; line-height: 70px; color: #222; font-family: "Songti SC", "SimSun", serif; }
+  .rtext p { margin: 0 0 8px; text-indent: 84px; }
+  .code { font-family: Consolas, "Courier New", monospace; font-size: 20px; line-height: 32px; white-space: pre-wrap; color: #222; }
+  .row { position: absolute; left: 56px; width: 1160px; border: 2px solid #c9c9c9; border-radius: 16px; background: #fff; }
+  .srow { position: absolute; left: 56px; width: 1160px; border: 2px solid #c9c9c9; border-radius: 18px; background: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; }
+</style>
+</head>
+<body>
+  <h1>阅读记录 · 改版设计稿 v2</h1>
+  <div class="sub">1272×1696 真机 1:1 设计（预览缩放 50%）· 覆盖：记录主页（两种布局）、标记点击笔记详情、写笔记（样式可选 + 引文高度自适应）、查词结果/失败、导出 Markdown、导出完成、自动备份设置</div>
+
+  <div class="issues">
+    <b>本次要解决的问题（已从代码确认根因）：</b>
+    ① 查词没有结果 —— 现有「查词」只往 dict_history 写入一条 <code>meaning: ""</code> 的记录，没有真正调用词典查询（DictRule 的 url_rule/show_rule 完全没接入）；<br>
+    ② 标记写完笔记后点击没有笔记弹出 —— <code>tap_note_open</code> 只把选区设为该标记并弹出样式工具条，从不显示笔记正文；<br>
+    ③ 写笔记弹窗引文只显示一行却占两行高度 —— 引文卡片固定 140 高，正文用单行截断绘制，空间浪费；<br>
+    ④ 记录导出 —— 现有「我的笔记」有导出按钮但未实现，阅读记录页无导出；<br>
+    ⑤ 自动备份 —— <code>BACKUP_FILES</code> 未包含 <code>notes.json</code> / <code>dict_history.json</code>，且没有自动触发与保留策略。
+  </div>
+
+  <div class="grid">
+
+  <!-- 1. 方案 A 时间线 -->
+  <div class="case">
+    <h2>1 · 阅读记录主页（方案 A：时间线卡片流，默认）</h2>
+    <div class="tag">顶部：计数筛选胶囊 + 导出 + 更多；第二行常驻「自动备份」状态条（点击可立即备份/进设置）；第三行搜索 + 书籍筛选。卡片按时间倒序、日期分组；每条带样式标签与「定位原文 →」。</div>
+    <div class="dev"><div class="page">
+      <div class="hdr-t">阅读记录</div><div class="hdr-m">42 条 · 12 本</div><div class="rule"></div>
+      <div class="chip on" style="left:56px;top:112px;width:170px">全部 <span class="n">42</span></div>
+      <div class="chip" style="left:236px;top:112px;width:170px">想法 <span class="n">6</span></div>
+      <div class="chip" style="left:416px;top:112px;width:170px">划线 <span class="n">24</span></div>
+      <div class="chip" style="left:596px;top:112px;width:170px">书签 <span class="n">7</span></div>
+      <div class="chip" style="left:776px;top:112px;width:170px">查词 <span class="n">5</span></div>
+      <div class="chip" style="left:956px;top:112px;width:170px">⇩ 导出</div>
+      <div class="chip" style="left:1140px;top:112px;width:76px">⋯</div>
+      <div style="position:absolute;left:56px;top:204px;width:1160px;height:72px;background:#f4f4f4;border:2px solid #d6d6d6;border-radius:14px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:21px">
+        <span>☁ 自动备份：已开启 · 今天 10:20 已备份（本机 + WebDAV）</span><span class="muted">立即备份　设置 ›</span>
+      </div>
+      <div style="position:absolute;left:56px;top:292px;width:760px;height:76px;border:2px solid #c9c9c9;border-radius:16px;display:flex;align-items:center;padding:0 24px;font-size:24px;color:#888">🔍 搜索书名 / 引文 / 想法</div>
+      <div style="position:absolute;left:836px;top:292px;width:380px;height:76px;border:2px solid #c9c9c9;border-radius:16px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font-size:24px"><span>📖 全部书籍</span><span class="soft">▾</span></div>
+      <div style="position:absolute;left:56px;top:396px;font-size:22px;color:#666">今天 · 12月25日</div>
+      <div style="position:absolute;right:56px;top:398px;font-size:20px;color:#888">按时间倒序 ▾</div>
+
+      <div class="card" style="top:432px;height:256px">
+        <div style="position:absolute;left:24px;top:18px;font-size:22px;color:#666">《凡人修仙传》 · 制作说明</div>
+        <div style="position:absolute;right:24px;top:20px;font-size:20px;color:#888">10:42</div>
+        <div style="position:absolute;left:28px;top:66px;width:6px;height:44px;background:#111"></div>
+        <div style="position:absolute;left:48px;top:64px;font-size:27px">新周期太长</div>
+        <div style="position:absolute;left:48px;top:124px"><span class="pill">想法</span></div>
+        <div style="position:absolute;left:148px;top:124px;width:970px;font-size:26px;line-height:40px">娱乐圈——这个比喻挺有意思，后面章节可以留意一下。</div>
+        <div style="position:absolute;left:48px;top:198px;width:150px;height:44px;border:2px solid #c9c9c9;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:21px;background:#dedede">反白</div>
+        <div style="position:absolute;right:24px;top:204px;font-size:22px;color:#666">定位原文 →</div>
+      </div>
+
+      <div class="card" style="top:704px;height:236px">
+        <div style="position:absolute;left:24px;top:18px;font-size:22px;color:#666">《资治通鉴》 · 卷第一 周纪一</div>
+        <div style="position:absolute;right:24px;top:20px;font-size:20px;color:#888">昨天 21:18</div>
+        <div style="position:absolute;left:28px;top:66px;width:6px;height:84px;background:#111"></div>
+        <div style="position:absolute;left:48px;top:62px;width:1080px;font-size:25px;line-height:40px">侯曰：“不可。杀魏君，暴也；割地而退，贪也。不如两分之。魏分为两，不强于宋、卫，则我终无魏患矣。”</div>
+        <div style="position:absolute;left:48px;top:170px;width:150px;height:44px;border:2px solid #c9c9c9;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:21px"><span style="border-bottom:3px solid #111">下划线</span></div>
+        <div style="position:absolute;right:24px;top:176px;font-size:22px;color:#666">定位原文 →</div>
+      </div>
+
+      <div class="card" style="top:956px;height:200px">
+        <div style="position:absolute;left:24px;top:18px;font-size:22px;color:#666">《西游记》 · 第二回 悟彻菩提真妙理</div>
+        <div style="position:absolute;right:24px;top:20px;font-size:20px;color:#888">12-23 20:05</div>
+        <div style="position:absolute;left:28px;top:66px;width:6px;height:44px;background:#111"></div>
+        <div style="position:absolute;left:48px;top:64px;font-size:26px">贯通一姓身归本，只待荣迁仙箓名。</div>
+        <div style="position:absolute;left:48px;top:136px"><span class="pill light">🔖 书签</span></div>
+        <div style="position:absolute;right:24px;top:142px;font-size:22px;color:#666">定位原文 →</div>
+      </div>
+
+      <div class="card" style="top:1172px;height:228px">
+        <div style="position:absolute;left:24px;top:18px;display:flex;align-items:baseline;gap:16px"><span class="pill light">查词</span><span style="font-size:30px;font-weight:700">娱乐圈</span><span style="font-size:20px;color:#888">yú lè quān</span></div>
+        <div style="position:absolute;right:24px;top:20px;font-size:20px;color:#888">海词中文 · 今天 10:41</div>
+        <div style="position:absolute;left:48px;top:84px;width:1080px;font-size:24px;line-height:38px;color:#333">① 指演员、歌手、导演等从业者及其活动领域。<br>② 泛指娱乐行业及其相关的圈子文化。</div>
+        <div style="position:absolute;left:48px;top:166px;font-size:21px;color:#666">已存入生词本</div>
+        <div style="position:absolute;right:24px;top:170px;font-size:22px;color:#666">查看出处 →</div>
+      </div>
+
+      <div class="btn" style="left:56px;top:1592px;width:260px">返回</div>
+      <div class="btn" style="left:336px;top:1592px;width:160px">多选</div>
+      <div class="info" style="left:540px;top:1618px">第 1 / 8 页</div>
+      <div class="btn" style="left:796px;top:1592px;width:200px">上一页</div>
+      <div class="btn" style="left:1016px;top:1592px;width:200px">下一页</div>
+    </div></div>
+  </div>
+
+  <!-- 2. 方案 B 按书分组 -->
+  <div class="case">
+    <h2>2 · 阅读记录主页（方案 B：按书分组）</h2>
+    <div class="tag">同一入口切换「按时间 / 按书」；按书聚合时先显示书籍分组头（封面、作者、条数、最近时间），展开后是紧凑记录行。适合记录量大、想回看某本书全部标注的场景。</div>
+    <div class="dev"><div class="page">
+      <div class="hdr-t">阅读记录</div><div class="hdr-m">42 条 · 12 本</div><div class="rule"></div>
+      <div class="chip on" style="left:56px;top:112px;width:170px">全部 <span class="n">42</span></div>
+      <div class="chip" style="left:236px;top:112px;width:170px">想法 <span class="n">6</span></div>
+      <div class="chip" style="left:416px;top:112px;width:170px">划线 <span class="n">24</span></div>
+      <div class="chip" style="left:596px;top:112px;width:170px">书签 <span class="n">7</span></div>
+      <div class="chip" style="left:776px;top:112px;width:170px">查词 <span class="n">5</span></div>
+      <div class="chip" style="left:956px;top:112px;width:170px">⇩ 导出</div>
+      <div class="chip" style="left:1140px;top:112px;width:76px">⋯</div>
+      <div style="position:absolute;left:56px;top:204px;width:1160px;height:72px;background:#f4f4f4;border:2px solid #d6d6d6;border-radius:14px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:21px">
+        <span>☁ 自动备份：已开启 · 今天 10:20 已备份（本机 + WebDAV）</span><span class="muted">立即备份　设置 ›</span>
+      </div>
+      <div style="position:absolute;left:56px;top:292px;width:620px;height:76px;border:2px solid #c9c9c9;border-radius:16px;display:flex;align-items:center;padding:0 24px;font-size:24px;color:#888">🔍 搜索书名 / 引文 / 想法</div>
+      <div style="position:absolute;left:696px;top:292px;width:260px;height:76px;border:2px solid #c9c9c9;border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:23px">排序：最近记录 ▾</div>
+      <div class="chip on" style="left:976px;top:292px;width:240px">按书分组 ▾</div>
+
+      <div class="card" style="top:396px;height:128px;background:#f4f4f4">
+        <div style="position:absolute;left:22px;top:18px;width:64px;height:90px;border:2px solid #bbb;border-radius:6px;background:#e6e6e6;display:flex;align-items:center;justify-content:center;font-size:26px;color:#777">凡</div>
+        <div style="position:absolute;left:112px;top:24px;font-size:28px;font-weight:700">凡人修仙传</div>
+        <div style="position:absolute;left:112px;top:70px;font-size:20px;color:#666">忘语 · 3 条记录 · 最近 今天 10:42</div>
+        <div style="position:absolute;right:28px;top:48px;font-size:28px;color:#666">▾</div>
+      </div>
+      <div class="row" style="top:536px;height:140px">
+        <div style="position:absolute;left:22px;top:18px"><span class="pill">想法</span></div>
+        <div style="position:absolute;left:130px;top:16px;width:760px;font-size:25px">新周期太长</div>
+        <div style="position:absolute;left:130px;top:62px;width:760px;font-size:23px;color:#333">娱乐圈——这个比喻挺有意思，后面章节可以留意一下。</div>
+        <div style="position:absolute;right:24px;top:20px;font-size:20px;color:#888">10:42</div>
+        <div style="position:absolute;right:24px;top:72px;font-size:20px;color:#666">反白 · 定位原文 →</div>
+      </div>
+      <div class="row" style="top:688px;height:140px">
+        <div style="position:absolute;left:22px;top:18px"><span class="pill light">划线</span></div>
+        <div style="position:absolute;left:130px;top:16px;width:800px;font-size:24px">侯曰：“不可。杀魏君，暴也；割地而退，贪也。”</div>
+        <div style="position:absolute;left:130px;top:62px;font-size:20px;color:#666">《资治通鉴》· 卷第一 周纪一</div>
+        <div style="position:absolute;right:24px;top:20px;font-size:20px;color:#888">昨天 21:18</div>
+        <div style="position:absolute;right:24px;top:72px;font-size:20px;color:#666">下划线 · 定位原文 →</div>
+      </div>
+      <div class="row" style="top:840px;height:140px">
+        <div style="position:absolute;left:22px;top:18px"><span class="pill light">书签</span></div>
+        <div style="position:absolute;left:130px;top:16px;width:800px;font-size:24px">贯通一姓身归本，只待荣迁仙箓名。</div>
+        <div style="position:absolute;left:130px;top:62px;font-size:20px;color:#666">《西游记》· 第二回 悟彻菩提真妙理</div>
+        <div style="position:absolute;right:24px;top:20px;font-size:20px;color:#888">12-23 20:05</div>
+        <div style="position:absolute;right:24px;top:72px;font-size:20px;color:#666">定位原文 →</div>
+      </div>
+
+      <div class="card" style="top:1010px;height:128px;background:#f4f4f4">
+        <div style="position:absolute;left:22px;top:18px;width:64px;height:90px;border:2px solid #bbb;border-radius:6px;background:#e6e6e6;display:flex;align-items:center;justify-content:center;font-size:26px;color:#777">资</div>
+        <div style="position:absolute;left:112px;top:24px;font-size:28px;font-weight:700">资治通鉴</div>
+        <div style="position:absolute;left:112px;top:70px;font-size:20px;color:#666">司马光 · 5 条记录 · 最近 昨天 21:18</div>
+        <div style="position:absolute;right:28px;top:48px;font-size:28px;color:#666">▾</div>
+      </div>
+      <div class="row" style="top:1150px;height:140px">
+        <div style="position:absolute;left:22px;top:18px"><span class="pill light">划线</span></div>
+        <div style="position:absolute;left:130px;top:16px;width:800px;font-size:24px">侯曰：“不可。杀魏君，暴也；割地而退，贪也。”</div>
+        <div style="position:absolute;left:130px;top:62px;font-size:20px;color:#666">卷第一 周纪一</div>
+        <div style="position:absolute;right:24px;top:20px;font-size:20px;color:#888">昨天 21:18</div>
+        <div style="position:absolute;right:24px;top:72px;font-size:20px;color:#666">下划线 · 定位原文 →</div>
+      </div>
+      <div class="row" style="top:1302px;height:140px">
+        <div style="position:absolute;left:22px;top:18px"><span class="pill">想法</span></div>
+        <div style="position:absolute;left:130px;top:16px;width:800px;font-size:24px">懿</div>
+        <div style="position:absolute;left:130px;top:62px;width:800px;font-size:23px;color:#333">123</div>
+        <div style="position:absolute;right:24px;top:20px;font-size:20px;color:#888">12-23 19:40</div>
+        <div style="position:absolute;right:24px;top:72px;font-size:20px;color:#666">反白 · 定位原文 →</div>
+      </div>
+
+      <div class="btn" style="left:56px;top:1592px;width:260px">返回</div>
+      <div class="btn" style="left:336px;top:1592px;width:160px">多选</div>
+      <div class="info" style="left:540px;top:1618px">第 1 / 8 页</div>
+      <div class="btn" style="left:796px;top:1592px;width:200px">上一页</div>
+      <div class="btn" style="left:1016px;top:1592px;width:200px">下一页</div>
+    </div></div>
+  </div>
+
+  <!-- 3. 笔记详情弹层 -->
+  <div class="case">
+    <h2>3 · 点击已有标记 → 笔记详情弹层</h2>
+    <div class="tag">点带笔记的标记直接弹详情（不再只弹样式条）：引文按原样式预览 + 想法正文 + 时间/章节 + 编辑/改样式/复制/删除。点弹层外关闭。</div>
+    <div class="dev"><div class="page">
+      <div class="rtext">
+        <p>子不知。是子厚币事吾左右以求誉也。”是日，烹阿大夫及左右尝誉者。于是群臣耸惧，莫敢饰诈，务尽其情，齐国大治，强于天下。</p>
+        <p>楚肃王薨，无子，立其弟良夫，是为宣王。</p>
+        <p>宋辟公薨，子剔成立。</p>
+        <p>七年（壬子，公元前369年）</p>
+        <p>日有食之。</p>
+        <p>王崩，弟扁立，是为显王。</p>
+        <p>魏大夫王错出奔韩。公孙颀谓韩懿侯曰：“魏乱，可取也。”懿侯乃与赵成侯合兵伐魏，战于浊泽，大破之，遂围魏。</p>
+      </div>
+      <div class="mask"></div>
+      <div class="sheet" style="top:760px;height:936px">
+        <div class="handle" style="top:16px"></div>
+        <div style="position:absolute;left:56px;top:42px;font-size:34px;font-weight:700">笔记</div>
+        <div style="position:absolute;right:56px;top:52px;font-size:24px;color:#666">关闭</div>
+        <div class="card" style="left:56px;top:108px;width:1160px;height:196px">
+          <div style="position:absolute;left:36px;top:34px;font-size:32px"><span style="background:#dedede;padding:4px 10px">新周期太长</span></div>
+          <div style="position:absolute;left:36px;top:112px;font-size:21px;color:#666">《凡人修仙传》 · 制作说明 · 2026-12-25 10:42</div>
+          <div style="position:absolute;right:24px;top:24px"><span class="pill light">反白</span></div>
+        </div>
+        <div class="card" style="left:56px;top:324px;width:1160px;height:220px">
+          <div style="position:absolute;left:28px;top:20px;font-size:20px;color:#666">想法</div>
+          <div style="position:absolute;left:28px;top:66px;width:1100px;font-size:30px;line-height:48px">娱乐圈——这个比喻挺有意思，后面章节可以留意一下。</div>
+        </div>
+        <div class="btn" style="left:56px;top:832px;width:160px">删除</div>
+        <div class="btn" style="left:232px;top:832px;width:160px">复制</div>
+        <div class="btn" style="left:408px;top:832px;width:200px">改样式</div>
+        <div class="btn dark" style="left:956px;top:832px;width:260px">编辑笔记</div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- 4. 写笔记面板 -->
+  <div class="case">
+    <h2>4 · 写笔记 / 编辑笔记面板（样式可选 + 引文高度自适应）</h2>
+    <div class="tag">引文卡片按实际行数自适应：短引文为单行紧凑卡（高 104，不再占两行），长引文最多折两行、卡片随行数增高；样式改为三张可视化预览卡（反白/下划线/波浪线），选中即预览，保存后正文标记立即更新。</div>
+    <div class="dev"><div class="page">
+      <div class="rtext">
+        <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+        <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+        <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+      </div>
+      <div class="mask"></div>
+      <div class="sheet" style="top:420px;height:1276px">
+        <div class="handle" style="top:16px"></div>
+        <div style="position:absolute;left:56px;top:42px;font-size:34px;font-weight:700">编辑笔记</div>
+        <div style="position:absolute;right:56px;top:52px;font-size:24px;color:#666">取消</div>
+        <div class="card" style="left:56px;top:112px;width:1160px;height:104px">
+          <div style="position:absolute;left:28px;top:28px;width:6px;height:48px;background:#111"></div>
+          <div style="position:absolute;left:48px;top:28px;font-size:28px">新周期太长</div>
+          <div style="position:absolute;right:24px;top:40px;font-size:20px;color:#666">《凡人修仙传》· 制作说明</div>
+        </div>
+        <div class="card" style="left:56px;top:240px;width:1160px;height:300px">
+          <div style="position:absolute;left:28px;top:20px;font-size:20px;color:#666">想法</div>
+          <div style="position:absolute;left:28px;top:64px;width:1100px;font-size:30px;line-height:46px">娱乐圈——这个比喻挺有意思，后面章节可以留意一下。<span style="display:inline-block;width:4px;height:34px;background:#111;vertical-align:-4px;margin-left:4px"></span></div>
+          <div style="position:absolute;left:28px;top:246px;font-size:20px;color:#888">轻触输入 · 支持换行 · 仅保存在本机</div>
+        </div>
+        <div style="position:absolute;left:56px;top:574px;font-size:24px;color:#666">标记样式</div>
+        <div style="position:absolute;right:56px;top:578px;font-size:20px;color:#888">选中后正文按此样式显示</div>
+        <div style="position:absolute;left:56px;top:628px;width:368px;height:196px;border:2px solid #c9c9c9;border-radius:18px;background:#fff">
+          <div style="position:absolute;left:0;right:0;top:34px;text-align:center;font-size:30px"><span style="background:#dedede;padding:4px 12px">示例文字</span></div>
+          <div style="position:absolute;left:0;right:0;top:128px;text-align:center;font-size:24px">反白</div>
+        </div>
+        <div style="position:absolute;left:452px;top:628px;width:368px;height:196px;border:3px solid #111;border-radius:18px;background:#fff">
+          <div style="position:absolute;right:18px;top:16px;width:40px;height:40px;border-radius:50%;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px">✓</div>
+          <div style="position:absolute;left:0;right:0;top:34px;text-align:center;font-size:30px"><span style="border-bottom:4px solid #111;padding-bottom:3px">示例文字</span></div>
+          <div style="position:absolute;left:0;right:0;top:128px;text-align:center;font-size:24px;font-weight:700">下划线</div>
+        </div>
+        <div style="position:absolute;left:848px;top:628px;width:368px;height:196px;border:2px solid #c9c9c9;border-radius:18px;background:#fff">
+          <div style="position:absolute;left:0;right:0;top:34px;text-align:center;font-size:30px"><span style="text-decoration:underline;text-decoration-style:wavy;text-underline-offset:6px;text-decoration-thickness:3px">示例文字</span></div>
+          <div style="position:absolute;left:0;right:0;top:128px;text-align:center;font-size:24px">波浪线</div>
+        </div>
+        <div style="position:absolute;left:56px;top:872px;width:1160px;height:1px;background:#e2e2e2"></div>
+        <div style="position:absolute;left:56px;top:900px;font-size:21px;color:#666">长引文时卡片自动折行（最多 2 行）：</div>
+        <div class="card" style="left:56px;top:946px;width:1160px;height:148px;border-style:dashed">
+          <div style="position:absolute;left:28px;top:24px;width:6px;height:92px;background:#111"></div>
+          <div style="position:absolute;left:48px;top:22px;width:1060px;font-size:27px;line-height:40px">侯曰：“不可。杀魏君，暴也；割地而退，贪也。不如两分之。魏分为两，不强于宋、卫，则我终无魏患矣。”</div>
+          <div style="position:absolute;right:24px;top:104px;font-size:19px;color:#888">《资治通鉴》· 卷第一 周纪一</div>
+        </div>
+        <div class="btn" style="left:56px;top:1172px;width:260px">取消</div>
+        <div style="position:absolute;left:344px;top:1198px;font-size:21px;color:#888">已选 5 字 · 下划线样式</div>
+        <div class="btn dark" style="left:956px;top:1172px;width:260px">保存笔记</div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- 5. 查词成功 -->
+  <div class="case">
+    <h2>5 · 查词结果面板（成功）</h2>
+    <div class="tag">选区点「查词」不再只记空记录：按词典规则真实查询（url_rule + show_rule），显示词条/拼音/释义/来源；词条可手动修改（选多了可改）；结果写入查词记录并可直接加入生词本。</div>
+    <div class="dev"><div class="page">
+      <div class="rtext">
+        <p>娱乐圈的喧嚣与这本书里的寂静形成了鲜明的对比。</p>
+        <p>他合上书，忽然想起很多年前在片场外等过的那个下午。</p>
+      </div>
+      <div class="mask"></div>
+      <div class="sheet" style="top:560px;height:1136px">
+        <div class="handle" style="top:16px"></div>
+        <div style="position:absolute;left:56px;top:44px;font-size:42px;font-weight:700">娱乐圈</div>
+        <div style="position:absolute;left:56px;top:106px;font-size:22px;color:#666">yú lè quān</div>
+        <div style="position:absolute;right:56px;top:56px;font-size:24px;color:#666">关闭</div>
+        <div style="position:absolute;left:56px;top:152px;width:1160px;height:72px;background:#f4f4f4;border:2px solid #d6d6d6;border-radius:14px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:22px">
+          <span>查的词：娱乐圈</span><span class="muted">选词不准？点此修改 ✎</span>
+        </div>
+        <div class="chip on" style="left:56px;top:248px;width:200px;height:64px;font-size:22px">海词中文 ✓</div>
+        <div class="chip" style="left:268px;top:248px;width:200px;height:64px;font-size:22px">海词英文</div>
+        <div class="chip" style="left:480px;top:248px;width:200px;height:64px;font-size:22px">本地词典</div>
+        <div class="card" style="left:56px;top:336px;width:1160px;height:420px">
+          <div style="position:absolute;left:28px;top:20px;font-size:20px;color:#666">释义</div>
+          <div style="position:absolute;left:28px;top:68px;width:1100px;font-size:27px;line-height:48px">① 指演员、歌手、导演等从业者及其活动领域。<br>② 泛指娱乐行业及其相关的圈子文化。</div>
+          <div style="position:absolute;left:28px;top:300px;width:1100px;height:1px;background:#e2e2e2"></div>
+          <div style="position:absolute;left:28px;top:322px;font-size:22px;color:#555">例句：他毕业后进入了娱乐圈，从小角色一步步演起。</div>
+        </div>
+        <div style="position:absolute;left:56px;top:786px;font-size:20px;color:#888">查询成功 · 0.6s · 已自动存入查词记录</div>
+        <div class="btn" style="left:56px;top:1032px;width:160px">复制</div>
+        <div class="btn" style="left:232px;top:1032px;width:180px">写想法</div>
+        <div class="btn" style="left:428px;top:1032px;width:200px">定位原文</div>
+        <div class="btn dark" style="left:956px;top:1032px;width:260px">加入生词本</div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- 6. 查词失败/无结果 -->
+  <div class="case">
+    <h2>6 · 查词结果面板（无结果 / 失败 / 加载态）</h2>
+    <div class="tag">失败不再静默：说明原因（词典规则未配置、网络不可用、词条过长），给出重试 / 换词典 / 手动改词入口；查询中显示占位，避免以为卡死。</div>
+    <div class="dev"><div class="page">
+      <div class="rtext">
+        <p>只见那铁牌上刻着几行小字，他凑近了看，却怎么也看不真切。</p>
+        <p>“有一鐵牌牌上有三……”他喃喃念道。</p>
+      </div>
+      <div class="mask"></div>
+      <div class="sheet" style="top:620px;height:1076px">
+        <div class="handle" style="top:16px"></div>
+        <div style="position:absolute;left:56px;top:44px;font-size:34px;font-weight:700">查词</div>
+        <div style="position:absolute;right:56px;top:54px;font-size:24px;color:#666">关闭</div>
+        <div style="position:absolute;left:56px;top:124px;width:1160px;height:76px;background:#f4f4f4;border:2px solid #d6d6d6;border-radius:14px;display:flex;align-items:center;justify-content:space-between;padding:0 22px">
+          <span style="font-size:22px;color:#666">查的词：</span><span style="font-size:26px">有一鐵牌牌上有三</span><span class="muted" style="font-size:21px">重新选词 ✎</span>
+        </div>
+        <div style="position:absolute;left:56px;top:214px;font-size:20px;color:#888">词条过长，已自动截取前 8 字</div>
+        <div class="card" style="left:56px;top:260px;width:1160px;height:430px;text-align:center">
+          <div style="position:absolute;left:556px;top:52px;width:48px;height:48px;border:3px solid #555;border-radius:50%"></div>
+          <div style="position:absolute;left:0;right:0;top:118px;font-size:32px;font-weight:700">没有查到结果</div>
+          <div style="position:absolute;left:220px;top:184px;width:720px;text-align:left;font-size:22px;line-height:40px;color:#555">
+            · 词典规则未配置，或当前词典暂不可用<br>
+            · 网络不可用，且没有可用的本地词典<br>
+            · 词条过长或含生僻字，建议缩短后重试
+          </div>
+          <div class="btn sm" style="left:236px;top:334px;width:180px">重试</div>
+          <div class="btn sm" style="left:432px;top:334px;width:200px">换词典</div>
+          <div class="btn sm" style="left:648px;top:334px;width:220px">手动改词</div>
+        </div>
+        <div class="card" style="left:56px;top:716px;width:1160px;height:156px;background:#f8f8f8">
+          <div style="position:absolute;left:24px;top:20px;font-size:21px;color:#555">查询中：正在请求「海词中文」…</div>
+          <div style="position:absolute;left:24px;top:64px;width:760px;height:16px;background:#e2e2e2;border-radius:8px"></div>
+          <div style="position:absolute;left:24px;top:96px;width:520px;height:16px;background:#e8e8e8;border-radius:8px"></div>
+        </div>
+        <div class="btn" style="left:56px;top:916px;width:200px">复制词条</div>
+        <div class="btn" style="left:276px;top:916px;width:180px">写想法</div>
+        <div class="btn dark" style="left:956px;top:916px;width:260px">返回阅读</div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- 7. 导出 Markdown -->
+  <div class="case">
+    <h2>7 · 导出为 Markdown</h2>
+    <div class="tag">导出范围可选全部 / 当前筛选 / 指定书籍；内容可勾选想法、划线、书签、查词；支持按书分组、时间、样式标签；实时预览 Markdown，文件保存到 export/ 并可通过 Web 服务下载。</div>
+    <div class="dev"><div class="page">
+      <div class="hdr-t">导出阅读记录</div><div class="hdr-m">Markdown (.md)</div><div class="rule"></div>
+      <div style="position:absolute;left:56px;top:118px;font-size:22px;color:#666">导出范围</div>
+      <div class="chip on" style="left:56px;top:154px;width:240px">全部记录 <span class="n">42</span></div>
+      <div class="chip" style="left:308px;top:154px;width:220px">当前筛选 <span class="n">6</span></div>
+      <div class="chip" style="left:540px;top:154px;width:220px">选择书籍…</div>
+      <div style="position:absolute;left:800px;top:176px;font-size:21px;color:#666">已选 42 条 · 12 本书</div>
+
+      <div style="position:absolute;left:56px;top:258px;font-size:22px;color:#666">包含内容</div>
+      <div class="chip on" style="left:56px;top:294px;width:200px">想法 ✓ <span class="n">6</span></div>
+      <div class="chip on" style="left:268px;top:294px;width:200px">划线 ✓ <span class="n">24</span></div>
+      <div class="chip on" style="left:480px;top:294px;width:200px">书签 ✓ <span class="n">7</span></div>
+      <div class="chip" style="left:692px;top:294px;width:200px">查词 <span class="n">5</span></div>
+
+      <div class="card" style="left:56px;top:398px;width:1160px;height:368px">
+        <div class="srow" style="left:0;top:0;width:1156px;height:92px;border:0;border-bottom:1px solid #e6e6e6;border-radius:0">
+          <div><div style="font-size:26px;font-weight:600">按书籍分组</div><div style="font-size:20px;color:#666;margin-top:4px">每个书名下按章节顺序排列</div></div><div class="sw on" style="position:static"></div>
+        </div>
+        <div class="srow" style="left:0;top:92px;width:1156px;height:92px;border:0;border-bottom:1px solid #e6e6e6;border-radius:0">
+          <div><div style="font-size:26px;font-weight:600">显示时间</div><div style="font-size:20px;color:#666;margin-top:4px">在每条记录末尾附日期时间</div></div><div class="sw on" style="position:static"></div>
+        </div>
+        <div class="srow" style="left:0;top:184px;width:1156px;height:92px;border:0;border-bottom:1px solid #e6e6e6;border-radius:0">
+          <div><div style="font-size:26px;font-weight:600">显示样式标签</div><div style="font-size:20px;color:#666;margin-top:4px">标注 反白 / 下划线 / 波浪线</div></div><div class="sw on" style="position:static"></div>
+        </div>
+        <div class="srow" style="left:0;top:276px;width:1156px;height:92px;border:0;border-radius:0">
+          <div><div style="font-size:26px;font-weight:600">仅导出有笔记的条目</div><div style="font-size:20px;color:#666;margin-top:4px">忽略纯划线、书签与查词</div></div><div class="sw off" style="position:static"></div>
+        </div>
+      </div>
+
+      <div class="card" style="left:56px;top:790px;width:1160px;height:154px">
+        <div style="position:absolute;left:28px;top:20px;font-size:22px;color:#666">文件名</div>
+        <div style="position:absolute;left:180px;top:18px;font-size:26px">阅读记录-2026-12-25.md</div>
+        <div style="position:absolute;left:28px;top:82px;font-size:22px;color:#666">保存位置</div>
+        <div style="position:absolute;left:180px;top:82px;font-size:22px;color:#444">/mnt/us/legado-kindle/export/　<span style="color:#888;font-size:20px">可在文件管理或 Web 服务（10.0.0.147:1122）下载</span></div>
+      </div>
+
+      <div class="card" style="left:56px;top:968px;width:1160px;height:508px">
+        <div style="position:absolute;left:28px;top:18px;font-size:22px;color:#666">Markdown 预览</div>
+        <div class="code" style="position:absolute;left:28px;top:64px;width:1100px"># 阅读记录
+
+&gt; 2026-12-25 · 共 42 条 · 12 本书
+
+## 《凡人修仙传》
+
+### 制作说明
+
+&gt; 新周期太长
+
+**想法**：娱乐圈——这个比喻挺有意思，后面章节可以留意一下。
+
+- 样式：`反白`
+- 时间：2026-12-25 10:42</div>
+      </div>
+
+      <div class="btn" style="left:56px;top:1592px;width:260px">取消</div>
+      <div class="info" style="left:356px;top:1618px;font-size:21px">UTF-8 编码 · 导出后可立即下载</div>
+      <div class="btn dark" style="left:956px;top:1592px;width:260px">导出 Markdown</div>
+    </div></div>
+  </div>
+
+  <!-- 8. 导出完成 -->
+  <div class="case">
+    <h2>8 · 导出完成</h2>
+    <div class="tag">导出完成后显示条数、文件、路径与大小；可直接「查看文件」「再次导出」或返回阅读记录；给出 Web 下载地址，方便在电脑上取走。</div>
+    <div class="dev"><div class="page">
+      <div class="hdr-t">导出完成</div><div class="rule"></div>
+      <div style="position:absolute;left:566px;top:230px;width:140px;height:140px;border-radius:50%;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:76px">✓</div>
+      <div style="position:absolute;left:0;right:0;top:414px;text-align:center;font-size:38px;font-weight:700">已导出 42 条记录</div>
+      <div style="position:absolute;left:0;right:0;top:478px;text-align:center;font-size:22px;color:#666">包含 想法 6 · 划线 24 · 书签 7 · 查词 5</div>
+      <div class="card" style="left:186px;top:552px;width:900px;height:360px">
+        <div style="position:absolute;left:32px;top:26px;width:140px;font-size:22px;color:#666">文件名</div><div style="position:absolute;left:190px;top:24px;font-size:25px">阅读记录-2026-12-25.md</div>
+        <div style="position:absolute;left:32px;top:96px;width:140px;font-size:22px;color:#666">保存位置</div><div style="position:absolute;left:190px;top:96px;font-size:22px;color:#444">/mnt/us/legado-kindle/export/</div>
+        <div style="position:absolute;left:32px;top:166px;width:140px;font-size:22px;color:#666">大小</div><div style="position:absolute;left:190px;top:164px;font-size:24px">12.4 KB</div>
+        <div style="position:absolute;left:32px;top:232px;width:140px;font-size:22px;color:#666">编码</div><div style="position:absolute;left:190px;top:230px;font-size:24px">UTF-8</div>
+        <div style="position:absolute;left:32px;top:298px;width:140px;font-size:22px;color:#666">导出时间</div><div style="position:absolute;left:190px;top:296px;font-size:24px">2026-12-25 11:20</div>
+      </div>
+      <div style="position:absolute;left:0;right:0;top:962px;text-align:center;font-size:21px;color:#666">Web 下载：http://10.0.0.147:1122/export/阅读记录-2026-12-25.md</div>
+      <div class="btn" style="left:56px;top:1592px;width:260px">返回</div>
+      <div class="btn" style="left:336px;top:1592px;width:260px">再次导出</div>
+      <div class="btn dark" style="left:956px;top:1592px;width:260px">查看文件</div>
+    </div></div>
+  </div>
+
+  <!-- 9. 自动备份设置 -->
+  <div class="case">
+    <h2>9 · 阅读记录 · 自动备份设置</h2>
+    <div class="tag">自动备份默认开启：每天一次、保留 5 份，包含 notes.json / dict_history.json / 书签 / 阅读历史；可同时上传 WebDAV；有变更才写新文件；开启时立即备份一次，恢复前二次确认。</div>
+    <div class="dev"><div class="page">
+      <div class="hdr-t">阅读记录备份</div><div class="hdr-m">自动备份</div><div class="rule"></div>
+      <div class="card" style="left:56px;top:112px;width:1160px;height:150px">
+        <div style="position:absolute;left:28px;top:22px;font-size:20px;color:#666">上次备份</div>
+        <div style="position:absolute;left:28px;top:52px;font-size:30px;font-weight:700">今天 10:20 · 成功</div>
+        <div style="position:absolute;left:28px;top:104px;font-size:20px;color:#666">本机 backup/records/ + WebDAV · 当前 3 份</div>
+        <div class="btn sm" style="left:912px;top:42px;width:220px">立即备份</div>
+      </div>
+      <div class="srow" style="top:286px;height:100px">
+        <div><div style="font-size:27px;font-weight:600">自动备份</div><div style="font-size:20px;color:#666;margin-top:4px">有变更时按频率自动备份笔记、划线、书签与查词</div></div><div class="sw on" style="position:static"></div>
+      </div>
+      <div class="srow" style="top:398px;height:100px">
+        <div style="font-size:27px;font-weight:600">备份频率</div>
+        <div style="display:flex;gap:8px">
+          <div class="chip" style="position:static;width:140px;height:56px;font-size:21px;border-radius:12px">每次退出</div>
+          <div class="chip on" style="position:static;width:120px;height:56px;font-size:21px;border-radius:12px">每天</div>
+          <div class="chip" style="position:static;width:140px;height:56px;font-size:21px;border-radius:12px">每 3 天</div>
+          <div class="chip" style="position:static;width:120px;height:56px;font-size:21px;border-radius:12px">每周</div>
+        </div>
+      </div>
+      <div class="srow" style="top:510px;height:100px">
+        <div style="font-size:27px;font-weight:600">保留份数</div>
+        <div style="display:flex;gap:8px">
+          <div class="chip" style="position:static;width:110px;height:56px;font-size:21px;border-radius:12px">3</div>
+          <div class="chip on" style="position:static;width:110px;height:56px;font-size:21px;border-radius:12px">5</div>
+          <div class="chip" style="position:static;width:110px;height:56px;font-size:21px;border-radius:12px">10</div>
+          <div class="chip" style="position:static;width:130px;height:56px;font-size:21px;border-radius:12px">全部</div>
+        </div>
+      </div>
+      <div class="srow" style="top:622px;height:100px">
+        <div><div style="font-size:27px;font-weight:600">同时上传 WebDAV</div><div style="font-size:20px;color:#666;margin-top:4px">使用 我的 → 备份与恢复 中的 WebDAV 配置</div></div><div class="sw on" style="position:static"></div>
+      </div>
+      <div class="srow" style="top:734px;height:100px">
+        <div><div style="font-size:27px;font-weight:600">备份内容</div><div style="font-size:20px;color:#666;margin-top:4px">笔记与划线 · 查词记录 · 书签 · 阅读历史</div></div><div style="font-size:22px;color:#333">全部包含 ✓</div>
+      </div>
+      <div style="position:absolute;left:56px;top:866px;font-size:22px;color:#666">最近备份</div>
+      <div style="position:absolute;right:56px;top:870px;font-size:20px;color:#888">自动保留最近 5 份</div>
+      <div class="row" style="top:906px;height:86px">
+        <div style="position:absolute;left:24px;top:16px;font-size:24px">今天 10:20 · 42 条记录 · 12.4 KB</div><div style="position:absolute;left:24px;top:52px;font-size:19px;color:#888">本机 + WebDAV</div><div class="btn sm" style="right:20px;top:11px;width:150px">恢复</div>
+      </div>
+      <div class="row" style="top:1002px;height:86px">
+        <div style="position:absolute;left:24px;top:16px;font-size:24px">昨天 22:05 · 38 条记录 · 11.2 KB</div><div style="position:absolute;left:24px;top:52px;font-size:19px;color:#888">本机 + WebDAV</div><div class="btn sm" style="right:20px;top:11px;width:150px">恢复</div>
+      </div>
+      <div class="row" style="top:1098px;height:86px">
+        <div style="position:absolute;left:24px;top:16px;font-size:24px">12-23 08:10 · 31 条记录 · 9.6 KB</div><div style="position:absolute;left:24px;top:52px;font-size:19px;color:#888">本机</div><div class="btn sm" style="right:20px;top:11px;width:150px">恢复</div>
+      </div>
+      <div class="card" style="left:56px;top:1208px;width:1160px;height:176px;background:#f8f8f8">
+        <div style="position:absolute;left:24px;top:20px;font-size:20px;line-height:36px;color:#555">· 自动备份包含 notes.json、dict_history.json、书签与阅读历史<br>· 开启后立即备份一次；之后仅在内容有变化时写入新文件<br>· 恢复会覆盖当前笔记与查词记录，操作前会二次确认</div>
+      </div>
+      <div class="btn" style="left:56px;top:1592px;width:260px">返回</div>
+      <div class="info" style="left:356px;top:1618px;font-size:21px">设置修改后立即生效</div>
+    </div></div>
+  </div>
+
+  </div>
+</body>
+</html>

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>阅读页 · 更多菜单（方案 B 胶囊开关）与下级页面</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 26px 30px 36px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .sub { font-size: 16px; color: #555; margin-bottom: 18px; }
+  .row { display: flex; gap: 22px; align-items: flex-start; }
+  .case h2 { font-size: 19px; margin: 0 0 4px; }
+  .case .tag { font-size: 13px; color: #444; line-height: 1.45; margin-bottom: 8px; min-height: 36px; }
+  .dev { position: relative; background: #fff; border: 2px solid #cfcfcf; border-radius: 12px; overflow: hidden; }
+  .dev .page { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; transform-origin: 0 0; }
+  .dev1 { width: 636px; height: 848px; }
+  .dev1 .page { transform: scale(0.5); }
+  .dev2 { width: 534px; height: 712px; }
+  .dev2 .page { transform: scale(0.42); }
+  /* 阅读页正文 */
+  .text { position: absolute; left: 72px; top: 120px; width: 1128px; font-size: 44px; line-height: 72px; color: #222; font-family: "Songti SC", "SimSun", serif; }
+  .text p { margin: 0 0 8px; text-indent: 88px; }
+  /* 底部工具栏 */
+  .bar { position: absolute; left: 0; top: 1548px; width: 1272px; height: 148px; background: #fff; border-top: 3px solid #d9d9d9; }
+  .tool { position: absolute; top: 1578px; width: 138px; height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #222; }
+  .tool .ic { width: 36px; height: 36px; }
+  .tool .lb { font-size: 24px; }
+  .tool.sel { background: #f1f1f1; border-radius: 14px; }
+  /* 方案 B 弹层 */
+  .popB { position: absolute; left: 456px; top: 1010px; width: 760px; height: 530px; background: #fff; border: 2px solid #9a9a9a; border-radius: 18px; box-shadow: 6px 8px 0 rgba(0,0,0,.14); padding: 12px 16px; display: flex; gap: 16px; }
+  .col { flex: 1; display: flex; flex-direction: column; }
+  .col .h { font-size: 18px; color: #6b6b6b; height: 26px; padding: 0 4px; }
+  .item { height: 72px; border: 2px solid #d6d6d6; border-radius: 12px; margin-bottom: 8px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; }
+  .item .t { font-size: 24px; font-weight: 600; }
+  .item .v { font-size: 18px; color: #555; }
+  .item.on { background: #111; border-color: #111; color: #fff; }
+  .item.on .v { color: #d6d6d6; }
+  .item .chev { font-size: 26px; color: #888; }
+  /* 胶囊开关 */
+  .sw { width: 92px; height: 48px; border-radius: 24px; position: relative; flex: none; }
+  .sw.on { background: #111; }
+  .sw.on::after { content: ""; position: absolute; width: 38px; height: 38px; border-radius: 50%; background: #fff; right: 5px; top: 5px; }
+  .sw.off { background: #fff; border: 2px solid #c9c9c9; }
+  .sw.off::after { content: ""; position: absolute; width: 34px; height: 34px; border-radius: 50%; background: #6d6d6d; left: 5px; top: 5px; }
+  /* 通用页头（整屏页） */
+  .hdr-t { position: absolute; left: 56px; top: 22px; font-size: 34px; font-weight: 700; }
+  .hdr-m { position: absolute; right: 56px; top: 32px; font-size: 21px; color: #666; }
+  .rule { position: absolute; left: 56px; top: 94px; width: 1160px; height: 2px; background: #d9d9d9; }
+  .btn { height: 80px; border-radius: 14px; border: 2px solid #cfcfcf; background: #efefee; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 600; }
+  .btn.dark { background: #111; border-color: #111; color: #fff; }
+  /* 编辑内容页 */
+  .editor { position: absolute; left: 56px; top: 116px; width: 1160px; height: 1430px; border: 2px solid #d0d0d0; border-radius: 16px; padding: 28px 36px; font-size: 34px; line-height: 60px; color: #111; }
+  .editor p { margin: 0 0 10px; text-indent: 68px; }
+  .caret { display: inline-block; width: 4px; height: 40px; background: #111; vertical-align: -6px; margin-left: 4px; }
+  .botbar { position: absolute; left: 56px; top: 1592px; width: 1160px; height: 80px; }
+  .botbar .btn { position: absolute; top: 0; width: 260px; }
+  .botbar .hint { position: absolute; left: 300px; right: 300px; top: 26px; text-align: center; font-size: 20px; color: #666; }
+  /* 对话框（覆盖在阅读页上） */
+  .mask { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; background: rgba(0,0,0,.42); }
+  .dlg { position: absolute; left: 196px; top: 548px; width: 880px; height: 600px; background: #fff; border: 2px solid #9a9a9a; border-radius: 22px; box-shadow: 8px 10px 0 rgba(0,0,0,.25); padding: 26px 32px; }
+  .dlg .dt { font-size: 34px; font-weight: 700; margin-bottom: 18px; }
+  .dlg .drow { display: flex; align-items: baseline; padding: 14px 0; border-bottom: 1px solid #e6e6e6; }
+  .dlg .drow .l { width: 190px; flex: none; font-size: 24px; color: #666; }
+  .dlg .drow .v { font-size: 26px; color: #111; font-weight: 600; }
+  .dlg .drow .v.hl { color: #111; }
+  .dlg .dnote { margin-top: 16px; font-size: 21px; color: #666; line-height: 1.5; }
+  .dlg .dbtns { position: absolute; left: 32px; right: 32px; bottom: 26px; display: flex; gap: 20px; }
+  .dlg .dbtns .btn { flex: 1; height: 88px; font-size: 28px; }
+  /* 生效替换列表 */
+  .rrow { position: absolute; left: 56px; width: 1160px; height: 100px; border: 2px solid #c9c9c9; border-radius: 14px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; }
+  .rrow .rt { font-size: 26px; font-weight: 600; }
+  .rrow .rs { font-size: 18px; color: #666; margin-top: 4px; }
+  .rrow .rc { font-size: 28px; color: #888; }
+  .notes { flex: 1; background: #fff; border: 2px solid #d6d6d6; border-radius: 14px; padding: 14px 18px; font-size: 14px; color: #333; line-height: 1.65; }
+  .notes h3 { font-size: 18px; margin: 0 0 6px; }
+  .notes code { background: #f1f1f1; border-radius: 5px; padding: 1px 5px; font-size: 12px; }
+  .notes .k { display: inline-block; background: #111; color: #fff; border-radius: 6px; padding: 0 7px; font-size: 12px; margin-right: 5px; }
+</style>
+</head>
+<body>
+  <h1>阅读页 · 更多菜单（方案 B 胶囊开关）与四个下级页面</h1>
+  <div class="sub">弹层紧贴工具栏右下角（右缘 1216，底缘 1540）· 开关项改为胶囊开关 · 下级页面按 1272×1696 真机 1:1 设计</div>
+
+  <div class="row" style="margin-bottom:22px">
+    <div class="case">
+      <h2>方案 B · 2 列分组（胶囊开关版）</h2>
+      <div class="tag">左列「开关」6 项，右侧为 92×48 胶囊开关（黑底=开 / 白底描边=关）；右列「操作」6 项带 › 或状态值。面板 760×530，左上角 (456,1010)</div>
+      <div class="dev dev1"><div class="page">
+        <div class="text">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+          <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+        </div>
+        <div class="bar"></div>
+        <div class="tool" style="left:526px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class="lb">目录</span></div>
+        <div class="tool" style="left:664px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M5 4h14v16H5zM8 8h8M8 12h8"/></svg><span class="lb">记录</span></div>
+        <div class="tool" style="left:802px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><span class="lb">排版</span></div>
+        <div class="tool" style="left:940px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span class="lb">亮度</span></div>
+        <div class="tool sel" style="left:1078px"><svg class="ic" viewBox="0 0 24 24" fill="#222"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg><span class="lb">更多</span></div>
+        <div class="popB">
+          <div class="col">
+            <div class="h">开关</div>
+            <div class="item"><span class="t">自动翻页</span><span class="sw on"></span></div>
+            <div class="item"><span class="t">压缩空行</span><span class="sw off"></span></div>
+            <div class="item"><span class="t">重新分段</span><span class="sw off"></span></div>
+            <div class="item"><span class="t">模拟追读</span><span class="sw off"></span></div>
+            <div class="item"><span class="t">去除相同标题</span><span class="sw on"></span></div>
+            <div class="item"><span class="t">倒序内容</span><span class="sw off"></span></div>
+          </div>
+          <div class="col">
+            <div class="h">操作</div>
+            <div class="item"><span class="t">规则设置</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">设置编码</span><span class="v">自动</span></div>
+            <div class="item"><span class="t">编辑内容</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">获取进度</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">更新目录</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">查看生效替换</span><span class="v">3 条</span></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+    <div class="notes">
+      <h3>方案 B 说明</h3>
+      <p><span class="k">1</span>弹层锚点：右缘 <code>sw()-56 = 1216</code>，底缘 <code>READER_BAR_Y()-8 = 1540</code>，点面板外或再点「更多」收起。</p>
+      <p><span class="k">2</span>左列 6 个开关项用胶囊开关（与「我的」页快捷开关同款 92×48），状态一眼可见，不再靠整行反色。</p>
+      <p><span class="k">3</span>右列 6 个操作项：规则设置 / 编辑内容 / 获取进度 / 更新目录 / 查看生效替换 带 ›；设置编码右侧显示当前编码（自动/UTF-8/GBK/Big5）。</p>
+      <p><span class="k">4</span>条件显示：设置编码仅本地 TXT；更新目录仅在线书/EPUB；获取进度仅 WebDAV 已配置。</p>
+    </div>
+  </div>
+
+  <div class="row">
+    <!-- 1 编辑内容 -->
+    <div class="case">
+      <h2>① 编辑内容</h2>
+      <div class="tag">整屏章节正文编辑器：顶部章节信息，正文区可编辑，底部取消 / 保存</div>
+      <div class="dev dev2"><div class="page">
+        <div class="hdr-t">编辑内容</div>
+        <div class="hdr-m">第 12 章 · 雾起山道</div>
+        <div class="rule"></div>
+        <div class="editor">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。<span class="caret"></span></p>
+          <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+          <p>他点了点头，把衣领往上拢了拢，跟着老人继续往山上走去。</p>
+        </div>
+        <div class="botbar">
+          <div class="btn" style="left:0">取消</div>
+          <div class="hint">只保存本章正文到本机，重新解析书源会覆盖</div>
+          <div class="btn dark" style="right:0">保存</div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 2 获取进度 -->
+    <div class="case">
+      <h2>② 获取进度</h2>
+      <div class="tag">覆盖在阅读页上的居中对话框：对比云端与本机进度，确认后应用</div>
+      <div class="dev dev2"><div class="page">
+        <div class="text">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+        </div>
+        <div class="bar"></div>
+        <div class="mask"></div>
+        <div class="dlg">
+          <div class="dt">从 WebDAV 获取进度</div>
+          <div class="drow"><span class="l">本书</span><span class="v">雾起山道</span></div>
+          <div class="drow"><span class="l">云端进度</span><span class="v">第 128 章 · 62%（2 小时前）</span></div>
+          <div class="drow"><span class="l">本机进度</span><span class="v">第 100 章 · 20%</span></div>
+          <div class="dnote">应用后本机进度更新为云端进度；未配置 WebDAV 时该项不显示。</div>
+          <div class="dbtns"><div class="btn">取消</div><div class="btn dark">应用进度</div></div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 3 更新目录 -->
+    <div class="case">
+      <h2>③ 更新目录</h2>
+      <div class="tag">确认对话框：显示书源与当前目录规模，确认后重新拉取</div>
+      <div class="dev dev2"><div class="page">
+        <div class="text">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+        </div>
+        <div class="bar"></div>
+        <div class="mask"></div>
+        <div class="dlg">
+          <div class="dt">更新目录</div>
+          <div class="drow"><span class="l">本书</span><span class="v">雾起山道</span></div>
+          <div class="drow"><span class="l">书源</span><span class="v">某某书源</span></div>
+          <div class="drow"><span class="l">当前目录</span><span class="v">1234 章 · 已缓存 86 章</span></div>
+          <div class="dnote">将从书源重新拉取章节目录；已缓存正文不受影响，新增章节会自动出现在目录末尾。</div>
+          <div class="dbtns"><div class="btn">取消</div><div class="btn dark">开始更新</div></div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 4 查看生效替换 -->
+    <div class="case">
+      <h2>④ 查看生效替换</h2>
+      <div class="tag">整屏列表：当前启用的净化规则，点一条进入编辑</div>
+      <div class="dev dev2"><div class="page">
+        <div class="hdr-t">生效的替换规则</div>
+        <div class="hdr-m">3 条生效</div>
+        <div class="rule"></div>
+        <div class="rrow" style="top:124px"><div><div class="rt">去除广告</div><div class="rs">正则 · 广告|推广|请收藏本站 → （空）</div></div><div class="rc">›</div></div>
+        <div class="rrow" style="top:232px"><div><div class="rt">章节标题清理</div><div class="rs">正则 · 第(\d+)章\s* → 第$1章 </div></div><div class="rc">›</div></div>
+        <div class="rrow" style="top:340px"><div><div class="rt">网址替换</div><div class="rs">普通 · www.example.com → （空）</div></div><div class="rc">›</div></div>
+        <div class="botbar">
+          <div class="btn" style="left:0">返回</div>
+          <div class="hint">只列出当前启用的净化规则 · 点一条去编辑</div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>输入法标题栏 · 实时回显输入内容</title>
+<style>
+@font-face { font-family: 'Puhui'; src: url('../../kindle-legado-0.7.1/fonts/AlibabaPuHuiTi-3-55-Regular.ttf') format('truetype'); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { width: 1800px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; padding: 26px 30px 40px; }
+h1 { font-size: 30px; margin-bottom: 6px; }
+.sub { font-size: 16px; color: #555; line-height: 1.55; margin-bottom: 10px; }
+.chips { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+.chip { font-size: 14px; color: #333; background: #f7f7f7; border: 1px solid #cfcfcf; border-radius: 16px; padding: 4px 12px; }
+.sec { margin-top: 24px; }
+.sec-h { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+.sec-h h2 { font-size: 22px; }
+.sec-h .hint { font-size: 14px; color: #666; }
+.row { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 20px; }
+.left { width: 1272px; flex: none; }
+.notes { width: 428px; flex: none; font-size: 14.5px; line-height: 1.6; color: #333; }
+.notes .opt { font-size: 18px; font-weight: 700; margin-bottom: 2px; }
+.notes .opt small { font-size: 13px; font-weight: 400; color: #666; margin-left: 8px; }
+.notes p { margin-bottom: 6px; }
+.notes ul { list-style: none; margin-top: 8px; }
+.notes li { position: relative; padding-left: 26px; margin-bottom: 8px; }
+.notes li b.n { position: absolute; left: 0; top: 2px; width: 19px; height: 19px; border-radius: 50%; background: #111; color: #fff; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.notes code, .rules code, .impl code { font-family: Consolas, "Courier New", monospace; font-size: 13px; background: #e8e8e8; border-radius: 4px; padding: 0 4px; }
+/* ===== 设备面板（与 keyboard.rs 同几何，1:1） ===== */
+.stage { position: relative; width: 1272px; }
+.dev { font-family: 'Puhui', sans-serif; background: #e7e7e7; outline: 2px solid #cfcfcf; }
+.strip { position: relative; width: 1272px; height: 92px; overflow: hidden; background: #e7e7e7; }
+.strip.main { height: 210px; }
+.strip .pline { position: absolute; left: 0; top: 0; width: 1272px; height: 6px; background: #d0d0d0; }
+.strip .panel { position: absolute; left: 0; top: 6px; width: 1272px; height: calc(100% - 6px); background: #e7e7e7; }
+.hdr { position: absolute; left: 0; top: 22px; width: 1272px; height: 56px; }
+.h-title { position: absolute; left: 24px; top: 0; height: 56px; display: flex; align-items: center; font-size: 20px; color: #666; line-height: 1; white-space: nowrap; }
+.h-div { position: absolute; left: 118px; top: 16px; width: 2px; height: 24px; background: #bbb; }
+.echo { position: absolute; top: 0; height: 56px; display: flex; align-items: center; white-space: nowrap; font-size: 30px; color: #000; line-height: 1; }
+.echo .tx { line-height: 30px; }
+.echo .pre { position: relative; color: #666; line-height: 30px; }
+.echo .pre::after { content: ""; position: absolute; left: 0; right: 0; bottom: -6px; height: 2px; background: #000; }
+.echo .ell { color: #666; line-height: 30px; }
+.echo .caret { display: inline-block; width: 3px; height: 36px; background: #000; margin: 0 4px; flex: none; }
+.echo .ph { font-size: 24px; color: #8a8a8a; line-height: 30px; margin-left: 2px; }
+.stat { position: absolute; right: 340px; top: 0; height: 56px; display: flex; align-items: center; font-size: 20px; color: #666; white-space: nowrap; line-height: 1; }
+.hbtn { position: absolute; top: 0; height: 56px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #000; }
+.hbtn.cur { width: 76px; background: #f8f8f8; border: 2px solid #c6c6c6; box-shadow: 0 4px 0 #c4c4c4; }
+.hbtn.cur.dis { border-color: #dedede; }
+.hbtn.close { width: 128px; background: #d8d8d8; border: 2px solid #b6b6b6; box-shadow: 0 4px 0 #b0b0b0; }
+.cand { position: absolute; height: 56px; background: #fff; border: 2px solid #c6c6c6; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 40px; color: #000; line-height: 1; }
+.cand.more { width: 76px; background: #c8c8c8; border-color: #b4b4b4; box-shadow: 0 4px 0 #a9a9a9; font-size: 24px; border-radius: 14px; }
+/* 标注 */
+.badge { position: absolute; width: 18px; height: 18px; border-radius: 50%; background: #111; color: #fff; font-family: "Microsoft YaHei", sans-serif; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; z-index: 5; }
+.guide { position: absolute; left: 932px; top: 6px; width: 0; height: 74px; border-left: 2px dashed #999; z-index: 4; }
+.guide-lbl { position: absolute; left: 938px; top: 4px; font-family: "Microsoft YaHei", sans-serif; font-size: 13px; color: #555; z-index: 5; }
+/* 方案 B/C */
+.hbtn.clear { left: 848px; top: 6px; width: 84px; height: 44px; background: #f0f0f0; border: 2px solid #c6c6c6; border-radius: 8px; font-size: 20px; box-shadow: none; }
+.echo-box { position: absolute; left: 118px; top: 6px; width: 814px; height: 44px; background: #fff; border: 2px solid #c6c6c6; border-radius: 12px; display: flex; align-items: center; padding-left: 14px; white-space: nowrap; font-size: 28px; color: #000; line-height: 1; overflow: hidden; }
+.echo-box .tx { line-height: 28px; }
+.echo-box .pre { position: relative; color: #666; line-height: 28px; }
+.echo-box .pre::after { content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 2px; background: #000; }
+.echo-box .caret { display: inline-block; width: 3px; height: 32px; background: #000; margin: 0 4px; flex: none; }
+/* 同步源对照 */
+.syncbox { margin-top: 14px; width: 1272px; background: #f7f7f7; border: 1px solid #cfcfcf; border-radius: 12px; padding: 12px 18px 12px; font-family: 'Puhui', sans-serif; }
+.sb-title { font-family: "Microsoft YaHei", sans-serif; font-size: 14px; color: #555; margin-bottom: 8px; }
+.sb-row { display: flex; align-items: flex-end; gap: 16px; }
+.sb-col { flex: 1; min-width: 0; }
+.sb-cap { font-family: "Microsoft YaHei", sans-serif; font-size: 13px; color: #666; margin-bottom: 5px; }
+.sb-input { height: 72px; background: #fff; border: 2.5px solid #000; border-radius: 12px; display: flex; align-items: center; padding-left: 20px; white-space: nowrap; font-size: 32px; color: #000; line-height: 1; }
+.sb-input .tx { line-height: 32px; }
+.sb-input .pre { position: relative; color: #666; line-height: 32px; }
+.sb-input .pre::after { content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 3px; background: #000; }
+.sb-input .caret { display: inline-block; width: 3px; height: 34px; background: #000; margin: 0 4px; }
+.sb-echo { height: 56px; background: #e7e7e7; border: 2px solid #d0d0d0; border-radius: 12px; display: flex; align-items: center; padding-left: 20px; white-space: nowrap; font-size: 30px; color: #000; line-height: 1; }
+.sb-echo .tx { line-height: 30px; }
+.sb-echo .pre { position: relative; color: #666; line-height: 30px; }
+.sb-echo .pre::after { content: ""; position: absolute; left: 0; right: 0; bottom: -6px; height: 2px; background: #000; }
+.sb-echo .caret { display: inline-block; width: 3px; height: 36px; background: #000; margin: 0 4px; }
+.sb-link { width: 56px; height: 72px; display: flex; align-items: center; justify-content: center; font-size: 34px; color: #555; flex: none; }
+.sb-foot { font-family: "Microsoft YaHei", sans-serif; font-size: 13.5px; color: #555; margin-top: 8px; }
+/* ===== 状态矩阵 ===== */
+.st-row { display: flex; gap: 20px; align-items: center; margin-bottom: 12px; }
+.st-note { width: 428px; flex: none; }
+.st-h { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; margin-bottom: 4px; }
+.st-num { width: 24px; height: 24px; border-radius: 50%; background: #111; color: #fff; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; }
+.st-note p { font-size: 13.5px; color: #444; line-height: 1.55; }
+.st-note code { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; background: #e2e2e2; border-radius: 4px; padding: 0 3px; }
+/* ===== 规格 ===== */
+.spec-grid { display: flex; gap: 24px; align-items: flex-start; }
+.spec-left { width: 980px; flex: none; }
+.spec-right { width: 736px; flex: none; }
+.tbl { width: 100%; border-collapse: collapse; background: #fafafa; }
+.tbl th, .tbl td { border: 1px solid #d2d2d2; padding: 6px 10px; font-size: 13.5px; text-align: left; vertical-align: top; line-height: 1.5; }
+.tbl th { background: #eaeaea; font-weight: 600; }
+.tbl td:first-child { white-space: nowrap; font-weight: 600; }
+.tbl code { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; background: #e8e8e8; border-radius: 4px; padding: 0 3px; }
+.rules { background: #fafafa; border: 1px solid #cfcfcf; border-radius: 10px; padding: 14px 18px; font-size: 14px; line-height: 1.65; color: #333; }
+.rules h3 { font-size: 17px; margin-bottom: 6px; }
+.rules ul { margin-left: 18px; }
+.rules li { margin-bottom: 5px; }
+.impl { margin-top: 14px; background: #fafafa; border: 1px solid #cfcfcf; border-radius: 10px; padding: 14px 18px; font-size: 14px; line-height: 1.65; color: #333; }
+.impl h3 { font-size: 17px; margin-bottom: 6px; }
+.impl ul { margin-left: 18px; }
+.impl li { margin-bottom: 5px; }
+</style>
+</head>
+<body>
+<h1>输入法标题栏 · 实时回显输入内容</h1>
+<div class="sub">标题栏左侧标题/提示与右侧光标键、「收起」之间约有 450–800px 空白。本稿把这块空白改为<b>与输入框同步的回显区</b>：已上屏文字、未上屏拼音（下划线）、光标位置实时同步，按真实输入法的组合串 / 光标 / 窗口滚动 / 状态提示规则设计。基于当前两行候选栏版本（ime-assoc，1272×1696）。</div>
+<div class="chips">
+  <span class="chip">键盘面板 y=1010..1696（686 高）</span>
+  <span class="chip">标题栏 y=1026..1082（56 高）</span>
+  <span class="chip">回显区 x=134（无标题 24）..932</span>
+  <span class="chip">右侧 &lt; &gt; 收起 几何不变</span>
+  <span class="chip">候选两行 56 高 / 40px 不变</span>
+</div>
+
+<div class="sec">
+  <div class="sec-h"><h2>推荐方案 A · 墨线回显条</h2><span class="hint">无框纯文字：已上屏黑字 + 未上屏拼音灰字下划线 + 黑光标；空态占位、状态右对齐</span></div>
+  <div class="row">
+    <div class="left"><div class="stage" id="mainStage"></div>
+      <div class="syncbox">
+        <div class="sb-title">同步源对照 · 输入框与标题栏读取同一份 ime.display() + ime.display_cursor()，同帧绘制</div>
+        <div class="sb-row">
+          <div class="sb-col">
+            <div class="sb-cap">输入框（页面顶部搜索框 / 上半屏弹窗输入框）</div>
+            <div class="sb-input"><span class="tx">凡人</span><span class="pre">xian</span><span class="caret"></span></div>
+          </div>
+          <div class="sb-link">⇄</div>
+          <div class="sb-col">
+            <div class="sb-cap">键盘标题栏回显（本稿）</div>
+            <div class="sb-echo"><span class="tx">凡人</span><span class="pre">xian</span><span class="caret"></span></div>
+          </div>
+        </div>
+        <div class="sb-foot">未上屏拼音两边同为灰字 + 下划线；光标同在拼音之后；上屏 / 退格 / 移动光标 / 清空 / 切中英时两边同步刷新。</div>
+      </div></div>
+    <div class="notes">
+      <div class="opt">方案 A · 墨线回显条 <small>推荐</small></div>
+      <ul>
+        <li><b class="n">1</b>标题改为 20px #666 作目标名，原 24px 黑字让位给回显。</li>
+        <li><b class="n">2</b>2×24 竖分隔线 #bbb：标题后 14px、线后 14px；无标题目标（弹窗）不画线，回显从 x=24 起。</li>
+        <li><b class="n">3</b>已上屏文字 30px #000（G_INK 0）。</li>
+        <li><b class="n">4</b>未上屏拼音 30px #666 + 2px 黑下划线，与弹窗输入框的拼音样式一致。</li>
+        <li><b class="n">5</b>光标 3×36 #000，画在 display_cursor（未上屏拼音之后），前后各留 4px；墨水屏不做闪烁。</li>
+        <li><b class="n">6</b>回显右边界 = 光标键左缘 952 − 20 = 932；超出时用 cursor_window 围绕光标开窗，两侧被截断处显示「…」（30px #666）。</li>
+        <li><b class="n">7</b>右侧「&lt;」「&gt;」76×56 与「收起」128×56 保持现状；候选两行 56 高保持现状。</li>
+        <li><b class="n">8</b>空态：光标在前 + 占位文字 24px #8a8a8a（取目标输入框占位文案，缺省回退原提示语），间距 6px。</li>
+        <li><b class="n">9</b>状态：宿主 message 非空时，20px #666 右对齐到 x=932（最多 14 字），回显可用宽度相应收窄；状态优先于占位，但不覆盖已输入内容。</li>
+      </ul>
+      <p style="margin-top:10px;color:#555">同步源：输入框与标题栏都读 <code>ime.display()</code> + <code>display_cursor()</code>，同一帧绘制，两边不会不一致。</p>
+    </div>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="sec-h"><h2>备选方案 B / C</h2><span class="hint">同一段空白区的另外两种做法</span></div>
+  <div class="row">
+    <div class="left"><div class="stage" id="caseB"></div></div>
+    <div class="notes">
+      <div class="opt">方案 B · 白底回显框 <small>备选</small></div>
+      <p>在标题与右侧按键之间放一个 44 高白色圆角框（x=118..932，y=1032..1076，2px #c6c6c6 边、圆角 12），内边距 14，文字 28px、光标 3×32。</p>
+      <p>优点：最像「同步的输入框」，一眼看懂是输入内容。</p>
+      <p>缺点：与下方白色候选键帽同形，面板里多一层盒子；文字从 30 降到 28，长文本可见字数更少。</p>
+    </div>
+  </div>
+  <div class="row">
+    <div class="left"><div class="stage" id="caseC"></div></div>
+    <div class="notes">
+      <div class="opt">方案 C · 墨线回显 + 清空键 <small>可选加在 A 上</small></div>
+      <p>在 A 基础上把回显右边界收至 836，右侧 848..932 放 84×44「清空」小按钮（#f0f0f0 底、2px #c6c6c6 边、圆角 8、20px 字），点按清空 ime.text + pinyin 并保持键盘打开。</p>
+      <p>适合搜索类目标；弹窗目标已有「清空」按钮，不重复加。代价是回显少 2–3 个汉字宽度。</p>
+    </div>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="sec-h"><h2>同步状态矩阵</h2><span class="hint">按真实输入法行为逐状态设计（均为 1272 宽 1:1 标题栏条）</span></div>
+  <div id="states"></div>
+</div>
+
+<div class="sec">
+  <div class="sec-h"><h2>几何规格与同步规则</h2><span class="hint">坐标以 1272×1696 逻辑画布为基准；尺寸按屏宽比例缩放，不写死像素</span></div>
+  <div class="spec-grid">
+    <div class="spec-left">
+      <table class="tbl">
+        <tr><th style="width:128px">元素</th><th>规格（1272 逻辑宽基准）</th><th style="width:190px">说明 / 改动</th></tr>
+        <tr><td>标题栏</td><td>y=1026..1082（56 高）；面板底色 #e7e7e7（G_PANEL 231），顶线 6px #d0d0d0（G_PANEL_LINE 208）@ y=1004</td><td>不变</td></tr>
+        <tr><td>标题</td><td>x=24，20px，#666（G_MUTED 102），垂直居中；无标题不占位</td><td>原 24px #000 改</td></tr>
+        <tr><td>分隔线</td><td>标题右 + 14，2×24，#bbb（G_BORDER_SOFT 187）</td><td>新增</td></tr>
+        <tr><td>回显区</td><td>有标题 x=134（24+80+14+2+14）..932；无标题 x=24..932；右边界 = 光标键左缘 952 − 20</td><td>新增</td></tr>
+        <tr><td>已上屏文字</td><td>30px，#000（G_INK 0），垂直居中</td><td>新增</td></tr>
+        <tr><td>未上屏拼音</td><td>30px，#666（G_MUTED 102），2px #000 下划线（距字底 6px）</td><td>与弹窗输入框一致</td></tr>
+        <tr><td>光标</td><td>3×36，#000（G_INK 0），位于 display_cursor；前后各 4px；静态不闪烁</td><td>复用 display_cursor</td></tr>
+        <tr><td>占位</td><td>24px，#8a8a8a（G_HINT 138），光标后 6px</td><td>新增 placeholder 参数，缺省回退 hint</td></tr>
+        <tr><td>状态消息</td><td>20px，#666（G_MUTED 102），右对齐 x=932，最多 14 字（超出截断「…」）</td><td>原 status/hint 合并位</td></tr>
+        <tr><td>省略号</td><td>30px，#666；由 cursor_window 生成，两侧截断自动显示</td><td>复用 FontCtx::cursor_window</td></tr>
+        <tr><td>右侧按键</td><td>&lt; 952..1028、&gt; 1038..1114、收起 1124..1252；76 / 76 / 128 × 56</td><td>不变</td></tr>
+        <tr><td>候选栏</td><td>行 1 y=1098、行 2 y=1158，各 56 高，40px 字号</td><td>不变</td></tr>
+        <tr><td>分辨率兜底</td><td>按屏宽 W 比例：回显字号 = W×0.0236（1272→30），标题 = W×0.0157（→20），光标宽 = max(3, W×0.0024)，回显右边界 = W − 340；窄屏（1072）回显 26px、状态最多 10 字；回显宽不足时优先保留回显并截断状态</td><td>不写死像素</td></tr>
+      </table>
+      <div class="impl">
+        <h3>实现要点</h3>
+        <ul>
+          <li><code>keyboard.rs::render</code> 顶部标题栏改为：标题 20px #666 → 分隔线 → 回显（cursor_window 30px，按 win.start/end 分段着色 + 下划线 + 光标）→ 右端状态 → 右侧按键不变。</li>
+          <li>新增 <code>placeholder: &amp;str</code> 参数；<code>render.rs</code> 各 KeyboardTarget 传输入框占位（弹窗目标传弹窗占位，搜索类传搜索框占位）。</li>
+          <li><code>keyboard::tap</code> 命中逻辑不变（回显区无点击热区）；<code>interact.rs</code> 局部刷新范围不变。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="spec-right">
+      <div class="rules">
+        <h3>同步规则（真实输入法行为）</h3>
+        <ul>
+          <li>回显 = <code>ime.display()</code>：已上屏文字 + 插在光标处的未上屏拼音；光标位置 = <code>ime.display_cursor()</code>，与输入框同源同帧。</li>
+          <li>组合串：拼音灰字 + 下划线，与黑字已上屏文本区分；空格首选 / 点候选上屏 / 退格删拼音，回显即时变化。</li>
+          <li>光标：<code>&lt;</code> <code>&gt;</code> 移动光标时拼音先落屏；光标在中间时拼音插在中间、右侧文字保留；退格删光标前一字。</li>
+          <li>窗口：内容超宽按光标开窗，两侧截断显示「…」；长文本中光标移动时窗口跟随。</li>
+          <li>英文：直输无未上屏串，回显即全文；空格 / 句末标点后候选切下一词预测。</li>
+          <li>状态：宿主 message 非空 → 右端 20px #666 右对齐；下一次按键清空 message 后恢复回显；空输入时占位仍在左侧。</li>
+          <li>弹窗目标：标题为空，回显从 x=24 起；弹窗自身标题 / 清空 / 收起不变。</li>
+          <li>刷新：每次按键 / 候选 / 退格 / 清空 / 光标移动 / 切中英只脏矩形刷新标题栏（56 高）；开合键盘全刷；无动画、无光标闪烁。</li>
+          <li>触控：回显区不新增热区（不拦截点击）；光标仍由输入框点击 + 标题栏 <code>&lt;&gt;</code> 控制。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function chevron(dir, on) {
+  const pts = dir === 'left' ? '20,2 7,15 20,28' : '10,2 23,15 10,28';
+  const col = on ? '#000' : '#aaa';
+  return '<svg viewBox="0 0 30 30" width="30" height="30"><polyline points="' + pts + '" fill="none" stroke="' + col + '" stroke-width="4.2"/></svg>';
+}
+function headerHtml(st) {
+  const hasTitle = !!st.title;
+  const echoLeft = hasTitle ? 134 : 24;
+  let echo = '';
+  (st.parts || []).forEach(function (p) {
+    if (p.t === 'caret') echo += '<span class="caret"></span>';
+    else if (p.t === 'ph') echo += '<span class="ph">' + esc(p.s) + '</span>';
+    else if (p.t === 'pre') echo += '<span class="pre">' + esc(p.s) + '</span>';
+    else if (p.t === 'ell') echo += '<span class="ell">…</span>';
+    else echo += '<span class="tx">' + esc(p.s) + '</span>';
+  });
+  const status = st.status ? '<div class="stat">' + esc(st.status) + '</div>' : '';
+  return '<div class="hdr">' +
+    (hasTitle ? '<div class="h-title">' + esc(st.title) + '</div><div class="h-div"></div>' : '') +
+    '<div class="echo" style="left:' + echoLeft + 'px">' + echo + '</div>' + status +
+    '<div class="hbtn cur ' + (st.cl ? '' : 'dis') + '" style="left:952px">' + chevron('left', st.cl) + '</div>' +
+    '<div class="hbtn cur ' + (st.cr ? '' : 'dis') + '" style="left:1038px">' + chevron('right', st.cr) + '</div>' +
+    '<div class="hbtn close" style="left:1124px">收起</div>' +
+    '</div>';
+}
+function stripHtml(st, main) {
+  return '<div class="strip' + (main ? ' main' : '') + '"><div class="pline"></div><div class="panel"></div>' + headerHtml(st) + (st.extra || '') + '</div>';
+}
+function candRow(items, top, withMore) {
+  let h = '';
+  items.forEach(function (w, i) {
+    const x = 20 + i * 124;
+    h += '<div class="cand" style="left:' + x + 'px;top:' + top + 'px;width:116px">' + esc(w) + '</div>';
+  });
+  if (withMore) h += '<div class="cand more" style="left:1140px;top:' + top + 'px">更</div>';
+  return h;
+}
+
+/* ===== 主方案 A ===== */
+(function () {
+  const assoc = ['西安', '西岸', '现在', '先生', '相信'];
+  const chars = ['仙', '乡', '先', '享', '县', '像', '咸', '厢', '嫌', '贤'];
+  const st = { title: '搜索输入', parts: [{ t: 'tx', s: '凡人' }, { t: 'pre', s: 'xian' }, { t: 'caret' }], cl: true, cr: true };
+  st.extra = candRow(assoc, 94, false) + candRow(chars.slice(0, 9), 154, true);
+  const stage = document.getElementById('mainStage');
+  stage.innerHTML =
+    '<div class="dev">' + stripHtml(st, true) + '</div>' +
+    '<div class="guide"></div><div class="guide-lbl">x=932 回显右边界</div>' +
+    '<div class="badge" style="left:30px;top:3px">1</div>' +
+    '<div class="badge" style="left:109px;top:3px">2</div>' +
+    '<div class="badge" style="left:136px;top:3px">3</div>' +
+    '<div class="badge" style="left:196px;top:3px">4</div>' +
+    '<div class="badge" style="left:247px;top:3px">5</div>' +
+    '<div class="badge" style="left:905px;top:3px">6</div>' +
+    '<div class="badge" style="left:1172px;top:3px">7</div>';
+})();
+
+/* ===== 方案 B / C ===== */
+(function () {
+  const b = document.getElementById('caseB');
+  b.innerHTML = '<div class="dev"><div class="strip">' +
+    '<div class="pline"></div><div class="panel"></div>' +
+    '<div class="hdr">' +
+      '<div class="h-title">搜索输入</div>' +
+      '<div class="echo-box"><span class="tx">凡人</span><span class="pre">xian</span><span class="caret"></span></div>' +
+      '<div class="hbtn cur" style="left:952px">' + chevron('left', true) + '</div>' +
+      '<div class="hbtn cur" style="left:1038px">' + chevron('right', true) + '</div>' +
+      '<div class="hbtn close" style="left:1124px">收起</div>' +
+    '</div></div></div>';
+
+  const c = document.getElementById('caseC');
+  const stC = { title: '搜索输入', parts: [{ t: 'tx', s: '凡人' }, { t: 'pre', s: 'xian' }, { t: 'caret' }], cl: true, cr: true };
+  stC.extra = '<div class="hbtn clear">清空</div>';
+  c.innerHTML = '<div class="dev">' + stripHtml(stC, false) + '</div>';
+})();
+
+/* ===== 状态矩阵 ===== */
+(function () {
+  const states = [
+    { name: '空输入 · 占位与光标', title: '搜索输入',
+      parts: [{ t: 'caret' }, { t: 'ph', s: '搜索书名 / 作者 / 文件名' }], cl: false, cr: false,
+      desc: '输入为空：光标在最左，占位 24px #8a8a8a；<code>&lt;</code> <code>&gt;</code> 光标键置灰（can_cursor_left / right 均为 false）。占位取目标输入框的占位文案，缺省回退原提示语。' },
+    { name: '拼音组合中', title: '搜索输入',
+      parts: [{ t: 'tx', s: '凡人' }, { t: 'pre', s: 'xian' }, { t: 'caret' }], cl: true, cr: true,
+      desc: '已上屏「凡人」+ 正在拼写 <code>xian</code>：拼音灰字带下划线，光标在拼音末尾；下方两行候选照常（西安 / 西岸… + 仙 / 乡…）。' },
+    { name: '选字上屏 · 联想', title: '搜索输入',
+      parts: [{ t: 'tx', s: '诡秘' }, { t: 'caret' }], cl: true, cr: false,
+      desc: '点候选「诡秘」上屏后拼音消失，回显立即变为「诡秘」；拼音为空时第一行候选切为联想（诡秘之主），再点只追加后缀。光标在末尾，<code>&gt;</code> 置灰。' },
+    { name: '长文本 · 窗口跟随光标', title: '搜索输入',
+      parts: [{ t: 'ell' }, { t: 'tx', s: '一段很长的搜索内容用来测试标题栏回显的滚动效果' }, { t: 'caret' }], cl: true, cr: false,
+      desc: '内容超过回显区宽度（798px）时围绕光标开窗：左侧截断显示「…」，光标始终可见；继续输入时窗口自动滚动。' },
+    { name: '光标编辑 · 中间插入拼音', title: '搜索输入',
+      parts: [{ t: 'ell' }, { t: 'tx', s: '凡人' }, { t: 'pre', s: 'zhi' }, { t: 'caret' }, { t: 'tx', s: '修仙传' }, { t: 'ell' }], cl: true, cr: true,
+      desc: '长文本中把光标移到「凡人」之后：窗口随光标居中，两侧都出现「…」；拼音插在光标处，光标画在拼音之后，右侧文字继续显示。' },
+    { name: '英文直输 · 前缀补全', title: '搜索输入',
+      parts: [{ t: 'tx', s: 'I love hel' }, { t: 'caret' }], cl: true, cr: false,
+      desc: '切到英文直输后没有未上屏串，回显即输入框全文；第一行候选为补全（help / hello / hell…），点选替换半截词并补空格。' },
+    { name: '英文下一词预测', title: '搜索输入',
+      parts: [{ t: 'tx', s: 'good ' }, { t: 'caret' }], cl: true, cr: false,
+      desc: '空格 / 句末标点后第一行候选切为下一词（at / idea / time…）；回显显示「good 」与光标，空格后光标位置清晰可见。' },
+    { name: '弹窗目标 · 无标题', title: '',
+      parts: [{ t: 'tx', s: '武侠小' }, { t: 'pre', s: 'shuo' }, { t: 'caret' }], cl: true, cr: true,
+      desc: '上半屏弹窗目标（新建分类 / 书源字段 / 校验关键词等）标题为空：不画分隔线，回显直接从 x=24 起；与上方弹窗输入框同步（弹窗自身标题、清空 / 收起不变）。' },
+    { name: '数字专用模式 · 状态右对齐', title: '起始章节',
+      parts: [{ t: 'tx', s: '12' }, { t: 'caret' }], status: '第 12 章', cl: true, cr: false,
+      desc: '章节号等数字模式：回显数字；宿主状态「第 12 章」以 20px #666 右对齐到 932。空输入时左侧显示占位「输入数字」、右侧显示「请输入章节序号」。' },
+    { name: '校验失败 · 状态优先于占位', title: '',
+      parts: [{ t: 'caret' }, { t: 'ph', s: '输入关键词' }], status: '校验失败：关键词不能为空', cl: false, cr: false,
+      desc: '空输入提交失败：左侧保留占位，右侧显示宿主 message（20px #666，右对齐）；下一次按键 message 清空并恢复输入回显。' }
+  ];
+  let html = '';
+  states.forEach(function (s, i) {
+    html += '<div class="st-row">' +
+      '<div class="st-note"><div class="st-h"><span class="st-num">' + (i + 1) + '</span>' + esc(s.name) + '</div><p>' + s.desc + '</p></div>' +
+      '<div class="dev">' + stripHtml(s, false) + '</div>' +
+      '</div>';
+  });
+  document.getElementById('states').innerHTML = html;
+})();
+</script>
+</body>
+</html>

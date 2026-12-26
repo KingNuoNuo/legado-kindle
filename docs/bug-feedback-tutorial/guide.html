@@ -1,0 +1,68 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>legado-kindle Bug 反馈教程</title><style>
+
+@page { size: A4; margin: 13mm 15mm 15mm 15mm; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font-family: "Microsoft YaHei", "Segoe UI", sans-serif; color: #1f2430; font-size: 9.6pt; line-height: 1.55; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.hero .brand { font-size: 9pt; font-weight: 700; color: #4361ee; margin: 0 0 1mm; }
+.hero h1 { font-size: 23pt; font-weight: 800; margin: 0 0 0.8mm; letter-spacing: -0.2pt; line-height: 1.15; }
+.hero .sub { font-size: 11pt; color: #5b6478; margin: 0 0 1.6mm; }
+.hero .lead { font-size: 9.4pt; color: #5b6478; margin: 0; padding-bottom: 2mm; border-bottom: 0.5pt solid #e4e8f0; }
+.toc { margin: 2.2mm 0 1mm; font-size: 9.3pt; color: #5b6478; }
+.toc b { color: #5b6478; font-weight: 700; }
+.toc a { color: #4361ee; text-decoration: none; font-weight: 600; }
+.toc .sep { color: #98a1b3; margin: 0 1.4mm; }
+h2.sec.newpage { break-before: page; margin-top: 0; }
+h2.sec { font-size: 15pt; font-weight: 800; margin: 5mm 0 1.4mm; padding: 0.2mm 0 0.2mm 2.6mm; border-left: 1.6mm solid #4361ee; line-height: 1.2; break-after: avoid; }
+.intro { color: #5b6478; font-size: 9.3pt; margin: 0 0 1.5mm; break-after: avoid; }
+.step { margin: 2.4mm 0 0; break-after: avoid; }
+.step .num { display: inline-block; width: 4.6mm; height: 4.6mm; line-height: 4.6mm; border-radius: 50%; background: #4361ee; color: #fff; font-weight: 700; font-size: 8.4pt; text-align: center; margin-right: 1.4mm; vertical-align: 0.1mm; }
+.step .title { font-weight: 700; font-size: 10pt; margin-right: 1.2mm; }
+.step .text { color: #5b6478; font-size: 9.4pt; }
+.figs { display: flex; justify-content: center; align-items: flex-start; gap: 4mm; margin: 2.2mm 0 3.2mm; break-inside: avoid; }
+.figs.col { flex-direction: column; align-items: center; gap: 2mm; }
+figure { margin: 0; text-align: center; }
+figure img { display: block; width: var(--w); max-width: 100%; height: auto; border: 0.4pt solid #d7dce7; border-radius: 1.6mm; }
+figcaption { font-size: 8pt; color: #5b6478; margin-top: 1.1mm; }
+.note { margin-top: 6mm; padding-top: 1.8mm; border-top: 0.5pt solid #e4e8f0; font-size: 8.4pt; color: #5b6478; break-inside: avoid; }
+
+</style></head><body>
+<div class="hero"><div class="brand">legado-kindle</div><h1>legado-kindle Bug 反馈教程</h1><div class="sub">网页端 · PC 安装器端</div><p class="lead">两个入口提交到同一个反馈服务，都会生成反馈编号与查询凭证；提交后在页面下方「我的反馈」查看处理进度。</p></div>
+<div class="toc"><b>目录</b>　<a href="#sec_web">一、网页端</a><span class="sep">·</span><a href="#sec_pc">二、PC 安装器端</a></div>
+<h2 class="sec" id="sec_web">一、网页端</h2>
+<p class="intro">入口在 Kindle 的「我的 → 系统 → 问题反馈」，反馈表单由 Kindle 内置 Web 服务提供，用手机或电脑浏览器填写。</p>
+<div class="step"><span class="num">1</span><span class="title">打开反馈页</span><span class="text">Kindle 上点底部「我的」，右侧「系统」区点「问题反馈」。确认「Web 服务 · 已开启」，记下页面地址（http://&lt;Kindle IP&gt;:1122/bug）；手机或电脑连同一 WiFi，在浏览器打开该地址。</span></div>
+<div class="figs">
+<figure><img src="assets/01-kindle-settings.png" style="--w:92mm" alt="Kindle「我的 → 系统 → 问题反馈」"><figcaption>Kindle「我的 → 系统 → 问题反馈」</figcaption></figure>
+<figure><img src="assets/02-kindle-feedback-hint.png" style="--w:68mm" alt="问题反馈提示页：页面地址与操作步骤"><figcaption>问题反馈提示页：页面地址与操作步骤</figcaption></figure>
+</div>
+<div class="step"><span class="num">2</span><span class="title">填写问题信息</span><span class="text">选择问题类型（显示/排版、闪退/崩溃、书源/搜索、传书/文件、其他），填写问题描述（必填，10–1000 字）、复现步骤和联系方式（选填）。</span></div>
+<div class="figs">
+<figure><img src="assets/03-web-form.png" style="--w:78mm" alt="网页端 /bug：填写问题信息"><figcaption>网页端 /bug：填写问题信息</figcaption></figure>
+</div>
+<div class="step"><span class="num">3</span><span class="title">添加截图与附件</span><span class="text">先在 Kindle 上停在出问题的画面，再点「截取 Kindle 当前画面」，可多次截取；也可点「上传图片」从手机/电脑选图。最多 4 张，单张 ≤2 MB，合计 ≤6 MB，支持 PNG / JPG / WebP，提交前可删除。</span></div>
+<div class="figs">
+<figure><img src="assets/04-web-attachments.png" style="--w:86mm" alt="网页端：截取 Kindle 画面或上传图片（最多 4 张）"><figcaption>网页端：截取 Kindle 画面或上传图片（最多 4 张）</figcaption></figure>
+</div>
+<div class="step"><span class="num">4</span><span class="title">检查诊断信息并提交</span><span class="text">诊断信息自动带出（版本、型号、固件、分辨率、刷新模式、字体），默认附带运行日志（最近 200 行，自动脱敏）。点「提交反馈」，记下反馈编号与查询凭证，在下方「我的反馈」查看进度。</span></div>
+<div class="figs">
+<figure><img src="assets/05-web-diag-submit.png" style="--w:80mm" alt="网页端：诊断信息、提交与「我的反馈」"><figcaption>网页端：诊断信息、提交与「我的反馈」</figcaption></figure>
+</div>
+<h2 class="sec newpage" id="sec_pc">二、PC 安装器端</h2>
+<p class="intro">安装器内置同款反馈页，不连接 Kindle 也能提交；没有「截取 Kindle 当前画面」，但「Kindle 固件版本」为必填。</p>
+<div class="step"><span class="num">1</span><span class="title">打开反馈页</span><span class="text">打开 legado-kindle 安装器，启动弹窗选「是，继续安装」，点左侧栏底部「问题反馈」。</span></div>
+<div class="figs">
+<figure><img src="assets/06-pc-main.png" style="--w:110mm" alt="安装器左侧栏底部「问题反馈」"><figcaption>安装器左侧栏底部「问题反馈」</figcaption></figure>
+</div>
+<div class="step"><span class="num">2</span><span class="title">填写问题信息并上传截图</span><span class="text">选择问题类型，填写问题描述（必填，10–1000 字）、复现步骤和联系方式（选填）；点「上传图片」添加截图（最多 4 张，单张 ≤2 MB，合计 ≤6 MB）。</span></div>
+<div class="figs">
+</div>
+<div class="step"><span class="num">3</span><span class="title">填写固件版本并提交</span><span class="text">诊断信息自动带出安装器版本与系统；「Kindle 固件版本」必填——已连接 Kindle 时自动填入，未连接时在 Kindle「设置 → 设备信息」查看后手填（如 5.19.2）。可附带安装器日志（最近 200 行，自动脱敏）。点「提交反馈」，在下方「我的反馈」查看进度。</span></div>
+<div class="figs">
+</div>
+<div class="figs">
+<figure><img src="assets/07-pc-form.png" style="--w:86mm" alt="PC 安装器端：填写问题信息与上传图片"><figcaption>PC 安装器端：填写问题信息与上传图片</figcaption></figure>
+<figure><img src="assets/08-pc-diag.png" style="--w:86mm" alt="PC 安装器端：固件版本（必填）、诊断信息与提交"><figcaption>PC 安装器端：固件版本（必填）、诊断信息与提交</figcaption></figure>
+</div>
+<div class="note">隐私：反馈只包含你填写的内容与所选截图、日志；日志自动脱敏，不包含书源 Cookie、Web 密码、正文内容与设备序列号。</div>
+</body></html>

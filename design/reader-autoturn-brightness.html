@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>阅读页改版设计稿 · 自动翻页进度条 / 亮度面板 / 更多菜单标题</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 32px 34px; width: 2140px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  .sub { font-size: 17px; color: #555; margin-bottom: 22px; }
+  h2 { font-size: 22px; margin: 26px 0 8px; }
+  .sec { display: flex; gap: 22px; align-items: flex-start; }
+  .case { }
+  .case .tag { font-size: 14px; color: #444; line-height: 1.5; margin-bottom: 8px; min-height: 40px; }
+  .dev { position: relative; width: 509px; height: 678px; box-sizing: content-box; background: #fff; border: 2px solid #cfcfcf; border-radius: 12px; overflow: hidden; }
+  .page { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; transform: scale(0.4); transform-origin: 0 0; background: #fff; }
+  .hd { position: absolute; left: 72px; right: 72px; top: 0; height: 74px; display: flex; align-items: center; justify-content: space-between; color: #222; }
+  .hd .ch { font-size: 34px; font-family: "Microsoft YaHei", sans-serif; }
+  .hd .st { font-size: 28px; color: #222; letter-spacing: 1px; }
+  .text { position: absolute; left: 72px; top: 120px; width: 1128px; font-size: 44px; line-height: 72px; color: #222; font-family: "Songti SC", "SimSun", serif; }
+  .text p { margin: 0 0 8px; text-indent: 88px; }
+  .ftline { position: absolute; left: 72px; top: 1634px; width: 1128px; height: 2px; background: #bbb; }
+  .ft { position: absolute; left: 72px; right: 72px; top: 1636px; height: 42px; display: flex; align-items: center; justify-content: space-between; font-size: 24px; color: #333; }
+  .auto-bar { position: absolute; left: 72px; top: 1682px; width: 1128px; height: 6px; background: #ddd; border-radius: 3px; overflow: hidden; }
+  .auto-bar i { display: block; height: 6px; background: #000; border-radius: 3px; }
+  .notes { width: 470px; background: #fff; border: 2px solid #d6d6d6; border-radius: 16px; padding: 16px 18px; font-size: 15px; color: #333; line-height: 1.75; }
+  .notes h3 { font-size: 19px; margin: 0 0 8px; }
+  .notes code { background: #f1f1f1; border-radius: 5px; padding: 1px 6px; font-size: 13px; }
+  .notes .k { display: inline-block; background: #111; color: #fff; border-radius: 7px; padding: 1px 8px; font-size: 12px; margin-right: 6px; }
+  .notes b { color: #111; }
+  .crop { position: relative; width: 789px; height: 250px; background: #fff; border: 2px solid #cfcfcf; border-radius: 12px; overflow: hidden; }
+  .crop .inner { position: absolute; left: 0; top: -824.6px; width: 1272px; height: 1696px; transform: scale(0.62); transform-origin: 0 0; }
+  .panel { position: absolute; left: 0; top: 1376px; width: 1272px; height: 172px; background: #fff; border-top: 3px solid #aaa; border-bottom: 3px solid #aaa; }
+  .prow { position: absolute; left: 56px; font-size: 26px; color: #222; white-space: nowrap; }
+  .bar { position: absolute; height: 10px; background: #ddd; }
+  .bar i { display: block; height: 10px; background: #000; }
+  .btn { position: absolute; height: 64px; border: 2px solid #c9c9c9; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 28px; color: #222; background: #fff; }
+  .btn.dark { background: #111; border-color: #111; color: #fff; font-weight: 600; }
+  .tbar { position: absolute; left: 0; top: 1548px; width: 1272px; height: 148px; background: #fff; }
+  .tbar .chap { position: absolute; left: 0; top: 0; width: 1272px; height: 8px; background: #ddd; }
+  .tbar .chap i { display: block; width: 28%; height: 8px; background: #000; }
+  .tbar .tool { position: absolute; top: 30px; width: 138px; height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #222; font-size: 24px; }
+  .tbar .tool svg { width: 34px; height: 34px; }
+  .tbar .sep { position: absolute; top: 1590px; width: 2px; height: 72px; background: #eee; }
+  .badge { position: absolute; left: 14px; top: 10px; font-size: 12px; background: #111; color: #fff; padding: 2px 8px; border-radius: 6px; z-index: 5; }
+  .badge.gray { background: #777; }
+  /* 更多菜单标题 before/after 放大 */
+  .morebox { position: relative; width: 789px; height: 270px; background: #fff; border: 2px solid #cfcfcf; border-radius: 12px; overflow: hidden; }
+  .morezoom { position: absolute; left: 38px; top: 26px; width: 760px; transform: scale(0.9); transform-origin: 0 0; }
+  .pop { position: relative; width: 760px; height: 240px; background: #fff; border: 2px solid #999; border-radius: 18px; padding: 12px; box-shadow: 6px 8px 0 rgba(0,0,0,.12); }
+  .heads { display: flex; gap: 16px; }
+  .col { width: 356px; }
+  .col .h { color: #666; font-size: 22px; line-height: 22px; }
+  .col .h.bad { position: relative; height: 26px; }
+  .col .h.bad span { position: absolute; left: 0; top: 10px; font-size: 22px; line-height: 22px; color: #666; }
+  .col .h.good { height: 30px; display: flex; align-items: center; font-size: 22px; line-height: 22px; color: #666; }
+  .row { height: 72px; border: 2px solid #bbb; border-radius: 12px; margin-top: 8px; display: flex; align-items: center; padding: 0 20px; font-size: 27px; color: #111; position: relative; background: #fff; }
+  .row.first { margin-top: 0; }
+  .toggle { position: absolute; right: 14px; top: 12px; width: 92px; height: 48px; border: 2px solid #999; border-radius: 24px; }
+  .toggle i { position: absolute; left: 3px; top: 3px; width: 38px; height: 38px; border-radius: 50%; background: #777; }
+  .toggle.on { background: #111; border-color: #111; }
+  .toggle.on i { left: 47px; background: #fff; }
+  .chev { position: absolute; right: 22px; top: 14px; font-size: 30px; color: #888; }
+  .rowlab { position: absolute; left: 40px; top: 26px; font-size: 26px; color: #222; }
+</style>
+</head>
+<body>
+  <h1>阅读页改版 · 自动翻页进度条 / 亮度面板 / 更多菜单标题</h1>
+  <div class="sub">1272×1696 逻辑画布 · 自动翻页按屏幕 0.4 缩放展示，亮度与更多菜单按 0.62 / 0.9 放大局部展示</div>
+
+  <h2>一、自动翻页 · 页面底部细进度条</h2>
+  <div class="sec">
+    <div class="case">
+      <div class="tag"><b>状态 1 · 开启瞬间（0%）</b>　开关打开后自动出现，无需展开工具栏，不重排正文、不遮挡页眉页脚</div>
+      <div class="dev"><div class="page">
+        <div class="hd"><span class="ch">第三章 · 风起</span><span class="st">12:30</span></div>
+        <div class="text">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+          <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+          <p>他点点头，把衣领竖起来，跟着老人走进了雾里。脚下的青石板被露水打湿，每一步都发出细小的声响。</p>
+          <p>山道两旁是密密层层的松林，偶尔有风穿过，带起一阵低沉的回响。</p>
+          <p>不知走了多久，前方的雾渐渐薄了一些，隐约露出一个镇子的轮廓。</p>
+        </div>
+        <div class="ftline"></div>
+        <div class="ft"><span>第三章 · 风起</span><span>12 / 60</span></div>
+        <div class="auto-bar"><i style="width:0"></i></div>
+      </div></div>
+    </div>
+    <div class="case">
+      <div class="tag"><b>状态 2 · 停留中（42%）</b>　黑色填充从左向右按停留时间匀速推进，剩余部分为浅灰轨道</div>
+      <div class="dev"><div class="page">
+        <div class="hd"><span class="ch">第三章 · 风起</span><span class="st">12:30</span></div>
+        <div class="text">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+          <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+          <p>他点点头，把衣领竖起来，跟着老人走进了雾里。脚下的青石板被露水打湿，每一步都发出细小的声响。</p>
+          <p>山道两旁是密密层层的松林，偶尔有风穿过，带起一阵低沉的回响。</p>
+          <p>不知走了多久，前方的雾渐渐薄了一些，隐约露出一个镇子的轮廓。</p>
+        </div>
+        <div class="ftline"></div>
+        <div class="ft"><span>第三章 · 风起</span><span>12 / 60</span></div>
+        <div class="auto-bar"><i style="width:42%"></i></div>
+      </div></div>
+    </div>
+    <div class="case">
+      <div class="tag"><b>状态 3 · 即将翻页（92%）</b>　填满后自动翻到下一页，新页从 0% 重新计数</div>
+      <div class="dev"><div class="page">
+        <div class="hd"><span class="ch">第三章 · 风起</span><span class="st">12:30</span></div>
+        <div class="text">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+          <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+          <p>他点点头，把衣领竖起来，跟着老人走进了雾里。脚下的青石板被露水打湿，每一步都发出细小的声响。</p>
+          <p>山道两旁是密密层层的松层，偶尔有风穿过，带起一阵低沉的回响。</p>
+          <p>不知走了多久，前方的雾渐渐薄了一些，隐约露出一个镇子的轮廓。</p>
+        </div>
+        <div class="ftline"></div>
+        <div class="ft"><span>第三章 · 风起</span><span>12 / 60</span></div>
+        <div class="auto-bar"><i style="width:92%"></i></div>
+      </div></div>
+    </div>
+    <div class="notes">
+      <h3>自动翻页规格</h3>
+      <p><span class="k">位置</span>页面底部，左右与版心对齐（<code>ml .. sw()-mr</code>，默认 72..1200）；无论页脚开/关都贴屏幕底边 <b>8px</b>。</p>
+      <p><span class="k">尺寸</span>高 <b>6px</b> 胶囊条，轨道 <code>G_SUNK(#ddd)</code>，填充 <code>#000</code>；长度默认 1128px，随分辨率/页边距自适应。</p>
+      <p><span class="k">节拍</span>停留间隔 15/30/60 秒按 0.4–1.5s 单步推进（约 24–40 步），每次只局部刷新新增的一小段黑色。</p>
+      <p><span class="k">暂停</span>展开工具栏、菜单、排版/选区/笔记面板或休眠时自动隐藏并重置；点屏/翻页后重新从 0 计时。</p>
+    </div>
+  </div>
+
+  <h2>二、亮度弹出面板 · 去掉右侧「完成」并向右延长</h2>
+  <div class="sec">
+    <div class="case">
+      <div class="tag"><b>改版前</b>　右侧 240×140「完成」按钮占据大量横向空间，进度条与按钮偏挤</div>
+      <div class="crop"><span class="badge gray">BEFORE</span><div class="inner">
+        <div class="panel">
+          <div class="prow" style="top:32px">亮度 12 / 24</div>
+          <div class="prow" style="top:108px">暖光 6 / 24</div>
+          <div class="bar" style="left:240px;top:56px;width:330px"><i style="width:50%"></i></div>
+          <div class="bar" style="left:240px;top:132px;width:330px"><i style="width:25%"></i></div>
+          <div class="btn" style="left:586px;top:16px;width:104px">-</div>
+          <div class="btn" style="left:698px;top:16px;width:104px">+</div>
+          <div class="btn" style="left:810px;top:16px;width:146px;font-size:28px">快关</div>
+          <div class="btn" style="left:586px;top:92px;width:104px">-</div>
+          <div class="btn" style="left:698px;top:92px;width:104px">+</div>
+          <div class="btn" style="left:810px;top:92px;width:146px;font-size:28px">快关</div>
+          <div class="btn dark" style="left:976px;top:16px;width:240px;height:140px;font-size:32px">完成</div>
+        </div>
+        <div class="tbar">
+          <div class="chap"><i></i></div>
+          <div class="tool" style="left:526px"><svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>目录</span></div>
+          <div class="tool" style="left:664px"><svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M5 4h14v16H5zM8 8h8M8 12h8"/></svg><span>记录</span></div>
+          <div class="tool" style="left:802px"><svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><span>排版</span></div>
+          <div class="tool" style="left:940px"><svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span>亮度</span></div>
+          <div class="tool" style="left:1078px"><svg viewBox="0 0 24 24" fill="#222"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg><span>更多</span></div>
+        </div>
+      </div></div>
+    </div>
+    <div class="case">
+      <div class="tag"><b>改版后</b>　删掉「完成」；进度条与 - / + / 快关按钮一起拉宽，右缘贴齐版心边距 1216</div>
+      <div class="crop"><span class="badge">AFTER</span><div class="inner">
+        <div class="panel">
+          <div class="prow" style="top:32px">亮度 12 / 24</div>
+          <div class="prow" style="top:108px">暖光 6 / 24</div>
+          <div class="bar" style="left:240px;top:56px;width:472px"><i style="width:50%"></i></div>
+          <div class="bar" style="left:240px;top:132px;width:472px"><i style="width:25%"></i></div>
+          <div class="btn" style="left:728px;top:16px;width:132px">-</div>
+          <div class="btn" style="left:872px;top:16px;width:132px">+</div>
+          <div class="btn" style="left:1016px;top:16px;width:200px;font-size:28px">快关</div>
+          <div class="btn" style="left:728px;top:92px;width:132px">-</div>
+          <div class="btn" style="left:872px;top:92px;width:132px">+</div>
+          <div class="btn" style="left:1016px;top:92px;width:200px;font-size:28px">快关</div>
+        </div>
+        <div class="tbar">
+          <div class="chap"><i></i></div>
+          <div class="tool" style="left:526px"><svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>目录</span></div>
+          <div class="tool" style="left:664px"><svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M5 4h14v16H5zM8 8h8M8 12h8"/></svg><span>记录</span></div>
+          <div class="tool" style="left:802px"><svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><span>排版</span></div>
+          <div class="tool" style="left:940px"><svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span>亮度</span></div>
+          <div class="tool" style="left:1078px"><svg viewBox="0 0 24 24" fill="#222"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg><span>更多</span></div>
+        </div>
+      </div></div>
+    </div>
+    <div class="notes">
+      <h3>亮度面板几何（1272 宽）</h3>
+      <p>左标签列 <b>184px</b>，进度条从 x=240 开始；右侧贴 <code>sw()-56=1216</code>，不再有完成按钮。</p>
+      <p>进度条 <b>240–712</b>（宽 472，原 330）；<br>- <b>728–860</b>（宽 132，原 104）；<br>+ <b>872–1004</b>（宽 132，原 104）；<br>快关 <b>1016–1216</b>（宽 200，原 146）。</p>
+      <p>横屏 1696 宽时按钮保持宽度，进度条自动加长到 896；窄屏也不会重叠。</p>
+    </div>
+  </div>
+
+  <h2>三、更多菜单标题修复 & 点击外部统一收起</h2>
+  <div class="sec">
+    <div class="case">
+      <div class="tag"><b>修复前</b>　「开关 / 操作」按行顶偏移绘制，字形下半截被首行卡片盖住</div>
+      <div class="morebox"><span class="badge gray">BEFORE</span><div class="morezoom">
+        <div class="pop">
+          <div class="heads">
+            <div class="col">
+              <div class="h bad"><span>开关</span></div>
+              <div class="row first"><span>自动翻页</span><span class="toggle"><i></i></span></div>
+            </div>
+            <div class="col">
+              <div class="h bad"><span>操作</span></div>
+              <div class="row first"><span>规则设置</span><span class="chev">›</span></div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+    <div class="case">
+      <div class="tag"><b>修复后</b>　30px 独立标题带内按字形墨迹垂直居中，与首行卡片留出呼吸间距</div>
+      <div class="morebox"><span class="badge">AFTER</span><div class="morezoom">
+        <div class="pop">
+          <div class="heads">
+            <div class="col">
+              <div class="h good">开关</div>
+              <div class="row first"><span>自动翻页</span><span class="toggle on"><i></i></span></div>
+            </div>
+            <div class="col">
+              <div class="h good">操作</div>
+              <div class="row first"><span>规则设置</span><span class="chev">›</span></div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+    <div class="notes">
+      <h3>交互调整</h3>
+      <p><span class="k">外部点击</span>展开「更多」菜单或亮度面板时，点击 <b>工具栏与弹出面板以外</b> 的区域：菜单与工具栏 <b>一起收起</b>（一次回到底部沉浸阅读），不再需要点两次。</p>
+      <p><span class="k">工具栏点击</span>点击仍在工具栏内的其它按钮（如目录/亮度/更多）时，先收起当前面板再响应新按钮。</p>
+      <p><span class="k">更多标题</span>标题带高度由 26 调到 <b>30px</b>，用 <code>ui_draw_text_ink</code> 墨迹居中绘制，彻底避免被首行卡片裁切。</p>
+    </div>
+  </div>
+</body>
+</html>

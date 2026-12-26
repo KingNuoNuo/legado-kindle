@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>阅读页 · 更多菜单改版设计稿</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 32px 36px; background: #ececec; color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  .sub { font-size: 17px; color: #555; margin-bottom: 22px; }
+  .board { display: flex; gap: 26px; align-items: flex-start; }
+  .case { width: 700px; }
+  .case h2 { font-size: 21px; margin: 0 0 4px; }
+  .case .tag { font-size: 14px; color: #444; line-height: 1.5; margin-bottom: 10px; min-height: 42px; }
+  /* 设备屏 1272×1696，按 0.5 缩放为 636×848 */
+  .dev { position: relative; width: 636px; height: 848px; background: #fff; border: 2px solid #cfcfcf; border-radius: 14px; overflow: hidden; }
+  .page { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; transform: scale(0.5); transform-origin: 0 0; }
+  /* 模拟正文文字 */
+  .text { position: absolute; left: 72px; top: 120px; width: 1128px; font-size: 44px; line-height: 72px; color: #222; font-family: "Songti SC", "SimSun", serif; }
+  .text p { margin: 0 0 8px; text-indent: 88px; }
+  /* 底部工具栏（真实几何：y=1548 起，工具按钮 138×96 at y=1578, x=526+i*138） */
+  .bar { position: absolute; left: 0; top: 1548px; width: 1272px; height: 148px; background: #fff; border-top: 3px solid #d9d9d9; }
+  .tool { position: absolute; top: 1578px; width: 138px; height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #222; }
+  .tool .ic { width: 36px; height: 36px; }
+  .tool .lb { font-size: 24px; }
+  .tool.sel { background: #f1f1f1; border-radius: 14px; }
+  .divider { position: absolute; top: 1590px; width: 2px; height: 72px; background: #ececec; }
+  /* 弹层：紧贴工具栏右上角，右边缘对齐「更多」按钮右边缘 1216，底边 1540 */
+  .pop { position: absolute; background: #fff; border: 2px solid #9a9a9a; border-radius: 18px; box-shadow: 6px 8px 0 rgba(0,0,0,.14); padding: 16px; }
+  /* 方案 A：3 列 × 4 行网格 */
+  .popA { left: 320px; top: 1120px; width: 896px; height: 420px; display: grid; grid-template-columns: repeat(3, 280px); grid-auto-rows: 88px; gap: 12px; }
+  .cell { border: 2px solid #c9c9c9; border-radius: 12px; background: #fff; padding: 10px 14px; display: flex; flex-direction: column; justify-content: center; }
+  .cell .t { font-size: 25px; font-weight: 600; line-height: 1.1; }
+  .cell .s { font-size: 16px; color: #666; margin-top: 4px; line-height: 1.1; }
+  .cell.on { background: #111; border-color: #111; color: #fff; }
+  .cell.on .s { color: #d6d6d6; }
+  /* 方案 B：2 列分组（左开关 / 右操作） */
+  .popB { left: 456px; top: 1012px; width: 760px; height: 528px; display: flex; gap: 16px; }
+  .col { flex: 1; display: flex; flex-direction: column; }
+  .col .h { font-size: 18px; color: #6b6b6b; padding: 0 4px 6px; }
+  .item { height: 76px; border: 2px solid #d6d6d6; border-radius: 12px; margin-bottom: 8px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; }
+  .item .t { font-size: 24px; font-weight: 600; }
+  .item .v { font-size: 18px; color: #555; }
+  .item.on { background: #111; border-color: #111; color: #fff; }
+  .item.on .v { color: #d6d6d6; }
+  .item .chev { font-size: 26px; color: #888; }
+  .notes { width: 560px; background: #fff; border: 2px solid #d6d6d6; border-radius: 16px; padding: 16px 18px; font-size: 15px; color: #333; line-height: 1.7; }
+  .notes h3 { font-size: 19px; margin: 0 0 8px; }
+  .notes code { background: #f1f1f1; border-radius: 5px; padding: 1px 6px; font-size: 13px; }
+  .notes .k { display: inline-block; background: #111; color: #fff; border-radius: 7px; padding: 1px 8px; font-size: 12px; margin-right: 6px; }
+</style>
+</head>
+<body>
+  <h1>阅读页 · 「更多」菜单改版</h1>
+  <div class="sub">非全屏弹层：紧贴底部工具栏、靠右下角，右边缘对齐「更多」按钮右边缘（x=1216），底边距工具栏上沿 8px（y=1540）· 1272×1696 真机 1:1 缩放 0.5 展示</div>
+  <div class="board">
+
+    <!-- 方案 A -->
+    <div class="case">
+      <h2>方案 A · 3 列 × 4 行网格</h2>
+      <div class="tag">全部项同质排布，最多 12 项；开关项选中为黑底，操作项白底描边。面板 896×420，左上角 (320,1120)</div>
+      <div class="dev"><div class="page">
+        <div class="text">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+          <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+        </div>
+        <div class="bar"></div>
+        <div class="tool" style="left:526px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class="lb">目录</span></div>
+        <div class="tool" style="left:664px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M5 4h14v16H5zM8 8h8M8 12h8"/></svg><span class="lb">记录</span></div>
+        <div class="tool" style="left:802px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><span class="lb">排版</span></div>
+        <div class="tool" style="left:940px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span class="lb">亮度</span></div>
+        <div class="tool sel" style="left:1078px"><svg class="ic" viewBox="0 0 24 24" fill="#222"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg><span class="lb">更多</span></div>
+        <div class="pop popA">
+          <div class="cell on"><div class="t">自动翻页</div><div class="s">15 秒 · 每页停留</div></div>
+          <div class="cell"><div class="t">压缩空行</div><div class="s">关</div></div>
+          <div class="cell"><div class="t">重新分段</div><div class="s">关</div></div>
+          <div class="cell"><div class="t">模拟追读</div><div class="s">关</div></div>
+          <div class="cell"><div class="t">规则设置</div><div class="s">4 类 · 10 条启用 ›</div></div>
+          <div class="cell on"><div class="t">去除相同标题</div><div class="s">开</div></div>
+          <div class="cell"><div class="t">倒序内容</div><div class="s">关</div></div>
+          <div class="cell"><div class="t">设置编码</div><div class="s">自动 · UTF-8</div></div>
+          <div class="cell"><div class="t">编辑内容</div><div class="s">修改本章正文 ›</div></div>
+          <div class="cell"><div class="t">获取进度</div><div class="s">从 WebDAV 拉取 ›</div></div>
+          <div class="cell"><div class="t">更新目录</div><div class="s">重新拉取章节目录 ›</div></div>
+          <div class="cell"><div class="t">查看生效替换</div><div class="s">3 条生效 ›</div></div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 方案 B -->
+    <div class="case">
+      <h2>方案 B · 2 列分组（开关 / 操作）</h2>
+      <div class="tag">左列 6 个开关项（带当前状态），右列 6 个操作项（带 ›）；面板 760×528，左上角 (456,1012)</div>
+      <div class="dev"><div class="page">
+        <div class="text">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+          <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+        </div>
+        <div class="bar"></div>
+        <div class="tool" style="left:526px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class="lb">目录</span></div>
+        <div class="tool" style="left:664px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M5 4h14v16H5zM8 8h8M8 12h8"/></svg><span class="lb">记录</span></div>
+        <div class="tool" style="left:802px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><span class="lb">排版</span></div>
+        <div class="tool" style="left:940px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span class="lb">亮度</span></div>
+        <div class="tool sel" style="left:1078px"><svg class="ic" viewBox="0 0 24 24" fill="#222"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg><span class="lb">更多</span></div>
+        <div class="pop popB">
+          <div class="col">
+            <div class="h">开关</div>
+            <div class="item on"><span class="t">自动翻页</span><span class="v">15 秒</span></div>
+            <div class="item"><span class="t">压缩空行</span><span class="v">关</span></div>
+            <div class="item"><span class="t">重新分段</span><span class="v">关</span></div>
+            <div class="item"><span class="t">模拟追读</span><span class="v">关</span></div>
+            <div class="item on"><span class="t">去除相同标题</span><span class="v">开</span></div>
+            <div class="item"><span class="t">倒序内容</span><span class="v">关</span></div>
+          </div>
+          <div class="col">
+            <div class="h">操作</div>
+            <div class="item"><span class="t">规则设置</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">设置编码</span><span class="v">自动</span></div>
+            <div class="item"><span class="t">编辑内容</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">获取进度</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">更新目录</span><span class="chev">›</span></div>
+            <div class="item"><span class="t">查看生效替换</span><span class="v">3 条</span></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 说明 -->
+    <div class="notes">
+      <h3>排版与交互说明</h3>
+      <p><span class="k">1</span>锚点：弹层右边缘 = 「更多」按钮右边缘 <code>sw()-56 = 1216</code>，底边 = 工具栏上沿 <code>1548 - 8 = 1540</code>；点击外部或再点「更多」收起，不遮挡整页正文。</p>
+      <p><span class="k">2</span>方案 A：3 列 × 4 行，单元格 280×88，间距 12，内边距 16 → 896×420；项数不足 12 时自动收拢，不留空行。</p>
+      <p><span class="k">3</span>方案 B：左右两列各 356 宽，行高 76，间距 8，标题 40 → 760×528；开关项右显状态（开/关/秒数），操作项右显 ›。</p>
+      <p><span class="k">4</span>条件显示（对齐上游）：<code>设置编码</code> 仅本地 TXT；<code>更新目录</code> 仅在线书 / EPUB；<code>获取进度</code> 仅 WebDAV 已配置；其余始终显示。</p>
+      <p><span class="k">5</span>选中态沿用现有反色（黑底白字），图标/字号与阅读页现有控件一致（标签 25-26px、副文案 16-17px）。</p>
+      <p><span class="k">6</span>真机实现常量：弹层 <code>right = sw()-56</code>、<code>bottom = READER_BAR_Y()-8</code>；命中区随面板矩形计算，点击面板外关闭。</p>
+    </div>
+  </div>
+</body>
+</html>

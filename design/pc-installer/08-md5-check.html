@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>08 安装后主要组件 MD5 校验</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--paper:#F7F5F0;--surface:#FFFFFF;--surface2:#F1EEE7;--ink:#171614;--ink2:#4B4943;--muted:#807C72;--line:#E2DED4;--line2:#CFCABE;--ok:#2E6B4F;--warn:#9A5A1C;--danger:#A62B1F;--mono:"Cascadia Mono","Consolas",monospace;--sans:"Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif}
+  body{font-family:var(--sans);background:#DDD9D0;color:var(--ink);font-size:13px;line-height:1.55;padding:26px}
+  .wrap{width:1330px;margin:0 auto;background:var(--paper);border:1px solid #C9C4B8;border-radius:16px;padding:26px 28px 24px}
+  header{border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:16px}
+  header h1{font-size:23px;letter-spacing:.2px}
+  header p{font-size:13px;color:var(--muted);margin-top:5px}
+  section{margin-top:18px}
+  section h2{font-size:14px;font-weight:700;margin-bottom:10px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .cap{font-size:11.5px;font-weight:700;color:var(--muted);letter-spacing:.4px;margin-bottom:9px}
+  .flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px}
+  .step{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 11px;color:var(--ink2)}
+  .step b{display:block;color:var(--ink);font-size:12.5px}
+  .flow .arr{color:var(--muted);font-weight:700}
+  .log{padding:4px 0}
+  .row{display:flex;gap:10px;padding:5px 0;font-size:12.5px;border-bottom:1px solid var(--line);align-items:flex-start}
+  .row:last-child{border-bottom:0}
+  .row .ic{width:18px;height:18px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;margin-top:1px}
+  .row.ok .ic{background:#EAF2ED;color:var(--ok)}
+  .row.fail .ic{background:#F8E7E4;color:var(--danger)}
+  .row .t{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap;padding-left:10px}
+  .row small{display:block;font-size:11.5px;color:var(--muted);word-break:break-all}
+  .row b{font-weight:600}
+  .warnbar{margin-top:10px;display:flex;gap:9px;align-items:flex-start;background:#FBF0EE;border:1px solid #E6C4BE;border-radius:11px;padding:9px 12px;font-size:12px;color:#7A2A21;line-height:1.6}
+  .btn{display:inline-flex;align-items:center;height:26px;padding:0 10px;border:1px solid var(--line2);border-radius:8px;background:#fff;font-size:11.5px;font-weight:600;color:var(--ink);margin-left:8px;white-space:nowrap}
+  .done-card{border:1px solid var(--line);border-radius:12px;background:#fff;padding:4px 14px}
+  .done-card .dr{display:grid;grid-template-columns:84px 1fr;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+  .done-card .dr:last-child{border-bottom:0}
+  .done-card .k{color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{text-align:left;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line);font-size:11.5px}
+  td{padding:6px 8px;border-bottom:1px solid var(--line);color:var(--ink2)}
+  tr:last-child td{border-bottom:0}
+  td.mono{font-family:var(--mono);font-size:11.5px;color:var(--ink)}
+  .note{font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.7}
+  .notes{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:13px 16px;margin-top:18px}
+  .notes h2{font-size:13px;font-weight:700;margin-bottom:6px}
+  .notes ul{margin-left:18px;font-size:12.5px;color:var(--ink2);line-height:1.85}
+  .notes code{font-family:var(--mono);font-size:11.5px;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>安装后主要组件 MD5 校验</h1>
+    <p>PC 经 USB 写入最终布局后重新打开设备通道，回读设备上的实际文件并计算 MD5；与安装包清单逐项比对，全部一致才进入完成页。</p>
+  </header>
+
+  <section>
+    <h2>① 校验链路（全程 PC 侧，无需在 Kindle 上点击）</h2>
+    <div class="panel">
+      <div class="flow">
+        <div class="step"><b>APP 打包</b>build_kpm.py 实时生成包内 md5sums.txt</div>
+        <span class="arr">→</span>
+        <div class="step"><b>PC 暂存解包</b>解析清单并核对包内实际文件</div>
+        <span class="arr">→</span>
+        <div class="step"><b>PC 经 USB 写入</b>写入 /mnt/us/legado-kindle 最终布局</div>
+        <span class="arr">→</span>
+        <div class="step"><b>PC 回读校验</b>重新打开通道读取设备文件计算并比对 MD5</div>
+      </div>
+      <p class="note">包内 md5sums.txt 示例：<code>7f8d5c1a0d0c607261ee31fc36a44d0a  app/legado-kindle</code>（标准 md5sum 格式；旧包没有该文件时由安装器对包内文件实算）。KPM 部署同步的 KPM 包目录与启动器同样写入；回读校验先确认清单版本与启动入口（KPM / 直接部署核对 `documents/legado-kindle.sh`，KUAL 扩展核对 `extensions/legado-kindle/bin/start.sh`），再比对组件 MD5。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>② 步骤 4 · 安装与校验日志（成功 / 失败）</h2>
+    <div class="grid2">
+      <div class="panel">
+        <div class="cap">成功：7 步完成，版本、入口与主要组件 MD5 全部一致</div>
+        <div class="log">
+          <div class="row ok"><span class="ic">✓</span><div><b>校验安装包完整性</b><small>SHA-256 784fcefa…1de5 一致 · 平台 kindlehf / kindlepw2</small></div><span class="t">0.1s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div><b>检查设备可用空间</b><small>可用 10099 MB，满足安装需要</small></div><span class="t">0.0s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div><b>本地解包</b><small>解出 12 个文件，准备写入 /mnt/us/legado-kindle · 7 个主要组件待校验</small></div><span class="t">0.1s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div><b>写入应用文件</b><small>写入 9 个文件到 /mnt/us/legado-kindle · 16.4 MB</small></div><span class="t">8.0s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div><b>写入启动入口</b><small>KPM 部署：同步 /mnt/us/kmc/kpm/packages/legado-kindle 与 documents/legado-kindle.sh</small></div><span class="t">0.5s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div><b>校验已装版本</b><small>版本 0.3.139 · KPM 部署 · 清单与入口已确认</small></div><span class="t">0.0s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div><b>主要组件 MD5 校验</b><small>7 个主要组件一致 · legado-kindle、legado-engine、run.sh、ui-font.ttf、icon.png、splash.png、splash.bin</small></div><span class="t">0.9s</span></div>
+        </div>
+        <p class="note">进度条完成 7 / 7 步；完成后自动进入完成页。</p>
+      </div>
+      <div class="panel">
+        <div class="cap">失败：列明差异组件，停在步骤 4</div>
+        <div class="log">
+          <div class="row ok"><span class="ic">✓</span><div><b>写入应用文件</b><small>写入 9 个文件到 /mnt/us/legado-kindle · 16.4 MB</small></div><span class="t">8.0s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div><b>写入启动入口</b><small>直接部署：写入 documents/legado-kindle.sh（直接运行 bin/run.sh）</small></div><span class="t">0.0s</span></div>
+          <div class="row ok"><span class="ic">✓</span><div><b>校验已装版本</b><small>版本 0.3.139 · 直接部署 · 清单与入口已确认</small></div><span class="t">0.0s</span></div>
+          <div class="row fail"><span class="ic">!</span><div><b>主要组件 MD5 校验</b><small>run.sh（期望 66351e51…，实际 00000000…）</small></div><span class="t">失败</span></div>
+        </div>
+        <div class="warnbar"><span>!</span><span>主要组件 MD5 校验失败：run.sh（期望 66351e51…，实际 00000000…）<span class="btn">重新校验 MD5</span><span class="btn">重新写入并重试</span></span></div>
+        <p class="note">失败时进度条停在步骤 4 并显示「校验失败」；可只重新回读校验 MD5，或重新写入并重试安装。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>③ 完成页 MD5 校验行</h2>
+    <div class="done-card">
+      <div class="dr"><span class="k">安装方式</span><span>KPM 部署 / KUAL 扩展（LanguageBreak）/ 直接部署（其他方式）</span></div>
+      <div class="dr"><span class="k">版本变化</span><span>0.3.138 → 0.3.139</span></div>
+      <div class="dr"><span class="k">MD5 校验</span><span>7 个主要组件一致（悬停可查看每个组件的完整 MD5）</span></div>
+      <div class="dr"><span class="k">数据目录</span><span style="font-family:var(--mono);font-size:12px">/mnt/us/legado-kindle</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>④ 主要组件映射</h2>
+    <div class="panel">
+      <table>
+        <thead><tr><th>组件</th><th>包内路径</th><th>设备安装路径</th></tr></thead>
+        <tbody>
+          <tr><td>legado-kindle</td><td class="mono">app/legado-kindle</td><td class="mono">/mnt/us/legado-kindle/bin/legado-kindle</td></tr>
+          <tr><td>legado-engine</td><td class="mono">app/legado-engine</td><td class="mono">/mnt/us/legado-kindle/bin/legado-engine</td></tr>
+          <tr><td>run.sh</td><td class="mono">app/run.sh</td><td class="mono">/mnt/us/legado-kindle/bin/run.sh</td></tr>
+          <tr><td>ui-font.ttf</td><td class="mono">app/ui-font.ttf</td><td class="mono">/mnt/us/legado-kindle/assets/ui-font.ttf</td></tr>
+          <tr><td>icon.png / icon.bin</td><td class="mono">assets/icon.*</td><td class="mono">/mnt/us/legado-kindle/assets/icon.*</td></tr>
+          <tr><td>splash.png / splash.bin</td><td class="mono">assets/splash.*</td><td class="mono">/mnt/us/legado-kindle/assets/splash.*</td></tr>
+        </tbody>
+      </table>
+      <p class="note">只校验安装包实际包含的主要组件（当前 0.3.139 包为 7 项，无 icon.bin）；KPM 钩子脚本与 manifest.json 不在组件校验列表。</p>
+    </div>
+  </section>
+
+  <div class="notes">
+    <h2>规则</h2>
+    <ul>
+      <li>APP 打包（<code>legado-kindle-rs/kpm/build_kpm.py</code>）必须生成 <code>md5sums.txt</code> 并随包附带；安装器优先读取该清单，并先核对清单与包内文件是否一致。</li>
+      <li>写入完成后关闭并重新打开 USB 通道，先确认启动入口存在（KUAL 扩展为 <code>/mnt/us/extensions/legado-kindle/bin/start.sh</code>，其余为 <code>/mnt/us/documents/legado-kindle.sh</code>），再逐项回读 <code>/mnt/us/legado-kindle</code> 下的实际文件计算 MD5 与期望清单比对。</li>
+      <li>任一组件缺失、不可读或 MD5 不一致，都判定校验失败并展示具体组件；可「重新校验 MD5」或「重新写入并重试」。</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

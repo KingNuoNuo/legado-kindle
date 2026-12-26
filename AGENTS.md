@@ -101,3 +101,19 @@ python tools/wt.py rm <slug>       # 删本地工作树 + 远端目录
 - `tools/wt.py list` 可看全部工作树与脏状态
 - `.gitignore` 已忽略：`target/`、`dist/`、`.mcode-work/`、`book-site/.venv`、
   `book-site/data`、`book-site/.secrets`（新工作树是干净检出，这些都不会带过去）
+
+### 8. 设计稿必须渲染成图片
+
+- 每次新设计（新页面、改版、方案对比）都要在 `design/` 下同时产出：
+  源稿（HTML 或脚本） + **渲染好的 PNG 预览图**，文件名与源稿同名。
+- 只交文字描述或纯代码不算交付；预览图要能直接打开查看，覆盖全部方案/状态。
+- 渲染工具优先用本机已有的（浏览器截图、`tools/` 下的 mock 脚本），
+  渲染完成后把 PNG 在回复里一并给出。
+
+### 9. APP 打包附带主要组件 MD5
+
+- APP 每次构建 KPM 安装包（`legado-kindle-rs/kpm/build_kpm.py`）时，必须在包根目录生成
+  `md5sums.txt`（标准 `md5sum` 格式：`<32位小写 MD5>  <包内相对路径>`）。
+- 至少覆盖实际入包的主要组件：`app/legado-kindle`、`app/legado-engine`、`app/run.sh`、`app/ui-font.ttf`、`assets/icon.png`、`assets/icon.bin`、`assets/splash.png`、`assets/splash.bin`（不存在的文件跳过）。
+- `md5sums.txt` 必须由打包脚本按实际入包文件实时计算，不得手写或沿用旧值；安装器会在设备安装后按它逐项校验主要组件。
+- 新增或改名主要组件时，同步更新 `build_kpm.py` 的组件列表与 `pc-installer` 的组件映射（`src-tauri/src/components.rs`）。
