@@ -1104,6 +1104,8 @@ pub struct App {
     scaled_images: HashMap<String, GrayImage>,
     /// 内置 Web 服务句柄（主循环通过自管道接收数据变更通知）
     pub web: Option<crate::web::WebHandle>,
+    /// SSH 空闲计时起点（无连接且超过阈值后自动关闭 Dropbear）
+    pub ssh_idle_since: Option<std::time::Instant>,
 }
 
 fn book_type_label(book: &Book) -> String {
@@ -1727,7 +1729,7 @@ impl App {
         let store_highlight_rules = store.load_highlight_rules();
         let store_dict_rules = store.load_dict_rules();
         let store_txt_toc_rules = store.load_txt_toc_rules();
-        // 内置 Web 服务：默认开启，可用 LEGADO_WEB=0 或配置 web_enabled=false 关闭；启动阶段只绑定端口，不阻塞首帧
+        // 内置 Web 服务：默认关闭（旧配置一次迁移关闭），可用 LEGADO_WEB=1 或配置 web_enabled=true 开启；启动阶段只绑定端口，不阻塞首帧
         let web_enabled = std::env::var("LEGADO_WEB").map(|v| v != "0" && !v.eq_ignore_ascii_case("false")).unwrap_or(config.web_enabled);
         let web_port = std::env::var("LEGADO_WEB_PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(config.web_port);
         let web = if web_enabled { crate::web::start(&store, web_port) } else { None };
@@ -1882,11 +1884,26 @@ impl App {
             chapter_images: HashMap::new(),
             scaled_images: HashMap::new(),
             web,
+            ssh_idle_since: None,
         };
         app.write_network_config();
         app.load_fnreader_config();
         app.load_opds_config();
         app.load_bookorbit_config();
+        // 远程书库默认关闭迁移：旧配置一次性关闭飞牛 / OPDS / BookOrbit
+        if !app.config.remote_off_v1 {
+            app.config.remote_off_v1 = true;
+            app.store.save_config_now(&app.config);
+            let mut remote_changed = false;
+            if app.fnreader.config.enabled { app.fnreader.config.enabled = false; app.save_fnreader_config(); remote_changed = true; }
+            if app.opds.config.enabled { app.opds.config.enabled = false; app.save_opds_config(); remote_changed = true; }
+            if app.bookorbit.config.enabled { app.bookorbit.config.enabled = false; app.save_bookorbit_config(); remote_changed = true; }
+            if remote_changed {
+                app.fnreader.status = 0; app.fnreader.error.clear();
+                app.opds.status = 0; app.opds.error.clear();
+                app.bookorbit.status = 0; app.bookorbit.error.clear();
+            }
+        }
         eprintln!("boot: app parts data={}ms client={}ms fl={}ms total={}ms", bt_data, bt_client, bt_fl, bt0.elapsed().as_millis());
         app
     }
@@ -3087,28 +3104,29 @@ impl App {
         Some(if at <= now { 1 } else { at.duration_since(now).as_millis().min(1000).max(1) as i32 })
     }
 
-    /// Web 服务空闲自动关闭：空闲 10 分钟、未充电且没有进行中的请求时停止服务，省掉常连 Wi-Fi 的开销。
+    /// Web 服务空闲自动关闭：空闲 10 分钟且没有进行中的请求时停止服务并写回关闭状态，省掉常连 Wi-Fi 的开销。
     pub fn web_idle_check(&mut self) -> bool {
         let should_close = match self.web.as_ref() {
             Some(w) => w.active_requests() == 0 && w.idle_ms() >= crate::web::WEB_IDLE_CLOSE_MS,
             None => false,
         };
-        if !should_close || self.battery_status_cached().1 { return false; }
+        if !should_close { return false; }
         if let Some(mut w) = self.web.take() { w.stop(); }
+        self.config.web_enabled = false;
+        self.store.save_config(&self.config);
         self.message = "Web 服务空闲已自动关闭".to_string();
         if matches!(self.screen, Screen::Library | Screen::FeedbackHint | Screen::Settings) { self.flash = true; }
         eprintln!("web: idle timeout, service stopped");
         true
     }
 
-    /// 距离 Web 服务空闲自动关闭的毫秒数（供主循环 poll 超时）；充电中或有请求进行中不自动关闭。
+    /// 距离 Web 服务空闲自动关闭的毫秒数（供主循环 poll 超时）；有请求进行中时短间隔轮询等待结束。
     pub fn web_idle_wake_ms(&mut self) -> Option<i32> {
         let (active, idle) = match self.web.as_ref() {
             Some(w) => (w.active_requests(), w.idle_ms()),
             None => return None,
         };
-        if active > 0 { return None; }
-        if self.battery_status_cached().1 { return None; }
+        if active > 0 { return Some(5000); }
         let remain = crate::web::WEB_IDLE_CLOSE_MS.saturating_sub(idle);
         Some(remain.min(i32::MAX as u64).max(1) as i32)
     }

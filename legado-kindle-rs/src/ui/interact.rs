@@ -1227,14 +1227,22 @@ impl App {
         if quick_n <= 1 {
             let qy = self.shelf_quick_y(quick_n);
             if y >= qy && y <= qy + SHELF_QUICK_H {
-                if x >= SHELF_QUICK_X1 && x <= SHELF_QUICK_X1 + SHELF_QUICK_W {
-                    self.open_library();
-                    return;
-                }
-                if x >= SHELF_QUICK_X2 && x <= SHELF_QUICK_X2 + SHELF_QUICK_W {
-                    self.toggle_web_service();
-                    self.flash = true;
-                    return;
+                if self.books.is_empty() {
+                    let qx = (sw() - SHELF_QUICK_W) / 2;
+                    if x >= qx && x <= qx + SHELF_QUICK_W {
+                        self.open_library();
+                        return;
+                    }
+                } else {
+                    if x >= SHELF_QUICK_X1 && x <= SHELF_QUICK_X1 + SHELF_QUICK_W {
+                        self.open_library();
+                        return;
+                    }
+                    if x >= SHELF_QUICK_X2 && x <= SHELF_QUICK_X2 + SHELF_QUICK_W {
+                        self.toggle_web_service();
+                        self.flash = true;
+                        return;
+                    }
                 }
             }
         }

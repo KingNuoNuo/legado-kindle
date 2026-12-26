@@ -58,6 +58,8 @@ pub(super) struct FnReaderState {
     pub version: String,
     pub test_result: String,
     pub test_ok: bool,
+    /// 用户点开关尝试开启：测试连接成功后才真正启用
+    pub enable_on_test_ok: bool,
     /// 设置子页当前编辑的输入框：0 无 / 1 服务器地址 / 2 访问令牌
     pub input_field: u8,
     /// 设置子页返回目标
@@ -79,6 +81,7 @@ impl Default for FnReaderState {
             version: String::new(),
             test_result: String::new(),
             test_ok: false,
+            enable_on_test_ok: false,
             input_field: 0,
             back: Screen::Shelf,
             last_report_book: String::new(),
@@ -257,18 +260,39 @@ impl App {
 
     /// 左栏「飞牛书库」开关：切换启用状态并落盘。
     pub(super) fn toggle_fnreader_enabled(&mut self) {
-        self.fnreader.config.enabled = !self.fnreader.config.enabled;
-        self.fnreader.error.clear();
-        self.fnreader.status = if self.fnreader_configured() { 1 } else { 0 };
-        self.save_fnreader_config();
-        // 第一次开启但尚未配置地址/令牌：自动进入配置子页
-        if self.fnreader.config.enabled && (self.fnreader.config.base_url.trim().is_empty() || self.fnreader.config.token.trim().is_empty()) {
+        if self.fnreader.config.enabled {
+            self.fnreader.config.enabled = false;
+            self.fnreader.enable_on_test_ok = false;
+            self.fnreader.error.clear();
+            self.fnreader.status = 0;
+            self.save_fnreader_config();
+            self.message = "飞牛书库：已关闭".to_string();
+            self.flash = true;
+            return;
+        }
+        // 开启前必须地址与令牌齐全，并实际连接成功后才允许打开
+        if self.fnreader.config.base_url.trim().is_empty() || self.fnreader.config.token.trim().is_empty() {
+            self.fnreader.config.enabled = false;
+            self.fnreader.enable_on_test_ok = false;
+            self.save_fnreader_config();
             self.open_fnreader_settings();
             self.message = "请先填写服务器地址与访问令牌".to_string();
             self.flash = true;
             return;
         }
-        self.message = if self.fnreader.config.enabled { "飞牛书库：已开启".to_string() } else { "飞牛书库：已关闭".to_string() };
+        if self.pending.is_some() {
+            self.message = "正在处理中，请稍候...".to_string();
+            self.flash = true;
+            return;
+        }
+        self.fnreader.enable_on_test_ok = true;
+        self.start_fnreader_test();
+        if self.pending.is_none() {
+            self.fnreader.enable_on_test_ok = false;
+            self.message = "飞牛书库连接失败，未开启".to_string();
+        } else {
+            self.message = "飞牛书库：正在连接…".to_string();
+        }
         self.flash = true;
     }
 
@@ -432,6 +456,7 @@ impl App {
         let ok = self.send_job(PendingJob::FnReaderTest { started }, req, Duration::from_secs(20));
         if !ok {
             self.fnreader.test_result = "测试失败：后台任务启动失败".to_string();
+            self.fnreader.enable_on_test_ok = false;
             self.flash = true;
         }
     }
@@ -451,6 +476,12 @@ impl App {
                 self.fnreader.test_ok = true;
                 self.fnreader.status = 1;
                 self.fnreader.error.clear();
+                if self.fnreader.enable_on_test_ok {
+                    self.fnreader.enable_on_test_ok = false;
+                    self.fnreader.config.enabled = true;
+                    self.save_fnreader_config();
+                    self.message = "飞牛书库：已开启".to_string();
+                }
                 // 连接成功后顺手把书源桥导入 sources.json，并按需同步一次书架。
                 self.ensure_fnreader_source();
                 if self.fnreader_configured() {
@@ -459,10 +490,17 @@ impl App {
             }
             Err(e) => {
                 if remote_backoff::is_network_failure(&e) { remote_backoff::FNREADER_NET.on_failure(now_ts()); }
+                let enabling = self.fnreader.enable_on_test_ok;
+                self.fnreader.enable_on_test_ok = false;
                 self.fnreader.test_result = format!("失败：{}", truncate(&e, 40));
                 self.fnreader.test_ok = false;
                 self.fnreader.status = 2;
-                self.fnreader.error = e;
+                self.fnreader.error = e.clone();
+                if enabling {
+                    self.fnreader.config.enabled = false;
+                    self.save_fnreader_config();
+                    self.message = format!("飞牛书库连接失败，未开启：{}", truncate(&e, 30));
+                }
             }
         }
         self.flash = true;

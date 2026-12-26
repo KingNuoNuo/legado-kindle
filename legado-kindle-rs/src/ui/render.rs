@@ -1465,7 +1465,7 @@ impl App {
         }
         if books.is_empty() {
             let (t1, t2, t3) = if self.books.is_empty() {
-                ("书架为空", "把 TXT / EPUB / HTML / MOBI / AZW3 放到 /mnt/us/books，", "或点击下方「导入书籍 / Web 传书」开始。")
+                ("书架为空", "把 TXT / EPUB / HTML / MOBI / AZW3 放到 /mnt/us/books，", "或点击下方「导入书籍」开始。")
             } else {
                 ("这个分类下没有书", "切换上方『在读 / 书库』查看其他书籍。", "或点击下方快捷入口导入 / 使用 Web 传书。")
             };
@@ -1603,12 +1603,17 @@ impl App {
     }
 
     fn render_shelf_quick_cards(&mut self, canvas: &mut Canvas, y: i32) {
-        let web_on = self.web.is_some();
-        let web_sub = if web_on { format!("已开启 · 端口 {}", self.web_port()) } else { "点击开启 · 浏览器无线传书".to_string() };
-        let cards = [
-            (SHELF_QUICK_X1, Icon::Plus, "导入书籍".to_string(), "本地书库 · /mnt/us/books".to_string()),
-            (SHELF_QUICK_X2, Icon::WifiOn, "Web 传书".to_string(), web_sub),
-        ];
+        // 书架为空时只保留「导入书籍」并水平居中，避免与「Web 传书」并列重复；有书时保持两张快捷卡
+        let single = self.books.is_empty();
+        let mut cards = vec![(
+            if single { (sw() - SHELF_QUICK_W) / 2 } else { SHELF_QUICK_X1 },
+            Icon::Plus, "导入书籍".to_string(), "本地书库 · /mnt/us/books".to_string(),
+        )];
+        if !single {
+            let web_on = self.web.is_some();
+            let web_sub = if web_on { format!("已开启 · 端口 {}", self.web_port()) } else { "点击开启 · 浏览器无线传书".to_string() };
+            cards.push((SHELF_QUICK_X2, Icon::WifiOn, "Web 传书".to_string(), web_sub));
+        }
         for (x, icon, title, sub) in cards {
             draw_ui_card(canvas, x, y, SHELF_QUICK_W, SHELF_QUICK_H, G_BORDER, 2.0);
             let iy = y + (SHELF_QUICK_H - 72) / 2;
@@ -2469,7 +2474,7 @@ impl App {
         while fs > 16 && statuses.iter().any(|(_, txt, _)| self.ui_text_width(txt, fs) as i32 > slot_w - 4) {
             fs -= 1;
         }
-        let isz = 28i32;
+        let isz = 42i32;
         for (i, (icon, txt, active)) in statuses.iter().enumerate() {
             let cell_x = inner_x + (inner_w * i as i32) / 3;
             let cell_r = inner_x + (inner_w * (i as i32 + 1)) / 3;
@@ -2477,11 +2482,11 @@ impl App {
             let cx = (cell_x + cell_r) / 2;
             let ic_col = if *active { G_INK } else { G_BORDER };
             let tx_col = if *active { G_INK } else { G_MUTED };
-            draw_icon(canvas, *icon, cx - isz / 2, y + 16, isz, ic_col);
+            draw_icon(canvas, *icon, cx - isz / 2, y + 8, isz, ic_col);
             let shown = if self.ui_text_width(txt, fs) as i32 > cw - 4 {
                 self.ui_fit_text(txt, fs, cw - 4)
             } else { txt.clone() };
-            self.ui_draw_text_centered(canvas, cell_x, y + 50, cw, 28, &shown, fs, tx_col);
+            self.ui_draw_text_centered(canvas, cell_x, y + 52, cw, 30, &shown, fs, tx_col);
         }
 
         // 三条分隔线：状态带下方 y+92，其后 型号 / 固件 / 地址 各占 77/77/78 的等高行
@@ -3231,15 +3236,15 @@ impl App {
                 let row1 = [("字体", font_s.as_str()), ("缩进", indent_s.as_str()), ("挤压", punct_s), ("屏幕方向", orient_s)];
                 for (i, (k, v)) in row1.iter().enumerate() {
                     let x = LP_X() + LP_PAD + i as i32 * LP_CHIP1_STEP;
-                    self.draw_layout_chip(canvas, x, LP_CHIP1_Y(), LP_CHIP1_W, LP_CHIP_H, k, v, false, 21);
+                    self.draw_layout_chip(canvas, x, LP_CHIP1_Y(), LP_CHIP1_W, LP_CHIP_H, k, v, false, 24);
                 }
                 let x0 = LP_X() + LP_PAD;
                 let y2 = LP_CHIP2_Y();
-                self.draw_layout_chip(canvas, x0, y2, LP_CHIP2_W, LP_CHIP_H, "横屏分页", land_s, false, 21);
-                self.draw_layout_switch(canvas, x0 + LP_CHIP2_STEP, y2, LP_CHIP2_W, LP_CHIP_H, "悬挂", self.config.hanging_punctuation, false, 21);
+                self.draw_layout_chip(canvas, x0, y2, LP_CHIP2_W, LP_CHIP_H, "横屏分页", land_s, false, 24);
+                self.draw_layout_switch(canvas, x0 + LP_CHIP2_STEP, y2, LP_CHIP2_W, LP_CHIP_H, "悬挂", self.config.hanging_punctuation, false, 24);
                 let dark_s = LP_DARKEN_MODES[self.config.text_darken.min(2) as usize];
-                self.draw_layout_chip(canvas, x0 + LP_CHIP2_STEP * 2, y2, LP_CHIP2_W, LP_CHIP_H, "文字加深", dark_s, false, 21);
-                self.draw_layout_switch(canvas, x0 + LP_CHIP2_STEP * 3, y2, LP_CHIP2_W, LP_CHIP_H, "翻页动画", self.config.page_anim, false, 21);
+                self.draw_layout_chip(canvas, x0 + LP_CHIP2_STEP * 2, y2, LP_CHIP2_W, LP_CHIP_H, "文字加深", dark_s, false, 24);
+                self.draw_layout_switch(canvas, x0 + LP_CHIP2_STEP * 3, y2, LP_CHIP2_W, LP_CHIP_H, "翻页动画", self.config.page_anim && !self.config.dark_mode, false, 24);
             }
             1 => {
                 draw_ui_card(canvas, LP_X() + LP_PAD, ct, LP_W - LP_PAD * 2, 64, G_BORDER, 2.0);
@@ -3317,6 +3322,13 @@ impl App {
                         let cur = self.layout_template_matches_current(t);
                         draw_ui_card(canvas, x, y, w, h, if cur { 0 } else { G_BORDER }, if cur { 3.0 } else { 2.0 });
                         self.ui_font.draw_text(canvas, x + 20, y + 18, &format!("模板 {}", i + 1), 28, 0);
+                        let dw = 88i32;
+                        let dh = 40i32;
+                        let dx = x + w - 20 - dw;
+                        let dy = y + 12;
+                        canvas.fill_round_rect(dx, dy, dw, dh, 12, 255);
+                        canvas.stroke_round_rect(dx, dy, dw, dh, 12, 2.0, G_BORDER);
+                        self.draw_centered_text(canvas, dx, dy, dw, dh, "删除", 20, G_MUTED);
                         if cur {
                             let tag = "当前";
                             let tw_ = self.ui_font.text_width(tag, 16) as i32;
@@ -3337,7 +3349,7 @@ impl App {
                         self.ui_font.draw_text(canvas, x + 20, y + 68, "空槽位 · 点按保存", 20, G_MUTED);
                     }
                 }
-                self.ui_font.draw_text(canvas, LP_X() + LP_PAD, ct + 448, "点已保存模板立即应用 · 点空槽位保存当前排版", 20, G_MUTED);
+                self.ui_font.draw_text(canvas, LP_X() + LP_PAD, ct + 448, "点模板应用 · 点右上角删除 · 点空槽位保存当前排版", 20, G_MUTED);
             }
         }
         canvas.fill_rect(LP_X() + LP_PAD, LP_Y() + LP_H - 90, LP_W - LP_PAD * 2, 2, G_SUNK);

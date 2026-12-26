@@ -44,6 +44,8 @@ pub(super) struct OpdsState {
     pub title: String,
     pub test_result: String,
     pub test_ok: bool,
+    /// 用户点开关尝试开启：测试连接成功后才真正启用
+    pub enable_on_test_ok: bool,
     /// 设置子页当前编辑的输入框：0 无 / 1 地址 / 2 用户名 / 3 密码
     pub input_field: u8,
     pub back: Screen,
@@ -59,6 +61,7 @@ impl Default for OpdsState {
             title: String::new(),
             test_result: String::new(),
             test_ok: false,
+            enable_on_test_ok: false,
             input_field: 0,
             back: Screen::Shelf,
         }
@@ -222,17 +225,39 @@ impl App {
 
     /// 左栏「OPDS 书库」开关：切换启用状态；首次开启但未配置地址时自动进入配置子页。
     pub(super) fn toggle_opds_enabled(&mut self) {
-        self.opds.config.enabled = !self.opds.config.enabled;
-        self.opds.error.clear();
-        self.opds.status = if self.opds_configured() { 1 } else { 0 };
-        self.save_opds_config();
-        if self.opds.config.enabled && self.opds.config.base_url.trim().is_empty() {
+        if self.opds.config.enabled {
+            self.opds.config.enabled = false;
+            self.opds.enable_on_test_ok = false;
+            self.opds.error.clear();
+            self.opds.status = 0;
+            self.save_opds_config();
+            self.message = "OPDS 书库：已关闭".to_string();
+            self.flash = true;
+            return;
+        }
+        // 开启前必须填写地址，并实际连接成功后才允许打开
+        if self.opds.config.base_url.trim().is_empty() {
+            self.opds.config.enabled = false;
+            self.opds.enable_on_test_ok = false;
+            self.save_opds_config();
             self.open_opds_settings();
             self.message = "请先填写 OPDS 地址".to_string();
             self.flash = true;
             return;
         }
-        self.message = if self.opds.config.enabled { "OPDS 书库：已开启".to_string() } else { "OPDS 书库：已关闭".to_string() };
+        if self.pending.is_some() {
+            self.message = "正在处理中，请稍候...".to_string();
+            self.flash = true;
+            return;
+        }
+        self.opds.enable_on_test_ok = true;
+        self.start_opds_test();
+        if self.pending.is_none() {
+            self.opds.enable_on_test_ok = false;
+            self.message = "OPDS 书库连接失败，未开启".to_string();
+        } else {
+            self.message = "OPDS 书库：正在连接…".to_string();
+        }
         self.flash = true;
     }
 
@@ -342,6 +367,7 @@ impl App {
         let ok = self.send_job(PendingJob::OpdsTest { started }, req, Duration::from_secs(25));
         if !ok {
             self.opds.test_result = "测试失败：后台任务启动失败".to_string();
+            self.opds.enable_on_test_ok = false;
             self.flash = true;
         }
     }
@@ -361,15 +387,28 @@ impl App {
                 self.opds.test_ok = true;
                 self.opds.status = 1;
                 self.opds.error.clear();
+                if self.opds.enable_on_test_ok {
+                    self.opds.enable_on_test_ok = false;
+                    self.opds.config.enabled = true;
+                    self.save_opds_config();
+                    self.message = "OPDS 书库：已开启".to_string();
+                }
                 if self.opds_configured() {
                     self.start_opds_sync();
                 }
             }
             Err(e) => {
+                let enabling = self.opds.enable_on_test_ok;
+                self.opds.enable_on_test_ok = false;
                 self.opds.test_result = format!("失败：{}", truncate(&e, 40));
                 self.opds.test_ok = false;
                 self.opds.status = 2;
-                self.opds.error = e;
+                self.opds.error = e.clone();
+                if enabling {
+                    self.opds.config.enabled = false;
+                    self.save_opds_config();
+                    self.message = format!("OPDS 书库连接失败，未开启：{}", truncate(&e, 30));
+                }
             }
         }
         self.flash = true;

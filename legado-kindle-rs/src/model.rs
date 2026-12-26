@@ -195,8 +195,8 @@ pub struct ReadConfig {
     pub show_footer: bool,
     #[serde(default)]
     pub dark_mode: bool,
-    /// 翻页动画（原生硬件 swipe / i.MX 软件擦除渐显）；关闭后翻页不做过渡动画
-    #[serde(default = "default_true")]
+    /// 翻页动画（原生硬件 swipe / i.MX 软件擦除渐显）；关闭后翻页不做过渡动画，默认关闭
+    #[serde(default)]
     pub page_anim: bool,
     /// 自动翻页开关（对齐开源阅读：按间隔自动翻到下一页）
     #[serde(default)]
@@ -207,6 +207,15 @@ pub struct ReadConfig {
     /// 配置迁移标记：旧版默认开启的误差扩散抖动已禁用（避免污染白底）
     #[serde(default)]
     pub dither_v2: bool,
+    /// 配置迁移标记：翻页动画改为默认关闭（旧版默认开启，一次迁移关闭）
+    #[serde(default)]
+    pub page_anim_off_v1: bool,
+    /// 配置迁移标记：内置 Web 服务改为默认关闭（旧版默认开启，一次迁移关闭）
+    #[serde(default)]
+    pub web_default_off_v1: bool,
+    /// 配置迁移标记：远程书库改为默认关闭（旧配置一次关闭）
+    #[serde(default)]
+    pub remote_off_v1: bool,
     /// 屏幕前置灯亮度档位（0..flMaxIntensity，真机 KPW6 为 0..24）
     #[serde(default)]
     pub brightness: i32,
@@ -713,7 +722,7 @@ fn default_header_font_size() -> u32 { 34 }
 fn default_footer_font_size() -> u32 { 24 }
 fn default_show_header() -> bool { true }
 fn default_show_footer() -> bool { true }
-fn default_web_enabled() -> bool { true }
+fn default_web_enabled() -> bool { false }
 fn default_source_check_timeout() -> u64 { 25 }
 fn default_search_threads() -> u8 { 2 }
 fn default_prefetch_chapters() -> u8 { 3 }
@@ -759,13 +768,16 @@ impl Default for ReadConfig {
             show_header: true,
             show_footer: true,
             dark_mode: false,
-            page_anim: true,
+            page_anim: false,
             auto_page_turn: false,
             auto_page_interval: 15,
             dither_v2: true,
+            page_anim_off_v1: true,
+            web_default_off_v1: true,
+            remote_off_v1: true,
             brightness: 0,
             amber: 0,
-            web_enabled: true,
+            web_enabled: false,
             web_port: 1122,
             web_password: String::new(),
             feedback_server_url: default_feedback_server_url(),

@@ -158,6 +158,18 @@ impl Store {
             cfg.orientation_v2 = true;
             self.save_config_now(&cfg);
         }
+        // 翻页动画改为默认关闭：旧版默认开启，一次迁移关闭（之后用户手动开启仍保留）
+        if !cfg.page_anim_off_v1 {
+            cfg.page_anim = false;
+            cfg.page_anim_off_v1 = true;
+            self.save_config_now(&cfg);
+        }
+        // SSH 与内置 Web 服务默认关闭：旧配置一次关闭 Web（之后手动开启仍保留）
+        if !cfg.web_default_off_v1 {
+            cfg.web_enabled = false;
+            cfg.web_default_off_v1 = true;
+            self.save_config_now(&cfg);
+        }
         // 方案 A 尺度迁移：旧的默认 34px/1.55/56/70 自动切到 44px/1.64/72/48
         if (cfg.font_size - 34.0).abs() < 0.01 && (cfg.line_height - 1.55).abs() < 0.01 && cfg.margin_h == 56 && cfg.margin_v == 70 {
             cfg.font_size = 44.0;

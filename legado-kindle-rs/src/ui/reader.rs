@@ -502,7 +502,15 @@ impl App {
                                 0 => { self.config.landscape_page_mode = (self.config.landscape_page_mode + 1) % 2; self.layout_after_change(true); }
                                 1 => { self.config.hanging_punctuation = !self.config.hanging_punctuation; self.layout_after_change(true); }
                                 2 => { self.config.text_darken = (self.config.text_darken + 1) % 3; self.layout_after_change(false); }
-                                3 => { self.config.page_anim = !self.config.page_anim; self.layout_after_change(false); }
+                                3 => {
+                                    if self.config.dark_mode {
+                                        self.message = "夜间模式下翻页动画已关闭".to_string();
+                                        self.flash = false;
+                                    } else {
+                                        self.config.page_anim = !self.config.page_anim;
+                                        self.layout_after_change(false);
+                                    }
+                                }
                                 _ => {}
                             }
                             return;
@@ -651,7 +659,12 @@ impl App {
                     let by = ct + 48 + row * 196;
                     if x >= bx && x < bx + 538 && y >= by && y < by + 180 {
                         if i < self.config.layout_templates.len() {
-                            self.layout_apply_template(i);
+                            let dx = bx + 538 - 20 - 88;
+                            if x >= dx && x < dx + 88 && y >= by + 12 && y < by + 52 {
+                                self.layout_delete_template(i);
+                            } else {
+                                self.layout_apply_template(i);
+                            }
                         } else if i == self.config.layout_templates.len() {
                             self.layout_save_template(i);
                         }
@@ -781,6 +794,14 @@ impl App {
         } else if slot < 4 {
             v[slot] = t;
         }
+        self.config.layout_templates = v;
+        self.layout_after_change(false);
+    }
+
+    pub(super) fn layout_delete_template(&mut self, slot: usize) {
+        let mut v = self.config.layout_templates.clone();
+        if slot >= v.len() { return; }
+        v.remove(slot);
         self.config.layout_templates = v;
         self.layout_after_change(false);
     }

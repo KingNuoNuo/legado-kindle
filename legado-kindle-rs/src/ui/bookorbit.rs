@@ -96,6 +96,8 @@ pub(super) struct BookOrbitState {
     pub version: String,
     pub test_result: String,
     pub test_ok: bool,
+    /// 用户点开关尝试开启：测试连接成功后才真正启用
+    pub enable_on_test_ok: bool,
     pub koreader_ok: bool,
     pub download_ok: bool,
     /// 设置子页正在编辑：0 无 / 1 地址 / 2 API Key / 3 KOReader 用户名 / 4 KOReader 密码
@@ -122,6 +124,7 @@ impl Default for BookOrbitState {
             version: String::new(),
             test_result: String::new(),
             test_ok: false,
+            enable_on_test_ok: false,
             koreader_ok: false,
             download_ok: true,
             input_field: 0,
@@ -351,19 +354,39 @@ impl App {
     }
 
     pub(super) fn toggle_bookorbit_enabled(&mut self) {
-        self.bookorbit.config.enabled = !self.bookorbit.config.enabled;
-        self.bookorbit.error.clear();
-        self.bookorbit.status = if self.bookorbit_configured() { 1 } else { 0 };
-        self.save_bookorbit_config();
-        if self.bookorbit.config.enabled
-            && (self.bookorbit.config.base_url.trim().is_empty() || self.bookorbit.config.api_key.trim().is_empty())
-        {
+        if self.bookorbit.config.enabled {
+            self.bookorbit.config.enabled = false;
+            self.bookorbit.enable_on_test_ok = false;
+            self.bookorbit.error.clear();
+            self.bookorbit.status = 0;
+            self.save_bookorbit_config();
+            self.message = "BookOrbit 书库：已关闭".to_string();
+            self.flash = true;
+            return;
+        }
+        // 开启前必须地址与 API Key 齐全，并实际连接成功后才允许打开
+        if self.bookorbit.config.base_url.trim().is_empty() || self.bookorbit.config.api_key.trim().is_empty() {
+            self.bookorbit.config.enabled = false;
+            self.bookorbit.enable_on_test_ok = false;
+            self.save_bookorbit_config();
             self.open_bookorbit_settings();
             self.message = "请先填写 BookOrbit 地址与 API Key".to_string();
             self.flash = true;
             return;
         }
-        self.message = if self.bookorbit.config.enabled { "BookOrbit 书库：已开启".to_string() } else { "BookOrbit 书库：已关闭".to_string() };
+        if self.pending.is_some() {
+            self.message = "正在处理中，请稍候...".to_string();
+            self.flash = true;
+            return;
+        }
+        self.bookorbit.enable_on_test_ok = true;
+        self.start_bookorbit_test();
+        if self.pending.is_none() {
+            self.bookorbit.enable_on_test_ok = false;
+            self.message = "BookOrbit 书库连接失败，未开启".to_string();
+        } else {
+            self.message = "BookOrbit 书库：正在连接…".to_string();
+        }
         self.flash = true;
     }
 
@@ -495,6 +518,7 @@ impl App {
         let ok = self.send_job(PendingJob::BookOrbitTest { started }, req, Duration::from_secs(35));
         if !ok {
             self.bookorbit.test_result = "测试失败：后台任务启动失败".to_string();
+            self.bookorbit.enable_on_test_ok = false;
             self.flash = true;
         }
     }
@@ -521,16 +545,29 @@ impl App {
                 self.bookorbit.test_ok = true;
                 self.bookorbit.status = 1;
                 self.bookorbit.error.clear();
+                if self.bookorbit.enable_on_test_ok {
+                    self.bookorbit.enable_on_test_ok = false;
+                    self.bookorbit.config.enabled = true;
+                    self.save_bookorbit_config();
+                    self.message = "BookOrbit 书库：已开启".to_string();
+                }
                 if self.bookorbit_configured() {
                     self.start_bookorbit_sync();
                 }
             }
             Err(e) => {
                 if remote_backoff::is_network_failure(&e) { remote_backoff::BOOKORBIT_NET.on_failure(now_ts()); }
+                let enabling = self.bookorbit.enable_on_test_ok;
+                self.bookorbit.enable_on_test_ok = false;
                 self.bookorbit.test_result = format!("失败：{}", truncate(&e, 40));
                 self.bookorbit.test_ok = false;
                 self.bookorbit.status = 2;
-                self.bookorbit.error = e;
+                self.bookorbit.error = e.clone();
+                if enabling {
+                    self.bookorbit.config.enabled = false;
+                    self.save_bookorbit_config();
+                    self.message = format!("BookOrbit 书库连接失败，未开启：{}", truncate(&e, 30));
+                }
             }
         }
         self.flash = true;

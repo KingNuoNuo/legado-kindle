@@ -1,6 +1,22 @@
 use super::*;
 use legado_ipc::WorkerRequest;
 
+/// SSH 空闲自动关闭阈值：10 分钟无访问且没有已建立的连接时关闭 Dropbear。
+pub const SSH_IDLE_CLOSE_MS: u64 = 10 * 60 * 1000;
+
+/// 读取 /proc/net/tcp*，判断指定端口是否存在 ESTABLISHED 连接（state=01）。
+fn tcp_port_established(path: &str, port: u16) -> bool {
+    let Ok(s) = fs::read_to_string(path) else { return false; };
+    let needle = format!(":{:04X}", port);
+    s.lines().skip(1).any(|line| {
+        let mut it = line.split_whitespace();
+        let _ = it.next();
+        let Some(local) = it.next() else { return false; };
+        let Some(state) = it.next() else { return false; };
+        state == "01" && local.to_ascii_uppercase().ends_with(&needle)
+    })
+}
+
 impl App {
     pub fn ssh_running() -> bool {
         if let Ok(s) = fs::read_to_string("/tmp/legado-dropbear.pid") {
@@ -15,10 +31,51 @@ impl App {
         let cmd = if on { "/bin/sh /mnt/us/legado-kindle/ssh/ssh.sh on" } else { "/bin/sh /mnt/us/legado-kindle/ssh/ssh.sh off" };
         let c = std::ffi::CString::new(cmd).unwrap();
         let ok = unsafe { libc::system(c.as_ptr()) } == 0;
+        self.ssh_idle_since = if ok && on { Some(std::time::Instant::now()) } else { None };
         self.message = if ok {
             if on { "SSH 已开启（端口 2222）".to_string() } else { "SSH 已关闭".to_string() }
         } else { "SSH 切换失败".to_string() };
         self.flash = false;
+    }
+
+    /// 是否有已建立的 SSH 连接（防止空闲关闭打断正在使用的会话）。
+    pub fn ssh_connected() -> bool {
+        tcp_port_established("/proc/net/tcp", 2222) || tcp_port_established("/proc/net/tcp6", 2222)
+    }
+
+    /// SSH 空闲自动关闭：无已建立连接且超过阈值时停止 Dropbear。
+    pub fn ssh_idle_check(&mut self) -> bool {
+        if !Self::ssh_running() {
+            self.ssh_idle_since = None;
+            return false;
+        }
+        if Self::ssh_connected() {
+            self.ssh_idle_since = Some(std::time::Instant::now());
+            return false;
+        }
+        let since = *self.ssh_idle_since.get_or_insert_with(std::time::Instant::now);
+        if (since.elapsed().as_millis() as u64) < SSH_IDLE_CLOSE_MS { return false; }
+        self.toggle_ssh(false);
+        self.ssh_idle_since = None;
+        self.message = "SSH 空闲已自动关闭".to_string();
+        if matches!(self.screen, Screen::Library | Screen::FeedbackHint | Screen::Settings) { self.flash = true; }
+        eprintln!("ssh: idle timeout, service stopped");
+        true
+    }
+
+    /// 距离 SSH 空闲自动关闭的唤醒毫秒数（供主循环 poll 超时）；有连接时每 5 秒采样一次。
+    pub fn ssh_idle_wake_ms(&mut self) -> Option<i32> {
+        if !Self::ssh_running() {
+            self.ssh_idle_since = None;
+            return None;
+        }
+        if Self::ssh_connected() {
+            self.ssh_idle_since = Some(std::time::Instant::now());
+            return Some(5000);
+        }
+        let since = *self.ssh_idle_since.get_or_insert_with(std::time::Instant::now);
+        let remain = SSH_IDLE_CLOSE_MS.saturating_sub(since.elapsed().as_millis() as u64);
+        Some(remain.min(5000).max(1) as i32)
     }
 
     pub(super) fn current_font_name(&self) -> String {
@@ -353,9 +410,9 @@ impl App {
         if self.config.refresh_mode == 0 && self.battery_low() { 1 } else { self.config.refresh_mode }
     }
 
-    /// 实际生效的翻页动画：低电量时关闭，省掉多步波形动画。
+    /// 实际生效的翻页动画：夜间模式或低电量时自动失效，省掉多步波形动画。
     pub fn effective_page_anim(&mut self) -> bool {
-        self.config.page_anim && !self.battery_low()
+        self.config.page_anim && !self.config.dark_mode && !self.battery_low()
     }
 
     pub(super) fn toggle_wifi(&mut self) {

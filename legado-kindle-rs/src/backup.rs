@@ -126,6 +126,7 @@ fn merge_config(cur: &ReadConfig, mut bak: ReadConfig, ignore: &RestoreIgnore) -
     }
     // 本机设备偏好（Web 服务、WebDAV 与备份选项本身）不从备份覆盖
     bak.web_enabled = cur.web_enabled; bak.web_port = cur.web_port; bak.web_password = cur.web_password.clone();
+    bak.page_anim_off_v1 = cur.page_anim_off_v1; bak.web_default_off_v1 = cur.web_default_off_v1; bak.remote_off_v1 = cur.remote_off_v1;
     bak.backup_only_latest = cur.backup_only_latest; bak.restore_ignore_read = cur.restore_ignore_read;
     bak.restore_ignore_shelf = cur.restore_ignore_shelf; bak.restore_ignore_display = cur.restore_ignore_display;
     bak.webdav_backup_enabled = cur.webdav_backup_enabled; bak.webdav_url = cur.webdav_url.clone();

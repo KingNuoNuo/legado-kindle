@@ -968,7 +968,7 @@ impl App {
         for i in 0..4 {
             let cx = 56 + i as i32 * 212;
             let on = self.records_export_inc[i];
-            let label = format!("{}{} {}", inc_names[i], if on { " ✓" } else { "" }, base_cnt[i]);
+            let label = format!("{} {}", inc_names[i], base_cnt[i]);
             self.draw_rec_chip(canvas, cx, 294, 200, 56, &label, on);
         }
         // 选项卡
@@ -1035,8 +1035,8 @@ impl App {
         self.ui_font.draw_text(canvas, 56, 22, "导出完成", FS_H1, G_INK);
         canvas.fill_rect(56, 94, sw() - 112, 2, G_SUNK);
         canvas.fill_circle(sw() as f32 / 2.0, 300.0, 70.0, 0);
-        let cw = self.ui_text_width("✓", 70) as i32;
-        self.ui_font.draw_text(canvas, sw() / 2 - cw / 2, 262, "✓", 70, 255);
+        let cisz = 84i32;
+        draw_icon(canvas, crate::icon::Icon::Check, sw() / 2 - cisz / 2, 300 - cisz / 2, cisz, 255);
         let title = format!("已导出 {} 条记录", res.count);
         let tw = self.ui_text_width(&title, 38) as i32;
         self.ui_draw_text(canvas, (sw() - tw) / 2, 414, &title, 38, G_INK);
@@ -1200,7 +1200,7 @@ impl App {
         draw_ui_card(canvas, 56, ry4, sw() - 112, 100, G_BORDER, 2.0);
         self.ui_font.draw_text(canvas, 84, ry4 + 20, "备份内容", 27, G_INK);
         self.ui_font.draw_text(canvas, 84, ry4 + 62, "笔记与划线 · 查词记录 · 书签 · 阅读历史", 20, G_MUTED_SOFT);
-        let inc = "全部包含 ✓";
+        let inc = "全部包含";
         let iw = self.ui_text_width(inc, 22) as i32;
         self.ui_font.draw_text(canvas, sw() - 56 - 28 - iw, ry4 + 38, inc, 22, G_INK2);
         // 最近备份

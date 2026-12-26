@@ -584,7 +584,7 @@ fn main() {
             Ok(f) => f,
             Err(e) => { eprintln!("{}", e); std::process::exit(1); }
         };
-        f.set_page_animation(config.page_anim);
+        f.set_page_animation(config.page_anim && !config.dark_mode);
         f.partial_refresh = true;
         f.refresh_mode = config.refresh_mode;
         if script_path.is_none() {
@@ -816,8 +816,9 @@ fn main() {
                 }
             }
         }
-        // Web 服务空闲自动关闭（10 分钟无请求且未充电）
+        // Web / SSH 服务空闲自动关闭（10 分钟无访问）
         app.web_idle_check();
+        app.ssh_idle_check();
         // 休眠唤醒横幅清除：到点后对屏幕底部区域补一次 GC16 刷新
         if let Some(at) = banner_clear_at {
             if std::time::Instant::now() >= at {
@@ -912,6 +913,9 @@ fn main() {
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
         if let Some(ms) = app.web_idle_wake_ms() {
+            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+        }
+        if let Some(ms) = app.ssh_idle_wake_ms() {
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
         if let Some(ms) = app.cover_flash_wake_ms() {

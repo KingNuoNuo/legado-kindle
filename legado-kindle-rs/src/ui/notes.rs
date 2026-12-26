@@ -620,9 +620,11 @@ impl App {
             let tw = self.ui_text_width(name, 22) as i32;
             self.ui_font.draw_text(canvas, cx + (card_w - tw) / 2, card_y + 52, name, 22, if on { 0 } else { G_MUTED });
             if on {
-                canvas.fill_circle((cx + card_w - 22) as f32, (card_y + 22) as f32, 14.0, 0);
-                let cw = self.ui_text_width("✓", 18) as i32;
-                self.ui_font.draw_text(canvas, cx + card_w - 22 - cw / 2, card_y + 11, "✓", 18, 255);
+                let cxm = cx + card_w - 22;
+                let cym = card_y + 22;
+                canvas.fill_circle(cxm as f32, cym as f32, 14.0, 0);
+                let cisz = 22i32;
+                draw_icon(canvas, crate::icon::Icon::Check, cxm - cisz / 2, cym - cisz / 2, cisz, 255);
             }
         }
         // 底部按钮

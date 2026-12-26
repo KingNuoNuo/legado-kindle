@@ -36,6 +36,7 @@ pub(super) enum MoreSwitch {
     SimRead,
     SameTitle,
     Reverse,
+    DarkMode,
     Wifi,
     Bluetooth,
 }
@@ -109,6 +110,7 @@ impl App {
             (MoreSwitch::SimRead, "模拟追读", sim),
             (MoreSwitch::SameTitle, "去除相同标题", self.config.same_title_removed),
             (MoreSwitch::Reverse, "倒序内容", self.config.reverse_content),
+            (MoreSwitch::DarkMode, "夜间模式", self.config.dark_mode),
             (MoreSwitch::Wifi, "无线网络", wifi_on),
             (MoreSwitch::Bluetooth, "蓝牙", bt_on),
         ]
@@ -268,6 +270,11 @@ impl App {
                 self.store.save_config(&self.config);
                 if self.reader.is_some() { self.layout_keep_offset(None); }
                 self.message = format!("倒序内容：{}", if self.config.reverse_content { "开" } else { "关" });
+            }
+            MoreSwitch::DarkMode => {
+                self.config.dark_mode = !self.config.dark_mode;
+                self.store.save_config(&self.config);
+                self.message = format!("夜间模式：{}", if self.config.dark_mode { "开" } else { "关" });
             }
             MoreSwitch::Wifi => {
                 self.toggle_wifi();
