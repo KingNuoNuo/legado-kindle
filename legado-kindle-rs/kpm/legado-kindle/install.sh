@@ -23,8 +23,8 @@ chmod +x "$PKG_DIR/app/run.sh" 2>/dev/null || true
 rm -f "$PKG_DIR/app/legado-kindle" "$PKG_DIR/app/legado-engine" "$PKG_DIR/app/ui-font.ttf" 2>/dev/null || true
 cat > "$DOCS/legado-kindle.sh" <<'EOF'
 #!/bin/sh
-# Name: legado-kindle
-# Author: legado-kindle
+# Name: 一隅阅读
+# Author: 一隅阅读
 # Icon: /mnt/us/legado-kindle/assets/icon.png
 if [ -x /var/local/kmc/bin/kpm ]; then
   exec /var/local/kmc/bin/kpm launch legado-kindle >/dev/null 2>&1
@@ -33,5 +33,5 @@ else
 fi
 EOF
 chmod +x "$DOCS/legado-kindle.sh" 2>/dev/null || true
-echo "legado-kindle 已安装：在书库中点击《legado-kindle》即可启动（应用目录 $ROOT）"
+echo "一隅阅读 已安装：在书库中点击《一隅阅读》即可启动（应用目录 $ROOT）"
 exit 0

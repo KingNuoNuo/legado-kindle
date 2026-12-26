@@ -388,7 +388,7 @@
       const selHint = sel.deployment === "kpm"
         ? "KPM 部署：写入 /mnt/us/legado-kindle 并同步 /mnt/us/kmc/kpm/packages/legado-kindle，书库入口优先经 KPM 启动"
         : sel.deployment === "kual"
-        ? "KUAL 扩展：写入 /mnt/us/legado-kindle，并在 /mnt/us/extensions/legado-kindle 生成菜单入口；需设备已安装 KUAL，从 KUAL 菜单点击「启动 阅读EINK」启动"
+        ? "KUAL 扩展：写入 /mnt/us/legado-kindle，并在 /mnt/us/extensions/legado-kindle 生成菜单入口；需设备已安装 KUAL，从 KUAL 菜单点击「启动 一隅阅读」启动"
         : "直接部署：写入 /mnt/us/legado-kindle，书库入口直接运行 bin/run.sh，不写入 KPM 记录";
       h += `<div class="hint">${ICON_INFO}已选「${esc(sel.name)}」→ ${selHint}</div>`;
     } else {
@@ -484,8 +484,8 @@
     const mode = (d && d.mode) || (state.stage && state.stage.mode) || "direct";
     const modeText = deployLabel(mode);
     const startText = mode === "kual"
-      ? "打开 KUAL → 点击「启动 阅读EINK」"
-      : "在 Kindle 书库中点击《阅读EINK》";
+      ? "打开 KUAL → 点击「启动 一隅阅读」"
+      : "在 Kindle 书库中点击《一隅阅读》";
     const comps = (d && d.components) || [];
     const md5Text = comps.length ? comps.length + " 个主要组件一致" : "—";
     const md5Title = comps.map((c) => c.id + " " + c.expected).join("\n");

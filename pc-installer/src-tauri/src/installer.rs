@@ -29,8 +29,8 @@ pub const LEGACY_PREV_RESULT_PATH: &str = "/mnt/us/legado-kindle/install-result.
 /// 直接部署模式的书库入口：不依赖 KPM，直接运行总目录的 run.sh。
 pub fn build_direct_launcher() -> String {
     r#"#!/bin/sh
-# Name: legado-kindle
-# Author: legado-kindle
+# Name: 一隅阅读
+# Author: 一隅阅读
 # Icon: /mnt/us/legado-kindle/assets/icon.png
 exec sh /mnt/us/legado-kindle/bin/run.sh "$@"
 "#
@@ -40,8 +40,8 @@ exec sh /mnt/us/legado-kindle/bin/run.sh "$@"
 /// KPM 部署模式的书库入口：优先通过 KPM 启动；KPM 不可用或启动失败时直接运行 run.sh。
 pub fn build_kpm_launcher() -> String {
     r#"#!/bin/sh
-# Name: legado-kindle
-# Author: legado-kindle
+# Name: 一隅阅读
+# Author: 一隅阅读
 # Icon: /mnt/us/legado-kindle/assets/icon.png
 if [ -x /var/local/kmc/bin/kpm ]; then
   /var/local/kmc/bin/kpm launch legado-kindle >/dev/null 2>&1
@@ -63,9 +63,9 @@ pub fn build_kual_config() -> String {
     r#"<?xml version="1.0" encoding="UTF-8"?>
 <extension>
   <information>
-    <name>legado-kindle</name>
+    <name>一隅阅读</name>
     <version>0.1.0</version>
-    <author>legado-kindle</author>
+    <author>一隅阅读</author>
     <id>legado-kindle</id>
   </information>
   <menus>
@@ -76,12 +76,12 @@ pub fn build_kual_config() -> String {
     .to_string()
 }
 
-/// KUAL 菜单项配置：在 KUAL 菜单里显示「启动 阅读EINK」入口。
+/// KUAL 菜单项配置：在 KUAL 菜单里显示「启动 一隅阅读」入口。
 pub fn build_kual_menu() -> String {
     r#"{
   "items": [
     {
-      "name": "启动 阅读EINK",
+      "name": "启动 一隅阅读",
       "exclude_modes": ["usb"],
       "priority": 1,
       "action": "bin/start.sh",
@@ -428,7 +428,7 @@ pub fn stage_install<F: FnMut(InstallEvent)>(
     } else if mode == "kual" {
         let bytes = deploy_kual_extension(&mut *transport)?;
         (
-            format!("KUAL 扩展：写入 {KUAL_EXT_DIR}（菜单「启动 阅读EINK」）并移除旧书库入口"),
+            format!("KUAL 扩展：写入 {KUAL_EXT_DIR}（菜单「启动 一隅阅读」）并移除旧书库入口"),
             bytes,
         )
     } else {
@@ -736,7 +736,7 @@ mod tests {
         assert!(kual_start.contains("sleep 1"));
         assert!(kual_start.contains("exec sh \"$BASE/bin/run.sh\""));
         let menu: serde_json::Value = serde_json::from_str(&build_kual_menu()).unwrap();
-        assert_eq!(menu["items"][0]["name"], "启动 阅读EINK");
+        assert_eq!(menu["items"][0]["name"], "启动 一隅阅读");
         assert_eq!(menu["items"][0]["action"], "bin/start.sh");
         assert_eq!(menu["items"][0]["status"], "bin/status.sh");
         assert!(build_kual_config().contains("<id>legado-kindle</id>"));

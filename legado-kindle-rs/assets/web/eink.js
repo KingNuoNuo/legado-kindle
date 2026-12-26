@@ -1,4 +1,4 @@
-/* Eink阅读 Web · 全局图标库 + 墨水屏主题切换
+/* 一隅阅读 Web · 全局图标库 + 墨水屏主题切换
    任意页面引入：<script src="eink.js"></script>（子目录用 ../eink.js）
 
    作用：

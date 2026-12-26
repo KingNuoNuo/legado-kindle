@@ -1,0 +1,14 @@
+wait 4000
+tap 159 1618
+wait 1200
+tap 300 600
+wait 2000
+tap 636 800
+wait 1000
+tap 1147 1626
+wait 1500
+tap 1026 1090
+wait 1500
+dump /mnt/us/legado-kindle/dbg.pgm
+wait 300
+

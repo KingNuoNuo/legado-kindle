@@ -573,7 +573,7 @@ impl App {
             + self.dict_rules.iter().filter(|r| r.enabled).count()
             + self.txt_toc_rules.iter().filter(|r| r.enable).count();
         let lines = [
-            format!("阅读 v{}", APP_VERSION),
+            format!("一隅阅读 v{}", APP_VERSION),
             "Rust 原生版 · 墨水屏直绘".to_string(),
             format!("应用目录：{}", truncate(&self.store.root.display().to_string(), 46)),
             format!("字体：{}", truncate(&self.config.font_path, 46)),

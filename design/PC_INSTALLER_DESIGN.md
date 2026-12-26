@@ -184,7 +184,7 @@ trait Transport {
   2. **写入应用文件**（9 个文件 → `/mnt/us/legado-kindle/` 最终布局）：`bin/legado-kindle`、`bin/legado-engine`、`bin/run.sh`、`assets/ui-font.ttf` 与图标/开屏资源、`manifest.json`、`md5sums.txt`。MTP 写入分块按设备 `optimalTransferSize`（上限 64 KB）并设置 `WPD_OBJECT_SIZE`；覆盖前删除同名旧对象。
   3. **写入启动入口与部署记录**：
      - **KPM 部署**（Véra / WinterBreak / AdBreak）：同步 `/mnt/us/kmc/kpm/packages/legado-kindle/`（`manifest.json`、`launch.sh`、`install.sh`、`uninstall.sh`、`assets/*`、薄 `app/run.sh`）并写 `documents/legado-kindle.sh`（优先 `kpm launch legado-kindle`，失败回退直接运行 `bin/run.sh`）。
-     - **KUAL 扩展**（LanguageBreak）：写 `/mnt/us/extensions/legado-kindle/`（`config.xml`、`menu.json`、`bin/start.sh`、`bin/status.sh`），KUAL 菜单项「启动 阅读EINK」经 `bin/start.sh` 延迟后台执行 `bin/run.sh`；并移除旧 `documents/legado-kindle.sh`，避免同时出现两个入口。
+     - **KUAL 扩展**（LanguageBreak）：写 `/mnt/us/extensions/legado-kindle/`（`config.xml`、`menu.json`、`bin/start.sh`、`bin/status.sh`），KUAL 菜单项「启动 一隅阅读」经 `bin/start.sh` 延迟后台执行 `bin/run.sh`；并移除旧 `documents/legado-kindle.sh`，避免同时出现两个入口。
      - **直接部署**（其他方式 / 已越狱）：写 `documents/legado-kindle.sh` 直接 `exec sh /mnt/us/legado-kindle/bin/run.sh`。
      - 顺带清理旧版安装器可能遗留的 `documents/legado-kindle-install.sh(.done)` 与 `install-result*.txt`。
   4. **回读校验**：重开 USB 通道（避免 MTP 目录缓存）→ 读取安装清单确认版本与启动入口存在（KPM / 直接部署检查 `documents/legado-kindle.sh`，KUAL 扩展检查 `extensions/legado-kindle/bin/start.sh`）→ 逐项读取 7 个主要组件设备文件并计算 MD5，与包内 `md5sums.txt`/实际值比对。全部一致才进入完成页；不一致停留在步骤 4 列出差异组件，可「重新校验 MD5」或「重新写入并重试」。
@@ -269,7 +269,7 @@ trait Transport {
 
 **⑤ 完成**
 - 居中大勾 + 「安装完成」+ 「legado-kindle 0.3.138 已安装到 Kindle Paperwhite 6」。
-- 信息卡：启动方式（KUAL 扩展为「打开 KUAL → 点击「启动 阅读EINK」」，其余为在书库点击《阅读EINK》）/ 安装方式（`KPM 部署` / `KUAL 扩展` / `直接部署`）/ 版本变化（如 `0.3.138 → 0.3.139` 或 全新安装 `0.3.139`）/ MD5 校验（N 个主要组件一致）/ 数据目录（`/mnt/us/legado-kindle`，阅读数据与设置保留）/ 数据保留 / 后续更新（重新运行安装器）。
+- 信息卡：启动方式（KUAL 扩展为「打开 KUAL → 点击「启动 一隅阅读」」，其余为在书库点击《一隅阅读》）/ 安装方式（`KPM 部署` / `KUAL 扩展` / `直接部署`）/ 版本变化（如 `0.3.138 → 0.3.139` 或 全新安装 `0.3.139`）/ MD5 校验（N 个主要组件一致）/ 数据目录（`/mnt/us/legado-kindle`，阅读数据与设置保留）/ 数据保留 / 后续更新（重新运行安装器）。
 - 操作：打开日志文件夹（次）、安全弹出并完成（主）。
 
 **状态页 · 旧款 Kindle 手动选择盘符**

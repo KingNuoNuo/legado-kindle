@@ -84,12 +84,12 @@ cargo build --release      # 产出 target/release/legado-kindle-installer.exe�
    - 已装版本按优先级读取：① 应用安装清单 `/mnt/us/legado-kindle/manifest.json`；② KPM 安装记录 `/mnt/us/kmc/kpm/packages/legado-kindle/manifest.json`（兼容 `/mnt/us/kpm/packages/legado-kindle/manifest.json`）；③ 已装主程序 `/mnt/us/legado-kindle/bin/legado-kindle` 二进制内嵌版本（适用于 `wt.py deploy` / 手工部署等无元数据的安装）；④ 旧版结果文件 `/mnt/us/legado-kindle/install-result.txt` 与 `install-result.prev.txt`（仅 `status=ok` 时采用，新版不再写入，仅作旧设备兜底）；⑤ 旧暂存清单 `/mnt/us/legado-kindle/import/legado-kindle/manifest.json`。
 3. **手动选择越狱方式**（不依赖固件/机型检测，不自动推荐、不灰掉）：列表固定展示 Véra（hdnext）、WinterBreak、AdBreak、LanguageBreak、其他方式 / 已越狱，并标出各自部署方式；未选择时不能进入下一步。
    - 带 KPM 的方式（Véra / WinterBreak / AdBreak）→ **KPM 部署**：写入应用后同步 `/mnt/us/kmc/kpm/packages/legado-kindle` 元数据与启动器，书库入口优先经 KPM 启动、失败直接运行 `bin/run.sh`。
-   - LanguageBreak → **KUAL 扩展**：写入 `/mnt/us/extensions/legado-kindle/`（`config.xml`、`menu.json`、`bin/start.sh`、`bin/status.sh`），KUAL 菜单项「启动 阅读EINK」延迟后台执行 `/mnt/us/legado-kindle/bin/run.sh`；同时移除旧书库 scriptlet，需设备已安装 KUAL。
+   - LanguageBreak → **KUAL 扩展**：写入 `/mnt/us/extensions/legado-kindle/`（`config.xml`、`menu.json`、`bin/start.sh`、`bin/status.sh`），KUAL 菜单项「启动 一隅阅读」延迟后台执行 `/mnt/us/legado-kindle/bin/run.sh`；同时移除旧书库 scriptlet，需设备已安装 KUAL。
    - 其他方式 / 已越狱 → **直接部署**：书库入口直接 `exec sh /mnt/us/legado-kindle/bin/run.sh "$@"`。
    - 首版仅展示方式说明、设备端步骤与官方文档，不自动下载越狱文件。
 4. 安装器对比安装包版本与已装版本，在设备页和安装前确认框提示 **升级安装 / 重新安装 / 降级安装 / 全新安装**：升级与重装保留数据；降级会给出备份提示并使用「仍然降级安装」确认按钮。
 5. 点击「开始安装」后按 7 步执行：`verify`（校验 `.kpkg`）→ `space`（检查设备空间）→ `extract`（本地解包并生成待校验组件）→ `deploy`（写入 `/mnt/us/legado-kindle/{bin,assets,manifest.json,md5sums.txt}`）→ `entry`（按所选方式写 KPM 记录、KUAL 扩展入口或直接启动器，并清理旧版 scriptlet/结果文件）→ `version`（重开 USB 通道回读应用清单版本、主程序与对应启动入口存在）→ `md5`（回读 7 个主要组件文件计算 MD5 并逐项比对）。
-6. 全部通过后进入完成页，显示安装方式（KPM 部署 / KUAL 扩展 / 直接部署）、启动方式、版本变化与 MD5 校验结果；KUAL 扩展显示「打开 KUAL → 点击「启动 阅读EINK」」，其余显示在书库点击《阅读EINK》。可打开日志文件夹或安全弹出。任一环节失败（含组件缺失或哈希不一致）留在步骤 4 并列出差异组件，可「重新校验 MD5」（仅回读校验）或「重新写入并重试」。
+6. 全部通过后进入完成页，显示安装方式（KPM 部署 / KUAL 扩展 / 直接部署）、启动方式、版本变化与 MD5 校验结果；KUAL 扩展显示「打开 KUAL → 点击「启动 一隅阅读」」，其余显示在书库点击《一隅阅读》。可打开日志文件夹或安全弹出。任一环节失败（含组件缺失或哈希不一致）留在步骤 4 并列出差异组件，可「重新校验 MD5」（仅回读校验）或「重新写入并重试」。
 7. 说明：KPM v0.2.4 的 CLI 不支持本地 `.kpkg` 安装参数，因此 KPM 部署由 PC 等价写入最终目录与 KPM 包目录，不在设备端执行 `kpm install`；启动时由启动器调用 `/var/local/kmc/bin/kpm launch legado-kindle`（失败自动回退直接运行）。
 
 ## 问题反馈
@@ -115,7 +115,7 @@ cargo build --release      # 产出 target/release/legado-kindle-installer.exe�
 - `cargo test`：52 项单元测试中 50 项通过、2 项需要外部反馈服务的用例为 ignored——覆盖 `.kpkg` 校验/解包、路径穿越与符号链接拒绝、manifest 字段校验、手动越狱方式与部署方式映射（含 LanguageBreak → KUAL 扩展）、路径映射与三种启动器/菜单配置（`sh -n` 语法检查、menu.json 解析、config.xml 内容）、PC 写入最终布局 / KPM 目录同步 / KUAL 扩展写入并移除旧书库 scriptlet、KUAL 扩展盘符特征检测、回读版本与 MD5 一致/不一致/清单缺失、主要组件清单解析/比对、MD5 标准向量与流式文件哈希、已装版本来源优先级与二进制内嵌版本提取、MTP 写入分块（按设备 optimalTransferSize，上限 64 KB）、大容量存储通道读写与盘符探测/手动盘符校验、WPD 设备枚举调用、绿色目录与日志时间戳、反馈字段校验（含固件版本必填与格式）与请求体组装、日志截尾、反馈设备标识。
 - 界面/交互验证：通过 CDP 驱动 release 版安装器验证了设备页盘符选择器、步骤 3 手动选择与 KPM / KUAL 扩展 / 直接部署提示、步骤 4 七步进度与错误重试、完成页启动方式与部署方式展示。
 - **真机验证（Kindle Paperwhite 6 · MTP）**：用新安装器从 0.3.138 升级到 0.3.139，手动选择 Véra（hdnext）→ KPM 部署，写入 9 个文件 16.4 MB，7 个主要组件 MD5 一致，版本回读 `0.3.139`；SSH 独立复核根应用清单、KPM 包清单、`md5sums.txt` 与 7 个文件实际 md5 完全一致，旧 scriptlet / install-result 已清除。
-- **LanguageBreak → KUAL 扩展路径验证**：用临时盘符 `W:`（模拟仅含 `documents` 的旧款设备，并预置旧 `documents/legado-kindle.sh`）选择 LanguageBreak，安装器写入 9 个应用文件及 `extensions/legado-kindle/{config.xml,menu.json,bin/start.sh,bin/status.sh}`，旧书库 scriptlet 被移除、无 `kmc` 目录，全新安装回读 `0.3.139` 且 7 个组件 MD5 一致；完成页显示「打开 KUAL → 点击「启动 阅读EINK」」与安装方式「KUAL 扩展」。
+- **LanguageBreak → KUAL 扩展路径验证**：用临时盘符 `W:`（模拟仅含 `documents` 的旧款设备，并预置旧 `documents/legado-kindle.sh`）选择 LanguageBreak，安装器写入 9 个应用文件及 `extensions/legado-kindle/{config.xml,menu.json,bin/start.sh,bin/status.sh}`，旧书库 scriptlet 被移除、无 `kmc` 目录，全新安装回读 `0.3.139` 且 7 个组件 MD5 一致；完成页显示「打开 KUAL → 点击「启动 一隅阅读」」与安装方式「KUAL 扩展」。
 - **直接部署路径验证**：选择「其他方式 / 已越狱」时写 `documents/legado-kindle.sh` 直接 `exec sh .../bin/run.sh`，不写 KPM 记录；早期临时盘符 `W:` 直接部署实测成功，当前由单元测试覆盖布局、清理与启动器语法。
 - APP 打包验证：`legado-kindle-rs/kpm/build_kpm.py` 生成的 `.kpkg` 根目录附带 `md5sums.txt`，组件 MD5 与包内实际文件一致。
 - 反馈服务端联调（`cargo test -- --ignored`）：联通 `/api/v1/feedback` 列表接口；提交通道用一张损坏图片触发服务端 400（不落库）验证了错误回传。

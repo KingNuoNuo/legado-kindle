@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Eink 阅读</title>
+<title>一隅阅读</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   /* 墨水屏翻页要瞬时跳转：平滑滚动会拖出残影、看着发糊 */
@@ -781,7 +781,7 @@ function loadDetail() {
     }
     bookName = d.name || '';
     document.getElementById('bkName').textContent = bookName;
-    document.title = bookName || 'Eink 阅读';
+    document.title = bookName || '一隅阅读';
     renderToc(d.durChapterIndex || 0);
     updateStat(d.cache);
     var target = d.durChapterIndex || 0;

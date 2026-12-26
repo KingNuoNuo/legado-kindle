@@ -1,5 +1,5 @@
 #!/bin/sh
-# 阅读EINK 独立 SSH 开关（Dropbear，端口 2222，root 空密码登录，不依赖 KOReader）
+# 一隅阅读 独立 SSH 开关（Dropbear，端口 2222，root 空密码登录，不依赖 KOReader）
 BASE=/mnt/us/legado-kindle/ssh
 PIDFILE=/tmp/legado-dropbear.pid
 LOG=/mnt/us/legado-kindle/logs/ssh.log
