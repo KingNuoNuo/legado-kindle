@@ -40,6 +40,24 @@
     </div>
   </div>
 
+  <!-- 安装前版本确认：对比设备已装版本与所选安装包，提示升级 / 重新安装 / 降级 / 全新安装 -->
+  <div class="jb-gate ver-gate" id="verGate" hidden>
+    <div class="jb-dialog ver-dialog" role="dialog" aria-modal="true" aria-labelledby="verTitle">
+      <div class="ver-tag" id="verTag">升级安装</div>
+      <h1 id="verTitle">确认升级？</h1>
+      <div class="ver-flow">
+        <div class="ver-cell"><small id="verFromLabel">设备已装</small><b id="verFrom">—</b></div>
+        <span class="ver-arrow">→</span>
+        <div class="ver-cell"><small>所选安装包</small><b id="verTo">—</b></div>
+      </div>
+      <p class="jb-sub" id="verDesc"></p>
+      <div class="jb-actions">
+        <button class="btn primary" id="verConfirm" type="button" onclick="App.confirmInstallYes()">开始安装</button>
+        <button class="btn" id="verCancel" type="button" onclick="App.confirmInstallNo()">取消</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 问题反馈页：结构与文案沿用 APP 的 /bug 页面，去掉安装器做不到的「截取 Kindle 当前画面」 -->
   <div class="fb-overlay" id="fbOverlay" hidden>
     <div class="fb-wrap">

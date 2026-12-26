@@ -24,8 +24,11 @@ pub fn split_dev_path(dev_path: &str) -> Result<Vec<String>, String> {
 pub fn ensure_write_allowed(dev_path: &str) -> Result<(), String> {
     let _ = split_dev_path(dev_path)?;
     if dev_path.starts_with("/mnt/us/legado-kindle/")
+        || dev_path.starts_with("/mnt/us/extensions/legado-kindle/")
         || dev_path == "/mnt/us/documents/legado-kindle-install.sh"
+        || dev_path == "/mnt/us/documents/legado-kindle-install.sh.done"
         || dev_path == "/mnt/us/documents/legado-kindle.sh"
+        || dev_path.starts_with("/mnt/us/kmc/kpm/packages/legado-kindle/")
     {
         Ok(())
     } else {
@@ -35,7 +38,14 @@ pub fn ensure_write_allowed(dev_path: &str) -> Result<(), String> {
 
 pub fn ensure_dir_allowed(dev_path: &str) -> Result<(), String> {
     let clean = dev_path.trim_end_matches('/');
-    if clean == "/mnt/us/documents" || clean == "/mnt/us/legado-kindle" || clean.starts_with("/mnt/us/legado-kindle/") {
+    if clean == "/mnt/us/documents"
+        || clean == "/mnt/us/legado-kindle"
+        || clean.starts_with("/mnt/us/legado-kindle/")
+        || clean == "/mnt/us/extensions/legado-kindle"
+        || clean.starts_with("/mnt/us/extensions/legado-kindle/")
+        || clean == "/mnt/us/kmc/kpm/packages/legado-kindle"
+        || clean.starts_with("/mnt/us/kmc/kpm/packages/legado-kindle/")
+    {
         let _ = split_dev_path(clean)?;
         Ok(())
     } else {
@@ -135,8 +145,9 @@ impl Transport for MassStorageTransport {
     }
 
     fn remove(&mut self, dev_path: &str) -> Result<(), String> {
+        ensure_write_allowed(dev_path)?;
         let p = self.local(dev_path)?;
-        if p.exists() {
+        if p.is_file() {
             std::fs::remove_file(&p).map_err(|e| format!("删除 {dev_path} 失败：{e}"))?;
         }
         Ok(())
@@ -261,9 +272,21 @@ mod tests {
     #[test]
     fn write_whitelist() {
         assert!(ensure_write_allowed("/mnt/us/legado-kindle/import/a.kpkg").is_ok());
-        assert!(ensure_write_allowed("/mnt/us/documents/legado-kindle-install.sh").is_ok());
+        assert!(ensure_write_allowed("/mnt/us/legado-kindle/bin/legado-kindle").is_ok());
+        assert!(ensure_write_allowed("/mnt/us/documents/legado-kindle.sh").is_ok());
+        assert!(ensure_write_allowed("/mnt/us/documents/legado-kindle-install.sh.done").is_ok());
+        assert!(ensure_write_allowed("/mnt/us/kmc/kpm/packages/legado-kindle/manifest.json").is_ok());
+        assert!(ensure_write_allowed("/mnt/us/extensions/legado-kindle/menu.json").is_ok());
+        assert!(ensure_write_allowed("/mnt/us/extensions/legado-kindle/bin/start.sh").is_ok());
         assert!(ensure_write_allowed("/mnt/us/documents/other.sh").is_err());
         assert!(ensure_write_allowed("/mnt/us/system/version.txt").is_err());
+        assert!(ensure_write_allowed("/mnt/us/extensions/other/menu.json").is_err());
+        assert!(ensure_write_allowed("/mnt/us/kmc/kpm/packages/other/manifest.json").is_err());
+        assert!(ensure_dir_allowed("/mnt/us/kmc/kpm/packages/legado-kindle/app").is_ok());
+        assert!(ensure_dir_allowed("/mnt/us/extensions/legado-kindle").is_ok());
+        assert!(ensure_dir_allowed("/mnt/us/extensions/legado-kindle/bin").is_ok());
+        assert!(ensure_dir_allowed("/mnt/us/extensions/other").is_err());
+        assert!(ensure_dir_allowed("/mnt/us/kmc/kpm/packages/other").is_err());
     }
 
     #[test]
@@ -281,6 +304,7 @@ mod tests {
         assert_eq!(t.read("/mnt/us/legado-kindle/a.txt", 100).unwrap(), b"world!");
         t.remove("/mnt/us/legado-kindle/a.txt").unwrap();
         assert!(!t.exists("/mnt/us/legado-kindle/a.txt").unwrap());
+        assert!(t.remove("/mnt/us/documents/other.sh").is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

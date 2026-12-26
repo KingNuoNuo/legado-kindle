@@ -1,17 +1,20 @@
+mod components;
 mod device;
 mod feedback;
 mod installer;
+mod md5;
 mod models;
 mod package;
 mod paths;
 mod rules;
 mod transport;
+mod version;
 
 #[cfg(windows)]
 mod mtp;
 
 use models::{
-    DeviceInfo, InstallRequest, PackageInfo, PollResult, StageResult, VerifyResult,
+    ComponentHash, DeviceInfo, DriveInfo, InstallRequest, PackageInfo, StageResult, VerifyResult,
 };
 
 #[tauri::command]
@@ -58,11 +61,32 @@ fn list_devices() -> Vec<DeviceInfo> {
     device::list_devices()
 }
 
+/// 旧款 Kindle 大容量存储：列出可手动选择的候选盘符。
 #[tauri::command]
-fn list_methods(device_id: String) -> Result<serde_json::Value, String> {
-    let dev = device::find_device(&device_id).ok_or_else(|| "设备已断开，请重新连接 USB".to_string())?;
+fn list_drives() -> Vec<DriveInfo> {
+    device::list_drive_choices()
+}
+
+/// 旧款 Kindle 大容量存储：手动选择盘符并探测为设备。
+#[tauri::command]
+fn inspect_drive(path: String) -> Result<DeviceInfo, String> {
+    let res = device::inspect_manual_drive(&path);
+    if let Ok(d) = &res {
+        paths::log_line(&format!(
+            "manual drive selected path={} fw={:?} version={:?}",
+            d.mount_path.as_deref().unwrap_or("-"),
+            d.firmware,
+            d.installed_version
+        ));
+    }
+    res
+}
+
+#[tauri::command]
+fn list_methods(_device_id: String) -> Result<serde_json::Value, String> {
     let catalog = rules::catalog();
-    let methods = rules::match_methods(&dev);
+    // 第三步不按固件/机型自动检测或过滤；全部方式手动选择，按所选方式分配部署方式
+    let methods = rules::manual_methods();
     Ok(serde_json::json!({
         "updated": catalog.updated,
         "source": catalog.source,
@@ -74,10 +98,9 @@ fn list_methods(device_id: String) -> Result<serde_json::Value, String> {
 fn start_install(app: tauri::AppHandle, req: InstallRequest) -> Result<StageResult, String> {
     use tauri::Emitter;
     paths::log_line(&format!(
-        "install start package={} method={} skip_jailbreak={}",
+        "install start package={} method={}",
         req.package_path,
-        req.method_id.as_deref().unwrap_or("-"),
-        req.skip_jailbreak
+        req.method_id.as_deref().unwrap_or("-")
     ));
     let res = installer::stage_install(&req, |ev| {
         paths::log_line(&format!(
@@ -87,28 +110,36 @@ fn start_install(app: tauri::AppHandle, req: InstallRequest) -> Result<StageResu
         let _ = app.emit("install-progress", &ev);
     })?;
     paths::log_line(&format!(
-        "stage ok version={} file={} device={} files={} bytes={}",
-        res.version, res.package_file_name, res.device_name, res.files_written, res.bytes_written
+        "stage done ok={} state={} mode={} method={} version={} file={} device={} files={} bytes={}",
+        res.ok,
+        res.state,
+        res.mode,
+        res.method_name,
+        res.version,
+        res.package_file_name,
+        res.device_name,
+        res.files_written,
+        res.bytes_written
     ));
     Ok(res)
 }
 
 #[tauri::command]
-fn poll_install(device_id: String, version: String) -> Result<PollResult, String> {
+fn verify_install(
+    device_id: String,
+    version: String,
+    components: Vec<ComponentHash>,
+) -> Result<VerifyResult, String> {
     let dev = device::find_device(&device_id).ok_or_else(|| "设备已断开，请重新连接 USB".to_string())?;
-    installer::poll_install(&dev, &version)
-}
-
-#[tauri::command]
-fn verify_install(device_id: String, version: String) -> Result<VerifyResult, String> {
-    let dev = device::find_device(&device_id).ok_or_else(|| "设备已断开，请重新连接 USB".to_string())?;
-    let res = installer::verify_install(&dev, &version);
+    let res = installer::verify_install(&dev, &version, &components);
     match &res {
         Ok(v) => paths::log_line(&format!(
-            "verify ok={} mode={} version={} msg={}",
+            "verify ok={} md5_ok={} mode={} version={} components={} msg={}",
             v.ok,
+            v.md5_ok,
             v.mode.as_deref().unwrap_or("-"),
             v.version.as_deref().unwrap_or("-"),
+            v.components.len(),
             v.message
         )),
         Err(e) => paths::log_line(&format!("verify error={e}")),
@@ -233,9 +264,10 @@ pub fn run() {
             inspect_package,
             fetch_latest_package,
             list_devices,
+            list_drives,
+            inspect_drive,
             list_methods,
             start_install,
-            poll_install,
             verify_install,
             eject_device,
             jailbreak_links,

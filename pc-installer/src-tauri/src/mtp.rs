@@ -164,10 +164,20 @@ impl MtpSession {
     fn find_child(&self, parent: &str, name: &str) -> Result<Option<String>, String> {
         for id in self.enumerate_children(parent)? {
             if let Ok(vals) = self.object_values(&id) {
-                if let Some(n) = prop_string(&vals, &WPD_OBJECT_NAME) {
-                    if n.eq_ignore_ascii_case(name) {
-                        return Ok(Some(id));
-                    }
+                // WPD 对新建文件常把 WPD_OBJECT_NAME 设为去掉扩展名的显示名，
+                // 完整文件名（含扩展名）在 WPD_OBJECT_ORIGINAL_FILE_NAME 中，两处都要匹配
+                let obj_name = prop_string(&vals, &WPD_OBJECT_NAME);
+                let orig_name = prop_string(&vals, &WPD_OBJECT_ORIGINAL_FILE_NAME);
+                let hit = obj_name
+                    .as_deref()
+                    .map(|n| n.eq_ignore_ascii_case(name))
+                    .unwrap_or(false)
+                    || orig_name
+                        .as_deref()
+                        .map(|n| n.eq_ignore_ascii_case(name))
+                        .unwrap_or(false);
+                if hit {
+                    return Ok(Some(id));
                 }
             }
         }
@@ -183,6 +193,15 @@ impl MtpSession {
             }
         }
         Ok(Some(current))
+    }
+
+    /// 从已知目录对象开始向下查找，返回目标对象；任意一级缺失则返回 None。
+    fn resolve_from(&self, start: &str, parts: &[&str]) -> Option<String> {
+        let mut current = start.to_string();
+        for part in parts {
+            current = self.find_child(&current, part).ok()??;
+        }
+        Some(current)
     }
 
     fn ensure_folder(&mut self, parts: &[String]) -> Result<String, String> {
@@ -243,6 +262,8 @@ impl MtpSession {
                 .map_err(|e| format!("设置原始文件名失败：{e}"))?;
             vals.SetGuidValue(&WPD_OBJECT_CONTENT_TYPE, &WPD_CONTENT_TYPE_GENERIC_FILE)
                 .map_err(|e| format!("设置文件类型失败：{e}"))?;
+            vals.SetUnsignedLargeIntegerValue(&WPD_OBJECT_SIZE, data.len() as u64)
+                .map_err(|e| format!("设置文件大小失败：{e}"))?;
         }
         let mut optimal = 0u32;
         let mut stream: Option<IStream> = None;
@@ -256,10 +277,18 @@ impl MtpSession {
         }
         .map_err(|e| format!("在设备上创建文件 {name} 失败：{e}"))?;
         let stream = stream.ok_or_else(|| "设备未返回写入流".to_string())?;
+        // WPD 要求单次写入不超过设备返回的 optimalTransferSize，超过会报 0x8007007A（数据区域太小）
+        let step = write_chunk_size(optimal);
+        crate::paths::log_line(&format!(
+            "mtp create_file name={name} parent={parent_id} size={} optimal={} step={}",
+            data.len(),
+            optimal,
+            step
+        ));
         let mut written = 0u32;
         let mut offset = 0usize;
         while offset < data.len() {
-            let chunk = &data[offset..data.len().min(offset + 1024 * 1024)];
+            let chunk = &data[offset..data.len().min(offset + step)];
             let hr = unsafe {
                 stream.Write(
                     chunk.as_ptr() as *const std::ffi::c_void,
@@ -268,6 +297,11 @@ impl MtpSession {
                 )
             };
             if hr.is_err() {
+                crate::paths::log_line(&format!(
+                    "mtp write fail name={name} offset={offset} chunk={} hr={:?}",
+                    chunk.len(),
+                    hr
+                ));
                 return Err(format!("写入 {name} 失败：{}", windows::core::Error::from(hr)));
             }
             if written == 0 {
@@ -297,7 +331,13 @@ impl MtpSession {
         .map_err(|e| format!("打开设备文件失败：{e}"))?;
         let stream = stream.ok_or_else(|| "设备未返回读取流".to_string())?;
         let mut out = Vec::new();
-        let mut buf = vec![0u8; 64 * 1024];
+        // 读取缓冲同样不超过设备返回的 optimalTransferSize
+        let read_buf = if optimal > 0 {
+            (optimal as usize).clamp(1, 64 * 1024)
+        } else {
+            64 * 1024
+        };
+        let mut buf = vec![0u8; read_buf];
         loop {
             let mut read = 0u32;
             let hr = unsafe {
@@ -333,6 +373,16 @@ impl MtpSession {
         let vals = self.object_values(&self.storage_id).ok()?;
         unsafe { vals.GetUnsignedLargeIntegerValue(&WPD_STORAGE_CAPACITY) }.ok()
     }
+}
+
+/// WPD 单次写入分块大小：优先使用设备返回的 optimalTransferSize，未返回时保守按 16 KB；上限 64 KB。
+fn write_chunk_size(optimal: u32) -> usize {
+    let n = if optimal > 0 {
+        (optimal as usize).min(64 * 1024)
+    } else {
+        16 * 1024
+    };
+    n.clamp(1, 64 * 1024)
 }
 
 impl Drop for MtpSession {
@@ -378,7 +428,8 @@ impl Transport for MtpTransport {
         let parts = split_dev_path(dev_path)?;
         let (file_name, dir_parts) = parts.split_last().ok_or_else(|| "路径为空".to_string())?;
         let parent = self.session.ensure_folder(dir_parts)?;
-        if let Some(existing) = self.session.find_child(&parent, file_name)? {
+        // 删除所有同名旧对象（包括此前因枚举匹配失败残留的重复文件）
+        while let Some(existing) = self.session.find_child(&parent, file_name)? {
             self.session.delete_object(&existing)?;
         }
         self.session.create_file(&parent, file_name, data)
@@ -393,6 +444,7 @@ impl Transport for MtpTransport {
     }
 
     fn remove(&mut self, dev_path: &str) -> Result<(), String> {
+        ensure_write_allowed(dev_path)?;
         let parts = split_dev_path(dev_path)?;
         if let Some(id) = self.session.resolve(&parts)? {
             self.session.delete_object(&id)?;
@@ -454,6 +506,8 @@ pub fn list_devices() -> Vec<DeviceInfo> {
 
         let mut jailbroken = false;
         let mut launcher_present = false;
+        // 复用根目录枚举结果：记录 `/mnt/us` 下各条目对象，读取版本与判断已装程序时不再重复遍历根目录。
+        let mut root_ids: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         if let Ok(root_children) = session.enumerate_children(&session.storage_id) {
             for child in &root_children {
                 if let Ok(vals) = session.object_values(child) {
@@ -468,30 +522,39 @@ pub fn list_devices() -> Vec<DeviceInfo> {
                                 jailbroken = true;
                             }
                         }
+                        if lower == "extensions" {
+                            jailbroken = true;
+                            if let Ok(Some(ext_id)) = session.find_child(child, "legado-kindle") {
+                                if let Ok(Some(_)) = session.find_child(&ext_id, "menu.json") {
+                                    launcher_present = true;
+                                }
+                            }
+                        }
+                        root_ids.insert(lower, child.clone());
                     }
                 }
             }
         }
 
-        let installed_version = session
-            .read_dev_file("/mnt/us/legado-kindle/install-result.txt", 4096)
-            .and_then(|b| {
-                let text = String::from_utf8_lossy(&b).to_string();
-                let mut status = None;
-                let mut version = None;
-                for line in text.lines() {
-                    if let Some(v) = line.strip_prefix("status=") {
-                        status = Some(v.trim().to_string());
-                    } else if let Some(v) = line.strip_prefix("version=") {
-                        version = Some(v.trim().to_string());
-                    }
-                }
-                if status.as_deref() == Some("ok") {
-                    version
+        let installed = {
+            let mut read = |dev_path: &str| -> Option<Vec<u8>> {
+                let rest = dev_path.strip_prefix("/mnt/us/")?;
+                let parts: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+                let (root, tail) = parts.split_first()?;
+                let start = root_ids.get(&root.to_lowercase())?;
+                let id = session.resolve_from(start, tail)?;
+                // 主程序二进制较大，仅在元数据都读不到时按需读取（上限 16 MB）
+                let max = if dev_path == crate::version::BIN_PATH {
+                    16 * 1024 * 1024
                 } else {
-                    None
-                }
-            });
+                    16384
+                };
+                session.read_object(&id, max).ok()
+            };
+            crate::version::resolve_installed(&mut read)
+        };
+        let installed_version = installed.as_ref().map(|v| v.version.clone());
+        let installed_version_source = installed.as_ref().map(|v| v.source.to_string());
 
         let total = session.total_bytes();
         let free = session.free_bytes();
@@ -514,8 +577,23 @@ pub fn list_devices() -> Vec<DeviceInfo> {
             platform,
             jailbroken,
             installed_version,
+            installed_version_source,
             launcher_present,
         });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_chunk_uses_optimal_transfer_size() {
+        assert_eq!(write_chunk_size(16 * 1024), 16 * 1024);
+        assert_eq!(write_chunk_size(64 * 1024), 64 * 1024);
+        // 设备未返回时按 16 KB，异常大值钳制到 64 KB
+        assert_eq!(write_chunk_size(0), 16 * 1024);
+        assert_eq!(write_chunk_size(u32::MAX), 64 * 1024);
+    }
 }

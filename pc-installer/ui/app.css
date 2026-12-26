@@ -193,3 +193,35 @@ a.link{color:var(--ink);font-weight:600;text-decoration:underline;text-underline
 .jb-link-go{flex:none;font-size:11.5px;font-weight:600;color:var(--ink2);border:1px solid var(--line2);background:var(--surface);border-radius:999px;padding:3px 9px;white-space:nowrap}
 .jb-link:hover .jb-link-go{border-color:var(--ink);color:var(--ink)}
 .jb-links-empty{color:var(--muted);font-size:12.5px;padding:10px 2px}
+
+/* 已装版本对比：升级 / 重装 / 降级 / 全新安装 */
+.verbar{margin-top:12px;display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:11px 14px;background:var(--surface)}
+.verbar .ver-tag{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:74px;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line2);background:var(--surface2);color:var(--ink2)}
+.verbar .ver-body{min-width:0}
+.verbar b{font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.verbar b .ver-arrow{font-weight:400;color:var(--muted)}
+.verbar small{display:block;font-size:12px;color:var(--ink2);margin-top:2px;line-height:1.55}
+.verbar.upgrade{border-color:#C9DDD1;background:#F2F8F4}
+.verbar.upgrade .ver-tag{background:#DCEBE2;border-color:#C9DDD1;color:var(--ok)}
+.verbar.reinstall .ver-tag{background:var(--ink);border-color:var(--ink);color:#fff}
+.verbar.downgrade{border-color:#E6C4BE;background:#FBF0EE}
+.verbar.downgrade .ver-tag{background:#F6DAD5;border-color:#E6C4BE;color:var(--danger)}
+.verbar.downgrade b{color:#7A2A21}
+.verbar.fresh{border-color:var(--line);background:var(--surface)}
+.verbar.fresh .ver-tag{background:var(--surface2)}
+.ver-dd .ver-src{display:inline-block;margin-left:8px;font-size:11.5px;color:var(--muted);font-weight:400}
+.ver-none{color:var(--muted);font-weight:400}
+.sumstrip b .pill{margin-left:6px;vertical-align:1px;padding:1px 7px;font-size:10.5px;font-weight:600}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff;padding:0 22px}
+.btn.danger:hover:not(:disabled){background:#8f241a}
+.ver-dialog{width:480px}
+.ver-dialog .ver-tag{display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line2);background:var(--surface2);color:var(--ink2)}
+.ver-gate.kind-upgrade .ver-tag{background:#DCEBE2;border-color:#C9DDD1;color:var(--ok)}
+.ver-gate.kind-reinstall .ver-tag{background:var(--ink);border-color:var(--ink);color:#fff}
+.ver-gate.kind-downgrade .ver-tag{background:#F6DAD5;border-color:#E6C4BE;color:var(--danger)}
+.ver-gate.kind-downgrade .ver-dialog{border-color:#E6C4BE}
+.ver-flow{display:flex;align-items:center;gap:10px;margin:14px 0 12px}
+.ver-cell{flex:1;border:1px solid var(--line);border-radius:11px;background:var(--paper);padding:9px 12px;min-width:0}
+.ver-cell small{display:block;font-size:11px;color:var(--muted)}
+.ver-cell b{display:block;font-family:var(--mono);font-size:15px;font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ver-flow .ver-arrow{flex:none;color:var(--muted);font-size:16px;font-weight:600}
