@@ -9,8 +9,8 @@ use serde_json::Value;
 pub const DEFAULT_UPDATE_MANIFEST_URL: &str =
     "https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json";
 
-/// 关于面板内「软件更新」区域的顶部位置（与 render_settings_panel 的 5 行信息之后对齐）。
-pub(super) const UPDATE_SECTION_TOP: i32 = 870;
+/// 关于面板内「软件更新」区域的顶部位置（面板 top=548，区域在 top+286）。
+pub(super) const UPDATE_SECTION_TOP: i32 = 834;
 const UPDATE_BTN_W: i32 = 260;
 const UPDATE_BTN_H: i32 = 84;
 
@@ -283,7 +283,7 @@ impl App {
     }
 
     pub(super) fn update_button_rect() -> (i32, i32, i32, i32) {
-        (SCREEN_W as i32 - 72 - UPDATE_BTN_W, UPDATE_SECTION_TOP + 10, UPDATE_BTN_W, UPDATE_BTN_H)
+        (SCREEN_W as i32 - 56 - UPDATE_BTN_W, UPDATE_SECTION_TOP + 10, UPDATE_BTN_W, UPDATE_BTN_H)
     }
 
     pub(super) fn tap_update_button(&mut self) {
@@ -306,8 +306,8 @@ impl App {
     pub(super) fn render_update_section(&mut self, canvas: &mut Canvas) {
         let top = UPDATE_SECTION_TOP;
         let full_w = SCREEN_W as i32;
-        canvas.fill_rect(56, top, full_w - 112, 2, G_BORDER_SOFT);
-        self.ui_draw_text(canvas, 72, top + 22, "软件更新", 28, G_INK);
+        canvas.fill_rect(56, top, full_w - 112, 2, G_SUNK);
+        self.ui_draw_text(canvas, 56, top + 14, "软件更新", 28, G_INK);
         let state = self.update_state.clone();
         let (status, lines, bar, btn_label, btn_active): (String, Vec<String>, Option<u8>, &'static str, bool) =
             match &state {
@@ -363,17 +363,17 @@ impl App {
                     None, "重新检查", false,
                 ),
             };
-        let status_fit = self.ui_fit_text(&status, 26, full_w - 144);
-        self.ui_draw_text(canvas, 72, top + 110, &status_fit, 26, G_INK);
+        let status_fit = self.ui_fit_text(&status, 26, full_w - 112);
+        self.ui_draw_text(canvas, 56, top + 106, &status_fit, 26, G_INK);
         for (i, line) in lines.iter().enumerate().take(2) {
-            let fit = self.ui_fit_text(line, 22, full_w - 144);
-            self.ui_draw_text(canvas, 72, top + 156 + i as i32 * 36, &fit, 22, G_MUTED);
+            let fit = self.ui_fit_text(line, 22, full_w - 112);
+            self.ui_draw_text(canvas, 56, top + 142 + i as i32 * 30, &fit, 22, G_MUTED);
         }
         if let Some(percent) = bar {
-            let bx = 72;
-            let by = top + 244;
-            let bw = full_w - 144;
-            let bh = 18;
+            let bx = 56;
+            let by = top + 206;
+            let bw = full_w - 112;
+            let bh = 16;
             canvas.frame_rect(bx, by, bw, bh, 2, G_BORDER);
             let inner = ((bw - 4) as f32 * (percent.min(100) as f32 / 100.0)) as i32;
             if inner > 0 { canvas.fill_rect(bx + 2, by + 2, inner, bh - 4, G_INK); }

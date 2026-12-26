@@ -619,34 +619,65 @@ impl App {
     pub(super) fn render_settings_panel(&mut self, canvas: &mut Canvas) {
         // 仅「关于」保留底部面板（备份与恢复已改为整屏页 Screen::BackupRestore）
         let Some(_panel) = self.settings_panel else { return; };
-        const TOP: i32 = 430;
-        canvas.fill_rect(0, TOP, SCREEN_W as i32, NAV_Y - TOP, 255);
-        canvas.fill_rect(0, TOP, SCREEN_W as i32, 3, 170);
-        self.ui_draw_text(canvas, 56, TOP + 26, "关于", 34, G_INK);
-        self.draw_button(canvas, SCREEN_W as i32 - 56 - 160, TOP + 18, 160, 60, "关闭", FS_META, false);
-        let rows_y = TOP + 96;
-        let enabled_rules = self.replace_rules.iter().filter(|r| r.is_enabled).count()
-            + self.highlight_rules.iter().filter(|r| r.is_enabled).count()
-            + self.dict_rules.iter().filter(|r| r.enabled).count()
-            + self.txt_toc_rules.iter().filter(|r| r.enable).count();
-        let lines = [
-            format!("一隅阅读 v{}", APP_VERSION),
-            "Rust 原生版 · 墨水屏直绘".to_string(),
-            format!("应用目录：{}", truncate(&self.store.root.display().to_string(), 46)),
-            format!("字体：{}", truncate(&self.config.font_path, 46)),
-            format!("书架 {} 本 · 书源 {} 个 · 规则 {} 条", self.books.len(), self.sources.len(), enabled_rules),
-        ];
-        for (i, line) in lines.iter().enumerate() {
-            self.ui_draw_text(canvas, 72, rows_y + 12 + i as i32 * 68, line, 28, if i == 0 { G_INK } else { G_MUTED });
-        }
+        // 面板高度按内容固定，顶部由底栏上沿反推（1272×1696 下 TOP=548）
+        const PANEL_H: i32 = 992;
+        let top = NAV_Y - PANEL_H;
+        canvas.fill_rect(0, top, SCREEN_W as i32, NAV_Y - top, 255);
+        canvas.fill_rect(0, top, SCREEN_W as i32, 3, 170);
+        self.ui_draw_text(canvas, 56, top + 24, "关于", 34, G_INK);
+        self.draw_button(canvas, SCREEN_W as i32 - 56 - 160, top + 16, 160, 60, "关闭", FS_META, false);
+        canvas.fill_rect(56, top + 92, sw() - 112, 2, G_SUNK);
+
+        // 应用信息：版本 / 描述 / 开发者（应用目录、字体、书架行已移除）
+        self.ui_draw_text(canvas, 56, top + 112, "一隅阅读", 40, G_INK);
+        let name_w = self.ui_text_width("一隅阅读", 40) as i32;
+        self.ui_draw_text(canvas, 56 + name_w + 16, top + 128, &format!("v{}", APP_VERSION), 24, G_MUTED);
+        self.ui_draw_text(canvas, 56, top + 172, "Rust 原生版 · 墨水屏直绘", 24, G_MUTED);
+        self.ui_draw_text(canvas, 56, top + 218, "开发者：KingNuoNuo（小红书同名 ID）", 26, G_INK);
+        canvas.fill_rect(56, top + 268, sw() - 112, 1, G_SUNK);
+
+        // 软件更新（update.rs：UPDATE_SECTION_TOP 与 top+286 对应）
         self.render_update_section(canvas);
+
+        // 感谢名单
+        canvas.fill_rect(56, top + 526, sw() - 112, 1, G_SUNK);
+        self.ui_draw_text(canvas, 56, top + 544, "感谢名单", 28, G_INK);
+        let note = "排名不分先后";
+        let note_w = self.ui_text_width(note, 20) as i32;
+        self.ui_draw_text(canvas, sw() - 56 - note_w, top + 560, note, 20, G_MUTED_SOFT);
+        let entries: [(&str, &str); 5] = [
+            ("开源阅读", "github.com/gedoor/legado"),
+            ("OPDS 书库项目", "github.com/opds-community/specs"),
+            ("飞牛书库", "github.com/TZYLXS/FnReader"),
+            ("BookOrbit", "github.com/bookorbit/bookorbit"),
+            ("KOReader", "github.com/koreader/koreader"),
+        ];
+        let card_y = top + 584;
+        let row_h = 72i32;
+        let right = sw() - 56 - 28;
+        draw_ui_card(canvas, 56, card_y, sw() - 112, row_h * entries.len() as i32, G_BORDER, 2.0);
+        for (i, (name, url)) in entries.iter().enumerate() {
+            let row_y = card_y + i as i32 * row_h;
+            let cy = row_y + row_h / 2;
+            self.ui_draw_text_ink(canvas, 84, cy, name, 28, G_INK);
+            let name_w = self.ui_text_width(name, 28) as i32;
+            let max_url_w = (right - 84 - name_w - 24).max(160);
+            let url_fit = self.ui_fit_text(url, 22, max_url_w);
+            let url_w = self.ui_text_width(&url_fit, 22) as i32;
+            self.ui_draw_text_ink(canvas, right - url_w, cy, &url_fit, 22, G_MUTED);
+            if i + 1 < entries.len() {
+                canvas.fill_rect(84, row_y + row_h - 1, sw() - 168, 1, G_SUNK);
+            }
+        }
+        self.ui_draw_text(canvas, 56, top + 954, "感谢以上项目及其作者的开源贡献", 20, G_MUTED_SOFT);
     }
 
     pub(super) fn tap_settings_panel(&mut self, x: i32, y: i32) {
         let Some(_panel) = self.settings_panel else { return; };
-        const TOP: i32 = 430;
-        if y < TOP
-            || (y >= TOP + 18 && y <= TOP + 78 && x >= SCREEN_W as i32 - 56 - 160 && x <= SCREEN_W as i32 - 56) {
+        const PANEL_H: i32 = 992;
+        let top = NAV_Y - PANEL_H;
+        if y < top
+            || (y >= top + 16 && y < top + 76 && x >= SCREEN_W as i32 - 56 - 160 && x <= SCREEN_W as i32 - 56) {
             self.settings_panel = None;
             self.flash = true;
             return;
