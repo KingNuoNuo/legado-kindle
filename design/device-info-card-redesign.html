@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>我的 · 设备信息卡改版方案</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 34px 44px 44px; background: #efefef; color: #111;
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; font-weight: 700; letter-spacing: .2px; }
+  .sub { font-size: 16px; color: #555; margin: 0 0 28px; line-height: 1.55; }
+  .board { display: flex; gap: 36px; align-items: flex-start; }
+  .col { width: 364px; flex: none; }
+  .scheme-head { min-height: 86px; margin-bottom: 12px; }
+  .scheme-tag { display: flex; align-items: center; gap: 9px; margin-bottom: 6px; }
+  .letter {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; border-radius: 50%; background: #111; color: #fff;
+    font-size: 15px; font-weight: 700; flex: none;
+  }
+  .scheme-name { font-size: 21px; font-weight: 700; line-height: 1.2; }
+  .reco { font-size: 13px; line-height: 18px; background: #111; color: #fff; border-radius: 999px; padding: 2px 10px; font-weight: 600; }
+  .scheme-desc { font-size: 14px; color: #555; line-height: 1.55; margin: 0; }
+  .state-cap { font-size: 13px; color: #777; margin: 14px 0 8px 2px; letter-spacing: .2px; }
+  .sec-title { font-size: 22px; color: #666; line-height: 30px; margin: 0 0 6px 2px; }
+  .notes { margin-top: 14px; font-size: 13px; color: #666; line-height: 1.65; border-left: 3px solid #c9c9c9; padding-left: 11px; }
+
+  /* ===== 卡片公共：真机 364×324，圆角 12，底投影 4 ===== */
+  .card {
+    position: relative; width: 364px; height: 324px; background: #fff;
+    border: 2px solid #999; border-radius: 12px; box-shadow: 0 4px 0 #cccccc;
+    overflow: hidden;
+  }
+  .ic { display: inline-block; flex: none; color: currentColor; }
+  .ic svg { display: block; width: 100%; height: 100%; }
+  .muted { color: #777; }
+
+  /* ===== 方案 A · 轻铭牌 ===== */
+  .a-model { position: absolute; left: 20px; top: 12px; right: 20px; font-size: 27px; line-height: 34px; font-weight: 600; color: #111; white-space: nowrap; letter-spacing: -.2px; }
+  .a-fw { position: absolute; left: 20px; top: 50px; font-size: 21px; line-height: 28px; color: #555; white-space: nowrap; }
+  .a-fw b { font-weight: 400; color: #777; margin-right: 6px; }
+  .a-batt { position: absolute; right: 20px; top: 49px; display: flex; align-items: center; gap: 6px; font-size: 22px; line-height: 30px; color: #111; white-space: nowrap; }
+  .a-batt .ic { width: 26px; height: 26px; }
+  .a-rule { position: absolute; left: 20px; right: 20px; top: 94px; height: 1px; background: #dedede; }
+  .a-status {
+    position: absolute; left: 20px; top: 106px; width: 324px; height: 68px;
+    background: #eeeeee; border-radius: 12px; display: flex; align-items: stretch;
+  }
+  .a-cell { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+  .a-cell + .a-cell { border-left: 1px solid #dddddd; }
+  .a-cell .ic { width: 26px; height: 26px; color: #111; }
+  .a-cell.off .ic { color: #999999; }
+  .a-cell .tx { min-width: 0; }
+  .a-lab { font-size: 20px; line-height: 24px; color: #666; }
+  .a-val { font-size: 23px; line-height: 29px; color: #111; margin-top: 1px; white-space: nowrap; }
+  .a-cell.off .a-val { color: #777; }
+  .a-addr {
+    position: absolute; left: 20px; top: 188px; width: 324px; height: 108px;
+    background: #111; border-radius: 12px; color: #fff; padding: 17px 16px;
+  }
+  .a-addr .lab { font-size: 20px; line-height: 24px; color: #c7c7c7; }
+  .a-addr .url { font-size: 23px; line-height: 30px; margin-top: 8px; color: #fff; white-space: nowrap; letter-spacing: .1px; }
+  .a-addr.off { background: #eeeeee; }
+  .a-addr.off .lab { color: #666; }
+  .a-addr.off .url { color: #555; }
+
+  /* ===== 方案 B · 模块化 Bento ===== */
+  .b-tile { position: absolute; background: #eeeeee; border-radius: 12px; overflow: hidden; }
+  .b-lab { font-size: 20px; line-height: 24px; color: #666; }
+  .b-model { left: 14px; top: 14px; width: 336px; height: 104px; padding: 12px 14px; }
+  .b-top { display: flex; align-items: center; justify-content: space-between; height: 42px; }
+  .b-model .val { font-size: 25px; line-height: 32px; color: #111; margin-top: 8px; white-space: nowrap; font-weight: 600; }
+  .b-pill {
+    display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 14px;
+    background: #111; color: #fff; border-radius: 21px; font-size: 21px; line-height: 42px; white-space: nowrap;
+  }
+  .b-pill .ic { width: 24px; height: 24px; color: #fff; }
+  .b-pill.unknown { background: #808080; }
+  .b-pill.unknown .ic { color: #f0f0f0; }
+  .b-fw { left: 14px; top: 126px; width: 128px; height: 88px; padding: 11px 12px; }
+  .b-fw .val { font-size: 20px; line-height: 27px; color: #111; margin-top: 8px; white-space: nowrap; }
+  .b-net { left: 150px; top: 126px; width: 200px; height: 88px; padding: 10px 12px; }
+  .b-netrow { display: flex; align-items: center; height: 34px; gap: 6px; white-space: nowrap; }
+  .b-netrow + .b-netrow { margin-top: 0; }
+  .b-netrow .ic { width: 22px; height: 22px; color: #111; }
+  .b-netrow.off .ic { color: #999999; }
+  .b-netrow .nm { font-size: 19px; color: #666; }
+  .b-netrow .st { margin-left: auto; font-size: 20px; color: #111; }
+  .b-netrow.off .st { color: #777; }
+  .b-addr { left: 14px; top: 222px; width: 336px; height: 88px; padding: 10px 14px; }
+  .b-addr .url { font-size: 22px; line-height: 29px; color: #111; margin-top: 6px; white-space: nowrap; }
+  .b-addr.off .url { color: #666; }
+
+  /* ===== 方案 C · 深色头牌 ===== */
+  .c-head { position: absolute; left: 0; top: 0; right: 0; height: 124px; background: #111; color: #fff; border-radius: 10px 10px 0 0; }
+  .c-kicker { position: absolute; left: 18px; top: 12px; font-size: 19px; line-height: 24px; color: #b9b9b9; }
+  .c-model { position: absolute; left: 18px; top: 38px; right: 18px; font-size: 25px; line-height: 32px; color: #fff; font-weight: 600; white-space: nowrap; }
+  .c-fw { position: absolute; left: 18px; top: 76px; font-size: 19px; line-height: 26px; color: #cfcfcf; white-space: nowrap; }
+  .c-batt { position: absolute; right: 16px; top: 10px; display: flex; align-items: center; gap: 6px; font-size: 22px; line-height: 30px; color: #fff; white-space: nowrap; }
+  .c-batt .ic { width: 26px; height: 26px; color: #fff; }
+  .c-body { position: absolute; left: 0; right: 0; top: 124px; bottom: 0; }
+  .c-stats { position: absolute; left: 18px; right: 18px; top: 18px; height: 68px; display: flex; }
+  .c-stat { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding-top: 4px; }
+  .c-stat + .c-stat { border-left: 1px solid #dedede; padding-left: 16px; margin-left: 8px; }
+  .c-stat .ic { width: 26px; height: 26px; color: #111; margin-top: 3px; }
+  .c-stat.off .ic { color: #999999; }
+  .c-slab { font-size: 20px; line-height: 24px; color: #666; }
+  .c-sval { font-size: 22px; line-height: 28px; color: #111; margin-top: 2px; white-space: nowrap; }
+  .c-stat.off .c-sval { color: #777; }
+  .c-rule { position: absolute; left: 18px; right: 18px; top: 102px; height: 1px; background: #dedede; }
+  .c-addr { position: absolute; left: 18px; right: 18px; top: 115px; }
+  .c-addr .lab { font-size: 20px; line-height: 24px; color: #666; }
+  .c-addr .url { font-size: 22px; line-height: 29px; color: #111; margin-top: 7px; white-space: nowrap; }
+  .c-addr.off .url { color: #666; }
+
+  .legend { margin-top: 26px; font-size: 13px; color: #666; line-height: 1.7; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute;display:none" aria-hidden="true">
+  <symbol id="i-battery" viewBox="0 0 24 24">
+    <rect x="2" y="7" width="17" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="2"/>
+    <rect x="4.5" y="9.5" width="11.5" height="5" rx="1" fill="currentColor"/>
+    <path d="M21 10v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24">
+    <path d="M2.5 9.5a14 14 0 0119 0M6 13a9 9 0 0112 0M9.5 16.5a4.2 4.2 0 015 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="12" cy="20" r="1.5" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-bluetooth" viewBox="0 0 24 24">
+    <path d="M12 3v18l5-4-5-4 5-4-5-2zM7 7l10 10M7 17L17 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  </symbol>
+</svg>
+
+<h1>我的 · 设备信息卡改版（3 方案）</h1>
+<div class="sub">真机 1:1 尺寸：左栏宽 364px，设备卡 364 × 324，圆角 12，保持「设备信息」标题与下方快捷开关区间不变。<br/>每方案同时展示「连接正常」与「离线 / 未知」两种状态；标签 19–20px，主值 22–27px，与页面现有字号层级一致。</div>
+
+<div class="board">
+
+  <!-- ================= 方案 A ================= -->
+  <div class="col">
+    <div class="scheme-head">
+      <div class="scheme-tag"><span class="letter">A</span><span class="scheme-name">轻铭牌</span></div>
+      <p class="scheme-desc">机型作为标题，电量收进副行；网络状态压成一条浅灰胶囊，Web 地址用深色块单独托出，一眼分层。</p>
+    </div>
+
+    <div class="state-cap">① 连接正常 · 电量 96% · 蓝牙关闭</div>
+    <div class="sec-title">设备信息</div>
+    <div class="card">
+      <div class="a-model">Kindle Paperwhite 6</div>
+      <div class="a-fw"><b>固件</b>5.20.2.0.1</div>
+      <div class="a-batt"><span class="ic"><svg><use href="#i-battery"/></svg></span>96%</div>
+      <div class="a-rule"></div>
+      <div class="a-status">
+        <div class="a-cell"><span class="ic"><svg><use href="#i-wifi"/></svg></span><div class="tx"><div class="a-lab">无线网络</div><div class="a-val">已连接</div></div></div>
+        <div class="a-cell off"><span class="ic"><svg><use href="#i-bluetooth"/></svg></span><div class="tx"><div class="a-lab">蓝牙</div><div class="a-val">关闭</div></div></div>
+      </div>
+      <div class="a-addr">
+        <div class="lab">Web 访问地址</div>
+        <div class="url">http://10.0.0.147:1122</div>
+      </div>
+    </div>
+    <div class="notes">黑块只占卡片下方约 1/3，地址可直接照抄到浏览器；Web 关闭 / 未连接时同一位置改回浅灰并显示「Web 服务未开启」或「未连接」。</div>
+
+    <div class="state-cap">② 离线 / 未知状态（对应截图）</div>
+    <div class="sec-title">设备信息</div>
+    <div class="card">
+      <div class="a-model">Kindle Paperwhite 6</div>
+      <div class="a-fw"><b>固件</b>未知</div>
+      <div class="a-batt muted"><span class="ic"><svg><use href="#i-battery"/></svg></span>未知</div>
+      <div class="a-rule"></div>
+      <div class="a-status">
+        <div class="a-cell off"><span class="ic"><svg><use href="#i-wifi"/></svg></span><div class="tx"><div class="a-lab">无线网络</div><div class="a-val">关闭</div></div></div>
+        <div class="a-cell off"><span class="ic"><svg><use href="#i-bluetooth"/></svg></span><div class="tx"><div class="a-lab">蓝牙</div><div class="a-val">关闭</div></div></div>
+      </div>
+      <div class="a-addr off">
+        <div class="lab">Web 访问地址</div>
+        <div class="url">未连接</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 方案 B ================= -->
+  <div class="col">
+    <div class="scheme-head">
+      <div class="scheme-tag"><span class="letter">B</span><span class="scheme-name">模块化 Bento</span><span class="reco">推荐</span></div>
+      <p class="scheme-desc">浅灰信息块拼成规整网格，电量收成一枚黑色胶囊；型号 / 固件 / 网络 / 地址各归其位，扫视路径最短。</p>
+    </div>
+
+    <div class="state-cap">① 连接正常 · 电量 96% · 蓝牙关闭</div>
+    <div class="sec-title">设备信息</div>
+    <div class="card">
+      <div class="b-tile b-model">
+        <div class="b-top">
+          <span class="b-lab">设备型号</span>
+          <span class="b-pill"><span class="ic"><svg><use href="#i-battery"/></svg></span>96%</span>
+        </div>
+        <div class="val">Kindle Paperwhite 6</div>
+      </div>
+      <div class="b-tile b-fw">
+        <div class="b-lab">固件</div>
+        <div class="val">5.20.2.0.1</div>
+      </div>
+      <div class="b-tile b-net">
+        <div class="b-netrow">
+          <span class="ic"><svg><use href="#i-wifi"/></svg></span>
+          <span class="nm">无线网络</span><span class="st">已连接</span>
+        </div>
+        <div class="b-netrow off">
+          <span class="ic"><svg><use href="#i-bluetooth"/></svg></span>
+          <span class="nm">蓝牙</span><span class="st">关闭</span>
+        </div>
+      </div>
+      <div class="b-tile b-addr">
+        <div class="b-lab">Web 访问地址</div>
+        <div class="url">http://10.0.0.147:1122</div>
+      </div>
+    </div>
+    <div class="notes">电量胶囊是唯一重色，充电时显示「88% 充电中」；未知时胶囊降为灰色。其余信息块全部浅灰，不再需要三条分割线。</div>
+
+    <div class="state-cap">② 离线 / 未知状态（对应截图）</div>
+    <div class="sec-title">设备信息</div>
+    <div class="card">
+      <div class="b-tile b-model">
+        <div class="b-top">
+          <span class="b-lab">设备型号</span>
+          <span class="b-pill unknown"><span class="ic"><svg><use href="#i-battery"/></svg></span>未知</span>
+        </div>
+        <div class="val">Kindle Paperwhite 6</div>
+      </div>
+      <div class="b-tile b-fw">
+        <div class="b-lab">固件</div>
+        <div class="val" style="color:#666">未知</div>
+      </div>
+      <div class="b-tile b-net">
+        <div class="b-netrow off">
+          <span class="ic"><svg><use href="#i-wifi"/></svg></span>
+          <span class="nm">无线网络</span><span class="st">关闭</span>
+        </div>
+        <div class="b-netrow off">
+          <span class="ic"><svg><use href="#i-bluetooth"/></svg></span>
+          <span class="nm">蓝牙</span><span class="st">关闭</span>
+        </div>
+      </div>
+      <div class="b-tile b-addr off">
+        <div class="b-lab">Web 访问地址</div>
+        <div class="url">未连接</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 方案 C ================= -->
+  <div class="col">
+    <div class="scheme-head">
+      <div class="scheme-tag"><span class="letter">C</span><span class="scheme-name">深色头牌</span></div>
+      <p class="scheme-desc">深色头部承载「机型 + 固件 + 电量」，下面白底只留网络状态与访问地址；像设备本身的铭牌，辨识度最强。</p>
+    </div>
+
+    <div class="state-cap">① 连接正常 · 电量 96% · 蓝牙关闭</div>
+    <div class="sec-title">设备信息</div>
+    <div class="card">
+      <div class="c-head">
+        <div class="c-kicker">设备型号</div>
+        <div class="c-model">Kindle Paperwhite 6</div>
+        <div class="c-fw">固件 5.20.2.0.1</div>
+        <div class="c-batt"><span class="ic"><svg><use href="#i-battery"/></svg></span>96%</div>
+      </div>
+      <div class="c-body">
+        <div class="c-stats">
+          <div class="c-stat">
+            <span class="ic"><svg><use href="#i-wifi"/></svg></span>
+            <div><div class="c-slab">无线网络</div><div class="c-sval">已连接</div></div>
+          </div>
+          <div class="c-stat off">
+            <span class="ic"><svg><use href="#i-bluetooth"/></svg></span>
+            <div><div class="c-slab">蓝牙</div><div class="c-sval">关闭</div></div>
+          </div>
+        </div>
+        <div class="c-rule"></div>
+        <div class="c-addr">
+          <div class="lab">Web 访问地址</div>
+          <div class="url">http://10.0.0.147:1122</div>
+        </div>
+      </div>
+    </div>
+    <div class="notes">深色头高 124px，约占全卡 38%；充电时电量直接显示「88% 充电中」。若担心黑块刷新残影，可作为备选而非首选。</div>
+
+    <div class="state-cap">② 离线 / 未知状态（对应截图）</div>
+    <div class="sec-title">设备信息</div>
+    <div class="card">
+      <div class="c-head">
+        <div class="c-kicker">设备型号</div>
+        <div class="c-model">Kindle Paperwhite 6</div>
+        <div class="c-fw">固件 未知</div>
+        <div class="c-batt" style="color:#cfcfcf"><span class="ic" style="color:#cfcfcf"><svg><use href="#i-battery"/></svg></span>未知</div>
+      </div>
+      <div class="c-body">
+        <div class="c-stats">
+          <div class="c-stat off">
+            <span class="ic"><svg><use href="#i-wifi"/></svg></span>
+            <div><div class="c-slab">无线网络</div><div class="c-sval">关闭</div></div>
+          </div>
+          <div class="c-stat off">
+            <span class="ic"><svg><use href="#i-bluetooth"/></svg></span>
+            <div><div class="c-slab">蓝牙</div><div class="c-sval">关闭</div></div>
+          </div>
+        </div>
+        <div class="c-rule"></div>
+        <div class="c-addr off">
+          <div class="lab">Web 访问地址</div>
+          <div class="url">未连接</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="legend">统一规则：黑色表示当前有效值，灰色表示关闭或未知；地址区的「未连接 / Web 服务未开启」沿用现逻辑；卡片内所有字号 ≥ 19px，在 1272×1696 真机上保持清晰。</div>
+
+</body>
+</html>
