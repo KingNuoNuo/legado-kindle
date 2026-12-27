@@ -100,9 +100,17 @@ code { font-family:Consolas,"SFMono-Regular",monospace; font-size:13px; backgrou
     <path d="M11.237 18.55 A9.704 9.704 0 0 1 24.223 18.55" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
     <circle cx="17.73" cy="25.76" r="2.24" fill="currentColor"/>
   </symbol>
-  <!-- 蓝牙：按 app 实际 status_bt 折线，墨迹 16.59 × 28，描边 3 -->
-  <symbol id="i-bt" viewBox="5.896 1.696 12.208 20.608">
-    <polyline points="7,7.4 17,16.6 12,21.2 12,2.8 17,7.4 7,16.6" fill="none" stroke="currentColor" stroke-width="2.208" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 蓝牙：圆角方框轮廓 28×28（描边 2.5）+ 内部符文（墨迹 9.7 × 16，描边 2.2） -->
+  <symbol id="i-bt" viewBox="0 0 28 28">
+    <rect x="1.25" y="1.25" width="25.5" height="25.5" rx="7.5" fill="none" stroke="currentColor" stroke-width="2.5"/>
+    <polyline points="10.05,10.35 17.99,17.65 14.02,21.3 14.02,6.7 17.99,10.35 10.05,17.65" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-bt-circle" viewBox="0 0 28 28">
+    <circle cx="14" cy="14" r="12.75" fill="none" stroke="currentColor" stroke-width="2.5"/>
+    <polyline points="10.05,10.35 17.99,17.65 14.02,21.3 14.02,6.7 17.99,10.35 10.05,17.65" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-bt-solid" viewBox="0 0 24 24">
+    <path d="M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29z" fill="currentColor"/>
   </symbol>
   <!-- 电池：viewBox 56 × 28，等比缩放，不拉伸 -->
   <symbol id="i-bat-full" viewBox="0 0 56 28">
@@ -147,7 +155,7 @@ code { font-family:Consolas,"SFMono-Regular",monospace; font-size:13px; backgrou
           <div class="cells">
             <div class="cell c1"><div class="ico"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st">已连接</div></div>
             <div class="vdiv" style="left:121px"></div>
-            <div class="cell c2"><div class="ico off"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
+            <div class="cell c2"><div class="ico off"><svg viewBox="0 0 28 28"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
             <div class="vdiv" style="left:242px"></div>
             <div class="cell c3"><div class="ico"><svg viewBox="0 0 56 28"><use href="#i-bat-87"/></svg></div><div class="st">87%</div></div>
           </div>
@@ -175,7 +183,7 @@ code { font-family:Consolas,"SFMono-Regular",monospace; font-size:13px; backgrou
           <div class="cells">
             <div class="cell c1"><div class="ico"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st">已连接</div></div>
             <div class="vdiv" style="left:121px"></div>
-            <div class="cell c2"><div class="ico off"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
+            <div class="cell c2"><div class="ico off"><svg viewBox="0 0 28 28"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
             <div class="vdiv" style="left:242px"></div>
             <div class="cell c3"><div class="ico"><svg viewBox="0 0 56 28"><use href="#i-bat-87"/></svg></div><div class="st">87%</div></div>
           </div>
@@ -214,13 +222,24 @@ code { font-family:Consolas,"SFMono-Regular",monospace; font-size:13px; backgrou
 </div>
 
 <div class="scheme">
+  <div class="scheme-head"><span class="tag rec">蓝牙图标</span><h2>加轮廓：圆角方框（定稿） vs 圆形 vs 实心</h2></div>
+  <p class="scheme-desc">原图标是 16.6px 宽的纯折线，三笔在中心交汇，缩到 28px 高时像一团交叉线。改为 28×28 的圆角方框轮廓（圆角 7.5、描边 2.5），内部符文高 17、描边 2.4，轮廓与电池的圆角矩形语言一致，关闭态整体变灰。</p>
+  <div style="display:flex;gap:28px;align-items:flex-end;margin-top:12px">
+    <div style="text-align:center"><div class="zcap">A · 圆角方框轮廓（定稿）</div><div style="width:150px;height:150px;background:#fff;border:1px solid #d4d4d4;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#000"><svg style="width:84px;height:84px;display:block;overflow:visible" viewBox="0 0 28 28"><use href="#i-bt"/></svg></div><div style="font-size:13px;color:#555;margin-top:6px">开启（黑）· 关闭（#999）</div></div>
+    <div style="text-align:center"><div class="zcap">B · 圆形轮廓</div><div style="width:150px;height:150px;background:#fff;border:1px solid #d4d4d4;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#000"><svg style="width:84px;height:84px;display:block;overflow:visible" viewBox="0 0 28 28"><use href="#i-bt-circle"/></svg></div><div style="font-size:13px;color:#555;margin-top:6px">与方框同高 28×28</div></div>
+    <div style="text-align:center"><div class="zcap">C · 实心无框（原方案备选）</div><div style="width:150px;height:150px;background:#fff;border:1px solid #d4d4d4;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#000"><svg style="width:84px;height:84px;display:block;overflow:visible" viewBox="0 0 24 24"><use href="#i-bt-solid"/></svg></div><div style="font-size:13px;color:#555;margin-top:6px">无轮廓，仅加粗</div></div>
+    <div style="text-align:center"><div class="zcap">A · 关闭态（灰）</div><div style="width:150px;height:150px;background:#fff;border:1px solid #d4d4d4;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#999"><svg style="width:84px;height:84px;display:block;overflow:visible" viewBox="0 0 28 28"><use href="#i-bt"/></svg></div><div style="font-size:13px;color:#555;margin-top:6px">轮廓与符文同为 #999</div></div>
+  </div>
+</div>
+
+<div class="scheme">
   <div class="scheme-head"><span class="tag">状态</span><h2>三格行状态变体（1:1）</h2></div>
   <div class="variants">
     <div><div class="vcap">① 无线已连接 · 蓝牙关闭 · 电量 87%</div>
       <div class="card"><div class="cells">
         <div class="cell c1"><div class="ico"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st">已连接</div></div>
         <div class="vdiv" style="left:121px"></div>
-        <div class="cell c2"><div class="ico off"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
+        <div class="cell c2"><div class="ico off"><svg viewBox="0 0 28 28"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
         <div class="vdiv" style="left:242px"></div>
         <div class="cell c3"><div class="ico"><svg viewBox="0 0 56 28"><use href="#i-bat-87"/></svg></div><div class="st">87%</div></div>
       </div></div>
@@ -229,7 +248,7 @@ code { font-family:Consolas,"SFMono-Regular",monospace; font-size:13px; backgrou
       <div class="card"><div class="cells">
         <div class="cell c1"><div class="ico"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st">已开启</div></div>
         <div class="vdiv" style="left:121px"></div>
-        <div class="cell c2"><div class="ico"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st">开启</div></div>
+        <div class="cell c2"><div class="ico"><svg viewBox="0 0 28 28"><use href="#i-bt"/></svg></div><div class="st">开启</div></div>
         <div class="vdiv" style="left:242px"></div>
         <div class="cell c3"><div class="ico"><svg viewBox="0 0 56 28"><use href="#i-bat-full"/></svg></div><div class="st small">100% 充电中</div></div>
       </div></div>
@@ -238,7 +257,7 @@ code { font-family:Consolas,"SFMono-Regular",monospace; font-size:13px; backgrou
       <div class="card"><div class="cells">
         <div class="cell c1"><div class="ico off"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st off">关闭</div></div>
         <div class="vdiv" style="left:121px"></div>
-        <div class="cell c2"><div class="ico off"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
+        <div class="cell c2"><div class="ico off"><svg viewBox="0 0 28 28"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
         <div class="vdiv" style="left:242px"></div>
         <div class="cell c3"><div class="ico"><svg viewBox="0 0 56 28"><use href="#i-bat-15"/></svg></div><div class="st">15%</div></div>
       </div></div>
@@ -247,7 +266,7 @@ code { font-family:Consolas,"SFMono-Regular",monospace; font-size:13px; backgrou
       <div class="card"><div class="cells">
         <div class="cell c1"><div class="ico"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st">已开启</div></div>
         <div class="vdiv" style="left:121px"></div>
-        <div class="cell c2"><div class="ico off"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
+        <div class="cell c2"><div class="ico off"><svg viewBox="0 0 28 28"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
         <div class="vdiv" style="left:242px"></div>
         <div class="cell c3"><div class="ico off"><svg viewBox="0 0 56 28"><use href="#i-bat-unk"/></svg></div><div class="st off">未知</div></div>
       </div></div>
@@ -257,7 +276,7 @@ code { font-family:Consolas,"SFMono-Regular",monospace; font-size:13px; backgrou
 
 <div class="notes"><b>实现规格（与设计稿同坐标）</b><ul>
   <li><b>三格等分：</b>卡片 364×104（边框 2）；内容宽 360，每格 120；两条 1px 分隔线画在卡片内 x=121、x=242（上下各内缩 18px，颜色 #c9c9c9）。格中心：60.5 / 181.5 / 303。</li>
-  <li><b>图标（等高 28px，中心 y=31）：</b>无线 <code>draw_status_wifi(ink_h=28, stroke=3)</code> 墨迹 35.5×28；蓝牙 <code>draw_status_bluetooth(ink_h=28, stroke=3)</code> 墨迹 16.6×28；电池新图标 <code>draw_status_battery(ink_h=28, pct, charging, on)</code> 墨迹 56×28（见下）。</li>
+  <li><b>图标（等高 28px，中心 y=31）：</b>无线 <code>draw_status_wifi(ink_h=28, stroke=3)</code> 墨迹 35.5×28；蓝牙 <code>draw_status_bluetooth(ink_h=28, stroke=2.5)</code> 圆角方框轮廓 28×28（圆角 7.5、描边 2.5）+ 符文墨迹 10.3×17；电池新图标 <code>draw_status_battery(ink_h=28, pct, charging, on)</code> 墨迹 56×28（见下）。</li>
   <li><b>状态文字：</b>字号 21px、行高 28px、top=58（与右栏「0 / 24」完全一致）；每格内水平居中；开启/已连接用 <code>G_INK</code>，关闭/未知用 <code>G_MUTED</code>；文案：无线「已连接 / 已开启 / 关闭」，蓝牙「开启 / 关闭」，电池「87% / 未知」；充电中为「87% 充电中」。</li>
   <li><b>电池图标（不变形）：</b>以 56×28 网格绘制，等比缩放：外壳 47×25、描边 3、圆角 5；正极 5×9 圆角帽贴在外壳右侧；内腔内缩 5.5（36×14）；填充宽 = 36 × 电量%（<5% 至少保留 3px），圆角 2.5。电量未知时仅画灰色空壳（正极同色）。</li>
   <li><b>颜色：</b>图标开启 #000 / 关闭或未知 #999；文字开启 #000 / 关闭或未知 #666。分隔线 #c9c9c9。</li>
