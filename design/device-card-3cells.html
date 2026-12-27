@@ -1,0 +1,268 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>我的 · 设备信息卡 无线/蓝牙/电池 三格设计稿</title><style>
+* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 44px; width:1360px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
+.sub { font-size:16px; line-height:1.55; color:#444; margin:0 0 8px; }
+.scheme-head { display:flex; align-items:center; gap:12px; margin:26px 0 6px; flex-wrap:wrap; }
+.tag { display:inline-flex; align-items:center; height:28px; padding:0 12px; border-radius:999px; background:#111; color:#fff; font-size:15px; font-weight:700; }
+.tag.rec { background:#fff; color:#111; border:2px solid #111; }
+.scheme h2 { font-size:21px; margin:0; font-weight:700; }
+.scheme-desc { font-size:15px; line-height:1.55; color:#444; margin:0 0 14px; max-width:1220px; }
+
+.stage { position:relative; display:flex; gap:24px; width:1200px; align-items:flex-start; margin-top:32px; }
+.cap { position:absolute; top:-22px; font-size:13px; color:#555; font-weight:600; letter-spacing:.2px; }
+.leftcap { left:0; }
+.rightcap { left:388px; }
+.align { position:absolute; left:-10px; width:1220px; top:0; height:330px; pointer-events:none; z-index:5; }
+.gline { position:absolute; left:0; width:1220px; height:0; border-top:1px dashed rgba(200,40,40,.38); }
+
+.card { position:relative; width:364px; height:104px; background:#fff; border:2px solid #999; border-radius:12px; box-shadow:0 4px 0 #ccc; overflow:hidden; flex:none; }
+.card.dark { background:#000; border-color:#000; color:#fff; }
+.lstack { display:flex; flex-direction:column; gap:6px; width:364px; flex:none; }
+.m1 { position:absolute; left:20px; top:14px; font-size:27px; line-height:34px; font-weight:600; color:#fff; white-space:nowrap; }
+.f1 { position:absolute; left:20px; top:58px; font-size:21px; line-height:28px; color:#cfcfcf; white-space:nowrap; }
+.t27 { position:absolute; font-size:27px; line-height:34px; white-space:nowrap; }
+.t21 { position:absolute; font-size:21px; line-height:28px; white-space:nowrap; }
+
+/* 三格行：等宽 121 / 121 / 122（含 1px 分隔线），每格 X 轴居中 */
+.cells { position:absolute; left:0; top:0; width:364px; height:104px; }
+.cell { position:absolute; top:0; height:104px; }
+.cell.c1 { left:0; width:121px; }
+.cell.c2 { left:121px; width:121px; }
+.cell.c3 { left:242px; width:122px; }
+.vdiv { position:absolute; top:18px; width:1px; height:68px; background:#c9c9c9; }
+.ico { position:absolute; top:17px; left:0; width:100%; height:28px; display:flex; align-items:center; justify-content:center; color:#000; }
+.ico svg { display:block; height:28px; width:auto; overflow:visible; }
+.ico.off { color:#999; }
+.st { position:absolute; top:58px; left:0; width:100%; text-align:center; font-size:21px; line-height:28px; white-space:nowrap; color:#000; }
+.st.off { color:#666; }
+.st.small { font-size:17px; }
+
+/* 右栏参照 */
+.rstack { width:812px; display:flex; flex-direction:column; gap:6px; flex:none; }
+.rrow { position:relative; width:812px; height:104px; background:#fff; border:2px solid #999; border-radius:12px; box-shadow:0 4px 0 #ccc; }
+.ric { position:absolute; left:30px; top:30px; width:44px; height:44px; color:#000; }
+.ric svg { width:44px; height:44px; display:block; }
+.rlab { position:absolute; left:102px; top:14px; font-size:27px; line-height:34px; color:#000; white-space:nowrap; }
+.rsub { position:absolute; left:102px; top:58px; font-size:21px; line-height:28px; color:#666; white-space:nowrap; }
+.tog { position:absolute; right:252px; top:28px; width:92px; height:48px; border-radius:24px; }
+.tog.on { background:#000; }
+.tog.on .knob { position:absolute; right:4px; top:4px; width:40px; height:40px; border-radius:50%; background:#fff; }
+.tog.off { background:#fff; border:2px solid #999; }
+.tog.off .knob { position:absolute; left:4px; top:4px; width:36px; height:36px; border-radius:50%; background:#666; }
+.btns { position:absolute; right:24px; top:20px; display:flex; gap:12px; }
+.sbtn { width:100px; height:64px; background:#eee; border:2px solid #999; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:28px; color:#000; }
+
+/* 放大图 */
+.zooms { display:flex; gap:24px; align-items:flex-start; margin-top:14px; }
+.zbox { background:#fff; border:1px solid #d4d4d4; border-radius:12px; padding:14px 16px 12px; }
+.zbox.left { width:760px; flex:none; }
+.zbox.right { flex:1; min-width:0; }
+.batzoom { min-width:0; }
+.zcap { font-size:13px; color:#555; font-weight:600; margin-bottom:10px; }
+.z2wrap { width:728px; height:208px; }
+.z2wrap .card { zoom:2; }
+.zdim { margin-top:10px; font-size:13px; line-height:1.7; color:#333; }
+.zdim b { color:#111; }
+.dimrow { position:relative; height:22px; margin-top:6px; }
+.dimcell { position:absolute; top:0; height:22px; border-left:1px solid #d33; border-right:1px solid #d33; font-size:12px; color:#a22; text-align:center; line-height:22px; }
+.dimcell::before { content:""; position:absolute; left:0; right:0; top:0; border-top:1px solid #d33; }
+
+/* 电池几何 */
+.batzoom { display:flex; align-items:center; gap:16px; }
+.batbig { color:#000; }
+.batbig svg { display:block; width:192px; height:96px; flex:none; overflow:visible; }
+.batdims { font-size:13px; line-height:1.8; color:#333; }
+.batdims b { color:#111; }
+.batstates { display:flex; gap:18px; margin-top:12px; align-items:flex-end; }
+.batstate { text-align:center; }
+.batstate svg { display:block; width:60px; height:30px; overflow:visible; margin:0 auto 5px; color:#000; }
+.batstate .lab { font-size:12px; color:#555; }
+.batstate.off svg { color:#999; }
+
+/* 状态矩阵 */
+.variants { display:grid; grid-template-columns: 364px 364px; gap:18px 28px; margin-top:14px; }
+.vcap { font-size:13px; color:#444; font-weight:600; margin-bottom:8px; }
+
+.notes { margin-top:18px; background:#fff; border:1px solid #d4d4d4; border-radius:10px; padding:12px 16px; font-size:14px; line-height:1.7; color:#333; width:1200px; }
+.notes b { color:#111; }
+.notes ul { margin:4px 0 0; padding-left:20px; }
+.notes li { margin-bottom:4px; }
+code { font-family:Consolas,"SFMono-Regular",monospace; font-size:13px; background:#f2f2f2; padding:1px 4px; border-radius:3px; }
+</style></head>
+<body>
+
+<svg width="0" height="0" style="position:absolute;display:none" aria-hidden="true">
+  <!-- WiFi：按 app 实际 draw_status_wifi 几何，墨迹 35.46 × 28，描边 3 -->
+  <symbol id="i-wifi" viewBox="0 0 35.46 28">
+    <path d="M1.496 7.73 A24.26 24.26 0 0 1 33.964 7.73" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+    <path d="M6.367 13.14 A16.982 16.982 0 0 1 29.093 13.14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+    <path d="M11.237 18.55 A9.704 9.704 0 0 1 24.223 18.55" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="17.73" cy="25.76" r="2.24" fill="currentColor"/>
+  </symbol>
+  <!-- 蓝牙：按 app 实际 status_bt 折线，墨迹 16.59 × 28，描边 3 -->
+  <symbol id="i-bt" viewBox="5.896 1.696 12.208 20.608">
+    <polyline points="7,7.4 17,16.6 12,21.2 12,2.8 17,7.4 7,16.6" fill="none" stroke="currentColor" stroke-width="2.208" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <!-- 电池：viewBox 56 × 28，等比缩放，不拉伸 -->
+  <symbol id="i-bat-full" viewBox="0 0 56 28">
+    <rect x="1.5" y="1.5" width="47" height="25" rx="5" fill="none" stroke="currentColor" stroke-width="3"/>
+    <rect x="7" y="7" width="36" height="14" rx="2.5" fill="currentColor"/>
+    <rect x="50.5" y="9.5" width="5" height="9" rx="2.5" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-bat-87" viewBox="0 0 56 28">
+    <rect x="1.5" y="1.5" width="47" height="25" rx="5" fill="none" stroke="currentColor" stroke-width="3"/>
+    <rect x="7" y="7" width="31.3" height="14" rx="2.5" fill="currentColor"/>
+    <rect x="50.5" y="9.5" width="5" height="9" rx="2.5" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-bat-15" viewBox="0 0 56 28">
+    <rect x="1.5" y="1.5" width="47" height="25" rx="5" fill="none" stroke="currentColor" stroke-width="3"/>
+    <rect x="7" y="7" width="5.4" height="14" rx="2.5" fill="currentColor"/>
+    <rect x="50.5" y="9.5" width="5" height="9" rx="2.5" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-bat-unk" viewBox="0 0 56 28">
+    <rect x="1.5" y="1.5" width="47" height="25" rx="5" fill="none" stroke="currentColor" stroke-width="3"/>
+    <rect x="50.5" y="9.5" width="5" height="9" rx="2.5" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 10-2.3 5.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M20 7v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<h1>我的 · 设备信息卡「无线 / 蓝牙 / 电池」三格改版</h1>
+<p class="sub">第二张卡由「无线 + 蓝牙」两列改为三格等分：<b>无线 · 蓝牙 · 电池</b>，细线分隔；每格图标在上、状态与电量在下，全部 X 轴居中；图标与右栏「暖光调节」文字等高，状态文字与「0 / 24」小字同字号；电池图标按真实比例绘制，不拉伸变形。</p>
+
+<div class="scheme">
+  <div class="scheme-head"><span class="tag rec">方案 · 定稿</span><h2>三格卡片 · 与右栏逐行对齐（1:1）</h2></div>
+  <div class="stage">
+      <div class="cap leftcap">左栏 · 364px</div>
+      <div class="cap rightcap">右栏 · 812px（字号与基线参照）</div>
+      <div class="align"><div class="gline" style="top:0px"></div><div class="gline" style="top:104px"></div><div class="gline" style="top:110px"></div><div class="gline" style="top:214px"></div><div class="gline" style="top:220px"></div><div class="gline" style="top:324px"></div></div>
+      <div class="lstack">
+        <div class="card dark">
+          <div class="m1">Kindle Paperwhite 6</div>
+          <div class="f1">固件：5.20.2.0.1</div>
+        </div>
+        <div class="card">
+          <div class="cells">
+            <div class="cell c1"><div class="ico"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st">已连接</div></div>
+            <div class="vdiv" style="left:121px"></div>
+            <div class="cell c2"><div class="ico off"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
+            <div class="vdiv" style="left:242px"></div>
+            <div class="cell c3"><div class="ico"><svg viewBox="0 0 56 28"><use href="#i-bat-87"/></svg></div><div class="st">87%</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="t27" style="left:20px;top:14px;color:#666">Web 访问地址</div>
+          <div class="t21" style="left:20px;top:58px;color:#000">http://10.0.0.147:1122</div>
+        </div>
+      </div>
+      <div class="rstack">
+        <div class="rrow"><div class="ric"><svg><use href="#i-sun"/></svg></div><div class="rlab">屏幕亮度</div><div class="rsub">20 / 24</div><div class="tog on"><div class="knob"></div></div><div class="btns"><div class="sbtn">-</div><div class="sbtn">+</div></div></div>
+        <div class="rrow"><div class="ric"><svg><use href="#i-moon"/></svg></div><div class="rlab">暖光调节</div><div class="rsub">0 / 24</div><div class="tog off"><div class="knob"></div></div><div class="btns"><div class="sbtn">-</div><div class="sbtn">+</div></div></div>
+        <div class="rrow"><div class="ric"><svg><use href="#i-refresh"/></svg></div><div class="rlab">刷新模式</div><div class="rsub">均衡</div><div class="btns"><div class="sbtn">-</div><div class="sbtn">+</div></div></div>
+      </div>
+  </div>
+</div>
+
+<div class="scheme">
+  <div class="scheme-head"><span class="tag">2× 放大</span><h2>三格行细节与尺寸标注</h2></div>
+  <div class="zooms">
+    <div class="zbox left">
+      <div class="zcap">三格行 · 2×（728 × 208）</div>
+      <div class="z2wrap">
+        <div class="card">
+          <div class="cells">
+            <div class="cell c1"><div class="ico"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st">已连接</div></div>
+            <div class="vdiv" style="left:121px"></div>
+            <div class="cell c2"><div class="ico off"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
+            <div class="vdiv" style="left:242px"></div>
+            <div class="cell c3"><div class="ico"><svg viewBox="0 0 56 28"><use href="#i-bat-87"/></svg></div><div class="st">87%</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="dimrow">
+        <div class="dimcell" style="left:4px;width:238px">格 1 · 121px（中心 60.5）</div>
+        <div class="dimcell" style="left:246px;width:238px">格 2 · 121px（中心 181.5）</div>
+        <div class="dimcell" style="left:488px;width:236px">格 3 · 122px（中心 303）</div>
+      </div>
+      <div class="zdim">
+        <b>纵向：</b>图标墨迹带 <code>top 17 → 45</code>（高 28px，中心 y=31，与右栏「暖光调节」27px 字面等高）；状态文字 <code>top 58</code>，字号 21px / 行高 28px（与「0 / 24」小字同字号、同基线）。<br>
+        <b>横向：</b>每格以自身中心线对齐图标与文字；分隔线 1px，位于 <code>x=121</code>、<code>x=242</code>，上下各内缩 18px（top 18 → 86）。
+      </div>
+    </div>
+    <div class="zbox right">
+      <div class="zcap">电池图标几何 · 3.4×（56 × 28 等比，不变形）</div>
+      <div class="batzoom">
+        <div class="batbig"><svg viewBox="0 0 56 28"><use href="#i-bat-87"/></svg></div>
+        <div class="batdims">
+          外壳：<b>47 × 25</b>，描边 3，圆角 5（外廓 50×28）<br>
+          正极：<b>5 × 9</b> 圆角帽，紧贴外壳右侧<br>
+          内腔：内缩 5.5 → <b>36 × 14</b><br>
+          填充：宽度 = 36 × 电量%，圆角 2.5<br>
+          墨迹总宽：<b>56</b>（高 28，宽高比 2:1 固定）
+        </div>
+      </div>
+      <div class="batstates">
+        <div class="batstate"><svg viewBox="0 0 56 28"><use href="#i-bat-full"/></svg><div class="lab">100%</div></div>
+        <div class="batstate"><svg viewBox="0 0 56 28"><use href="#i-bat-87"/></svg><div class="lab">87%</div></div>
+        <div class="batstate"><svg viewBox="0 0 56 28"><use href="#i-bat-15"/></svg><div class="lab">15%</div></div>
+        <div class="batstate off"><svg viewBox="0 0 56 28"><use href="#i-bat-unk"/></svg><div class="lab">未知（灰）</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="scheme">
+  <div class="scheme-head"><span class="tag">状态</span><h2>三格行状态变体（1:1）</h2></div>
+  <div class="variants">
+    <div><div class="vcap">① 无线已连接 · 蓝牙关闭 · 电量 87%</div>
+      <div class="card"><div class="cells">
+        <div class="cell c1"><div class="ico"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st">已连接</div></div>
+        <div class="vdiv" style="left:121px"></div>
+        <div class="cell c2"><div class="ico off"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
+        <div class="vdiv" style="left:242px"></div>
+        <div class="cell c3"><div class="ico"><svg viewBox="0 0 56 28"><use href="#i-bat-87"/></svg></div><div class="st">87%</div></div>
+      </div></div>
+    </div>
+    <div><div class="vcap">② 无线已开启（未连）· 蓝牙开启 · 100% 充电中（自动缩 17px）</div>
+      <div class="card"><div class="cells">
+        <div class="cell c1"><div class="ico"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st">已开启</div></div>
+        <div class="vdiv" style="left:121px"></div>
+        <div class="cell c2"><div class="ico"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st">开启</div></div>
+        <div class="vdiv" style="left:242px"></div>
+        <div class="cell c3"><div class="ico"><svg viewBox="0 0 56 28"><use href="#i-bat-full"/></svg></div><div class="st small">100% 充电中</div></div>
+      </div></div>
+    </div>
+    <div><div class="vcap">③ 无线关闭 · 蓝牙关闭 · 低电量 15%</div>
+      <div class="card"><div class="cells">
+        <div class="cell c1"><div class="ico off"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st off">关闭</div></div>
+        <div class="vdiv" style="left:121px"></div>
+        <div class="cell c2"><div class="ico off"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
+        <div class="vdiv" style="left:242px"></div>
+        <div class="cell c3"><div class="ico"><svg viewBox="0 0 56 28"><use href="#i-bat-15"/></svg></div><div class="st">15%</div></div>
+      </div></div>
+    </div>
+    <div><div class="vcap">④ 无线开启 · 蓝牙关闭 · 电量未知（灰色空壳）</div>
+      <div class="card"><div class="cells">
+        <div class="cell c1"><div class="ico"><svg viewBox="0 0 35.46 28"><use href="#i-wifi"/></svg></div><div class="st">已开启</div></div>
+        <div class="vdiv" style="left:121px"></div>
+        <div class="cell c2"><div class="ico off"><svg viewBox="5.896 1.696 12.208 20.608"><use href="#i-bt"/></svg></div><div class="st off">关闭</div></div>
+        <div class="vdiv" style="left:242px"></div>
+        <div class="cell c3"><div class="ico off"><svg viewBox="0 0 56 28"><use href="#i-bat-unk"/></svg></div><div class="st off">未知</div></div>
+      </div></div>
+    </div>
+  </div>
+</div>
+
+<div class="notes"><b>实现规格（与设计稿同坐标）</b><ul>
+  <li><b>三格等分：</b>卡片 364×104（边框 2）；内容宽 360，每格 120；两条 1px 分隔线画在卡片内 x=121、x=242（上下各内缩 18px，颜色 #c9c9c9）。格中心：60.5 / 181.5 / 303。</li>
+  <li><b>图标（等高 28px，中心 y=31）：</b>无线 <code>draw_status_wifi(ink_h=28, stroke=3)</code> 墨迹 35.5×28；蓝牙 <code>draw_status_bluetooth(ink_h=28, stroke=3)</code> 墨迹 16.6×28；电池新图标 <code>draw_status_battery(ink_h=28, pct, charging, on)</code> 墨迹 56×28（见下）。</li>
+  <li><b>状态文字：</b>字号 21px、行高 28px、top=58（与右栏「0 / 24」完全一致）；每格内水平居中；开启/已连接用 <code>G_INK</code>，关闭/未知用 <code>G_MUTED</code>；文案：无线「已连接 / 已开启 / 关闭」，蓝牙「开启 / 关闭」，电池「87% / 未知」；充电中为「87% 充电中」。</li>
+  <li><b>电池图标（不变形）：</b>以 56×28 网格绘制，等比缩放：外壳 47×25、描边 3、圆角 5；正极 5×9 圆角帽贴在外壳右侧；内腔内缩 5.5（36×14）；填充宽 = 36 × 电量%（<5% 至少保留 3px），圆角 2.5。电量未知时仅画灰色空壳（正极同色）。</li>
+  <li><b>颜色：</b>图标开启 #000 / 关闭或未知 #999；文字开启 #000 / 关闭或未知 #666。分隔线 #c9c9c9。</li>
+  <li><b>动态缩字号：</b>电池格文字若超格宽（如「100% 充电中」），21 → 19 → 17px 逐级缩小，不换行；无线/蓝牙文案固定两字，不缩。</li>
+  <li><b>改动范围：</b>仅 <code>render.rs</code> 的 <code>draw_device_info_card</code> 第二张卡 + <code>icon.rs</code> 新增电池状态图标；第一张头牌、第三张 Web 地址、右栏均不变。</li>
+</ul></div>
+
+</body></html>
