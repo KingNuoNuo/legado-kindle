@@ -3628,7 +3628,10 @@ impl App {
     fn ensure_chapter_images(&mut self, book_id: &str, text: &str) {
         if self.image_job.is_some() || book_id.is_empty() { return; }
         let book = match self.books.iter().find(|b| b.id == book_id) { Some(b) => b.clone(), None => return };
-        if book.is_online || !book.format.eq_ignore_ascii_case("epub") || book.source_path.is_empty() { return; }
+        let lazy_fmt = book.format.eq_ignore_ascii_case("epub")
+            || book.format.eq_ignore_ascii_case("mobi")
+            || book.format.eq_ignore_ascii_case("azw3");
+        if book.is_online || !lazy_fmt || book.source_path.is_empty() { return; }
         if !std::path::Path::new(&book.source_path).is_file() { return; }
         let mut hashes: Vec<String> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();

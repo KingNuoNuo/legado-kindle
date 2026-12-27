@@ -11,6 +11,14 @@ pub struct ParsedMobi {
     pub cover: Option<Vec<u8>>,
     /// 正文内嵌插图：(hash, YDR1 灰度原始字节)，正文中以图片标记引用。
     pub images: Vec<(String, Vec<u8>)>,
+    /// 懒加载模式下的图片索引：(hash, 资源定位 key "mobi:<base>:<uid>")。
+    pub image_index: Vec<(String, String)>,
+}
+
+/// 正文图片输出方式：导入时全量解码（Collect）或只读图片头建索引（Lazy）。
+enum MobiImages<'a> {
+    Collect(&'a mut Vec<(String, Vec<u8>)>),
+    Lazy(&'a mut Vec<(String, String)>),
 }
 
 const NULL_INDEX: u32 = 0xFFFFFFFF;
@@ -735,7 +743,7 @@ fn rewrite_mobi_images(
     pdb: &Pdb,
     record_offset: usize,
     h: &MobiHeader,
-    images: &mut Vec<(String, Vec<u8>)>,
+    images: &mut MobiImages,
     seen: &mut crate::image::ImageSeen,
 ) -> String {
     if h.first_image_index == NULL_INDEX { return html.to_string(); }
@@ -761,22 +769,40 @@ fn rewrite_mobi_images(
             }
             continue;
         }
-        let got = match image_record_by_uid(data, pdb, record_offset, h, uid) {
-            Some(raw) => crate::image::add_body_image(seen, key.clone(), raw),
-            None => { seen.insert(key.clone(), None); None }
+        let raw = image_record_by_uid(data, pdb, record_offset, h, uid);
+        let marker = match images {
+            MobiImages::Collect(list) => match raw {
+                Some(r) => crate::image::add_body_image(seen, key.clone(), r).map(|(hash, w, hgt, data)| {
+                    if let Some(d) = data { list.push((hash.clone(), d)); }
+                    (hash, w, hgt)
+                }),
+                None => None,
+            },
+            MobiImages::Lazy(index) => match raw {
+                Some(r) => crate::image::image_dims(r).map(|(ow, oh)| {
+                    let (fw, fh) = legado_ipc::image::fit_dims(ow, oh, 1080, 1600);
+                    let hash = crate::image::body_image_hash(&key, r.len(), fw, fh);
+                    seen.insert(key.clone(), Some((hash.clone(), fw, fh)));
+                    index.push((hash.clone(), key.clone()));
+                    (hash, fw, fh)
+                }),
+                None => None,
+            },
         };
-        if let Some((hash, w, hgt, data)) = got {
-            if let Some(d) = data { images.push((hash.clone(), d)); }
+        if let Some((hash, w, hgt)) = marker {
             out.push_str("<p>");
             out.push_str(&crate::image::image_marker(&hash, w, hgt));
             out.push_str("</p>");
+        } else {
+            seen.insert(key.clone(), None);
         }
     }
     out.push_str(&html[last..]);
     out
 }
 
-pub fn parse_mobi(path: &Path) -> Result<ParsedMobi, String> {
+/// 以只读 mmap（非 unix 回退整读）把文件字节交给 f，避免把整本图片资源复制进匿名内存。
+fn with_mobi_bytes<T>(path: &Path, f: impl FnOnce(&[u8]) -> Result<T, String>) -> Result<T, String> {
     let meta = fs::metadata(path).map_err(|e| format!("读取失败: {}", e))?;
     if meta.len() == 0 { return Err("MOBI/AZW3 文件为空".to_string()); }
     #[cfg(unix)]
@@ -788,21 +814,33 @@ pub fn parse_mobi(path: &Path) -> Result<ParsedMobi, String> {
         let ptr = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
         if ptr == libc::MAP_FAILED {
             let data = fs::read(path).map_err(|e| format!("读取失败: {}", e))?;
-            return parse_bytes(&data);
+            return f(&data);
         }
         let data = unsafe { std::slice::from_raw_parts(ptr as *const u8, len) };
-        let res = parse_bytes(data);
+        let res = f(data);
         unsafe { libc::munmap(ptr, len); }
         res
     }
     #[cfg(not(unix))]
     {
         let data = fs::read(path).map_err(|e| format!("读取失败: {}", e))?;
-        parse_bytes(&data)
+        f(&data)
     }
 }
 
-pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
+pub fn parse_mobi(path: &Path) -> Result<ParsedMobi, String> {
+    with_mobi_bytes(path, parse_bytes)
+}
+
+/// 懒加载解析 MOBI/AZW3：只读图片头生成标记并记录索引，不解码正文图片；
+/// 打开章节时由 extract_mobi_images 按需读取记录并解码。
+pub fn parse_mobi_lazy(path: &Path) -> Result<ParsedMobi, String> {
+    with_mobi_bytes(path, |data| parse_bytes_mode(data, true))
+}
+
+pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> { parse_bytes_mode(data, false) }
+
+fn parse_bytes_mode(data: &[u8], lazy: bool) -> Result<ParsedMobi, String> {
     let pdb = Pdb::parse(data)?;
     let r0 = pdb.record(data, 0)?;
     let mut h = MobiHeader::parse(r0)?;
@@ -855,6 +893,8 @@ pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
     };
     let mut chapters: Vec<Chapter> = Vec::new();
     let mut images: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut image_index: Vec<(String, String)> = Vec::new();
+    let mut image_out = if lazy { MobiImages::Lazy(&mut image_index) } else { MobiImages::Collect(&mut images) };
     let mut seen_images: crate::image::ImageSeen = HashMap::new();
     if kf8 {
         let flows = if h.fdst_index != NULL_INDEX {
@@ -885,7 +925,7 @@ pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
         let parts = build_parts(html_bytes, &files, &elems);
         for (pi, part) in parts.iter().enumerate() {
             let html = decode_bytes(part, h.encoding);
-            let html = rewrite_mobi_images(&html, data, &pdb, record_offset, &h, &mut images, &mut seen_images);
+            let html = rewrite_mobi_images(&html, data, &pdb, record_offset, &h, &mut image_out, &mut seen_images);
             let mut chs = crate::epub::parse_html_chapters(&html);
             if chs.is_empty() { continue; }
             let file_num = files.get(pi).map(|f| f.file_number).unwrap_or(pi);
@@ -908,7 +948,7 @@ pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
         }
         if chapters.is_empty() {
             let html = decode_bytes(html_bytes, h.encoding);
-            let html = rewrite_mobi_images(&html, data, &pdb, record_offset, &h, &mut images, &mut seen_images);
+            let html = rewrite_mobi_images(&html, data, &pdb, record_offset, &h, &mut image_out, &mut seen_images);
             chapters = crate::epub::parse_html_chapters(&html);
         }
     } else {
@@ -918,7 +958,7 @@ pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
         static RE_PB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
         let re_pb = RE_PB.get_or_init(|| Regex::new(r"(?i)<mbp:pagebreak[^>]*>").unwrap());
         let html = re_pb.replace_all(&html, "<hr/>").into_owned();
-        let html = rewrite_mobi_images(&html, data, &pdb, record_offset, &h, &mut images, &mut seen_images);
+        let html = rewrite_mobi_images(&html, data, &pdb, record_offset, &h, &mut image_out, &mut seen_images);
         chapters = crate::epub::parse_html_chapters(&html);
     }
     if chapters.is_empty() { return Err("未找到可读的 MOBI/AZW3 章节".to_string()); }
@@ -926,7 +966,40 @@ pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
     let title = book_title;
     let author = exth.authors.iter().map(|s| clean_title(s)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / ");
     let cover = extract_cover(data, &pdb, record_offset, &h, &exth);
-    Ok(ParsedMobi { title, author, chapters, cover, images })
+    drop(image_out);
+    Ok(ParsedMobi { title, author, chapters, cover, images, image_index })
+}
+
+fn parse_mobi_key(key: &str) -> Option<(usize, usize)> {
+    let rest = key.strip_prefix("mobi:")?;
+    let (b, u) = rest.split_once(':')?;
+    Some((b.parse().ok()?, u.parse().ok()?))
+}
+
+/// 按 images.idx 里的 "mobi:<base>:<uid>" 定位记录并解码指定正文图片，逐张交给 sink(hash, YDR1 raw)。
+pub fn extract_mobi_images(
+    path: &Path,
+    targets: &[(String, String)],
+    sink: &mut dyn FnMut(&str, &[u8]) -> Result<(), String>,
+) -> Result<Vec<String>, String> {
+    if targets.is_empty() { return Ok(Vec::new()); }
+    with_mobi_bytes(path, |data| {
+        let pdb = Pdb::parse(data)?;
+        let mut seen: crate::image::ImageSeen = HashMap::new();
+        let mut done: Vec<String> = Vec::new();
+        for (hash, key) in targets {
+            if hash.is_empty() || hash.contains('/') || hash.contains('\\') { continue; }
+            let Some((base, uid)) = parse_mobi_key(key) else { continue; };
+            let Some(idx) = base.checked_add(uid) else { continue; };
+            let Ok(rec) = pdb.record(data, idx) else { continue; };
+            if !is_image(rec) { continue; }
+            let Some((got_hash, _w, _h, got)) = crate::image::add_body_image(&mut seen, key.clone(), rec) else { continue; };
+            // 源文件被改过时 hash 与正文标记不一致：不写出，避免占位图对不上
+            if got_hash != *hash { continue; }
+            if let Some(d) = got { sink(&got_hash, &d)?; done.push(got_hash); }
+        }
+        Ok(done)
+    })
 }
 
 #[cfg(test)]
@@ -1037,6 +1110,34 @@ mod tests {
         assert_eq!(embed_uid("kindle:embed:000V"), Some(30));
         assert_eq!(embed_uid("kindle:embed:0000"), None);
         assert_eq!(parse_base32_digits("000V"), Some(31));
+    }
+
+    #[test]
+    fn mobi_lazy_parse_and_extract_on_demand() {
+        let png = crate::image::encode_png(&crate::image::GrayImage::new(8, 6, vec![60; 48])).unwrap();
+        let html = "<html><body><h1>第一章 插图</h1><p><img recindex=\"00001\"/></p><p><img recindex=\"00001\"/></p></body></html>";
+        let bytes = build_mobi6_with_images(html, &[png.as_slice()]);
+        let path = std::env::temp_dir().join(format!("legado-parse-mobi-lazy-{}.mobi", std::process::id()));
+        fs::write(&path, &bytes).unwrap();
+        let parsed = parse_mobi_lazy(&path).unwrap();
+        assert!(parsed.images.is_empty(), "懒加载不应把图片 decoded 进内存");
+        assert_eq!(parsed.image_index.len(), 1, "同一张图重复引用只索引一次: {:?}", parsed.image_index);
+        let (hash, key) = &parsed.image_index[0];
+        assert_eq!(key, "mobi:2:0");
+        assert_eq!(*hash, crate::image::body_image_hash(key, png.len(), 8, 6));
+        let found = parsed.chapters[0].text.lines().filter_map(crate::image::parse_marker)
+            .any(|m| m.hash == hash && m.w == 8 && m.h == 6);
+        assert!(found, "缺少 (hash,8,6) 图片标记: {}", parsed.chapters[0].text);
+        let mut got: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut sink = |h: &str, raw: &[u8]| -> Result<(), String> { got.push((h.to_string(), raw.to_vec())); Ok(()) };
+        let done = extract_mobi_images(&path, &parsed.image_index, &mut sink).unwrap();
+        assert_eq!(done, vec![hash.clone()]);
+        let img = crate::image::GrayImage::decode_raw(&got[0].1).unwrap();
+        assert_eq!((img.w, img.h), (8, 6));
+        let wrong = vec![("0000000000000000".to_string(), key.clone())];
+        let mut noop = |_h: &str, _raw: &[u8]| -> Result<(), String> { Ok(()) };
+        assert!(extract_mobi_images(&path, &wrong, &mut noop).unwrap().is_empty());
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

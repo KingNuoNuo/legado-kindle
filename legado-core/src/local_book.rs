@@ -139,7 +139,6 @@ pub fn import_book(data_dir: &Path, path: &Path, txt_rules: &[String]) -> anyhow
 /// 同 import_book，但可指定本地 TXT 的文本编码（"" = 自动识别）。
 pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[String], charset: &str) -> anyhow::Result<ImportedBook> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-    let mut ep_images: Vec<(String, Vec<u8>)> = Vec::new();
     let mut ep_image_index: Vec<(String, String)> = Vec::new();
     let mut ep_cover: Option<Vec<u8>> = None;
     let (title, author, chapters, format) = match ext.as_str() {
@@ -172,12 +171,13 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
             (t, a, chapters, "html")
         }
         "mobi" | "azw" | "prc" | "azw3" => {
-            let parsed = legado_parse::mobi::parse_mobi(path).map_err(|e| anyhow::anyhow!(e))?;
+            // 同 EPUB：只读图片头建索引，打开章节时再按记录号按需解码
+            let parsed = legado_parse::mobi::parse_mobi_lazy(path).map_err(|e| anyhow::anyhow!(e))?;
             let (mut t, mut a) = analyze_name_author(path);
             if !parsed.title.trim().is_empty() { t = parsed.title; }
             if !parsed.author.trim().is_empty() { a = parsed.author; }
             ep_cover = parsed.cover;
-            ep_images = parsed.images;
+            ep_image_index = parsed.image_index;
             let fmt = if ext == "azw3" { "azw3" } else { "mobi" };
             (t, a, parsed.chapters, fmt)
         }
@@ -186,12 +186,10 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
     let title = clean_book_title(&title);
     let id = format!("{:016x}", fnv1a(&format!("{}|{}|{}", path.display(), title, format)));
     save_chapters(data_dir, &id, &chapters)?;
-    if format == "epub" {
+    if format == "epub" || format == "mobi" || format == "azw3" {
         save_image_index(data_dir, &id, &ep_image_index)?;
         // 图片目录先建空目录并写 .v2 标记：懒提取随后按 images.idx 往里写 <hash>.bin
         save_chapter_images(data_dir, &id, &[])?;
-    } else if format == "mobi" || format == "azw3" {
-        save_chapter_images(data_dir, &id, &ep_images)?;
     }
     let cover_bytes = ep_cover.or_else(|| sidecar_cover(path));
     let cover_saved = cover_bytes.map(|bytes| save_cover_bytes(data_dir, &id, &bytes)).unwrap_or(false);
@@ -212,7 +210,7 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
     })
 }
 
-/// 按 images.idx 索引从源 EPUB 解码指定正文图片，写入 books/<id>/images/<hash>.bin。
+/// 按 images.idx 索引从源 EPUB / MOBI / AZW3 解码指定正文图片，写入 books/<id>/images/<hash>.bin。
 /// 已存在的跳过；源文件缺失/被替换导致 hash 不符的跳过，由主程序继续显示占位。
 pub fn extract_book_images(data_dir: &Path, path: &Path, book_id: &str, hashes: &[String]) -> anyhow::Result<Value> {
     if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
@@ -239,8 +237,12 @@ pub fn extract_book_images(data_dir: &Path, path: &Path, book_id: &str, hashes: 
     let mut sink = |hash: &str, raw: &[u8]| -> Result<(), String> {
         write_atomic(&images_dir.join(format!("{}.bin", hash)), raw).map_err(|e| e.to_string())
     };
-    let done = legado_parse::epub::extract_epub_images(path, &targets, &mut sink)
-        .map_err(|e| anyhow::anyhow!(e))?;
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let done = match ext.as_str() {
+        "epub" => legado_parse::epub::extract_epub_images(path, &targets, &mut sink),
+        "mobi" | "azw" | "prc" | "azw3" => legado_parse::mobi::extract_mobi_images(path, &targets, &mut sink),
+        _ => Ok(Vec::new()),
+    }.map_err(|e| anyhow::anyhow!(e))?;
     Ok(json!({ "extracted": done }))
 }
 
