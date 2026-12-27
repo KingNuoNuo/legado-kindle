@@ -257,11 +257,52 @@ fn resolve_url(base_manifest: &str, target: &str) -> String {
     target.to_string()
 }
 
+/// GitHub 下载加速服务器（id 与前缀）。
+pub const ACCEL_SERVERS: &[(&str, &str)] = &[
+    ("direct", ""),
+    ("gh-proxy", "https://gh-proxy.com/"),
+    ("ghproxy-imciel", "https://ghproxy.imciel.com/"),
+    ("tvv", "https://tvv.tw/"),
+];
+
+pub fn accel_prefix(id: &str) -> Option<&'static str> {
+    let key = if id.trim().is_empty() { "direct" } else { id.trim() };
+    ACCEL_SERVERS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, prefix)| *prefix)
+}
+
+fn is_github_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    lower.starts_with("https://github.com/")
+        || lower.starts_with("http://github.com/")
+        || lower.starts_with("https://raw.githubusercontent.com/")
+}
+
+/// 给 GitHub 地址拼加速前缀；直连、非 GitHub 地址或已带前缀的地址保持原样。
+pub fn accelerate_url(url: &str, accel_id: &str) -> Result<String, String> {
+    let prefix = accel_prefix(accel_id).ok_or_else(|| format!("未知的加速服务器：{accel_id}"))?;
+    if prefix.is_empty() || !is_github_url(url) {
+        return Ok(url.to_string());
+    }
+    Ok(format!("{prefix}{url}"))
+}
+
 /// 从 KPM 仓库 manifest 中挑选适配当前平台的最新包并下载到本地临时目录。
-pub fn fetch_latest_from_repo(repo_url: &str, platform: &str) -> Result<PathBuf, String> {
-    let manifest_url = normalize_manifest_url(repo_url)?;
+pub fn fetch_latest_from_repo(repo_url: &str, platform: &str, accel_id: &str) -> Result<PathBuf, String> {
+    let base_manifest_url = normalize_manifest_url(repo_url)?;
+    let manifest_url = accelerate_url(&base_manifest_url, accel_id)?;
     let agent = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(30))
+        // 部分网络 IPv6 不通或很慢；ureq 会按解析顺序逐地址连接并消耗总超时，
+        // 先走 IPv4 避免双栈域名卡在 IPv6 上（gh-proxy.com 等纯 IPv4 站点不受影响）。
+        .resolver(|addr: &str| -> std::io::Result<Vec<std::net::SocketAddr>> {
+            let mut addrs: Vec<std::net::SocketAddr> =
+                std::net::ToSocketAddrs::to_socket_addrs(addr)?.collect();
+            addrs.sort_by_key(|a| u8::from(a.is_ipv6()));
+            Ok(addrs)
+        })
         .build();
     let resp = agent
         .get(&manifest_url)
@@ -309,7 +350,7 @@ pub fn fetch_latest_from_repo(repo_url: &str, platform: &str) -> Result<PathBuf,
         }
     }
     let (_, art_url) = best.ok_or_else(|| format!("仓库里没有支持 {platform} 平台的安装包"))?;
-    let full_url = resolve_url(&manifest_url, &art_url);
+    let full_url = accelerate_url(&resolve_url(&base_manifest_url, &art_url), accel_id)?;
     let file_name = full_url
         .rsplit('/')
         .next()
@@ -498,6 +539,35 @@ mod tests {
             normalize_manifest_url("https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json").unwrap(),
             "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json"
         );
+    }
+
+    #[test]
+    fn accelerates_github_urls_only() {
+        let gh = "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json";
+        assert_eq!(accelerate_url(gh, "direct").unwrap(), gh);
+        assert_eq!(accelerate_url(gh, "").unwrap(), gh);
+        assert_eq!(
+            accelerate_url(gh, "gh-proxy").unwrap(),
+            format!("https://gh-proxy.com/{gh}")
+        );
+        assert_eq!(
+            accelerate_url(gh, "ghproxy-imciel").unwrap(),
+            format!("https://ghproxy.imciel.com/{gh}")
+        );
+        assert_eq!(
+            accelerate_url(gh, "tvv").unwrap(),
+            format!("https://tvv.tw/{gh}")
+        );
+        let raw = "https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json";
+        assert_eq!(
+            accelerate_url(raw, "tvv").unwrap(),
+            format!("https://tvv.tw/{raw}")
+        );
+        let other = "https://example.com/manifest.json";
+        assert_eq!(accelerate_url(other, "gh-proxy").unwrap(), other);
+        let proxied = format!("https://gh-proxy.com/{gh}");
+        assert_eq!(accelerate_url(&proxied, "tvv").unwrap(), proxied);
+        assert!(accelerate_url(gh, "github-akams").is_err());
     }
 
     #[test]

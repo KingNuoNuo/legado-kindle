@@ -3,17 +3,66 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YIYU READER 安装器</title>
+  <title>一隅助手</title>
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="feedback.css">
 </head>
 <body>
-  <div class="win">
+  <!-- 一隅助手首页：三个入口 -->
+  <div class="home" id="homeView">
+    <div class="home-head">
+      <div class="home-brand">
+        <div class="home-logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 18.5V21.5"/><path d="M8.5 8h6M8.5 11.5h4"/></svg></div>
+        <div>
+          <h1>一隅助手</h1>
+          <p>Kindle 原生阅读器 · 桌面助手</p>
+        </div>
+      </div>
+      <span class="home-ver" id="homeVer">绿色版 · Windows</span>
+    </div>
+    <div class="home-cards">
+      <button class="home-card" type="button" onclick="App.openInstall()">
+        <div class="hc-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7.5 10 4.5 4.5L16.5 10"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg></div>
+        <div class="hc-title">安装</div>
+        <div class="hc-desc">把一隅阅读安装或升级到 Kindle。USB 连接自动识别设备、写入并校验 MD5。</div>
+        <div class="hc-go">进入安装 →</div>
+      </button>
+      <button class="home-card" type="button" onclick="App.openLogin()">
+        <div class="hc-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg></div>
+        <div class="hc-title">书源登录</div>
+        <div class="hc-desc">在电脑上打开书源登录页完成登录，自动把 Cookie 同步到 Kindle（需开启设备 Web 服务）。</div>
+        <div class="hc-go">进入书源登录 →</div>
+      </button>
+      <button class="home-card" type="button" onclick="App.openFeedback()">
+        <div class="hc-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0-9 9v4a2 2 0 0 0 2 2h1v-6H4"/><path d="M21 16v-4a9 9 0 0 0-18 0"/><path d="M21 18v-4h-2v6h1a2 2 0 0 0 2-2z"/><path d="M12 21h2a3 3 0 0 0 3-3"/></svg></div>
+        <div class="hc-title">问题反馈</div>
+        <div class="hc-desc">提交使用中遇到的问题，可附截图与日志，并查看历史反馈进度。</div>
+        <div class="hc-go">打开反馈 →</div>
+      </button>
+    </div>
+    <div class="home-foot" id="homeFoot">规则库 2026-12-26 · 单文件绿色版 · 运行数据在 exe 同级 ./data</div>
+  </div>
+
+  <!-- 书源登录 -->
+  <div class="login-view" id="loginView" hidden>
+    <div class="lv-top">
+      <button class="lv-back" type="button" title="返回主页" onclick="App.goHome()">‹</button>
+      <div class="lv-title">
+        <h1>书源登录</h1>
+        <p>在电脑上打开书源登录页完成登录，自动把 Cookie 同步到 Kindle。</p>
+      </div>
+      <div class="lv-chip" id="loginChip"></div>
+    </div>
+    <div class="lv-body" id="loginBody"></div>
+    <div class="lv-foot" id="loginFoot"></div>
+  </div>
+
+  <div class="win" id="installView" hidden>
     <div class="body">
       <aside class="side">
-        <div class="brand">YIYU READER 安装器<small>Kindle 原生阅读器 · 桌面安装向导</small></div>
+        <div class="brand">一隅助手<small>Kindle 原生阅读器 · 桌面助手</small></div>
         <ol class="steps" id="steps"></ol>
-        <div class="side-foot" id="sideFoot">规则库 —<br>安装器 v0.1.2 · Windows</div>
+        <div class="side-foot" id="sideFoot">规则库 —<br>一隅助手 v0.1.4 · Windows</div>
       </aside>
       <main class="main">
         <div class="page-head" id="pageHead"></div>
@@ -24,14 +73,14 @@
   </div>
 
   <!-- 启动闸门：是否已越狱；选「是」继续，选「否」退出；下方为各越狱方式的开源链接 -->
-  <div class="jb-gate" id="jbGate">
+  <div class="jb-gate" id="jbGate" hidden>
     <div class="jb-dialog" role="dialog" aria-modal="true" aria-labelledby="jbTitle">
       <div class="jb-badge">?</div>
       <h1 id="jbTitle">你的 Kindle 是否已经越狱？</h1>
-      <p class="jb-sub">本安装器只支持已越狱的 Kindle。已越狱请选「是，继续安装」；还没有越狱请选「否，退出」，先通过下面的开源项目完成越狱。</p>
+      <p class="jb-sub">安装向导只支持已越狱的 Kindle。已越狱请选「是，继续安装」；还没有越狱请选「否，返回主页」，先通过下面的开源项目完成越狱。</p>
       <div class="jb-actions">
         <button class="btn primary" id="jbYes" type="button">是，继续安装</button>
-        <button class="btn" id="jbNo" type="button">否，退出</button>
+        <button class="btn" id="jbNo" type="button">否，返回主页</button>
       </div>
       <div class="jb-links-box">
         <div class="jb-links-head"><span>越狱方式与开源链接</span><span class="hint" style="margin:0;font-weight:400">点击用默认浏览器打开</span></div>
@@ -62,9 +111,9 @@
   <div class="fb-overlay" id="fbOverlay" hidden>
     <div class="fb-wrap">
       <div class="fb-topbar">
-        <button class="fb-back" id="fbBack" type="button" title="返回安装器">‹</button>
+        <button class="fb-back" id="fbBack" type="button" title="返回主页">‹</button>
         <h1>Bug 反馈</h1>
-        <span class="fb-ver" id="fbVer">YIYU READER 安装器</span>
+        <span class="fb-ver" id="fbVer">一隅助手</span>
       </div>
 
       <div class="fb-card">
@@ -98,11 +147,14 @@
 
       <div class="fb-card">
         <h2><span class="fb-dot"></span>诊断信息</h2>
-        <div class="fb-diag" id="fbDiag">正在读取安装器信息…</div>
+        <div class="fb-diag" id="fbDiag">正在读取助手信息…</div>
+        <label class="fb-fl" for="fbDeviceModel">设备型号（必填）</label>
+        <input id="fbDeviceModel" data-field="device_model" type="text" maxlength="64" autocomplete="off" placeholder="如 Kindle Paperwhite 6 / KPW6">
+        <div class="fb-tiny" style="margin-top:5px">已连接 Kindle 时自动填入，可手动修改；未连接时请按设备型号填写。</div>
         <label class="fb-fl" for="fbFirmware">Kindle 固件版本（必填）</label>
         <input id="fbFirmware" data-field="firmware" type="text" maxlength="32" autocomplete="off" placeholder="Kindle 设置 → 设备信息 查看，如 5.19.2">
         <div class="fb-tiny" style="margin-top:5px">已连接 Kindle 时自动填入，可手动修改；未连接时请按设备信息填写。</div>
-        <label class="fb-chk"><input type="checkbox" id="fbIncludeLog" checked>附带安装器日志（最近 200 行，自动脱敏，≤64 KB）<span class="fb-tiny" id="fbLogSize"></span></label>
+        <label class="fb-chk"><input type="checkbox" id="fbIncludeLog" checked>附带助手日志（最近 200 行，自动脱敏，≤64 KB）<span class="fb-tiny" id="fbLogSize"></span></label>
         <div class="fb-tiny" style="margin-top:6px">不包含序列号、阅读数据与书源内容。</div>
       </div>
 
@@ -127,6 +179,13 @@
         <h2><span class="fb-dot"></span>我的反馈</h2>
         <div id="fbHistory"><div class="fb-empty">正在加载…</div></div>
         <div id="fbHistMsg" class="fb-msg"></div>
+      </div>
+
+      <div class="fb-card">
+        <h2><span class="fb-dot"></span>未解决的问题</h2>
+        <div class="fb-tiny" style="margin-bottom:8px">展示所有人尚未解决的问题与客服回复，仅可浏览，不能查看详情。</div>
+        <div id="fbOpenList"><div class="fb-empty">正在加载…</div></div>
+        <div id="fbOpenMsg" class="fb-msg"></div>
       </div>
     </div>
   </div>

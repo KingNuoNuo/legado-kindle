@@ -78,9 +78,9 @@
   async function loadContext() {
     try {
       ctx = await invoke("feedback_context");
-      $("fbVer").textContent = "YIYU READER 安装器 v" + (ctx.installer_version || "");
+      $("fbVer").textContent = "一隅助手 v" + (ctx.installer_version || "");
       const lines = [];
-      lines.push("PC 安装器 v" + (ctx.installer_version || "") + " · " + (ctx.os || "Windows"));
+      lines.push("一隅助手 v" + (ctx.installer_version || "") + " · " + (ctx.os || "Windows"));
       if (ctx.device) {
         const tr = ctx.device.transport === "mtp" ? "MTP" : "USB 大容量存储";
         lines.push((ctx.device.model || "Kindle") + " · 固件 " + (ctx.device.firmware || "未知") + " · " + tr);
@@ -88,14 +88,16 @@
         lines.push("未连接 Kindle 设备");
       }
       $("fbDiag").textContent = lines.join("\n");
+      const dm = $("fbDeviceModel");
+      if (dm && ctx.device && ctx.device.model && !dm.value.trim()) dm.value = ctx.device.model;
       const fw = $("fbFirmware");
       if (fw && ctx.device && ctx.device.firmware && !fw.value.trim()) fw.value = ctx.device.firmware;
       const kb = Math.max(1, Math.round((ctx.log_bytes || 0) / 1024));
       $("fbLogSize").textContent = ctx.log_available ? "（当前约 " + kb + " KB）" : "（未找到日志文件）";
       if (!ctx.log_available) { $("fbIncludeLog").checked = false; $("fbIncludeLog").disabled = true; }
-      if (ctx.server_configured === false) { setMsg("安装器尚未配置反馈服务端地址，提交可能失败。", "err"); }
+      if (ctx.server_configured === false) { setMsg("尚未配置反馈服务端地址，提交可能失败。", "err"); }
     } catch (e) {
-      $("fbDiag").textContent = "读取安装器信息失败";
+      $("fbDiag").textContent = "读取信息失败";
     }
   }
 
@@ -173,6 +175,9 @@
     if (steps.length > 1000) { setMsg("复现步骤最多 1000 个字", "err"); markField("steps"); return; }
     const contact = $("fbContact").value.trim();
     if (contact.length > 120) { setMsg("联系方式最多 120 个字", "err"); markField("contact"); return; }
+    const deviceModel = $("fbDeviceModel").value.trim();
+    if (!deviceModel) { setMsg("请填写设备型号", "err"); markField("device_model"); return; }
+    if (deviceModel.length > 64) { setMsg("设备型号最多 64 个字", "err"); markField("device_model"); return; }
     const firmware = $("fbFirmware").value.trim();
     if (!firmware) { setMsg("请填写 Kindle 固件版本", "err"); markField("firmware"); return; }
     if (!/^\d+\.\d+(\.\d+){0,3}$/.test(firmware)) { setMsg("固件版本格式应类似 5.19.2", "err"); markField("firmware"); return; }
@@ -184,6 +189,7 @@
       description: desc,
       steps,
       contact,
+      device_model: deviceModel,
       firmware,
       include_log: $("fbIncludeLog").checked,
       uploads,
@@ -206,6 +212,7 @@
         shots = [];
         renderShots();
         await loadHistory();
+        await loadOpen();
       } else if (j.retry_after) {
         setMsg((j.message || "提交过于频繁") + "（约 " + j.retry_after + " 秒后）", "err");
       } else {
@@ -284,6 +291,39 @@
     }
   }
 
+  async function loadOpen() {
+    const box = $("fbOpenList");
+    const om = $("fbOpenMsg");
+    om.textContent = "";
+    try {
+      const j = await invoke("feedback_open");
+      const items = (j && j.items) || [];
+      box.innerHTML = "";
+      if (!items.length) { box.appendChild(el("div", "fb-empty", "暂无未解决的问题")); return; }
+      const list = el("div", "fb-list");
+      items.forEach((it) => {
+        const item = el("div", "fb-item static");
+        const hd = el("div", "fb-hd");
+        hd.appendChild(el("strong", "", it.id));
+        hd.appendChild(el("span", "fb-badge " + (STATUS_CLS[it.status] || "gray"), STATUS[it.status] || it.status));
+        hd.appendChild(el("span", "fb-tiny", (CAT_LABEL[it.category] || it.category) + " · " + fmt(it.created_at)));
+        item.appendChild(hd);
+        item.appendChild(el("div", "fb-desc", it.description || ""));
+        if (it.admin_note) {
+          const rp = el("div", "fb-reply");
+          rp.appendChild(el("strong", "", "客服回复："));
+          rp.appendChild(document.createTextNode(it.admin_note));
+          item.appendChild(rp);
+        }
+        list.appendChild(item);
+      });
+      box.appendChild(list);
+    } catch (e) {
+      box.innerHTML = "";
+      box.appendChild(el("div", "fb-empty", errText(e) || "网络错误，无法加载未解决的问题"));
+    }
+  }
+
   function bind() {
     if (bound) return;
     bound = true;
@@ -325,6 +365,7 @@
     renderShots();
     loadContext();
     loadHistory();
+    loadOpen();
   }
 
   function close() {

@@ -60,6 +60,9 @@ pub struct FeedbackSubmitInput {
     pub steps: String,
     #[serde(default)]
     pub contact: String,
+    /// 设备型号，页面必填；已连接设备时由页面自动带入，可手动修改
+    #[serde(default)]
+    pub device_model: String,
     /// Kindle 固件版本，页面必填；已连接设备时由页面自动带入，可手动修改
     #[serde(default)]
     pub firmware: String,
@@ -289,7 +292,6 @@ fn magic_matches(mime: &str, b: &[u8]) -> bool {
 #[derive(Debug, Clone)]
 struct PayloadContext {
     pub os: String,
-    pub device_model: String,
     pub device_connected: bool,
     pub transport: String,
     pub jailbroken: bool,
@@ -300,7 +302,6 @@ fn payload_context(device: Option<&DeviceInfo>) -> PayloadContext {
     match device {
         Some(d) => PayloadContext {
             os: os_label(),
-            device_model: d.model.chars().take(64).collect(),
             device_connected: true,
             transport: d.transport.clone(),
             jailbroken: d.jailbroken,
@@ -308,7 +309,6 @@ fn payload_context(device: Option<&DeviceInfo>) -> PayloadContext {
         },
         None => PayloadContext {
             os: os_label(),
-            device_model: "PC（未连接 Kindle）".to_string(),
             device_connected: false,
             transport: String::new(),
             jailbroken: false,
@@ -341,6 +341,11 @@ fn validate_and_build(input: &FeedbackSubmitInput, ctx: &PayloadContext) -> Resu
     let description = clean_text(&input.description, "description", 10, 1000, 8 * 1024, true)?;
     let steps = clean_text(&input.steps, "steps", 0, 1000, 8 * 1024, true)?;
     let contact = clean_text(&input.contact, "contact", 0, 120, 480, false)?;
+    let device_model_raw = input.device_model.trim();
+    if device_model_raw.is_empty() {
+        return Err(FieldError::new("REQUIRED", "device_model", "请填写设备型号"));
+    }
+    let device_model = clean_text(device_model_raw, "device_model", 1, 64, 256, false)?;
     let firmware_raw = input.firmware.trim();
     if firmware_raw.is_empty() {
         return Err(FieldError::new("REQUIRED", "firmware", "请填写 Kindle 固件版本"));
@@ -402,7 +407,7 @@ fn validate_and_build(input: &FeedbackSubmitInput, ctx: &PayloadContext) -> Resu
         "contact": contact,
         "app_version": INSTALLER_VERSION,
         "platform": "desktop",
-        "device_model": ctx.device_model,
+        "device_model": device_model,
         "firmware": firmware,
         "log_text": log_text,
         "images": images,
@@ -451,7 +456,7 @@ fn pick_device(device_id: Option<&str>) -> Option<DeviceInfo> {
 pub fn submit(input: &FeedbackSubmitInput) -> Result<SubmitResult, String> {
     let base = server_base();
     if base.is_empty() {
-        return Err("安装器尚未配置反馈服务端地址".to_string());
+        return Err("一隅助手尚未配置反馈服务端地址".to_string());
     }
     let dev = pick_device(input.device_id.as_deref());
     let pctx = payload_context(dev.as_ref());
@@ -517,7 +522,7 @@ pub fn submit(input: &FeedbackSubmitInput) -> Result<SubmitResult, String> {
 pub fn history() -> Result<Value, String> {
     let base = server_base();
     if base.is_empty() {
-        return Err("安装器尚未配置反馈服务端地址".to_string());
+        return Err("一隅助手尚未配置反馈服务端地址".to_string());
     }
     let url = format!("{base}/api/v1/feedback?limit=20&app_id={APP_ID}");
     let resp = agent()
@@ -537,6 +542,26 @@ pub fn history() -> Result<Value, String> {
     }
 }
 
+/// 公开未解决列表：转发服务端 `GET /api/v1/feedback/open`（仅摘要与客服回复，不含详情）。
+pub fn open_list() -> Result<Value, String> {
+    let base = server_base();
+    if base.is_empty() {
+        return Err("一隅助手尚未配置反馈服务端地址".to_string());
+    }
+    let url = format!("{base}/api/v1/feedback/open?limit=50&app_id={APP_ID}");
+    let resp = agent()
+        .get(&url)
+        .set("User-Agent", &ua())
+        .call();
+    let (status, text) = read_response(resp)?;
+    let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    if status == 200 {
+        Ok(v)
+    } else {
+        Err("暂时无法加载未解决的问题".to_string())
+    }
+}
+
 pub fn status(id: &str, token: &str) -> Result<Value, String> {
     let id = id.trim();
     if id.is_empty() || id.len() > 48 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
@@ -548,7 +573,7 @@ pub fn status(id: &str, token: &str) -> Result<Value, String> {
     }
     let base = server_base();
     if base.is_empty() {
-        return Err("安装器尚未配置反馈服务端地址".to_string());
+        return Err("一隅助手尚未配置反馈服务端地址".to_string());
     }
     let url = format!("{base}/api/v1/feedback/{id}");
     let resp = agent()
@@ -581,7 +606,7 @@ pub fn delete(id: &str, token: &str) -> Result<Value, String> {
     }
     let base = server_base();
     if base.is_empty() {
-        return Err("安装器尚未配置反馈服务端地址".to_string());
+        return Err("一隅助手尚未配置反馈服务端地址".to_string());
     }
     let url = format!("{base}/api/v1/feedback/{id}");
     let resp = agent()
@@ -619,6 +644,7 @@ mod tests {
             description: desc.to_string(),
             steps: String::new(),
             contact: String::new(),
+            device_model: "Kindle Paperwhite 6".to_string(),
             firmware: "5.19.2".to_string(),
             include_log: false,
             uploads: Vec::new(),
@@ -629,7 +655,6 @@ mod tests {
     fn pctx() -> PayloadContext {
         PayloadContext {
             os: "Windows x64".to_string(),
-            device_model: "Kindle Paperwhite 6".to_string(),
             device_connected: true,
             transport: "mtp".to_string(),
             jailbroken: true,
@@ -741,6 +766,29 @@ mod tests {
             let v = validate_and_build(&inp, &pctx()).unwrap();
             assert_eq!(v["firmware"], ok.trim());
         }
+    }
+
+    #[test]
+    fn device_model_is_required_and_used_in_payload() {
+        let mut inp = input("安装器在连接 PW6 时卡住了，屏幕一直停在等待连接");
+        inp.device_model = String::new();
+        let err = validate_and_build(&inp, &pctx()).unwrap_err();
+        assert_eq!(err.code, "REQUIRED");
+        assert_eq!(err.field, "device_model");
+        assert!(err.message.contains("设备型号"));
+
+        let mut inp = input("安装器在连接 PW6 时卡住了，屏幕一直停在等待连接");
+        inp.device_model = "   ".to_string();
+        assert_eq!(validate_and_build(&inp, &pctx()).unwrap_err().code, "REQUIRED");
+
+        let mut inp = input("安装器在连接 PW6 时卡住了，屏幕一直停在等待连接");
+        inp.device_model = " Kindle Oasis 3 ".to_string();
+        let v = validate_and_build(&inp, &pctx()).unwrap();
+        assert_eq!(v["device_model"], "Kindle Oasis 3");
+
+        let mut inp = input("安装器在连接 PW6 时卡住了，屏幕一直停在等待连接");
+        inp.device_model = "型".repeat(65);
+        assert_eq!(validate_and_build(&inp, &pctx()).unwrap_err().code, "TOO_LONG");
     }
 
     #[test]
