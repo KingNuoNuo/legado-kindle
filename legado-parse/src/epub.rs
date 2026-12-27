@@ -319,6 +319,22 @@ pub struct ParsedEpub {
     pub cover: Option<Vec<u8>>,
 }
 
+/// 正文图片输出：Collect 收集进 Vec（parse_epub 用）；Stream 逐张交给回调（导入时边解析边写盘，
+/// 避免像多插图合集那样把整本图片的灰度 raw 全部攒在内存里）。
+enum ImageOut<'a> {
+    Collect(&'a mut Vec<(String, Vec<u8>)>),
+    Stream(&'a mut dyn FnMut(&str, &[u8]) -> Result<(), String>),
+}
+
+impl ImageOut<'_> {
+    fn emit(&mut self, hash: &str, data: &[u8]) -> Result<(), String> {
+        match self {
+            ImageOut::Collect(v) => { v.push((hash.to_string(), data.to_vec())); Ok(()) }
+            ImageOut::Stream(f) => f(hash, data),
+        }
+    }
+}
+
 /// 与 attr() 类似，但允许属性名带命名空间前缀（如 xlink:href）。
 fn attr_lenient(tag: &str, name: &str) -> Option<String> {
     find_attr(tag, name, true)
@@ -336,9 +352,9 @@ fn rewrite_images(
     base_dir: &str,
     zip: &mut ZipArchive<File>,
     names: &NameMap,
-    images: &mut Vec<(String, Vec<u8>)>,
+    images: &mut ImageOut,
     seen: &mut crate::image::ImageSeen,
-) -> String {
+) -> Result<String, String> {
     let re = img_tag_re();
     let mut out = String::with_capacity(html.len());
     let mut last = 0usize;
@@ -369,17 +385,18 @@ fn rewrite_images(
             continue;
         }
         let got = match zip_image_bytes(zip, names, &full) {
-            Some(raw) => crate::image::add_body_image(images, seen, key.clone(), &raw),
+            Some(raw) => crate::image::add_body_image(seen, key.clone(), &raw),
             None => { seen.insert(key.clone(), None); None }
         };
-        if let Some((hash, w, hgt)) = got {
+        if let Some((hash, w, hgt, data)) = got {
+            if let Some(d) = data { images.emit(&hash, &d)?; }
             out.push_str("<p>");
             out.push_str(&crate::image::image_marker(&hash, w, hgt));
             out.push_str("</p>");
         }
     }
     out.push_str(&html[last..]);
-    out
+    Ok(out)
 }
 
 /// 从一个 XHTML 页面里取第一张能解码的本地图片（封面页/首章兜底用）。
@@ -779,17 +796,39 @@ fn add_spine_file(
     zip: &mut ZipArchive<File>,
     names: &NameMap,
     chapters: &mut Vec<Chapter>,
-    images: &mut Vec<(String, Vec<u8>)>,
+    images: &mut ImageOut,
     seen: &mut crate::image::ImageSeen,
     read_paths: &mut std::collections::HashSet<String>,
-) {
-    let Some(content) = read_zip_string(zip, names, full) else { return; };
+) -> Result<(), String> {
+    let Some(content) = read_zip_string(zip, names, full) else { return Ok(()); };
     read_paths.insert(norm_zip_key(full));
-    let content = rewrite_images(&content, &dirname(full), zip, names, images, seen);
+    let content = rewrite_images(&content, &dirname(full), zip, names, images, seen)?;
     chapters_from_html(&content, entries, chapters);
+    Ok(())
 }
 
+/// 解析 EPUB，正文图片收进返回值（测试 / 小书用）。
 pub fn parse_epub(path: &std::path::Path) -> Result<ParsedEpub, String> {
+    let mut images: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut parsed = {
+        let mut out = ImageOut::Collect(&mut images);
+        parse_epub_core(path, &mut out)?
+    };
+    parsed.images = images;
+    Ok(parsed)
+}
+
+/// 解析 EPUB，正文图片逐张交给 sink（hash, YDR1 raw）立即写出，不把整本图片留在内存。
+/// 返回的 ParsedEpub.images 为空；sink 返回 Err 时整个解析中止并返回该错误。
+pub fn parse_epub_streaming(
+    path: &std::path::Path,
+    sink: &mut dyn FnMut(&str, &[u8]) -> Result<(), String>,
+) -> Result<ParsedEpub, String> {
+    let mut out = ImageOut::Stream(sink);
+    parse_epub_core(path, &mut out)
+}
+
+fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<ParsedEpub, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let mut zip = ZipArchive::new(file).map_err(|e| e.to_string())?;
     let names = build_name_map(&mut zip);
@@ -896,7 +935,6 @@ pub fn parse_epub(path: &std::path::Path) -> Result<ParsedEpub, String> {
     }
 
     let mut chapters: Vec<Chapter> = Vec::new();
-    let mut images: Vec<(String, Vec<u8>)> = Vec::new();
     let mut seen_images: crate::image::ImageSeen = HashMap::new();
     let mut read_paths: std::collections::HashSet<String> = std::collections::HashSet::new();
     let empty: Vec<TocEntry> = Vec::new();
@@ -908,7 +946,7 @@ pub fn parse_epub(path: &std::path::Path) -> Result<ParsedEpub, String> {
         let key = norm_zip_key(&full);
         if read_paths.contains(&key) { continue; }
         let entries = toc_for_file.get(&key).map(|v| v.as_slice()).unwrap_or(&empty);
-        add_spine_file(&full, entries, &mut zip, &names, &mut chapters, &mut images, &mut seen_images, &mut read_paths);
+        add_spine_file(&full, entries, &mut zip, &names, &mut chapters, images, &mut seen_images, &mut read_paths)?;
     }
     // spine 缺失/损坏，或目录指向了没进 spine 的章节文件：按 manifest 顺序补齐
     let spine_missing = chapters.is_empty();
@@ -921,7 +959,7 @@ pub fn parse_epub(path: &std::path::Path) -> Result<ParsedEpub, String> {
         let toc = toc_for_file.get(&key);
         if spine_missing || toc.is_some() {
             let entries = toc.map(|v| v.as_slice()).unwrap_or(&empty);
-            add_spine_file(&full, entries, &mut zip, &names, &mut chapters, &mut images, &mut seen_images, &mut read_paths);
+            add_spine_file(&full, entries, &mut zip, &names, &mut chapters, images, &mut seen_images, &mut read_paths)?;
         }
     }
     // 封面兜底：无封面元数据时按 spine 顺序取第一张正文图（通常首页就是封面图）
@@ -937,7 +975,7 @@ pub fn parse_epub(path: &std::path::Path) -> Result<ParsedEpub, String> {
         }
     }
     if chapters.is_empty() { return Err("未找到可读的 EPUB 章节".to_string()); }
-    Ok(ParsedEpub { title, author, chapters, images, cover })
+    Ok(ParsedEpub { title, author, chapters, images: Vec::new(), cover })
 }
 
 #[cfg(test)]
@@ -1177,5 +1215,40 @@ mod tests {
         for ch in &parsed.chapters {
             assert!(ch.text.contains(crate::image::IMG_MARK_START), "chapter {} 缺少图片标记: {}", ch.title, ch.text);
         }
+    }
+
+    #[test]
+    fn epub_streaming_emits_images_to_sink() {
+        let png = crate::image::encode_png(&crate::image::GrayImage::new(4, 4, vec![77; 16])).unwrap();
+        let container = r#"<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Stream</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/><item id="p" href="images/pic.png" media-type="image/png"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>"#;
+        let a = r#"<html><body><h1>第一章 甲</h1><p><img src="images/pic.png"/></p><p>一。</p></body></html>"#;
+        let b = r#"<html><body><h1>第二章 乙</h1><p><img src="images/pic.png"/></p><p>二。</p></body></html>"#;
+        let files = [
+            ("META-INF/container.xml", container.as_bytes().to_vec()),
+            ("OEBPS/content.opf", opf.as_bytes().to_vec()),
+            ("OEBPS/a.xhtml", a.as_bytes().to_vec()),
+            ("OEBPS/b.xhtml", b.as_bytes().to_vec()),
+            ("OEBPS/images/pic.png", png),
+        ];
+        let path = write_test_epub("stream-img", &files);
+        let mut got: Vec<(String, usize)> = Vec::new();
+        let mut sink = |hash: &str, raw: &[u8]| -> Result<(), String> { got.push((hash.to_string(), raw.len())); Ok(()) };
+        let parsed = parse_epub_streaming(&path, &mut sink).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(parsed.images.is_empty(), "流式解析不应把图片留在内存");
+        assert_eq!(got.len(), 1, "同一张图跨章只应输出一次: {:?}", got);
+        assert_eq!(got[0].0.len(), 16);
+        assert!(got[0].1 > 12, "应输出 YDR1 头 + 像素: {}", got[0].1);
+        assert_eq!(parsed.chapters.len(), 2);
+        for ch in &parsed.chapters {
+            assert!(ch.text.contains(crate::image::IMG_MARK_START), "chapter {} 缺少图片标记", ch.title);
+        }
+        // sink 失败要中止整个解析，不能静默丢图
+        let path2 = write_test_epub("stream-img-err", &files);
+        let mut bad = |_h: &str, _raw: &[u8]| -> Result<(), String> { Err("disk full".to_string()) };
+        let err = parse_epub_streaming(&path2, &mut bad).unwrap_err();
+        let _ = std::fs::remove_file(&path2);
+        assert!(err.contains("disk full"), "err={}", err);
     }
 }

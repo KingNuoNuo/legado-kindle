@@ -21,46 +21,125 @@ fn fnv_hex(s: &str) -> String {
 /// 后续同一 key 直接跳过，不再重复读压缩包、解压或解码（整本常反复引用同一张 logo/插图）。
 pub type ImageSeen = std::collections::HashMap<String, Option<(String, usize, usize)>>;
 
-/// 解码一张正文图片、限制在 1080×1600 内并按内容去重。
+/// 解码一张正文图片、限制在 1080×1600 内并按 key 去重。
 /// 同一 key 重复出现时直接复用已有 hash 与尺寸；无法解码返回 None。
-/// 成功时把灰度原始字节追加进 images，返回 (hash, 宽, 高)。
+/// 首次成功返回 (hash, 宽, 高, Some(YDR1 raw))，命中缓存返回 (hash, 宽, 高, None)。
 pub fn add_body_image(
-    images: &mut Vec<(String, Vec<u8>)>,
     seen: &mut ImageSeen,
     key: String,
     raw: &[u8],
-) -> Option<(String, usize, usize)> {
-    if let Some(v) = seen.get(&key) { return v.clone(); }
+) -> Option<(String, usize, usize, Option<Vec<u8>>)> {
+    if let Some(v) = seen.get(&key) { return v.clone().map(|(h, w, ht)| (h, w, ht, None)); }
     let Some(img) = decode_bytes(raw) else {
         seen.insert(key, None);
         return None;
     };
     let img = img.resize_fit(1080, 1600);
     let hash = fnv_hex(&format!("{}:{}:{}:{}", key, raw.len(), img.w, img.h));
-    images.push((hash.clone(), img.encode_raw()));
-    let v = (hash, img.w, img.h);
+    let data = img.encode_raw();
+    let v = (hash.clone(), img.w, img.h);
     seen.insert(key, Some(v.clone()));
-    Some(v)
+    Some((hash, img.w, img.h, Some(data)))
+}
+
+/// 灰度转换用的整数查找表：线性光 Rec.709 亮度（16 位定点）+ 线性→sRGB 反查表。
+/// 每像素只做三次查表、一次加法和一次反查，避免在慢 CPU / 软件浮点环境里逐像素算 f32。
+struct LumaTables {
+    r: [u32; 256],
+    g: [u32; 256],
+    b: [u32; 256],
+    inv: Vec<u8>,
+}
+
+fn luma_tables() -> &'static LumaTables {
+    use legado_ipc::image::{linear_to_srgb, srgb_linear_lut};
+    static T: std::sync::OnceLock<LumaTables> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let lin = srgb_linear_lut();
+        let mut r = [0u32; 256];
+        let mut g = [0u32; 256];
+        let mut b = [0u32; 256];
+        for i in 0..256 {
+            r[i] = (0.2126 * lin[i] * 65535.0).round() as u32;
+            g[i] = (0.7152 * lin[i] * 65535.0).round() as u32;
+            b[i] = (0.0722 * lin[i] * 65535.0).round() as u32;
+        }
+        let mut inv = vec![0u8; 65536];
+        for (i, slot) in inv.iter_mut().enumerate() {
+            *slot = linear_to_srgb(i as f32 / 65535.0);
+        }
+        LumaTables { r, g, b, inv }
+    })
+}
+
+#[inline]
+fn luma_index(t: &LumaTables, r: u8, g: u8, b: u8) -> usize {
+    ((t.r[r as usize] + t.g[g as usize] + t.b[b as usize]) as usize).min(65535)
+}
+
+#[inline]
+fn blend_white(y: usize, a: u8) -> usize {
+    if a == 255 { y } else {
+        let a = a as usize;
+        // 透明像素合成到白底：PNG/WebP 的透明区域不能变黑
+        ((y * a + 65535 * (255 - a)) / 255).min(65535)
+    }
 }
 
 pub fn decode_bytes(bytes: &[u8]) -> Option<GrayImage> {
-    use legado_ipc::image::{linear_to_srgb, srgb_linear_lut};
     let img = image::load_from_memory(bytes).ok()?;
-    let rgba = img.to_rgba8();
-    let (w, h) = rgba.dimensions();
-    if w == 0 || h == 0 { return None; }
-    let lin = srgb_linear_lut();
-    let mut px = Vec::with_capacity((w * h) as usize);
-    for p in rgba.pixels() {
-        let [r, g, b, a] = p.0;
-        // 线性光下的 Rec.709 亮度：彩色封面（尤其是饱和色标题）转灰度后明暗更接近人眼观感，
-        // 不会像直接在 sRGB 空间加权那样把亮色压暗、丢掉与底色的反差。
-        let mut y = 0.2126 * lin[r as usize] + 0.7152 * lin[g as usize] + 0.0722 * lin[b as usize];
-        // 透明像素合成到白底：PNG/WebP 的透明区域不能变黑
-        if a != 255 { let af = a as f32 / 255.0; y = y * af + (1.0 - af); }
-        px.push(linear_to_srgb(y));
+    let t = luma_tables();
+    match img {
+        image::DynamicImage::ImageLuma8(g) => {
+            let (w, h) = g.dimensions();
+            if w == 0 || h == 0 { return None; }
+            Some(GrayImage { w: w as usize, h: h as usize, px: g.into_raw() })
+        }
+        image::DynamicImage::ImageLumaA8(la) => {
+            let (w, h) = la.dimensions();
+            if w == 0 || h == 0 { return None; }
+            let raw = la.into_raw();
+            let mut px = Vec::with_capacity((w * h) as usize);
+            for c in raw.chunks_exact(2) {
+                let y = blend_white(luma_index(t, c[0], c[0], c[0]), c[1]);
+                px.push(t.inv[y]);
+            }
+            Some(GrayImage { w: w as usize, h: h as usize, px })
+        }
+        image::DynamicImage::ImageRgb8(rgb) => {
+            let (w, h) = rgb.dimensions();
+            if w == 0 || h == 0 { return None; }
+            let raw = rgb.into_raw();
+            let mut px = Vec::with_capacity((w * h) as usize);
+            for c in raw.chunks_exact(3) {
+                px.push(t.inv[luma_index(t, c[0], c[1], c[2])]);
+            }
+            Some(GrayImage { w: w as usize, h: h as usize, px })
+        }
+        image::DynamicImage::ImageRgba8(rgba) => {
+            let (w, h) = rgba.dimensions();
+            if w == 0 || h == 0 { return None; }
+            let raw = rgba.into_raw();
+            let mut px = Vec::with_capacity((w * h) as usize);
+            for c in raw.chunks_exact(4) {
+                let y = blend_white(luma_index(t, c[0], c[1], c[2]), c[3]);
+                px.push(t.inv[y]);
+            }
+            Some(GrayImage { w: w as usize, h: h as usize, px })
+        }
+        other => {
+            let rgba = other.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            if w == 0 || h == 0 { return None; }
+            let raw = rgba.into_raw();
+            let mut px = Vec::with_capacity((w * h) as usize);
+            for c in raw.chunks_exact(4) {
+                let y = blend_white(luma_index(t, c[0], c[1], c[2]), c[3]);
+                px.push(t.inv[y]);
+            }
+            Some(GrayImage { w: w as usize, h: h as usize, px })
+        }
     }
-    Some(GrayImage { w: w as usize, h: h as usize, px })
 }
 
 #[cfg(test)]

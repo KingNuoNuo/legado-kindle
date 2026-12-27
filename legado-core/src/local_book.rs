@@ -130,6 +130,7 @@ pub fn import_book(data_dir: &Path, path: &Path, txt_rules: &[String]) -> anyhow
 pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[String], charset: &str) -> anyhow::Result<ImportedBook> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     let mut ep_images: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut ep_images_dir: Option<PathBuf> = None;
     let mut ep_cover: Option<Vec<u8>> = None;
     let (title, author, chapters, format) = match ext.as_str() {
         "txt" => {
@@ -139,11 +140,27 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
             (t, a, chapters, "txt")
         }
         "epub" => {
-            let parsed = legado_parse::epub::parse_epub(path).map_err(|e| anyhow::anyhow!(e))?;
+            // 正文图片边解析边写到临时目录：多插图合集（如 400+ 张图）全攒在内存里会把
+            // Kindle 的 worker 撑到 OOM；写完后再整体挪到 books/<id>/images。
+            let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let tmp_dir = books_dir(data_dir).join(format!(".imgtmp-{}-{}", std::process::id(), seq));
+            let _ = fs::remove_dir_all(&tmp_dir);
+            if let Err(e) = fs::create_dir_all(&tmp_dir) {
+                return Err(anyhow::anyhow!("创建临时图片目录失败: {}", e));
+            }
+            let tmp_for_sink = tmp_dir.clone();
+            let mut sink = |hash: &str, raw: &[u8]| -> Result<(), String> {
+                if hash.is_empty() || hash.contains('/') || hash.contains('\\') { return Ok(()); }
+                write_atomic(&tmp_for_sink.join(format!("{}.bin", hash)), raw).map_err(|e| e.to_string())
+            };
+            let parsed = match legado_parse::epub::parse_epub_streaming(path, &mut sink) {
+                Ok(p) => p,
+                Err(e) => { let _ = fs::remove_dir_all(&tmp_dir); return Err(anyhow::anyhow!(e)); }
+            };
             let mut a = parsed.author;
             if a.trim().is_empty() { a = analyze_name_author(path).1; }
-            ep_images = parsed.images;
             ep_cover = parsed.cover;
+            ep_images_dir = Some(tmp_dir);
             (parsed.title, a, parsed.chapters, "epub")
         }
         "html" | "htm" | "xhtml" => {
@@ -171,8 +188,24 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
     };
     let title = clean_book_title(&title);
     let id = format!("{:016x}", fnv1a(&format!("{}|{}|{}", path.display(), title, format)));
-    save_chapters(data_dir, &id, &chapters)?;
-    if format == "epub" || format == "mobi" || format == "azw3" {
+    if let Err(e) = save_chapters(data_dir, &id, &chapters) {
+        if let Some(tmp) = &ep_images_dir { let _ = fs::remove_dir_all(tmp); }
+        return Err(e);
+    }
+    if let Some(tmp_dir) = ep_images_dir {
+        let moved = (|| -> anyhow::Result<()> {
+            let dir = books_dir(data_dir).join(&id).join("images");
+            let _ = fs::remove_dir_all(&dir);
+            if let Some(parent) = dir.parent() { fs::create_dir_all(parent)?; }
+            write_atomic(&tmp_dir.join(".v2"), b"2")?;
+            fs::rename(&tmp_dir, &dir).with_context(|| format!("保存正文图片失败: {}", dir.display()))?;
+            Ok(())
+        })();
+        if let Err(e) = moved {
+            let _ = fs::remove_dir_all(&tmp_dir);
+            return Err(e);
+        }
+    } else if format == "epub" || format == "mobi" || format == "azw3" {
         save_chapter_images(data_dir, &id, &ep_images)?;
     }
     let cover_bytes = ep_cover.or_else(|| sidecar_cover(path));

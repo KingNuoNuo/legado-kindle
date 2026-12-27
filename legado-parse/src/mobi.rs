@@ -762,10 +762,11 @@ fn rewrite_mobi_images(
             continue;
         }
         let got = match image_record_by_uid(data, pdb, record_offset, h, uid) {
-            Some(raw) => crate::image::add_body_image(images, seen, key.clone(), raw),
+            Some(raw) => crate::image::add_body_image(seen, key.clone(), raw),
             None => { seen.insert(key.clone(), None); None }
         };
-        if let Some((hash, w, hgt)) = got {
+        if let Some((hash, w, hgt, data)) = got {
+            if let Some(d) = data { images.push((hash.clone(), d)); }
             out.push_str("<p>");
             out.push_str(&crate::image::image_marker(&hash, w, hgt));
             out.push_str("</p>");
