@@ -10,7 +10,7 @@
 
 最新发布：[v0.4.2 · 固定版式 EPUB 与反馈页更新](https://github.com/KingNuoNuo/legado-kindle/releases/tag/v0.4.2)（2026-12-27 发布）
 
-- `yiyu-reader-installer_0.1.2_x64.exe` · 8.56 MB · SHA-256 `80847870085d2f3d4527a14375219828ef2559604d9cde1dfdb9ed2ed146caa1`
+- `yiyu-reader-installer_0.1.3_x64.exe` · 8.56 MB · SHA-256 `ab75ddf31b68ee37f627afe5230da45238e1ac619b579040e517535d7da51383`
 - Kindle 端安装包 `yiyu-reader_0.4.2_kindlehf-kindlepw2.kpkg` 同页下载；更新清单作为 Release 附件 `manifest.json` 发布，默认地址 `https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json`（镜像：`https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json`）
 
 设计文档：`design/PC_INSTALLER_DESIGN.md`；UI 稿：`design/pc-installer/`（含 `01`–`08` 分屏与 `overview.png` 总览）。
@@ -98,7 +98,7 @@ cargo build --release      # 产出 target/release/yiyu-reader-installer.exe（�
 
 首页「书源登录」用于给需要登录的书源写入 Cookie（需 Kindle 已开启 Web 服务，默认端口 1122）：
 
-- 填写设备地址（如 `http://10.0.0.147:1122`）连接，列表显示设备上的书源：`loginUrl` 为 http(s) 网址的源点「扫码登录」打开该登录页；脚本型 / `loginUi` 型 / 无 `loginUrl` 的源点「网页登录」（有 Cookie 时统一显示「重新登录」）打开书源站点首页，在窗口里自行登录即可。
+- 填写设备地址（如 `http://10.0.0.147:1122`）连接，列表显示设备上的书源：`loginUrl` 为 http(s) 网址的源点「打开登录页」打开该登录页；脚本型 / `loginUi` 型 / 无 `loginUrl` 的源点「网页登录」（有 Cookie 时统一显示「重新登录」）打开书源站点首页，在窗口里自行登录即可。
 - 关窗时助手读取登录地址、窗口当前地址与书源站点域名（去重）的全部 Cookie（含 HttpOnly，同名以后者为准），通过设备接口写入对应书源请求头并立即生效；已有 Cookie 的书源「重新登录」即覆盖更新，无需手工复制。
 - 「粘贴」按钮保留为兜底（如站点禁止内嵌浏览器登录），手动粘贴 Cookie 字符串同样写入请求头。
 - 设备端新增接口：`GET /booksource/loginList`（书源登录摘要）、`POST /booksource/cookie`（`{url, cookie}`，合并进 `header.Cookie` 并保留其它请求头；`cookie` 为空表示清除）。
