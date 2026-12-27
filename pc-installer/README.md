@@ -1,6 +1,6 @@
-# YIYU READER PC 安装器（Tauri 2 · 绿色版）
+# 一隅助手（Tauri 2 · 绿色版）
 
-一隅阅读（YIYU READER）的 PC 端安装器：通过 USB 把 [YIYU READER](https://github.com/KingNuoNuo/legado-eink) 装到 Kindle 上。**绿色软件**：单个 exe 双击即用，不需要安装、不写注册表、不需要管理员权限；运行数据与日志都在 exe 同级目录，删掉整个文件夹即彻底卸载。
+一隅阅读（YIYU READER）的 PC 端助手（原「安装器」）：打开后提供「安装」「书源登录」「问题反馈」三个入口。**绿色软件**：单个 exe 双击即用，不需要安装、不写注册表、不需要管理员权限；运行数据与日志都在 exe 同级目录，删掉整个文件夹即彻底卸载。
 
 安装包经 USB 由 PC 直接写入 Kindle 最终目录，写入完成后重新打开设备通道回读版本与主要组件 MD5；USB 连接时设备停在 USB 画面也不影响安装，全程无需在 Kindle 上点击。
 
@@ -8,10 +8,10 @@
 
 ## 下载
 
-最新发布：[v0.3.141 · 一隅阅读应用内更新与 YIYU READER 安装器 0.1.2](https://github.com/KingNuoNuo/legado-kindle/releases/tag/v0.3.141)（2026-12-25 发布）
+最新发布：[v0.4.2 · 固定版式 EPUB 与反馈页更新](https://github.com/KingNuoNuo/legado-kindle/releases/tag/v0.4.2)（2026-12-27 发布）
 
-- `yiyu-reader-installer_0.1.2_x64.exe` · 8.67 MB · SHA-256 `405c21ebc1d75f7ad3931e2263f999499f433147a3328daf712cdcf71ed279f0`
-- Kindle 端安装包 `yiyu-reader_0.3.141_kindlehf-kindlepw2.kpkg` 同页下载；更新清单作为 Release 附件 `manifest.json` 发布，默认地址 `https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json`（镜像：`https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json`）
+- `yiyu-reader-installer_0.1.3_x64.exe` · 8.56 MB · SHA-256 `ab75ddf31b68ee37f627afe5230da45238e1ac619b579040e517535d7da51383`
+- Kindle 端安装包 `yiyu-reader_0.4.2_kindlehf-kindlepw2.kpkg` 同页下载；更新清单作为 Release 附件 `manifest.json` 发布，默认地址 `https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json`（镜像：`https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json`）
 
 设计文档：`design/PC_INSTALLER_DESIGN.md`；UI 稿：`design/pc-installer/`（含 `01`–`08` 分屏与 `overview.png` 总览）。
 
@@ -77,8 +77,8 @@ cargo build --release      # 产出 target/release/yiyu-reader-installer.exe（�
 
 ## 使用
 
-0. 启动时先弹出「你的 Kindle 是否已经越狱？」：选「是，继续安装」进入向导；选「否，退出」关闭安装器。弹窗下方列出各越狱方式的开源链接（Véra 官方指南、WinterBreak、AdBreak、SpringBreak、SpiderCat、Shadow、LanguageBreak 的 GitHub 仓库与 KindleModding 越狱文档），点击用默认浏览器打开。
-1. 选择安装包：官方/仓库 manifest 地址，或本地 `.kpkg`（也可直接拖进窗口）。
+0. 打开后是「一隅助手」首页，提供「安装」「书源登录」「问题反馈」三个入口。点击「安装」时先弹出「你的 Kindle 是否已经越狱？」：选「是，继续安装」进入向导；选「否，返回主页」回到首页。弹窗下方列出各越狱方式的开源链接（Véra 官方指南、WinterBreak、AdBreak、SpringBreak、SpiderCat、Shadow、LanguageBreak 的 GitHub 仓库与 KindleModding 越狱文档），点击用默认浏览器打开。
+1. 选择安装包：官方/仓库 manifest 地址，或本地 `.kpkg`（也可直接拖进窗口）。安装包页提供「加速服务器」选择：直连 GitHub（默认）、gh-proxy.com、ghproxy.imciel.com、tvv.tw；选择后清单与安装包下载都会走所选前缀，仅对 GitHub 地址生效，选择会记住。下载通道优先 IPv4，避免部分网络 IPv6 不通导致加速站卡住；github.akams.cn 需在网页输入框生成地址，不支持自动拼接。
 2. 用 USB 连接 Kindle，安装器自动识别型号、固件、通道、越狱状态与**真实已装 APP 版本**。
    - **MTP 设备**（新款 Kindle，无盘符）：通过 WPD 便携设备接口读写 Internal Storage；识别到 MTP 设备后不再显示「旧款 Kindle · USB 大容量存储」盘符选择区。
    - **旧款 Kindle · USB 大容量存储**：自动识别要求盘符根目录有 `documents`，且带 `system` / `legado-kindle` / `kindle-legado` / `kpm` / `kmc` / `libkh` / `.jailbreak` / `extensions` / `documents/legado-kindle.sh` 等 Kindle 特征（`system/version` 等）。识别不到或盘符不对时，第二步会列出含 `documents` / `system` 的盘符并标注 Kindle 特征，按「使用此盘符」手动选择；只接受含 `documents` 的盘符根目录，避免误写系统盘。
@@ -93,6 +93,25 @@ cargo build --release      # 产出 target/release/yiyu-reader-installer.exe（�
 6. 全部通过后进入完成页，显示安装方式（KPM 部署 / KUAL 扩展 / 直接部署）、启动方式、版本变化与 MD5 校验结果；KUAL 扩展显示「打开 KUAL → 点击「启动 一隅阅读」」，其余显示在书库点击《一隅阅读》。可打开日志文件夹或安全弹出。任一环节失败（含组件缺失或哈希不一致）留在步骤 4 并列出差异组件，可「重新校验 MD5」（仅回读校验）或「重新写入并重试」。
 7. 启动脚本已内置在安装器中：KUAL 扩展（`config.xml`、`menu.json`、`bin/start.sh`、`bin/status.sh`）与直接部署的 `documents/legado-kindle.sh` 由安装器按所选方式自动静默写入并回读校验，无需用户手写。左侧栏底部另有「导出启动脚本」，把同一套通用脚本导出到 exe 同级 `data/launchers/` 并打开文件夹，供手动 USB 复制场景直接使用。
 8. 说明：KPM v0.2.4 的 CLI 不支持本地 `.kpkg` 安装参数，因此 KPM 部署由 PC 等价写入最终目录与 KPM 包目录，不在设备端执行 `kpm install`；启动时由启动器调用 `/var/local/kmc/bin/kpm launch legado-kindle`（失败自动回退直接运行）。
+
+## 书源登录
+
+首页「书源登录」用于给需要登录的书源写入 Cookie（需 Kindle 已开启 Web 服务，默认端口 1122）：
+
+- 填写设备地址（如 `http://10.0.0.147:1122`）连接，列表显示设备上的书源：`loginUrl` 为 http(s) 网址的源点「打开登录页」打开该登录页；脚本型 / `loginUi` 型 / 无 `loginUrl` 的源点「网页登录」（有 Cookie 时统一显示「重新登录」）打开书源站点首页，在窗口里自行登录即可。
+- 关窗时助手读取登录地址、窗口当前地址与书源站点域名（去重）的全部 Cookie（含 HttpOnly，同名以后者为准），通过设备接口写入对应书源请求头并立即生效；已有 Cookie 的书源「重新登录」即覆盖更新，无需手工复制。
+- 「粘贴」按钮保留为兜底（如站点禁止内嵌浏览器登录），手动粘贴 Cookie 字符串同样写入请求头。
+- 设备端新增接口：`GET /booksource/loginList`（书源登录摘要）、`POST /booksource/cookie`（`{url, cookie}`，合并进 `header.Cookie` 并保留其它请求头；`cookie` 为空表示清除）。
+
+## WebView 渲染辅助
+
+连接设备后，书源登录页同时把一隅助手作为设备的 **WebView 渲染节点**（状态显示「WebView 辅助已开启」），处理设备端无法直接抓取的书源页面：
+
+- 书源规则带 `webView:true`（如 `searchUrl`、`chapterUrl`、`nextContentUrl`）：设备引擎把渲染任务排队到 `cache/webview-queue/`，助手轮询 `GET /webview/tasks` 认领，用隐藏的 WebView2 窗口加载页面、等待加载完成与 `webViewDelayTime`、执行 `webJs`，再把最终 URL、HTML 与 Cookie 通过 `POST /webview/result` 回传；设备端回填响应并注入 Cookie 继续解析。仅支持 GET（POST 会明确报错）。
+- `java.startBrowserAwait` / `showBrowser`（人机验证、登录页等）：助手弹出可见窗口，底部提示「完成页面操作后直接关闭本窗口」，用户关窗后回传页面 HTML / 最终 URL / Cookie；`startBrowser` 等不等待结果的调用只打开窗口。
+- 没有助手在线时（无心跳），设备端立即报错「需要 WebView 渲染：请在电脑上打开「一隅助手」→ 书源登录，连接此设备后重试」，不会空等。
+- 设备端接口：`GET /webview/tasks`（认领任务并刷新心跳）、`GET /webview/ping`（仅心跳）、`POST /webview/result`（回传结果）。任务文件 15 分钟后自动清理。
+- 批量搜索时任务逐条串行渲染（每条隐藏窗口约 1–4 秒），并发搜索里需要 WebView 的源可能因等待超时而标记失败，可在助手连接后重试。
 
 ## 问题反馈
 

@@ -63,3 +63,8 @@ label.fb-fl{display:block;font-size:12px;color:var(--fb-ink2);margin:10px 0 5px}
 .fb-kv .fb-k{color:var(--fb-ink3);font-size:12px}
 .fb-kv .fb-v{word-break:break-word;white-space:pre-wrap}
 .fb-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;word-break:break-all}
+.fb-item.static{cursor:default}
+.fb-item.static:hover{background:#fff}
+.fb-item .fb-desc{font-size:12.5px;color:var(--fb-ink2);margin-top:6px;white-space:pre-wrap;word-break:break-word}
+.fb-item .fb-reply{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--fb-accent-soft);color:var(--fb-ink);font-size:12.5px;white-space:pre-wrap;word-break:break-word}
+.fb-item .fb-reply strong{color:var(--fb-accent)}

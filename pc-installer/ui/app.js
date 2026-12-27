@@ -1,4 +1,4 @@
-/* YIYU READER 安装器前端：原生 JS，无构建步骤 */
+/* 一隅助手前端：原生 JS，无构建步骤 */
 (function () {
   "use strict";
 
@@ -10,6 +10,22 @@
       };
 
   const DEFAULT_REPO = "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json";
+  const ACCEL_KEY = "yiyu.installer.githubAccel";
+  const ACCEL_SERVERS = [
+    { id: "direct", label: "直连 GitHub（默认）", prefix: "" },
+    { id: "gh-proxy", label: "gh-proxy.com", prefix: "https://gh-proxy.com/" },
+    { id: "ghproxy-imciel", label: "ghproxy.imciel.com", prefix: "https://ghproxy.imciel.com/" },
+    { id: "tvv", label: "tvv.tw", prefix: "https://tvv.tw/" },
+  ];
+  const loadAccel = () => {
+    try {
+      const v = localStorage.getItem(ACCEL_KEY);
+      return ACCEL_SERVERS.some((s) => s.id === v) ? v : "direct";
+    } catch (_) {
+      return "direct";
+    }
+  };
+  const accelServer = (id) => ACCEL_SERVERS.find((s) => s.id === id) || ACCEL_SERVERS[0];
 
   const STEPS = [
     { title: "安装包", sub: "选择要安装的包" },
@@ -24,6 +40,7 @@
     maxStep: 1,
     packageSource: "official",
     repoUrl: DEFAULT_REPO,
+    accel: loadAccel(),
     pkg: null,
     pkgError: "",
     pkgLoading: false,
@@ -47,6 +64,19 @@
     launcherMsg: "",
     launcherMsgFull: "",
     launcherErr: false,
+    mode: "home",
+    installUnlocked: false,
+    loginAddr: (function () { try { return localStorage.getItem("yiyu.loginAddr") || ""; } catch (e) { return ""; } })(),
+    loginConnected: false,
+    loginLoading: false,
+    loginError: "",
+    loginSources: [],
+    loginFilter: "need",
+    loginSearch: "",
+    loginStatus: {},
+    loginToast: null,
+    loginPaste: null,
+    loginPasteMsg: "",
   };
 
   const errText = (e) => (typeof e === "string" ? e : e && e.message ? e.message : String(e));
@@ -177,16 +207,16 @@
     }).join("");
     const foot = document.getElementById("sideFoot");
     const updated = state.methods && state.methods.updated ? state.methods.updated : "2026-12-26";
-    const ver = state.appInfo && state.appInfo.version ? state.appInfo.version : "0.1.2";
+    const ver = state.appInfo && state.appInfo.version ? state.appInfo.version : "0.1.4";
     const lmsg = state.launcherMsg ? `<div class="side-msg${state.launcherErr ? " err" : ""}" title="${esc(state.launcherMsgFull)}">${esc(state.launcherMsg)}</div>` : "";
-    foot.innerHTML = `<button class="side-link" type="button" onclick="App.exportLaunchers()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 16l2.5-2.5"/></svg>导出启动脚本</button>${lmsg}<button class="side-link" type="button" onclick="App.openFeedback()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0-9 9v4a2 2 0 0 0 2 2h1v-6H4"/><path d="M21 16v-4a9 9 0 0 0-18 0"/><path d="M21 18v-4h-2v6h1a2 2 0 0 0 2-2z"/><path d="M12 21h2a3 3 0 0 0 3-3"/></svg>问题反馈</button><div>规则库 ${esc(updated)}<br>安装器 v${esc(ver)} · 绿色版 · 数据 ./data</div>`;
+    foot.innerHTML = `<button class="side-link" type="button" onclick="App.goHome()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m11 6-6 6 6 6"/></svg>返回主页</button><button class="side-link" type="button" onclick="App.exportLaunchers()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 16l2.5-2.5"/></svg>导出启动脚本</button>${lmsg}<div>规则库 ${esc(updated)}<br>一隅助手 v${esc(ver)} · 绿色版 · 数据 ./data</div>`;
   }
 
   function renderHead() {
     const heads = {
       1: ["选择安装包", "选择要安装到 Kindle 的 YIYU READER 安装包，支持本地 .kpkg 文件或仓库地址。"],
-      2: ["连接 Kindle", "用 USB 数据线连接 Kindle 并解锁屏幕，安装器会自动识别设备。"],
-      3: ["选择越狱方式", "请手动选择设备实际使用的越狱方式；安装器据所选方式分配部署方式（KPM 部署、KUAL 扩展或直接部署）。规则更新于 " + ((state.methods && state.methods.updated) || "2026-12-26") + "。"],
+      2: ["连接 Kindle", "用 USB 数据线连接 Kindle 并解锁屏幕，会自动识别设备。"],
+      3: ["选择越狱方式", "请手动选择设备实际使用的越狱方式；按所选方式分配部署方式（KPM 部署、KUAL 扩展或直接部署）。规则更新于 " + ((state.methods && state.methods.updated) || "2026-12-26") + "。"],
       4: ["正在安装", "全程通过 USB 写入并回读校验，无需在 Kindle 上确认或点击。"],
       5: ["安装完成", "已校验安装结果，现在可以安全拔出 USB 数据线。"],
     };
@@ -245,10 +275,19 @@
       <button class="${state.packageSource === "repo" ? "on" : ""}" onclick="App.setSource('repo')">仓库地址</button>
     </div>`;
     if (state.packageSource !== "local") {
+      const acc = accelServer(state.accel);
       h += `<div class="inline-row">
         <input id="repoInput" value="${esc(state.repoUrl)}" placeholder="https://…/manifest.json" oninput="App.onRepoInput(this.value)" />
         <button class="btn primary" onclick="App.fetchLatest()" ${state.pkgLoading ? "disabled" : ""}>${state.packageSource === "official" ? "获取最新版" : "获取并校验"}</button>
       </div>`;
+      h += `<div class="inline-row accel-row">
+        <label for="accelSelect" class="accel-label">加速服务器</label>
+        <select id="accelSelect" onchange="App.onAccelChange(this.value)">
+          ${ACCEL_SERVERS.map((s) => `<option value="${s.id}" ${s.id === state.accel ? "selected" : ""}>${esc(s.label)}</option>`).join("")}
+        </select>
+        <span class="hint" style="margin:0">${acc.prefix ? "通过 " + esc(acc.prefix) + " 转发 GitHub 清单与安装包" : "直连 github.com，不走加速"}</span>
+      </div>
+      <div class="accel-note">加速仅对 GitHub 地址生效；github.akams.cn 需在网页输入框生成地址，暂不支持自动拼接，可在浏览器生成后填入上方仓库地址。</div>`;
     }
     if (state.pkgLoading) h += `<div class="card loading"><span class="spin"></span>正在获取并校验安装包…</div>`;
     if (state.pkgError) h += warnBar(esc(state.pkgError), "err");
@@ -337,7 +376,7 @@
           ${verCheck}
           <div class="ck ${dev.jailbroken ? "ok" : "miss"}"><span class="ic">${dev.jailbroken ? "✓" : "!"}</span><div>检查越狱标记<small>${dev.jailbroken ? "已发现书库入口或应用目录" : "未找到书库入口或应用目录，下一步可按已知信息继续"}</small></div></div>
         </div>
-        <div class="infobox"><b>关于 MTP：</b>2024 款 Kindle（含 PW6）以 MTP 连接，没有盘符。安装器通过 Windows 便携设备接口读写 Internal Storage，不需要手动复制文件。</div>
+        <div class="infobox"><b>关于 MTP：</b>2024 款 Kindle（含 PW6）以 MTP 连接，没有盘符。通过 Windows 便携设备接口读写 Internal Storage，不需要手动复制文件。</div>
       </div>
     </div>`;
     if (dev.transport !== "mtp") h += drivePicker();
@@ -398,7 +437,7 @@
     } else {
       h += `<div class="hint">${ICON_INFO}请先在上方选择一个方式，下一步才会启用。</div>`;
     }
-    h += warnBar("越狱有风险：固件只能单向升级，无法降级；操作前请备份 /mnt/us/documents 中的重要文件。安装器只负责写入应用与启动入口。");
+    h += warnBar("越狱有风险：固件只能单向升级，无法降级；操作前请备份 /mnt/us/documents 中的重要文件。安装向导只负责写入应用与启动入口。");
     return h;
   }
 
@@ -506,7 +545,7 @@
         <div class="row"><span class="k">MD5 校验</span><span class="v" title="${esc(md5Title)}">${esc(md5Text)}</span></div>
         <div class="row"><span class="k">数据目录</span><span class="v mono">/mnt/us/legado-kindle</span></div>
         <div class="row"><span class="k">数据保留</span><span class="v">书架、阅读进度、设置与书源保持不变</span></div>
-        <div class="row"><span class="k">后续更新</span><span class="v">重新运行安装器并选择新版本包即可</span></div>
+        <div class="row"><span class="k">后续更新</span><span class="v">重新打开一隅助手并选择新版本包即可</span></div>
       </div>
       <div class="done-actions">
         <button class="btn ghost" onclick="App.openLogs()">打开日志文件夹</button>
@@ -558,6 +597,169 @@
     renderBar();
   }
 
+  /* ---------- 一隅助手：首页与书源登录 ---------- */
+  const nowHM = () => {
+    const d = new Date();
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  };
+  const encArg = (s) => encodeURIComponent(String(s == null ? "" : s)).replace(/'/g, "%27");
+
+  function renderHome() {
+    const ver = state.appInfo && state.appInfo.version ? state.appInfo.version : "0.1.4";
+    const v = document.getElementById("homeVer");
+    if (v) v.textContent = "v" + ver + " · Windows 绿色版";
+    const updated = state.methods && state.methods.updated ? state.methods.updated : "2026-12-26";
+    const f = document.getElementById("homeFoot");
+    if (f) f.textContent = "规则库 " + updated + " · 单文件绿色版 · 运行数据在 exe 同级 ./data";
+  }
+
+  function loginSourceName(url) {
+    const s = (state.loginSources || []).find((x) => x.url === url);
+    return s ? s.name || s.url : url;
+  }
+
+  function sourceSiteOrigin(s) {
+    const raw = String((s && s.url) || "").split(",{")[0].trim();
+    const m = raw.match(/^(https?:\/\/[^/?#]+)/i);
+    return m ? m[1] + "/" : "";
+  }
+
+  function sourceWindowUrl(s) {
+    const lu = String((s && s.loginUrl) || "").trim();
+    if (/^https?:\/\//i.test(lu)) return lu;
+    return sourceSiteOrigin(s);
+  }
+
+  function loginCounts() {
+    const list = state.loginSources || [];
+    return {
+      need: list.filter((s) => s.loginKind && s.loginKind !== "none").length,
+      cookie: list.filter((s) => s.hasCookie).length,
+      all: list.length,
+    };
+  }
+
+  function filteredLoginSources() {
+    let out = state.loginSources || [];
+    if (state.loginFilter === "need") out = out.filter((s) => s.loginKind && s.loginKind !== "none");
+    else if (state.loginFilter === "cookie") out = out.filter((s) => s.hasCookie);
+    const q = (state.loginSearch || "").trim().toLowerCase();
+    if (q) out = out.filter((s) => ((s.name || "") + " " + (s.url || "") + " " + (s.loginUrl || "")).toLowerCase().includes(q));
+    return out;
+  }
+
+  function loginRowHtml(s) {
+    const st = state.loginStatus[s.url];
+    const tags = [];
+    if (s.group) tags.push('<span class="pill">' + esc(s.group) + "</span>");
+    if (s.loginKind === "url") tags.push('<span class="pill warn">需登录</span>');
+    else if (s.loginKind === "script") tags.push('<span class="pill warn">脚本登录</span>');
+    else if (s.loginKind === "ui") tags.push('<span class="pill warn">登录界面</span>');
+    if (s.hasCookie) tags.push('<span class="pill ok">已登录</span>');
+    let statusHtml = "";
+    if (st && st.state === "syncing") {
+      statusHtml = '<span class="pill">等待登录</span><small>登录窗口已打开，完成后关闭即可同步</small>';
+    } else if (st && st.state === "err") {
+      statusHtml = '<span class="pill err">同步失败</span><small class="err">' + esc(st.msg || "") + "</small>";
+    } else if (s.hasCookie) {
+      statusHtml = '<span class="pill ok">已登录 · ' + Number(s.cookieCount || 0) + " 项</span><small>" + (st && st.time ? esc(st.time) + " 已同步" : "已写入请求头 Cookie") + "</small>";
+    } else {
+      statusHtml = '<span class="pill err">未登录</span>';
+    }
+    const loginHost = String(s.loginUrl || "").replace(/^https?:\/\//, "");
+    const urlShow = s.loginKind === "url"
+      ? s.url + " · " + loginHost
+      : s.loginKind === "script"
+        ? s.url + " · 书源内含登录脚本"
+        : s.loginKind === "ui"
+          ? s.url + " · 书源内含登录界面"
+          : s.url;
+    const canOpen = !!sourceWindowUrl(s);
+    const openLabel = s.hasCookie ? "重新登录" : (s.loginKind === "url" ? "打开登录页" : "网页登录");
+    const loginBtn = canOpen
+      ? '<button class="btn sm primary" type="button" title="打开登录窗口，登录完成后关窗即自动抓取 Cookie 同步到设备" onclick="App.loginSource(decodeURIComponent(\'' + encArg(s.url) + '\'))">' + openLabel + "</button>"
+      : "";
+    const pasteBtn = '<button class="btn sm' + (canOpen ? " ghost" : "") + '" type="button" title="手动粘贴 Cookie" onclick="App.loginPasteOpen(decodeURIComponent(\'' + encArg(s.url) + '\'))">' + (canOpen ? "粘贴" : "粘贴 Cookie") + "</button>";
+    const clearBtn = s.hasCookie
+      ? '<button class="btn sm ghost" type="button" onclick="App.loginClear(decodeURIComponent(\'' + encArg(s.url) + '\'))">清除</button>'
+      : "";
+    return '<div class="lv-row">' +
+      '<div class="src"><div class="nm">' + esc(s.name || s.url) + tags.join("") + '</div><div class="url">' + esc(urlShow) + "</div></div>" +
+      '<div class="st">' + statusHtml + "</div>" +
+      '<div class="act">' + loginBtn + pasteBtn + clearBtn + "</div>" +
+      "</div>";
+  }
+
+  function loginListHtml() {
+    const list = filteredLoginSources();
+    const shown = list.slice(0, 120);
+    let h = shown.map(loginRowHtml).join("");
+    if (!h) h = '<div class="lv-more">没有匹配的书源</div>';
+    else if (list.length > shown.length) h += '<div class="lv-more">共 ' + list.length + " 项，仅显示前 " + shown.length + " 项；可用搜索或筛选缩小范围</div>";
+    return h;
+  }
+
+  function renderLoginList() {
+    const el = document.getElementById("loginListCard");
+    if (el) el.innerHTML = loginListHtml();
+  }
+
+  function renderLogin() {
+    const chip = document.getElementById("loginChip");
+    const body = document.getElementById("loginBody");
+    const foot = document.getElementById("loginFoot");
+    if (!chip || !body || !foot) return;
+    const addr = state.loginAddr || "";
+    const connected = state.loginConnected;
+    chip.className = "lv-chip" + (connected ? " ok" : state.loginLoading ? "" : " err");
+    chip.innerHTML = '<span class="dot"></span>' + (connected ? "已连接 " + esc(addr.replace(/^https?:\/\//, "")) : state.loginLoading ? "连接中…" : "设备未连接");
+    let html = "";
+    if (!connected) {
+      html = '<div class="lv-wrap"><div class="lv-card conn-card">' +
+        '<div class="conn-top"><div class="conn-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5a15 15 0 0 1 18 0"/><path d="M6.5 13a10 10 0 0 1 11 0"/><path d="M10 16.5a4.5 4.5 0 0 1 4 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg></div>' +
+        '<div><h2>连接 Kindle 设备</h2><div class="sub">打开 Kindle 的 Web 服务后，在本工具中填写页面顶部显示的地址即可连接；连接成功后可在这里登录书源，Cookie 自动写回设备。</div></div></div>' +
+        '<div class="conn-row"><input id="loginAddrInput" type="text" value="' + esc(addr) + '" placeholder="http://10.0.0.147:1122" onkeydown="if(event.key===\'Enter\')App.loginConnect()">' +
+        '<button class="btn primary" type="button" onclick="App.loginConnect()" ' + (state.loginLoading ? "disabled" : "") + ">" + (state.loginLoading ? "连接中…" : "连接") + "</button></div>" +
+        '<div class="conn-hint">Kindle：设置 → Web 服务 → 开启，页面顶部会显示设备地址（默认端口 1122）。连接后本助手还会作为「WebView 渲染节点」，自动处理书源里需要网页渲染 / 人工验证的页面。</div>' +
+        (state.loginError ? '<div class="conn-err">' + esc(state.loginError) + "</div>" : "") +
+        "</div>" +
+        '<div class="flow3">' +
+        '<div class="lv-card fc"><span class="num">1</span><div><b>连接设备</b><small>填写 Kindle 的 Web 服务地址</small></div></div>' +
+        '<div class="lv-card fc"><span class="num">2</span><div><b>网页登录</b><small>在弹窗里打开登录页完成登录</small></div></div>' +
+        '<div class="lv-card fc"><span class="num">3</span><div><b>自动同步</b><small>关窗即把 Cookie 写回对应书源</small></div></div>' +
+        "</div></div>";
+      foot.innerHTML = '<span>安装向导不会改动 Kindle 上的书源，只写入登录 Cookie。</span><span class="spacer"></span><button class="btn" type="button" onclick="App.goHome()">返回主页</button>';
+    } else {
+      const c = loginCounts();
+      const toast = state.loginToast
+        ? '<div class="lv-toast ' + (state.loginToast.ok ? "ok" : "err") + '"><span class="ic">' + (state.loginToast.ok ? "✓" : "!") + "</span>" + esc(state.loginToast.text) + (state.loginToast.t ? '<span class="t">' + esc(state.loginToast.t) + "</span>" : "") + "</div>"
+        : "";
+      html = '<div class="lv-wrap">' + toast +
+        '<div class="lv-toolbar"><div class="lv-chips">' +
+        '<button class="lv-chip-btn ' + (state.loginFilter === "need" ? "on" : "") + '" type="button" onclick="App.loginSetFilter(\'need\')">需要登录 <b>' + c.need + "</b></button>" +
+        '<button class="lv-chip-btn ' + (state.loginFilter === "cookie" ? "on" : "") + '" type="button" onclick="App.loginSetFilter(\'cookie\')">已有 Cookie <b>' + c.cookie + "</b></button>" +
+        '<button class="lv-chip-btn ' + (state.loginFilter === "all" ? "on" : "") + '" type="button" onclick="App.loginSetFilter(\'all\')">全部 <b>' + c.all + "</b></button>" +
+        "</div>" +
+        '<div class="lv-search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
+        '<input id="loginSearchInput" type="text" placeholder="搜索书源名称 / 网址" value="' + esc(state.loginSearch) + '" oninput="App.loginSearchInput(this.value)"></div>' +
+        '<button class="btn sm" type="button" onclick="App.loginRefresh()">刷新</button></div>' +
+        '<div class="lv-card lv-list" id="loginListCard">' + loginListHtml() + "</div>" +
+        "</div>";
+      foot.innerHTML = "<span>共 " + c.need + " 个需要登录的书源，其中 " + c.cookie + ' 个已有 Cookie；Cookie 只写入书源请求头。WebView 辅助已开启。</span><span class="spacer"></span><button class="btn" type="button" onclick="App.goHome()">返回主页</button>';
+    }
+    if (state.loginPaste) {
+      const p = state.loginPaste;
+      html += '<div class="paste-mask" onclick="if(event.target===this)App.loginPasteCancel()"><div class="paste-card">' +
+        "<h3>粘贴 Cookie — " + esc(p.name || p.url) + "</h3>" +
+        "<p>若在登录窗口里无法完成登录，可在浏览器登录该站点后，从开发者工具 → Network → 请求头复制 Cookie 字符串粘贴到下方。保存后会写入该书源请求头并立即生效。</p>" +
+        '<textarea id="loginPasteInput" placeholder="例如：sid=abc; uid=123">' + esc(p.value || "") + "</textarea>" +
+        '<div class="paste-msg">' + esc(state.loginPasteMsg || "") + "</div>" +
+        '<div class="paste-actions"><button class="btn" type="button" onclick="App.loginPasteCancel()">取消</button><button class="btn primary" type="button" onclick="App.loginPasteSave()">保存并同步</button></div>' +
+        "</div></div>";
+    }
+    body.innerHTML = html;
+  }
+
   /* ---------- Actions ---------- */
   const App = {
     setSource(src) {
@@ -569,6 +771,15 @@
     },
     onRepoInput(v) {
       state.repoUrl = v;
+    },
+    onAccelChange(v) {
+      state.accel = ACCEL_SERVERS.some((s) => s.id === v) ? v : "direct";
+      try {
+        localStorage.setItem(ACCEL_KEY, state.accel);
+      } catch (_) {
+        /* 忽略存储失败 */
+      }
+      render();
     },
     async pickFile() {
       if (!T || !T.dialog) return;
@@ -606,7 +817,7 @@
       render();
       try {
         const platform = selectedDevice() ? selectedDevice().platform : "kindlehf";
-        state.pkg = await invoke("fetch_latest_package", { repoUrl: state.repoUrl.trim(), platform });
+        state.pkg = await invoke("fetch_latest_package", { repoUrl: state.repoUrl.trim(), platform, accel: state.accel });
       } catch (e) {
         state.pkgError = errText(e);
       }
@@ -852,6 +1063,7 @@
         state.appInfo = info;
         if (info && info.repo_url && state.repoUrl === DEFAULT_REPO) state.repoUrl = info.repo_url;
         render();
+        renderHome();
       } catch (e) {
         /* 非 Tauri 环境忽略 */
       }
@@ -889,6 +1101,179 @@
       }
       render();
     },
+    openInstall() {
+      if (!state.installUnlocked) {
+        const gate = document.getElementById("jbGate");
+        if (gate) { gate.hidden = false; return; }
+      }
+      App.enterInstall();
+    },
+    enterInstall() {
+      document.getElementById("homeView").hidden = true;
+      document.getElementById("loginView").hidden = true;
+      document.getElementById("installView").hidden = false;
+      state.mode = "install";
+      render();
+    },
+    confirmGateYes() {
+      const gate = document.getElementById("jbGate");
+      if (gate) gate.hidden = true;
+      state.installUnlocked = true;
+      App.enterInstall();
+    },
+    confirmGateNo() {
+      const gate = document.getElementById("jbGate");
+      if (gate) gate.hidden = true;
+      App.goHome();
+    },
+    goHome() {
+      state.mode = "home";
+      const g = document.getElementById("jbGate");
+      if (g) g.hidden = true;
+      document.getElementById("installView").hidden = true;
+      document.getElementById("loginView").hidden = true;
+      document.getElementById("homeView").hidden = false;
+      renderHome();
+    },
+    openLogin() {
+      state.mode = "login";
+      document.getElementById("homeView").hidden = true;
+      document.getElementById("installView").hidden = true;
+      document.getElementById("loginView").hidden = false;
+      state.loginToast = null;
+      state.loginPaste = null;
+      state.loginPasteMsg = "";
+      renderLogin();
+      if ((state.loginAddr || "").trim() && !state.loginConnected) App.loginConnect();
+      else if (state.loginConnected) { invoke("bridge_start", { addr: state.loginAddr }).catch(() => {}); }
+    },
+    async loginConnect() {
+      const inp = document.getElementById("loginAddrInput");
+      const addr = (inp ? inp.value : state.loginAddr || "").trim();
+      if (!addr) {
+        state.loginError = "请填写设备地址";
+        renderLogin();
+        return;
+      }
+      state.loginAddr = addr;
+      state.loginLoading = true;
+      state.loginError = "";
+      renderLogin();
+      try {
+        const list = await invoke("device_login_list", { addr });
+        state.loginSources = Array.isArray(list) ? list : [];
+        state.loginConnected = true;
+        try { localStorage.setItem("yiyu.loginAddr", addr); } catch (e) { /* 忽略 */ }
+        try { await invoke("bridge_start", { addr: state.loginAddr }); } catch (e) { /* 渲染桥启动失败不影响登录页 */ }
+      } catch (e) {
+        state.loginConnected = false;
+        state.loginError = errText(e);
+      }
+      state.loginLoading = false;
+      renderLogin();
+    },
+    async loginRefresh(silent) {
+      if (!state.loginConnected) return;
+      try {
+        const list = await invoke("device_login_list", { addr: state.loginAddr });
+        state.loginSources = Array.isArray(list) ? list : [];
+        if (silent !== true) state.loginToast = { ok: true, text: "已刷新书源列表", t: nowHM() };
+      } catch (e) {
+        state.loginConnected = false;
+        state.loginError = errText(e);
+      }
+      renderLogin();
+    },
+    loginSetFilter(f) {
+      state.loginFilter = f;
+      renderLogin();
+    },
+    loginSearchInput(v) {
+      state.loginSearch = v;
+      renderLoginList();
+    },
+    async loginSource(url) {
+      const s = (state.loginSources || []).find((x) => x.url === url);
+      if (!s) return;
+      const loginUrl = sourceWindowUrl(s);
+      if (!loginUrl) {
+        state.loginStatus[url] = { state: "err", msg: "没有可打开的网站地址" };
+        state.loginToast = { ok: false, text: "「" + (s.name || url) + "」没有可打开的网站地址，请用「粘贴 Cookie」手动写入" };
+        renderLogin();
+        return;
+      }
+      state.loginStatus[url] = { state: "syncing" };
+      state.loginToast = null;
+      renderLogin();
+      try {
+        await invoke("open_source_login", {
+          addr: state.loginAddr,
+          sourceUrl: url,
+          sourceName: s.name || url,
+          loginUrl,
+          siteUrl: sourceSiteOrigin(s),
+        });
+      } catch (e) {
+        state.loginStatus[url] = { state: "err", msg: errText(e) };
+        state.loginToast = { ok: false, text: errText(e) };
+        renderLogin();
+      }
+    },
+    loginPasteOpen(url) {
+      const s = (state.loginSources || []).find((x) => x.url === url);
+      if (!s) return;
+      state.loginPaste = { url, name: s.name || url };
+      state.loginPasteMsg = "";
+      renderLogin();
+    },
+    loginPasteCancel() {
+      state.loginPaste = null;
+      state.loginPasteMsg = "";
+      renderLogin();
+    },
+    async loginPasteSave() {
+      if (!state.loginPaste) return;
+      const ta = document.getElementById("loginPasteInput");
+      const cookie = (ta ? ta.value : "").trim();
+      if (!cookie) {
+        state.loginPasteMsg = "请粘贴 Cookie 字符串";
+        renderLogin();
+        return;
+      }
+      const url = state.loginPaste.url;
+      try {
+        const res = await invoke("device_set_cookie", { addr: state.loginAddr, url, cookie });
+        state.loginPaste = null;
+        state.loginPasteMsg = "";
+        const s = (state.loginSources || []).find((x) => x.url === url);
+        if (s) {
+          s.hasCookie = true;
+          s.cookieCount = (res && res.cookieCount) || 0;
+        }
+        state.loginStatus[url] = { state: "ok", time: nowHM() };
+        state.loginToast = { ok: true, text: "已同步「" + ((s && s.name) || url) + "」Cookie（" + ((res && res.cookieCount) || 0) + " 项）到设备。", t: nowHM() };
+        App.loginRefresh(true);
+      } catch (e) {
+        state.loginPasteMsg = errText(e);
+        renderLogin();
+      }
+    },
+    async loginClear(url) {
+      try {
+        await invoke("device_set_cookie", { addr: state.loginAddr, url, cookie: "" });
+        const s = (state.loginSources || []).find((x) => x.url === url);
+        if (s) {
+          s.hasCookie = false;
+          s.cookieCount = 0;
+        }
+        delete state.loginStatus[url];
+        state.loginToast = { ok: true, text: "已清除「" + ((s && s.name) || url) + "」的 Cookie", t: nowHM() };
+        App.loginRefresh(true);
+      } catch (e) {
+        state.loginToast = { ok: false, text: errText(e) };
+        renderLogin();
+      }
+    },
     openFeedback() {
       if (window.Feedback && window.Feedback.open) window.Feedback.open();
     },
@@ -897,6 +1282,7 @@
     },
     init() {
       render();
+      renderHome();
       initGate();
       if (!T) return;
       App.loadAppInfo();
@@ -915,6 +1301,22 @@
             if (ev && ev.step && !state.events.some((x) => x.step === ev.step)) {
               state.events.push(ev);
               render();
+            }
+          });
+          T.event.listen("source-login-result", (e) => {
+            const p = e.payload || {};
+            if (!p.sourceUrl) return;
+            const name = loginSourceName(p.sourceUrl);
+            if (p.ok) {
+              state.loginStatus[p.sourceUrl] = { state: "ok", time: nowHM() };
+              state.loginToast = { ok: true, text: "已同步「" + name + "」Cookie（" + (p.cookieCount || 0) + " 项）到设备。", t: nowHM() };
+            } else {
+              state.loginStatus[p.sourceUrl] = { state: "err", msg: p.message || "同步失败" };
+              state.loginToast = { ok: false, text: "「" + name + "」" + (p.message || "同步失败") };
+            }
+            if (state.mode === "login") {
+              if (state.loginConnected) App.loginRefresh(true);
+              else renderLogin();
             }
           });
         }
@@ -956,10 +1358,8 @@
   function initGate() {
     const gate = document.getElementById("jbGate");
     if (!gate) return;
-    document.getElementById("jbYes").addEventListener("click", () => { gate.hidden = true; });
-    document.getElementById("jbNo").addEventListener("click", async () => {
-      try { await invoke("quit_app"); } catch (e) { window.close(); }
-    });
+    document.getElementById("jbYes").addEventListener("click", () => App.confirmGateYes());
+    document.getElementById("jbNo").addEventListener("click", () => App.confirmGateNo());
     invoke("jailbreak_links")
       .then((d) => renderGateLinks(d))
       .catch(() => renderGateLinks(null));

@@ -7,8 +7,10 @@ mod models;
 mod package;
 mod paths;
 mod rules;
+mod source_login;
 mod transport;
 mod version;
+mod webview_bridge;
 
 #[cfg(windows)]
 mod mtp;
@@ -68,8 +70,14 @@ fn inspect_package(path: String) -> Result<PackageInfo, String> {
 }
 
 #[tauri::command]
-fn fetch_latest_package(repo_url: String, platform: String) -> Result<PackageInfo, String> {
-    let path = package::fetch_latest_from_repo(&repo_url, &platform)?;
+fn fetch_latest_package(repo_url: String, platform: String, accel: String) -> Result<PackageInfo, String> {
+    paths::log_line(&format!(
+        "fetch package repo={} platform={} accel={}",
+        repo_url,
+        platform,
+        if accel.trim().is_empty() { "direct" } else { accel.trim() }
+    ));
+    let path = package::fetch_latest_from_repo(&repo_url, &platform, &accel)?;
     package::inspect_kpkg(&path)
 }
 
@@ -233,6 +241,64 @@ fn quit_app(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
+async fn device_login_list(addr: String) -> Result<Vec<serde_json::Value>, String> {
+    let res = source_login::fetch_login_list(&addr);
+    match &res {
+        Ok(list) => paths::log_line(&format!("source login list count={}", list.len())),
+        Err(e) => paths::log_line(&format!("source login list error={e}")),
+    }
+    res
+}
+
+#[tauri::command]
+async fn device_set_cookie(addr: String, url: String, cookie: String) -> Result<serde_json::Value, String> {
+    let res = source_login::set_cookie(&addr, &url, &cookie);
+    match &res {
+        Ok(_) => paths::log_line(&format!(
+            "source cookie saved url={} count={}",
+            url,
+            source_login::cookie_pair_count(&cookie)
+        )),
+        Err(e) => paths::log_line(&format!("source cookie save error={e}")),
+    }
+    res
+}
+
+#[tauri::command]
+async fn bridge_start(app: tauri::AppHandle, addr: String) -> Result<serde_json::Value, String> {
+    let res = webview_bridge::start(app, addr);
+    paths::log_line("webview bridge started");
+    Ok(res)
+}
+
+#[tauri::command]
+fn bridge_stop() -> serde_json::Value {
+    paths::log_line("webview bridge stopped");
+    webview_bridge::stop()
+}
+
+#[tauri::command]
+fn bridge_status() -> serde_json::Value {
+    webview_bridge::status()
+}
+
+#[tauri::command]
+async fn open_source_login(
+    app: tauri::AppHandle,
+    addr: String,
+    source_url: String,
+    source_name: String,
+    login_url: String,
+    site_url: String,
+) -> Result<(), String> {
+    paths::log_line(&format!(
+        "open source login url={} site={} source={}",
+        login_url, site_url, source_name
+    ));
+    source_login::open_login_window(&app, addr, source_url, source_name, login_url, site_url)
+}
+
+#[tauri::command]
 fn feedback_context() -> feedback::FeedbackContext {
     feedback::context()
 }
@@ -259,6 +325,11 @@ fn feedback_submit(input: feedback::FeedbackSubmitInput) -> Result<feedback::Sub
 #[tauri::command]
 fn feedback_history() -> Result<serde_json::Value, String> {
     feedback::history()
+}
+
+#[tauri::command]
+fn feedback_open() -> Result<serde_json::Value, String> {
+    feedback::open_list()
 }
 
 #[tauri::command]
@@ -291,9 +362,16 @@ pub fn run() {
             jailbreak_links,
             open_external,
             quit_app,
+            device_login_list,
+            device_set_cookie,
+            open_source_login,
+            bridge_start,
+            bridge_stop,
+            bridge_status,
             feedback_context,
             feedback_submit,
             feedback_history,
+            feedback_open,
             feedback_status,
             feedback_delete
         ])
