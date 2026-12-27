@@ -340,6 +340,12 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             let text = client.fetch_text(&url, referer, timeout)?;
             Ok(Value::String(text))
         }
+        "update_check" => {
+            let url = need_str(req, "url")?;
+            let timeout = need_i32(req, "timeout", 20).clamp(1, 60) as u64;
+            let text = client.fetch_text_update(&url, timeout)?;
+            Ok(Value::String(text))
+        }
         "update_install" => {
             let url = need_str(req, "url")?;
             let sha256 = req.get("sha256").and_then(|v| v.as_str()).unwrap_or("");

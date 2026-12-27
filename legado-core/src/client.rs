@@ -286,6 +286,24 @@ impl LegadoClient {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
+    /// 应用内更新清单请求：DNS 解析 IPv4 优先（IPv6 仅作回退）。
+    pub fn fetch_text_update(&self, url: &str, timeout_secs: u64) -> anyhow::Result<String> {
+        let client = self.http.update_client(timeout_secs).map_err(|e| anyhow::anyhow!("创建更新连接失败: {}", e))?;
+        let req = client.get(url).timeout(Duration::from_secs(timeout_secs.clamp(1, 60)));
+        let bytes = self.rt.block_on(async move {
+            let resp = req.send().await?;
+            if !resp.status().is_success() {
+                anyhow::bail!("HTTP {}", resp.status());
+            }
+            let b = resp.bytes().await?;
+            if b.len() > 16 * 1024 * 1024 {
+                anyhow::bail!("响应过大（{} 字节）", b.len());
+            }
+            Ok::<Vec<u8>, anyhow::Error>(b.to_vec())
+        })?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
     /// 流式下载到本地文件（应用内自更新用）：返回 (字节数, SHA-256 十六进制小写)。
     /// 超过 `max_bytes` 立即中止；`progress(已下载, 总长度提示)` 在每个分块后回调。
     /// 显式发送 `Accept-Encoding: identity`，避免压缩包被 HTTP 层透明解压。
@@ -297,9 +315,34 @@ impl LegadoClient {
         timeout_secs: u64,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> anyhow::Result<(u64, String)> {
+        let client = self.http.client();
+        self.download_with_client(client, url, dest, max_bytes, timeout_secs, progress)
+    }
+
+    /// 应用内更新包下载：与 download_to_file 相同，但 DNS 解析 IPv4 优先（IPv6 仅作回退）。
+    pub fn download_to_file_update(
+        &self,
+        url: &str,
+        dest: &Path,
+        max_bytes: u64,
+        timeout_secs: u64,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> anyhow::Result<(u64, String)> {
+        let client = self.http.update_client(timeout_secs).map_err(|e| anyhow::anyhow!("创建更新连接失败: {}", e))?;
+        self.download_with_client(client, url, dest, max_bytes, timeout_secs, progress)
+    }
+
+    fn download_with_client(
+        &self,
+        client: reqwest::Client,
+        url: &str,
+        dest: &Path,
+        max_bytes: u64,
+        timeout_secs: u64,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> anyhow::Result<(u64, String)> {
         use sha2::{Digest as _, Sha256};
         use std::io::Write as _;
-        let client = self.http.client();
         let req = client
             .get(url)
             .timeout(Duration::from_secs(timeout_secs.clamp(10, 600)))

@@ -236,6 +236,9 @@ pub struct ReadConfig {
     /// 应用内更新清单地址；为空时使用内置默认地址（与 PC 安装器默认 KPM 软件源同源）
     #[serde(default)]
     pub update_url: String,
+    /// 应用内更新加速服务 id（direct / gh-proxy / fastgit / tvv / ednovas），空或未知按 direct
+    #[serde(default)]
+    pub update_accel: String,
     /// 书架样式：0 网格封面，1 列表
     #[serde(default)]
     pub shelf_style: u8,
@@ -785,6 +788,7 @@ impl Default for ReadConfig {
             web_password: String::new(),
             feedback_server_url: default_feedback_server_url(),
             update_url: String::new(),
+            update_accel: "direct".to_string(),
             shelf_style: 0,
             cache_interval_ms: 1500,
             lib_categories: Vec::new(),

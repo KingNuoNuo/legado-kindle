@@ -14,6 +14,50 @@ pub(super) const UPDATE_SECTION_TOP: i32 = 834;
 const UPDATE_BTN_W: i32 = 260;
 const UPDATE_BTN_H: i32 = 84;
 
+/// 更新加速服务（GitHub 代理）：id、显示名、前缀。
+pub const UPDATE_ACCEL_SERVICES: [(&str, &str, &str); 6] = [
+    ("direct", "直连", ""),
+    ("gh-proxy", "gh-proxy", "https://gh-proxy.com/"),
+    ("fastgit", "fastgit", "https://fastgit.cc/"),
+    ("tvv", "tvv", "https://tvv.tw/"),
+    ("ednovas", "ednovas", "https://github.ednovas.xyz/"),
+    ("imciel", "imciel", "https://ghproxy.imciel.com/"),
+];
+
+/// 解析加速服务 id；空值或未知 id 回落到直连。
+pub fn resolve_update_accel(id: &str) -> (&'static str, &'static str, &'static str) {
+    let key = id.trim();
+    *UPDATE_ACCEL_SERVICES
+        .iter()
+        .find(|(k, _, _)| *k == key)
+        .unwrap_or(&UPDATE_ACCEL_SERVICES[0])
+}
+
+fn is_github_update_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    const PREFIXES: [&str; 6] = [
+        "https://github.com/",
+        "https://www.github.com/",
+        "https://raw.githubusercontent.com/",
+        "https://objects.githubusercontent.com/",
+        "https://release-assets.githubusercontent.com/",
+        "https://codeload.github.com/",
+    ];
+    PREFIXES.iter().any(|p| lower.starts_with(p))
+}
+
+/// 按所选加速服务改写更新地址：仅 GitHub 相关域名拼接前缀，其余地址与直连保持原样。
+pub fn apply_update_accel(url: &str, accel_id: &str) -> String {
+    let (_, _, prefix) = resolve_update_accel(accel_id);
+    if prefix.is_empty() || url.trim().is_empty() {
+        return url.to_string();
+    }
+    if url.starts_with(prefix) || !is_github_update_url(url) {
+        return url.to_string();
+    }
+    format!("{}{}", prefix, url.trim())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct UpdateInfo {
     pub version: String,
@@ -175,11 +219,12 @@ impl App {
             self.flash = true;
             return;
         }
-        let url = self.update_manifest_url();
-        let req = WorkerRequest::HttpGet { url: url.clone(), timeout: 20 };
+        let manifest_url = self.update_manifest_url();
+        let request_url = apply_update_accel(&manifest_url, &self.config.update_accel);
+        let req = WorkerRequest::UpdateCheck { url: request_url, timeout: 20 };
         self.update_state = UpdateState::Checking;
         self.flash = true;
-        if !self.send_job(PendingJob::UpdateCheck { manifest_url: url }, req, Duration::from_secs(35)) {
+        if !self.send_job(PendingJob::UpdateCheck { manifest_url }, req, Duration::from_secs(35)) {
             self.update_state = UpdateState::Failed("无法启动更新检查".to_string());
             self.flash = true;
         }
@@ -214,7 +259,7 @@ impl App {
             return;
         }
         let req = WorkerRequest::UpdateInstall {
-            url: info.url.clone(),
+            url: apply_update_accel(&info.url, &self.config.update_accel),
             sha256: info.sha256.clone(),
             size: info.size,
             version: info.version_list.clone(),
@@ -286,6 +331,35 @@ impl App {
         (SCREEN_W as i32 - 56 - UPDATE_BTN_W, UPDATE_SECTION_TOP + 10, UPDATE_BTN_W, UPDATE_BTN_H)
     }
 
+    pub(super) fn update_accel_rect() -> (i32, i32, i32, i32) {
+        // 与「检查更新」按钮同行：标题「软件更新」右侧留 32px 后开始，避免窄屏重叠
+        let w = (sw() - 56 - 200 - UPDATE_BTN_W - 24).clamp(240, 620);
+        (200, UPDATE_SECTION_TOP + 10, w, UPDATE_BTN_H)
+    }
+
+    /// 点击加速服务按钮：在 直连 / gh-proxy / fastgit / tvv / ednovas / imciel 之间循环切换。
+    pub(super) fn tap_update_accel(&mut self) {
+        if self.update_state.is_busy() {
+            self.message = "正在检查或下载更新，稍后再切换加速服务".to_string();
+            self.flash = true;
+            return;
+        }
+        let (cur_id, _, _) = resolve_update_accel(&self.config.update_accel);
+        let idx = UPDATE_ACCEL_SERVICES
+            .iter()
+            .position(|(id, _, _)| *id == cur_id)
+            .unwrap_or(0);
+        let (next_id, next_label, _) =
+            UPDATE_ACCEL_SERVICES[(idx + 1) % UPDATE_ACCEL_SERVICES.len()];
+        self.config.update_accel = next_id.to_string();
+        self.store.save_config(&self.config);
+        self.message = format!("已切换加速服务：{}", next_label);
+        self.flash = true;
+        if matches!(self.update_state, UpdateState::Failed(_)) {
+            self.check_update();
+        }
+    }
+
     pub(super) fn tap_update_button(&mut self) {
         if matches!(self.update_state, UpdateState::Available(_)) {
             self.start_update_install();
@@ -308,6 +382,11 @@ impl App {
         let full_w = SCREEN_W as i32;
         canvas.fill_rect(56, top, full_w - 112, 2, G_SUNK);
         self.ui_draw_text(canvas, 56, top + 14, "软件更新", 28, G_INK);
+        let (_, accel_label, _) = resolve_update_accel(&self.config.update_accel);
+        let accel_text = format!("网络加速：{}（点击切换）", accel_label);
+        let (ax, ay, aw, ah) = Self::update_accel_rect();
+        let accel_fit = self.ui_fit_text(&accel_text, 24, aw - 24);
+        self.draw_button(canvas, ax, ay, aw, ah, &accel_fit, 24, false);
         let state = self.update_state.clone();
         let (status, lines, bar, btn_label, btn_active): (String, Vec<String>, Option<u8>, &'static str, bool) =
             match &state {
@@ -463,5 +542,46 @@ mod tests {
         assert_eq!(normalize_update_url(""), DEFAULT_UPDATE_MANIFEST_URL);
         assert_eq!(normalize_update_url("https://h/kpm-repo/"), "https://h/kpm-repo/manifest.json");
         assert_eq!(normalize_update_url("https://h/m.json"), "https://h/m.json");
+    }
+
+    #[test]
+    fn update_accel_resolves_and_rewrites_only_github_urls() {
+        assert_eq!(resolve_update_accel("").0, "direct");
+        assert_eq!(resolve_update_accel("unknown").0, "direct");
+        assert_eq!(resolve_update_accel("gh-proxy").0, "gh-proxy");
+        assert_eq!(resolve_update_accel("tvv").2, "https://tvv.tw/");
+
+        let raw = "https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json";
+        let pkg = "https://github.com/KingNuoNuo/legado-eink/releases/download/v0.4.2/app.kpkg";
+        let rel = "https://release-assets.githubusercontent.com/github-production-release-asset/1/2";
+
+        // 直连与未知 id 不改写
+        assert_eq!(apply_update_accel(raw, "direct"), raw);
+        assert_eq!(apply_update_accel(raw, "nope"), raw);
+        // GitHub 相关域名拼接前缀
+        assert_eq!(
+            apply_update_accel(raw, "gh-proxy"),
+            format!("https://gh-proxy.com/{}", raw)
+        );
+        assert_eq!(
+            apply_update_accel(pkg, "fastgit"),
+            format!("https://fastgit.cc/{}", pkg)
+        );
+        assert_eq!(
+            apply_update_accel(rel, "tvv"),
+            format!("https://tvv.tw/{}", rel)
+        );
+        assert_eq!(
+            apply_update_accel(pkg, "ednovas"),
+            format!("https://github.ednovas.xyz/{}", pkg)
+        );
+        // 非 GitHub 地址（自定义源）保持原样
+        let custom = "https://example.com/kpm-repo/manifest.json";
+        assert_eq!(apply_update_accel(custom, "gh-proxy"), custom);
+        // 已带前缀不重复拼接
+        let prefixed = format!("https://gh-proxy.com/{}", raw);
+        assert_eq!(apply_update_accel(&prefixed, "gh-proxy"), prefixed);
+        // 空地址保持原样
+        assert_eq!(apply_update_accel("", "gh-proxy"), "");
     }
 }

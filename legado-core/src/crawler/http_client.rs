@@ -73,6 +73,17 @@ impl HttpClient {
             .clone()
     }
 
+    /// 应用内更新专用 client：DNS 解析结果 IPv4 优先（IPv6 只做回退），沿用当前代理与 UA。
+    pub fn update_client(&self, timeout_secs: u64) -> anyhow::Result<Client> {
+        let _ = self.refresh_system_proxy();
+        let proxy = self.current_active_proxy();
+        build_builder_base(timeout_secs, proxy.as_deref())?
+            .user_agent(current_user_agent())
+            .dns_resolver(Arc::new(Ipv4FirstResolver))
+            .build()
+            .map_err(Into::into)
+    }
+
     pub fn set_source_storage_dir(&self, path: PathBuf) {
         *self.source_storage_dir.write().unwrap_or_else(|e| e.into_inner()) = Some(path);
     }
@@ -310,6 +321,33 @@ impl HttpClient {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clear();
         Ok(true)
+    }
+}
+
+/// 把解析结果重排为 IPv4 在前、IPv6 在后（组内保持原顺序）。
+fn order_ipv4_first(
+    addrs: Vec<std::net::SocketAddr>,
+) -> Vec<std::net::SocketAddr> {
+    let (v4, v6): (Vec<_>, Vec<_>) = addrs.into_iter().partition(|a| a.is_ipv4());
+    v4.into_iter().chain(v6).collect()
+}
+
+/// 更新请求 DNS 解析：IPv4 地址排在最前，IPv6 仅在无 IPv4 或 IPv4 连接失败时回退。
+struct Ipv4FirstResolver;
+
+impl reqwest::dns::Resolve for Ipv4FirstResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<std::net::SocketAddr>> {
+                use std::net::ToSocketAddrs;
+                Ok((host.as_str(), 0u16).to_socket_addrs()?.collect())
+            })
+            .await
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::new(e) })?
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::new(e) })?;
+            Ok(Box::new(order_ipv4_first(addrs).into_iter()) as reqwest::dns::Addrs)
+        })
     }
 }
 
@@ -607,6 +645,23 @@ mod tests {
 
         let direct = http.source_context("proxy-refresh", source, None).unwrap();
         assert_eq!(direct.proxy, None);
+    }
+
+    #[test]
+    fn ipv4_addresses_are_preferred_before_ipv6() {
+        use std::net::SocketAddr;
+        let v6a: SocketAddr = "[::1]:443".parse().unwrap();
+        let v4a: SocketAddr = "1.2.3.4:443".parse().unwrap();
+        let v6b: SocketAddr = "[2001:db8::1]:443".parse().unwrap();
+        let v4b: SocketAddr = "5.6.7.8:443".parse().unwrap();
+        assert_eq!(
+            order_ipv4_first(vec![v6a, v4a, v6b, v4b]),
+            vec![v4a, v4b, v6a, v6b]
+        );
+        // 没有 IPv4 时保留 IPv6 原顺序作为回退
+        assert_eq!(order_ipv4_first(vec![v6b, v6a]), vec![v6b, v6a]);
+        // 只有 IPv4 时原样返回
+        assert_eq!(order_ipv4_first(vec![v4a, v4b]), vec![v4a, v4b]);
     }
 
     #[cfg(target_os = "windows")]

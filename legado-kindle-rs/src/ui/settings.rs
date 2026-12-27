@@ -689,6 +689,11 @@ impl App {
         let (bx, by, bw, bh) = Self::update_button_rect();
         if x >= bx && x < bx + bw && y >= by && y < by + bh {
             self.tap_update_button();
+            return;
+        }
+        let (ax, ay, aw, ah) = Self::update_accel_rect();
+        if x >= ax && x < ax + aw && y >= ay && y < ay + ah {
+            self.tap_update_accel();
         }
     }
 

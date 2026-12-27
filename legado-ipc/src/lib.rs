@@ -155,6 +155,8 @@ pub enum WorkerRequest {
         chapter_index: i32,
     },
     HttpGet { url: String, timeout: u32 },
+    /// 应用内更新检查（引擎侧 DNS 解析 IPv4 优先，IPv6 仅作回退）
+    UpdateCheck { url: String, timeout: u32 },
     /// 应用内自更新：下载更新包到安装目录，校验 SHA-256 与包内校验清单后原子替换程序文件。
     /// `version` 为更新清单声明的版本号，用于核对包内 manifest.json。
     UpdateInstall {
@@ -365,6 +367,7 @@ impl WorkerRequest {
             WorkerRequest::BookBundle { .. } => "book_bundle",
             WorkerRequest::Content { .. } => "content",
             WorkerRequest::HttpGet { .. } => "http_get",
+            WorkerRequest::UpdateCheck { .. } => "update_check",
             WorkerRequest::UpdateInstall { .. } => "update_install",
             WorkerRequest::Search { .. } => "search",
             WorkerRequest::Explore { .. } => "explore",
