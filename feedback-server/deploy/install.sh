@@ -15,6 +15,14 @@ if [ ! -f "$APP_DIR/config.env" ]; then
   sudo tee "$APP_DIR/config.env" >/dev/null <<EOF
 FEEDBACK_BIND=0.0.0.0:28633
 FEEDBACK_DATA_DIR=$APP_DIR/data
+# 新反馈邮件通知（可选）：取消注释并填写
+# SMTP_HOST=smtp.163.com
+# SMTP_PORT=465
+# SMTP_USERNAME=your@163.com
+# SMTP_PASSWORD=authorization-code
+# SMTP_FROM=your@163.com
+# SMTP_SECURITY=force_tls
+# FEEDBACK_NOTIFY_TO=724788032@qq.com
 EOF
   sudo chmod 600 "$APP_DIR/config.env"
 fi

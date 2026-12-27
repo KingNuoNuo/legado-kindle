@@ -11,6 +11,38 @@ pub fn encode_png(img: &GrayImage) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn fnv_hex(s: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.as_bytes() { h ^= *b as u64; h = h.wrapping_mul(0x100000001b3); }
+    format!("{:016x}", h)
+}
+
+/// 正文图片缓存：key -> Some((hash, 宽, 高)) 表示已解码；None 表示已尝试但失败/缺失，
+/// 后续同一 key 直接跳过，不再重复读压缩包、解压或解码（整本常反复引用同一张 logo/插图）。
+pub type ImageSeen = std::collections::HashMap<String, Option<(String, usize, usize)>>;
+
+/// 解码一张正文图片、限制在 1080×1600 内并按内容去重。
+/// 同一 key 重复出现时直接复用已有 hash 与尺寸；无法解码返回 None。
+/// 成功时把灰度原始字节追加进 images，返回 (hash, 宽, 高)。
+pub fn add_body_image(
+    images: &mut Vec<(String, Vec<u8>)>,
+    seen: &mut ImageSeen,
+    key: String,
+    raw: &[u8],
+) -> Option<(String, usize, usize)> {
+    if let Some(v) = seen.get(&key) { return v.clone(); }
+    let Some(img) = decode_bytes(raw) else {
+        seen.insert(key, None);
+        return None;
+    };
+    let img = img.resize_fit(1080, 1600);
+    let hash = fnv_hex(&format!("{}:{}:{}:{}", key, raw.len(), img.w, img.h));
+    images.push((hash.clone(), img.encode_raw()));
+    let v = (hash, img.w, img.h);
+    seen.insert(key, Some(v.clone()));
+    Some(v)
+}
+
 pub fn decode_bytes(bytes: &[u8]) -> Option<GrayImage> {
     use legado_ipc::image::{linear_to_srgb, srgb_linear_lut};
     let img = image::load_from_memory(bytes).ok()?;

@@ -68,8 +68,14 @@ fn inspect_package(path: String) -> Result<PackageInfo, String> {
 }
 
 #[tauri::command]
-fn fetch_latest_package(repo_url: String, platform: String) -> Result<PackageInfo, String> {
-    let path = package::fetch_latest_from_repo(&repo_url, &platform)?;
+fn fetch_latest_package(repo_url: String, platform: String, accel: String) -> Result<PackageInfo, String> {
+    paths::log_line(&format!(
+        "fetch package repo={} platform={} accel={}",
+        repo_url,
+        platform,
+        if accel.trim().is_empty() { "direct" } else { accel.trim() }
+    ));
+    let path = package::fetch_latest_from_repo(&repo_url, &platform, &accel)?;
     package::inspect_kpkg(&path)
 }
 

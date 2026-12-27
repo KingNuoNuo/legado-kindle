@@ -9,6 +9,8 @@ pub struct ParsedMobi {
     pub author: String,
     pub chapters: Vec<Chapter>,
     pub cover: Option<Vec<u8>>,
+    /// 正文内嵌插图：(hash, YDR1 灰度原始字节)，正文中以图片标记引用。
+    pub images: Vec<(String, Vec<u8>)>,
 }
 
 const NULL_INDEX: u32 = 0xFFFFFFFF;
@@ -62,7 +64,13 @@ fn decode_bytes(bytes: &[u8], enc: Encoding) -> String {
         Encoding::Unknown(cp) => match cp {
             65001 => String::from_utf8_lossy(bytes).to_string(),
             936 => encoding_rs::GBK.decode(bytes).0.into_owned(),
+            950 => encoding_rs::BIG5.decode(bytes).0.into_owned(),
             932 => encoding_rs::SHIFT_JIS.decode(bytes).0.into_owned(),
+            949 => encoding_rs::EUC_KR.decode(bytes).0.into_owned(),
+            1250 => encoding_rs::WINDOWS_1250.decode(bytes).0.into_owned(),
+            1251 => encoding_rs::WINDOWS_1251.decode(bytes).0.into_owned(),
+            1252 => encoding_rs::WINDOWS_1252.decode(bytes).0.into_owned(),
+            28591 => encoding_rs::WINDOWS_1252.decode(bytes).0.into_owned(),
             _ => String::from_utf8_lossy(bytes).to_string(),
         },
     }
@@ -685,21 +693,112 @@ fn clean_title(s: &str) -> String {
     t
 }
 
-pub fn parse_mobi(path: &Path) -> Result<ParsedMobi, String> {
-    use std::os::unix::io::AsRawFd;
-    let file = fs::File::open(path).map_err(|e| format!("读取失败: {}", e))?;
-    let len = file.metadata().map_err(|e| format!("读取失败: {}", e))?.len() as usize;
-    if len == 0 { return Err("MOBI/AZW3 文件为空".to_string()); }
-    // 用只读 mmap 避免把整本图片资源复制进匿名内存；仅访问正文记录与封面页时按需换入
-    let ptr = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
-    if ptr == libc::MAP_FAILED {
-        let data = fs::read(path).map_err(|e| format!("读取失败: {}", e))?;
-        return parse_bytes(&data);
+/// kindle:embed:XXXX 使用的 32 进制数字（0-9A-V），大小写不敏感。
+fn parse_base32_digits(s: &str) -> Option<u32> {
+    let mut v: u32 = 0;
+    let mut n = 0usize;
+    for b in s.bytes() {
+        if n >= 6 { return None; }
+        let d = match b {
+            b'0'..=b'9' => b - b'0',
+            b'A'..=b'V' => b - b'A' + 10,
+            b'a'..=b'v' => b - b'a' + 10,
+            _ => return None,
+        };
+        v = v * 32 + d as u32;
+        n += 1;
     }
-    let data = unsafe { std::slice::from_raw_parts(ptr as *const u8, len) };
-    let res = parse_bytes(data);
-    unsafe { libc::munmap(ptr, len); }
-    res
+    if n == 0 { None } else { Some(v) }
+}
+
+/// kindle:embed:XXXX（KF8，1 起始）→ 资源 UID（0 起始）
+fn embed_uid(src: &str) -> Option<u32> {
+    let rest = src.strip_prefix("kindle:embed:")?;
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+    let n = parse_base32_digits(&digits)?;
+    if n == 0 { None } else { Some(n - 1) }
+}
+
+/// 按资源 UID 取图片记录：record = first_image_index + uid（与 libmobi 的资源编号一致）。
+fn image_record_by_uid<'a>(data: &'a [u8], pdb: &Pdb, record_offset: usize, h: &MobiHeader, uid: u32) -> Option<&'a [u8]> {
+    if h.first_image_index == NULL_INDEX { return None; }
+    let idx = record_offset.checked_add(h.first_image_index as usize)?.checked_add(uid as usize)?;
+    let rec = pdb.record(data, idx).ok()?;
+    if is_image(rec) { Some(rec) } else { None }
+}
+
+/// 把 MOBI/KF8 正文里的 <img recindex="…"> / <img src="kindle:embed:…"> 替换为图片标记，
+/// 并解码内嵌图片记录（参考 libmobi/reader-core 的资源编号规则）。
+fn rewrite_mobi_images(
+    html: &str,
+    data: &[u8],
+    pdb: &Pdb,
+    record_offset: usize,
+    h: &MobiHeader,
+    images: &mut Vec<(String, Vec<u8>)>,
+    seen: &mut crate::image::ImageSeen,
+) -> String {
+    if h.first_image_index == NULL_INDEX { return html.to_string(); }
+    let re = crate::epub::img_tag_re();
+    let mut out = String::with_capacity(html.len());
+    let mut last = 0usize;
+    for m in re.find_iter(html) {
+        out.push_str(&html[last..m.start()]);
+        last = m.end();
+        let tag = m.as_str();
+        let uid = crate::epub::attr_value(tag, "recindex")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .and_then(|n| if n > 0 { Some(n - 1) } else { None })
+            .or_else(|| crate::epub::attr_value(tag, "src").and_then(|s| embed_uid(s.trim())));
+        let Some(uid) = uid else { continue; };
+        let base = record_offset + h.first_image_index as usize;
+        let key = format!("mobi:{}:{}", base, uid);
+        if let Some(cached) = seen.get(&key).cloned() {
+            if let Some((hash, w, hgt)) = cached {
+                out.push_str("<p>");
+                out.push_str(&crate::image::image_marker(&hash, w, hgt));
+                out.push_str("</p>");
+            }
+            continue;
+        }
+        let got = match image_record_by_uid(data, pdb, record_offset, h, uid) {
+            Some(raw) => crate::image::add_body_image(images, seen, key.clone(), raw),
+            None => { seen.insert(key.clone(), None); None }
+        };
+        if let Some((hash, w, hgt)) = got {
+            out.push_str("<p>");
+            out.push_str(&crate::image::image_marker(&hash, w, hgt));
+            out.push_str("</p>");
+        }
+    }
+    out.push_str(&html[last..]);
+    out
+}
+
+pub fn parse_mobi(path: &Path) -> Result<ParsedMobi, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("读取失败: {}", e))?;
+    if meta.len() == 0 { return Err("MOBI/AZW3 文件为空".to_string()); }
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        let file = fs::File::open(path).map_err(|e| format!("读取失败: {}", e))?;
+        let len = meta.len() as usize;
+        // 用只读 mmap 避免把整本图片资源复制进匿名内存；仅访问正文记录与封面页时按需换入
+        let ptr = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
+        if ptr == libc::MAP_FAILED {
+            let data = fs::read(path).map_err(|e| format!("读取失败: {}", e))?;
+            return parse_bytes(&data);
+        }
+        let data = unsafe { std::slice::from_raw_parts(ptr as *const u8, len) };
+        let res = parse_bytes(data);
+        unsafe { libc::munmap(ptr, len); }
+        res
+    }
+    #[cfg(not(unix))]
+    {
+        let data = fs::read(path).map_err(|e| format!("读取失败: {}", e))?;
+        parse_bytes(&data)
+    }
 }
 
 pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
@@ -711,15 +810,35 @@ pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
     let mut record_offset = 0usize;
     let mut kf8 = h.file_version == 8 || h.min_version == 8;
     if !kf8 {
+        // 混合 MOBI6/KF8：优先 EXTH 121，缺失时扫描 BOUNDARY 记录
+        let mut boundary: Option<usize> = None;
         if let Some(idx) = exth.kf8_boundary {
             let boundary_idx = (idx as usize).wrapping_sub(1);
             if boundary_idx > 0 && boundary_idx < pdb.offsets.len() {
                 if let Ok(b) = pdb.record(data, boundary_idx) {
-                    if b.starts_with(b"BOUNDARY") {
-                        record_offset = idx as usize;
-                        if let Ok(kr0) = pdb.record(data, record_offset) {
-                            h = MobiHeader::parse(kr0)?;
-                            kf8 = true;
+                    if b.starts_with(b"BOUNDARY") { boundary = Some(idx as usize); }
+                }
+            }
+        }
+        if boundary.is_none() && pdb.offsets.len() > 2 {
+            for idx in 1..pdb.offsets.len().saturating_sub(1) {
+                let Ok(b) = pdb.record(data, idx) else { continue; };
+                if b.starts_with(b"BOUNDARY") {
+                    boundary = Some(idx + 1);
+                    break;
+                }
+            }
+        }
+        if let Some(off) = boundary {
+            if off < pdb.offsets.len() {
+                if let Ok(kr0) = pdb.record(data, off) {
+                    if kr0.len() >= 20 && &kr0[16..20] == b"MOBI" {
+                        if let Ok(kh) = MobiHeader::parse(kr0) {
+                            if kh.file_version >= 8 || kh.min_version >= 8 {
+                                record_offset = off;
+                                h = kh;
+                                kf8 = true;
+                            }
                         }
                     }
                 }
@@ -734,6 +853,8 @@ pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
         if t.is_empty() { clean_title(&h.title) } else { t }
     };
     let mut chapters: Vec<Chapter> = Vec::new();
+    let mut images: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut seen_images: crate::image::ImageSeen = HashMap::new();
     if kf8 {
         let flows = if h.fdst_index != NULL_INDEX {
             pdb.record(data, record_offset + h.fdst_index as usize).map(parse_fdst).unwrap_or_default()
@@ -763,6 +884,7 @@ pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
         let parts = build_parts(html_bytes, &files, &elems);
         for (pi, part) in parts.iter().enumerate() {
             let html = decode_bytes(part, h.encoding);
+            let html = rewrite_mobi_images(&html, data, &pdb, record_offset, &h, &mut images, &mut seen_images);
             let mut chs = crate::epub::parse_html_chapters(&html);
             if chs.is_empty() { continue; }
             let file_num = files.get(pi).map(|f| f.file_number).unwrap_or(pi);
@@ -785,14 +907,17 @@ pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
         }
         if chapters.is_empty() {
             let html = decode_bytes(html_bytes, h.encoding);
+            let html = rewrite_mobi_images(&html, data, &pdb, record_offset, &h, &mut images, &mut seen_images);
             chapters = crate::epub::parse_html_chapters(&html);
         }
     } else {
         let mut raw2 = raw;
         if h.text_length > 0 && (h.text_length as usize) < raw2.len() { raw2.truncate(h.text_length as usize); }
         let html = decode_bytes(&raw2, h.encoding);
-        let re_pb = Regex::new(r"(?i)<mbp:pagebreak[^>]*>").unwrap();
+        static RE_PB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+        let re_pb = RE_PB.get_or_init(|| Regex::new(r"(?i)<mbp:pagebreak[^>]*>").unwrap());
         let html = re_pb.replace_all(&html, "<hr/>").into_owned();
+        let html = rewrite_mobi_images(&html, data, &pdb, record_offset, &h, &mut images, &mut seen_images);
         chapters = crate::epub::parse_html_chapters(&html);
     }
     if chapters.is_empty() { return Err("未找到可读的 MOBI/AZW3 章节".to_string()); }
@@ -800,7 +925,7 @@ pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> {
     let title = book_title;
     let author = exth.authors.iter().map(|s| clean_title(s)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / ");
     let cover = extract_cover(data, &pdb, record_offset, &h, &exth);
-    Ok(ParsedMobi { title, author, chapters, cover })
+    Ok(ParsedMobi { title, author, chapters, cover, images })
 }
 
 #[cfg(test)]
@@ -856,6 +981,61 @@ mod tests {
         file.extend_from_slice(&record0);
         file.extend_from_slice(html.as_bytes());
         file
+    }
+
+    fn build_mobi6_with_images(html: &str, images: &[&[u8]]) -> Vec<u8> {
+        let mut record0 = vec![0u8; 16];
+        record0[0..2].copy_from_slice(&1u16.to_be_bytes());
+        record0[4..8].copy_from_slice(&(html.len() as u32).to_be_bytes());
+        record0[8..10].copy_from_slice(&1u16.to_be_bytes());
+        record0[10..12].copy_from_slice(&4096u16.to_be_bytes());
+        record0[12..14].copy_from_slice(&0u16.to_be_bytes());
+        let mut mobi = vec![0u8; 0xE4];
+        mobi[0..4].copy_from_slice(b"MOBI");
+        mobi[4..8].copy_from_slice(&(0xE4u32).to_be_bytes());
+        mobi[8..12].copy_from_slice(&2u32.to_be_bytes());
+        mobi[12..16].copy_from_slice(&65001u32.to_be_bytes());
+        mobi[0x14..0x18].copy_from_slice(&6u32.to_be_bytes());
+        let name_off = 16 + 0xE4;
+        mobi[0x44..0x48].copy_from_slice(&(name_off as u32).to_be_bytes());
+        mobi[0x48..0x4C].copy_from_slice(&(4u32).to_be_bytes());
+        mobi[0x58..0x5C].copy_from_slice(&6u32.to_be_bytes());
+        // r0 偏移 0x6C = MOBI 头偏移 0x5C：first image index（记录 2 开始是图片）
+        mobi[0x5C..0x60].copy_from_slice(&(if images.is_empty() { NULL_INDEX } else { 2 }).to_be_bytes());
+        record0.extend_from_slice(&mobi);
+        record0.extend_from_slice(b"Test");
+        let mut records: Vec<Vec<u8>> = vec![record0, html.as_bytes().to_vec()];
+        for img in images { records.push(img.to_vec()); }
+        let n = records.len();
+        let header_size = 78 + n * 8;
+        let mut file = vec![0u8; 78];
+        file[0..8].copy_from_slice(b"TestBook");
+        file[60..68].copy_from_slice(b"BOOKMOBI");
+        file[76..78].copy_from_slice(&(n as u16).to_be_bytes());
+        let mut off = header_size as u32;
+        for r in &records {
+            file.extend_from_slice(&off.to_be_bytes());
+            file.extend_from_slice(&[0, 0, 0, 0]);
+            off += r.len() as u32;
+        }
+        for r in &records { file.extend_from_slice(r); }
+        file
+    }
+
+    #[test]
+    fn mobi_extracts_content_images() {
+        let png = crate::image::encode_png(&crate::image::GrayImage::new(2, 2, vec![0, 85, 170, 255])).unwrap();
+        let html = "<html><body><h1>第一章 插图</h1><p>文字一。</p><p><img recindex=\"00001\"/></p><p>文字二。</p></body></html>";
+        let bytes = build_mobi6_with_images(html, &[png.as_slice()]);
+        let parsed = parse_bytes(&bytes).unwrap();
+        assert_eq!(parsed.images.len(), 1, "images={}", parsed.images.len());
+        assert!(parsed.chapters[0].text.contains(crate::image::IMG_MARK_START), "text={}", parsed.chapters[0].text);
+        // KF8 的 kindle:embed 是 32 进制、1 起始
+        assert_eq!(embed_uid("kindle:embed:0001?mime=image/png"), Some(0));
+        assert_eq!(embed_uid("kindle:embed:000A"), Some(9));
+        assert_eq!(embed_uid("kindle:embed:000V"), Some(30));
+        assert_eq!(embed_uid("kindle:embed:0000"), None);
+        assert_eq!(parse_base32_digits("000V"), Some(31));
     }
 
     #[test]

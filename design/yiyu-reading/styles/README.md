@@ -7,7 +7,7 @@
 | A | 暖橘绘本 · COZY STORYBOOK | `logo-cozy.png` / `logo-cozy-eink.png` | 灯下银渐层伏在摊开的书上，茶杯、绿植、圆窗新月；奶油暖橘，最治愈亲切 |
 | B | 奶油线描 · CREAM LINE ART | `logo-lineart.png` / `logo-lineart-eink.png` | 细棕线描的扶手椅阅读角：搭毯、落地灯、窗帘，地毯上蜷睡一只银渐层与茶；留白安静 |
 | C | 东方淡彩 · LIGHT GUOFENG | `logo-guofeng.png` / `logo-guofeng-eink.png` | 月洞门、远山暖日、朱红灯笼与梅枝，案上摊开的书；宣纸留白，诗意通透 |
-| D | 中古色块 · MID-CENTURY POSTER | `logo-midcentury.png` / `logo-midcentury-eink.png` | 墨绿拱窗、姜黄扶手椅、橘红搭毯与龟背竹，落日配弧线落地灯，脚边蜷睡一只银渐层；复古海报 |
+| D | 中古色块 · MID-CENTURY POSTER | `logo-midcentury.png` / `logo-midcentury-eink.png` | 墨绿拱窗里，姜黄扶手椅上坐着闭着眼侧身看书的小女孩，窗外深蓝夜色一弯新月，弧线落地灯亮着暖光，脚边蜷睡一只银渐层；复古海报 |
 
 ## 文件
 
@@ -16,7 +16,7 @@
 | `logo-{cozy,lineart,guofeng,midcentury}.png` | **600×900 主标志**（RGB，彩色定稿） |
 | `logo-{...}-eink.png` | 600×900 电子墨水灰阶版（单通道 L，轻微展开对比） |
 | `overview.png` / `overview.html` | 四风格对照总览（2800×1993） |
-| `raw/s1..s4*.png` | 四张 2048×2048 生成原图（无文字）；其中 s1、s2 已用 sn-image-edit 把橘白猫换成银渐层，s4 已用 sn-image-edit 在地面补画一只睡觉的银渐层 |
+| `raw/s1..s4*.png` | 四张 2048×2048 生成原图（无文字）；其中 s1、s2 已用 sn-image-edit 把橘白猫换成银渐层，s4 已用 sn-image-edit 在地面补画一只睡觉的银渐层，又在扶手椅上加了一个侧身看书的小女孩（**现役打包图标用的就是这一版**） |
 | `build_styles.py` | 生成脚本：裁切圆角、字标排版、灰阶化、总览渲染；`python design/yiyu-reading/styles/build_styles.py` |
 | `PROMPTS.md` | 四条提示词、种子与生成参数 |
 
@@ -34,6 +34,12 @@
 - 插画均由 `sn-image-base`（sn-image-generate，sensenova-u1.6-lite，2k，1:1，无水印）生成，四版均无文字。
 - 文字不在生成图里，全部由 `build_styles.py` 用 Noto Serif SC 字形转曲后以 SVG 排版，再以 2× 截图缩到 600×900，保证字标清晰统一。
 - D 版银渐层：由 `sn-image-edit` 在原图地面（扶手椅前方）补画一只蜷睡的银渐层猫，毛色银白带灰、闭眼，保持平涂色块、丝网颗粒与暖光投影；再用 `sn-image-edit` 把猫收小到当前约 40%（约为扶手椅宽度的三分之一、一个小靠垫大小），避免与椅子比例失调；其余构图未动。
+- D 版小女孩：第三次 `sn-image-edit`，在姜黄扶手椅上坐一个**侧着身子看书的小女孩**，与画面同风格同配色同颗粒；猫、落地灯、龟背竹、边几书与咖啡、拱窗落日飞鸟全部原样保留。
+- D 版夜色：第四次 `sn-image-edit`，只把窗外换成**黑夜**——深蓝夜空、弯月与星、深蓝山影，屋内暖光、窗帘、猫与人物一律不动。
+- D 版马尾辫：第五次 `sn-image-edit`，只把女孩的短发换成**马尾辫**（扎起垂在肩后，留额前碎发），夜景与屋内陈设全部不动。
+- D 版可爱化：第六次 `sn-image-edit`，只重画女孩的脸与比例——**圆脸大眼带高光、腮红、小鼻、微笑、头身比偏儿童**，马尾辫保留；夜景与屋内陈设全部不动。
+- D 版绘本侧脸（**现行**）：第七次 `sn-image-edit`，把脸换成**绘本式侧脸**——一条干净连续的脸部轮廓线、一只闭着的眼睛、一个小腮红点和一个小微笑，**不画鼻子**，马尾辫保留；比第六版更像画里的孩子而不是吉祥物。
+- 另有三个备选方向的成图见 [`design/landing/girl-variants/`](../../landing/girl-variants/)（A 符号脸 / B 绘本侧脸 / C 只留侧脸轮廓 / D 不加人）。
 - A 版银渐层：由 `sn-image-edit` 把书上趴睡的橘白猫替换为同姿势、同体量的银渐层（银白长毛、耳背尾浅灰晕染、闭眼），保留暖橘灯光与柔和平涂；其余构图未动。
 - B 版银渐层：由 `sn-image-edit` 把地毯上的橘白猫替换为同姿势的银渐层（银白毛色、耳背尾浅灰晕染、闭眼），保持细棕线描与浅色平涂；首版体型偏大，二次编辑缩到约 60% 成稿体量，约为椅子宽度的四成；其余构图未动。
 - 插画按内容包围盒裁切并加圆角（或按宣纸底自然融边），与字标区拼成整版。
@@ -42,4 +48,5 @@
 
 - 彩色场景用 `logo-*.png`；电子墨水/灰阶场景用 `logo-*-eink.png`。
 - 主标志外部使用建议四周再留 24px 以上；不要裁掉插画主体或文字。
-- 尚未落地：APP 内图标/启动页、KPM 打包图标、Web 端、PC 安装器均未替换；未做真机 16 级灰阶实机验收；未做商标检索。
+- 已落地：KPM 打包图标（`assets/icon.png` 600×900 灰阶 + `assets/icon.bin` 200×300 YDR1）用的就是 D 版 `logo-midcentury-eink.png`，脚本见 `design/landing/install_brand_assets.py`。
+- 尚未落地：应用内图标与启动页文案、Web 端、PC 安装器图标与标题；未做真机 16 级灰阶实机验收；未做商标检索。

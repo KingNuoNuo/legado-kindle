@@ -113,6 +113,8 @@ pub struct FeedbackRow {
     pub updated_at: i64,
     /// 用户删除（软删除）时间戳；为 None 表示未删除。记录保留，仅标记。
     pub deleted_at: Option<i64>,
+    /// 管理端精华标记时间戳；为 None 表示未加精华。
+    pub featured_at: Option<i64>,
 }
 
 #[derive(Clone, Debug)]
@@ -134,7 +136,7 @@ pub struct ImageRow {
 const FB_COLS: &str = "id, app_id, idempotency_key, device_hash, category, description, steps, contact, \
     app_version, platform, device_model, firmware, screen, refresh_mode, log_text, include_book_info, \
     book_title, chapter_title, source_name, meta_json, status, admin_note, tracking_token_hash, ip_hash, \
-    user_agent, created_at, updated_at, deleted_at";
+    user_agent, created_at, updated_at, deleted_at, featured_at";
 
 fn row_to_feedback(row: &rusqlite::Row<'_>) -> rusqlite::Result<FeedbackRow> {
     Ok(FeedbackRow {
@@ -166,6 +168,7 @@ fn row_to_feedback(row: &rusqlite::Row<'_>) -> rusqlite::Result<FeedbackRow> {
         created_at: row.get(25)?,
         updated_at: row.get(26)?,
         deleted_at: row.get(27)?,
+        featured_at: row.get(28)?,
     })
 }
 
@@ -242,6 +245,8 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
            user_agent TEXT NOT NULL DEFAULT '',
            created_at INTEGER NOT NULL,
            updated_at INTEGER NOT NULL,
+           deleted_at INTEGER,
+           featured_at INTEGER,
            UNIQUE(app_id, idempotency_key)
          );
          CREATE TABLE IF NOT EXISTS feedback_image (
@@ -278,6 +283,9 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     }
     if !cols.iter().any(|c| c == "deleted_at") {
         let _ = conn.execute("ALTER TABLE feedback ADD COLUMN deleted_at INTEGER", []);
+    }
+    if !cols.iter().any(|c| c == "featured_at") {
+        let _ = conn.execute("ALTER TABLE feedback ADD COLUMN featured_at INTEGER", []);
     }
     Ok(())
 }
@@ -490,6 +498,7 @@ pub fn list_admin(
     status: Option<&str>,
     category: Option<&str>,
     deleted: Option<bool>,
+    featured: Option<bool>,
     limit: i64,
     offset: i64,
 ) -> rusqlite::Result<Vec<FeedbackRow>> {
@@ -512,6 +521,11 @@ pub fn list_admin(
         Some(false) => sql.push_str(" AND deleted_at IS NULL"),
         None => {}
     }
+    match featured {
+        Some(true) => sql.push_str(" AND featured_at IS NOT NULL"),
+        Some(false) => sql.push_str(" AND featured_at IS NULL"),
+        None => {}
+    }
     args.push(Box::new(limit));
     sql.push_str(&format!(" ORDER BY created_at DESC LIMIT ?{}", args.len()));
     args.push(Box::new(offset));
@@ -523,16 +537,19 @@ pub fn list_admin(
 }
 
 pub fn update_feedback_admin(conn: &Connection, id: &str, status: Option<&str>, admin_note: Option<&str>) -> rusqlite::Result<bool> {
-    update_feedback_admin_ext(conn, id, status, admin_note, None)
+    update_feedback_admin_ext(conn, id, status, admin_note, None, None)
 }
 
-/// 管理端更新：可同时设置软删除标记。`deleted` 为 Some(true) 表示标记为已删除（保留原时间），Some(false) 表示恢复（未删除）。
+/// 管理端更新：可同时设置软删除标记与精华标记。
+/// `deleted` 为 Some(true) 表示标记为已删除（保留原时间），Some(false) 表示恢复（未删除）。
+/// `featured` 为 Some(true) 表示加精华（保留原时间），Some(false) 表示取消精华。
 pub fn update_feedback_admin_ext(
     conn: &Connection,
     id: &str,
     status: Option<&str>,
     admin_note: Option<&str>,
     deleted: Option<bool>,
+    featured: Option<bool>,
 ) -> rusqlite::Result<bool> {
     let mut sets: Vec<String> = Vec::new();
     let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
@@ -550,6 +567,13 @@ pub fn update_feedback_admin_ext(
         args.push(Box::new(now_ts()));
         let now = args.len();
         sets.push(format!("deleted_at = CASE WHEN ?{flag} = 1 THEN COALESCE(deleted_at, ?{now}) ELSE NULL END"));
+    }
+    if let Some(f) = featured {
+        args.push(Box::new(if f { 1i64 } else { 0i64 }));
+        let flag = args.len();
+        args.push(Box::new(now_ts()));
+        let now = args.len();
+        sets.push(format!("featured_at = CASE WHEN ?{flag} = 1 THEN COALESCE(featured_at, ?{now}) ELSE NULL END"));
     }
     if sets.is_empty() { return Ok(false); }
     args.push(Box::new(now_ts()));
@@ -639,6 +663,92 @@ pub fn admin_detail_json(conn: &Connection, f: &FeedbackRow) -> Value {
         "updated_at": f.updated_at,
         "deleted": f.deleted_at.is_some(),
         "deleted_at": f.deleted_at,
+        "featured": f.featured_at.is_some(),
+        "featured_at": f.featured_at,
         "images": imgs,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn insert_sample(conn: &Connection, id: &str, key: &str) {
+        let f = NewFeedback {
+            id,
+            app_id: DEFAULT_APP_ID,
+            idempotency_key: key,
+            device_hash: "devhash",
+            category: "other",
+            description: "测试反馈描述内容",
+            steps: "",
+            contact: "",
+            app_version: "1.0.0",
+            platform: "kindle",
+            device_model: "",
+            firmware: "",
+            screen: "",
+            refresh_mode: "",
+            log_text: "",
+            include_book_info: false,
+            book_title: "",
+            chapter_title: "",
+            source_name: "",
+            meta_json: "{}",
+            tracking_token_hash: "tok",
+            ip_hash: "ip",
+            user_agent: "ua",
+            created_at: 100,
+        };
+        insert_feedback(conn, &f).unwrap();
+    }
+
+    #[test]
+    fn admin_soft_delete_and_featured_flags() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        seed_default_app(&conn).unwrap();
+        insert_sample(&conn, "FB-TEST-1", "k1");
+        insert_sample(&conn, "FB-TEST-2", "k2");
+
+        let row = get_feedback(&conn, "FB-TEST-1").unwrap().unwrap();
+        assert!(row.deleted_at.is_none());
+        assert!(row.featured_at.is_none());
+        assert_eq!(list_admin(&conn, Some(DEFAULT_APP_ID), None, None, None, None, 10, 0).unwrap().len(), 2);
+
+        // 加精华写入时间，重复加精华保持原时间
+        assert!(update_feedback_admin_ext(&conn, "FB-TEST-1", None, None, None, Some(true)).unwrap());
+        let first = get_feedback(&conn, "FB-TEST-1").unwrap().unwrap().featured_at.expect("featured_at");
+        assert!(first > 0);
+        assert!(update_feedback_admin_ext(&conn, "FB-TEST-1", None, None, None, Some(true)).unwrap());
+        assert_eq!(get_feedback(&conn, "FB-TEST-1").unwrap().unwrap().featured_at, Some(first));
+
+        let featured = list_admin(&conn, Some(DEFAULT_APP_ID), None, None, None, Some(true), 10, 0).unwrap();
+        assert_eq!(featured.len(), 1);
+        assert_eq!(featured[0].id, "FB-TEST-1");
+        let plain = list_admin(&conn, Some(DEFAULT_APP_ID), None, None, None, Some(false), 10, 0).unwrap();
+        assert_eq!(plain.len(), 1);
+        assert_eq!(plain[0].id, "FB-TEST-2");
+
+        // 软删除 / 恢复
+        assert!(update_feedback_admin_ext(&conn, "FB-TEST-2", None, None, Some(true), None).unwrap());
+        let deleted = list_admin(&conn, Some(DEFAULT_APP_ID), None, None, Some(true), None, 10, 0).unwrap();
+        assert_eq!(deleted.len(), 1);
+        assert_eq!(deleted[0].id, "FB-TEST-2");
+        assert!(deleted[0].deleted_at.is_some());
+        assert!(update_feedback_admin_ext(&conn, "FB-TEST-2", None, None, Some(false), None).unwrap());
+        assert!(get_feedback(&conn, "FB-TEST-2").unwrap().unwrap().deleted_at.is_none());
+
+        // 详情 JSON 返回标记
+        let detail = admin_detail_json(&conn, &get_feedback(&conn, "FB-TEST-1").unwrap().unwrap());
+        assert_eq!(detail["featured"], true);
+        assert_eq!(detail["deleted"], false);
+
+        // 取消精华清空时间
+        assert!(update_feedback_admin_ext(&conn, "FB-TEST-1", None, None, None, Some(false)).unwrap());
+        assert!(get_feedback(&conn, "FB-TEST-1").unwrap().unwrap().featured_at.is_none());
+
+        // 无任何变更时返回 false
+        assert!(!update_feedback_admin_ext(&conn, "FB-TEST-1", None, None, None, None).unwrap());
+    }
 }

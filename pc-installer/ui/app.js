@@ -10,6 +10,22 @@
       };
 
   const DEFAULT_REPO = "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json";
+  const ACCEL_KEY = "yiyu.installer.githubAccel";
+  const ACCEL_SERVERS = [
+    { id: "direct", label: "直连 GitHub（默认）", prefix: "" },
+    { id: "gh-proxy", label: "gh-proxy.com", prefix: "https://gh-proxy.com/" },
+    { id: "ghproxy-imciel", label: "ghproxy.imciel.com", prefix: "https://ghproxy.imciel.com/" },
+    { id: "tvv", label: "tvv.tw", prefix: "https://tvv.tw/" },
+  ];
+  const loadAccel = () => {
+    try {
+      const v = localStorage.getItem(ACCEL_KEY);
+      return ACCEL_SERVERS.some((s) => s.id === v) ? v : "direct";
+    } catch (_) {
+      return "direct";
+    }
+  };
+  const accelServer = (id) => ACCEL_SERVERS.find((s) => s.id === id) || ACCEL_SERVERS[0];
 
   const STEPS = [
     { title: "安装包", sub: "选择要安装的包" },
@@ -24,6 +40,7 @@
     maxStep: 1,
     packageSource: "official",
     repoUrl: DEFAULT_REPO,
+    accel: loadAccel(),
     pkg: null,
     pkgError: "",
     pkgLoading: false,
@@ -245,10 +262,19 @@
       <button class="${state.packageSource === "repo" ? "on" : ""}" onclick="App.setSource('repo')">仓库地址</button>
     </div>`;
     if (state.packageSource !== "local") {
+      const acc = accelServer(state.accel);
       h += `<div class="inline-row">
         <input id="repoInput" value="${esc(state.repoUrl)}" placeholder="https://…/manifest.json" oninput="App.onRepoInput(this.value)" />
         <button class="btn primary" onclick="App.fetchLatest()" ${state.pkgLoading ? "disabled" : ""}>${state.packageSource === "official" ? "获取最新版" : "获取并校验"}</button>
       </div>`;
+      h += `<div class="inline-row accel-row">
+        <label for="accelSelect" class="accel-label">加速服务器</label>
+        <select id="accelSelect" onchange="App.onAccelChange(this.value)">
+          ${ACCEL_SERVERS.map((s) => `<option value="${s.id}" ${s.id === state.accel ? "selected" : ""}>${esc(s.label)}</option>`).join("")}
+        </select>
+        <span class="hint" style="margin:0">${acc.prefix ? "通过 " + esc(acc.prefix) + " 转发 GitHub 清单与安装包" : "直连 github.com，不走加速"}</span>
+      </div>
+      <div class="accel-note">加速仅对 GitHub 地址生效；github.akams.cn 需在网页输入框生成地址，暂不支持自动拼接，可在浏览器生成后填入上方仓库地址。</div>`;
     }
     if (state.pkgLoading) h += `<div class="card loading"><span class="spin"></span>正在获取并校验安装包…</div>`;
     if (state.pkgError) h += warnBar(esc(state.pkgError), "err");
@@ -570,6 +596,15 @@
     onRepoInput(v) {
       state.repoUrl = v;
     },
+    onAccelChange(v) {
+      state.accel = ACCEL_SERVERS.some((s) => s.id === v) ? v : "direct";
+      try {
+        localStorage.setItem(ACCEL_KEY, state.accel);
+      } catch (_) {
+        /* 忽略存储失败 */
+      }
+      render();
+    },
     async pickFile() {
       if (!T || !T.dialog) return;
       try {
@@ -606,7 +641,7 @@
       render();
       try {
         const platform = selectedDevice() ? selectedDevice().platform : "kindlehf";
-        state.pkg = await invoke("fetch_latest_package", { repoUrl: state.repoUrl.trim(), platform });
+        state.pkg = await invoke("fetch_latest_package", { repoUrl: state.repoUrl.trim(), platform, accel: state.accel });
       } catch (e) {
         state.pkgError = errText(e);
       }

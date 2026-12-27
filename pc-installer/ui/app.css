@@ -69,6 +69,11 @@ input,textarea{user-select:text}
 .inline-row{display:flex;gap:8px;align-items:center;margin-bottom:12px}
 .inline-row input{flex:1;height:38px;border-radius:10px;border:1px solid var(--line2);background:var(--surface);padding:0 12px;font:inherit;font-size:13px;color:var(--ink)}
 .inline-row input:focus{outline:2px solid var(--ink);outline-offset:-2px}
+.inline-row select{height:38px;border-radius:10px;border:1px solid var(--line2);background:var(--surface);padding:0 10px;font:inherit;font-size:13px;color:var(--ink)}
+.inline-row select:focus{outline:2px solid var(--ink);outline-offset:-2px}
+.accel-row{margin-top:-2px;margin-bottom:6px;flex-wrap:wrap}
+.accel-label{font-size:12.5px;color:var(--ink2);font-weight:600;white-space:nowrap}
+.accel-note{font-size:12px;color:var(--muted);margin:0 0 12px 2px;line-height:1.6}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .devcard{padding:18px;display:flex;flex-direction:column;gap:14px}
 .devtop{display:flex;gap:16px;align-items:center}

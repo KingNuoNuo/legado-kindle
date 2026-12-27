@@ -54,7 +54,7 @@ STYLES = {
     ),
     "midcentury": dict(
         src="s4-midcentury.png", letter="D", name="中古色块", en="MID-CENTURY POSTER",
-        desc="墨绿拱窗里姜黄扶手椅、橘红搭毯与龟背竹，落日山丘配弧线落地灯，脚边蜷睡着一只银渐层；复古海报味。",
+        desc="墨绿拱窗里姜黄扶手椅上坐着闭着眼侧身看书的小女孩，窗外是深蓝夜色与一弯新月，弧线落地灯亮着暖光，脚边蜷睡着一只银渐层；复古海报味。",
         palette=["#FEF0DB", "#1F3A30", "#E0A128", "#C45A38", "#8EA5B6", "#C4C9CC"],
         bg=(254, 240, 219), ink=(31, 58, 48), sub=(112, 94, 72), accent=(196, 90, 56),
         crop=(113, 110, 1935, 1932), fit="width", radius=22,

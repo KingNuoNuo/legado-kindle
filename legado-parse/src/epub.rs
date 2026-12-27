@@ -10,6 +10,14 @@ struct HtmlRes {
     heading: Regex,
     heading_elem: Regex,
     title_tag: Regex,
+    /// <img>/<image> 标签匹配（含 (?i)，编译成本高，必须全局只编译一次）
+    img_tag: Regex,
+    /// 通用 id/name 属性捕获，find_anchor 用它再比对捕获值，避免每个 fragment 编译一次正则
+    anchor_attr: Regex,
+}
+
+pub(crate) fn img_tag_re() -> &'static Regex {
+    &res().img_tag
 }
 
 fn res() -> &'static HtmlRes {
@@ -20,6 +28,8 @@ fn res() -> &'static HtmlRes {
         heading: Regex::new(r"(?is)<h[1-4]\b[^>]*>(.*?)</h[1-4]\s*>").unwrap(),
         heading_elem: Regex::new(r"(?is)<h([1-6])\b[^>]*>(.*?)</h[1-6]\s*>").unwrap(),
         title_tag: Regex::new(r"(?is)<title[^>]*>(.*?)</title>").unwrap(),
+        img_tag: Regex::new(r"(?is)<(?:img|image)\b[^>]*>").unwrap(),
+        anchor_attr: Regex::new(r#"(?i)(?:id|name)\s*=\s*["']([^"']+)["']"#).unwrap(),
         // ruby 注音：只保留被注音的正文，去掉 <rt>/<rp> 里的读音文本（对应 Legado Book.rubyTag 处理）
     })
 }
@@ -58,29 +68,90 @@ pub fn parse_html_chapters(html: &str) -> Vec<Chapter> {
     out
 }
 
-/// 直接在标签文本里找属性（避免为每个 manifest item 编译正则）
-fn attr(tag: &str, name: &str) -> Option<String> {
+/// XML/HTML 属性值里的字符引用（&amp; 等）还原
+fn decode_attr_entities(s: &str) -> String {
+    if !s.contains('&') { return s.to_string(); }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let win = &tail[..tail.len().min(12)];
+        let decoded = win.find(';').and_then(|end| {
+            let body = &tail[1..end];
+            let d: Option<String> = if let Some(hex) = body.strip_prefix("#x").or_else(|| body.strip_prefix("#X")) {
+                u32::from_str_radix(hex, 16).ok().and_then(char::from_u32).map(|c| c.to_string())
+            } else if let Some(dec) = body.strip_prefix('#') {
+                dec.parse::<u32>().ok().and_then(char::from_u32).map(|c| c.to_string())
+            } else {
+                match body {
+                    "amp" => Some("&".to_string()),
+                    "lt" => Some("<".to_string()),
+                    "gt" => Some(">".to_string()),
+                    "quot" => Some("\"".to_string()),
+                    "apos" => Some("'".to_string()),
+                    "nbsp" => Some("\u{00A0}".to_string()),
+                    _ => None,
+                }
+            };
+            d.map(|d| (d, end + 1))
+        });
+        if let Some((d, used)) = decoded {
+            out.push_str(&d);
+            rest = &tail[used..];
+        } else {
+            out.push('&');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn find_attr(tag: &str, name: &str, allow_ns_suffix: bool) -> Option<String> {
     let lower = tag.to_ascii_lowercase();
-    let needle = format!("{}=", name.to_ascii_lowercase());
+    let needle = name.to_ascii_lowercase();
+    let bytes = tag.as_bytes();
     let mut idx = 0usize;
     while let Some(pos) = lower[idx..].find(&needle) {
         let abs = idx + pos;
+        idx = abs + needle.len();
         let before_ok = abs == 0 || {
             let b = lower.as_bytes()[abs - 1];
-            !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b':')
+            !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-') && (allow_ns_suffix || b != b':')
         };
+        if !before_ok { continue; }
         let mut j = abs + needle.len();
-        let bytes = tag.as_bytes();
+        if j < bytes.len() && !(bytes[j].is_ascii_whitespace() || bytes[j] == b'=') { continue; }
         while j < bytes.len() && bytes[j].is_ascii_whitespace() { j += 1; }
-        if before_ok && j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
-            let q = bytes[j] as char;
-            if let Some(end) = tag[j + 1..].find(q) {
-                return Some(tag[j + 1..j + 1 + end].to_string());
-            }
-        }
-        idx = abs + needle.len();
+        if j >= bytes.len() || bytes[j] != b'=' { continue; }
+        j += 1;
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() { j += 1; }
+        if j >= bytes.len() { return None; }
+        let val = if bytes[j] == b'"' || bytes[j] == b'\'' {
+            let q = bytes[j];
+            let start = j + 1;
+            let end = tag[start..].find(q as char).map(|e| start + e)?;
+            &tag[start..end]
+        } else {
+            let start = j;
+            let mut end = j;
+            while end < bytes.len() && !bytes[end].is_ascii_whitespace() && bytes[end] != b'>' && bytes[end] != b'/' { end += 1; }
+            &tag[start..end]
+        };
+        return Some(decode_attr_entities(val));
     }
     None
+}
+
+/// 直接在标签文本里找属性（严格属性名：href 不会命中 xlink:href）
+fn attr(tag: &str, name: &str) -> Option<String> {
+    find_attr(tag, name, false)
+}
+
+/// 供 MOBI 解析等复用：宽松匹配属性名并还原实体
+pub(crate) fn attr_value(tag: &str, name: &str) -> Option<String> {
+    find_attr(tag, name, true)
 }
 
 fn dirname(path: &str) -> String {
@@ -88,8 +159,10 @@ fn dirname(path: &str) -> String {
 }
 
 fn resolve(base_dir: &str, href: &str) -> String {
+    let href = href.trim();
     let href = href.split('#').next().unwrap_or(href);
-    let decoded = percent_encoding::percent_decode_str(href).decode_utf8_lossy().to_string();
+    let href = href.split('?').next().unwrap_or(href);
+    let decoded = percent_encoding::percent_decode_str(href).decode_utf8_lossy().replace('\\', "/");
     if decoded.starts_with('/') { return decoded.trim_start_matches('/').to_string(); }
     let mut parts: Vec<&str> = base_dir.split('/').filter(|p| !p.is_empty()).collect();
     for p in decoded.split('/') {
@@ -104,17 +177,117 @@ fn resolve(base_dir: &str, href: &str) -> String {
 
 fn resolve_toc(base_dir: &str, href: &str) -> (String, String) {
     let (path, frag) = match href.split_once('#') { Some((p, f)) => (p, f), None => (href, "") };
+    let path = path.split('?').next().unwrap_or(path);
     let full = if path.is_empty() { String::new() } else { resolve(base_dir, path) };
     let fragment = percent_encoding::percent_decode_str(frag).decode_utf8_lossy().to_string();
     (full, fragment)
 }
 
-fn read_zip_string(zip: &mut ZipArchive<File>, name: &str) -> Option<String> {
-    let mut f = zip.by_name(name).ok()?;
+/// 压缩包条目名归一：统一分隔符、去掉 ./ 与空段、大小写不敏感。
+fn norm_zip_key(name: &str) -> String {
+    let s = name.replace('\\', "/");
+    let mut out = String::with_capacity(s.len());
+    for part in s.split('/') {
+        if part.is_empty() || part == "." { continue; }
+        if !out.is_empty() { out.push('/'); }
+        out.push_str(part);
+    }
+    out.to_lowercase()
+}
+
+type NameMap = HashMap<String, String>;
+
+fn build_name_map(zip: &mut ZipArchive<File>) -> NameMap {
+    let mut map: NameMap = HashMap::new();
+    // 只读中央目录里的文件名即可；逐个 by_index 会为每个条目读一次本地头，千章 EPUB 要多花几十毫秒
+    for raw in zip.file_names() {
+        if raw.ends_with('/') { continue; }
+        map.entry(norm_zip_key(raw)).or_insert_with(|| raw.to_string());
+    }
+    map
+}
+
+fn zip_real_name(names: &NameMap, path: &str) -> Option<String> {
+    names.get(&norm_zip_key(path)).cloned()
+}
+
+fn read_zip_bytes(zip: &mut ZipArchive<File>, names: &NameMap, path: &str) -> Option<Vec<u8>> {
+    let real = zip_real_name(names, path)?;
+    let mut f = zip.by_name(&real).ok()?;
     let mut buf = Vec::new();
     f.read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+/// XHTML/XML 文本解码：BOM 优先，其次 XML 声明 encoding / meta charset，其余走通用编码探测。
+fn decode_markup(bytes: &[u8]) -> String {
+    if bytes.is_empty() { return String::new(); }
+    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) || bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+        return crate::txt::decode_text(bytes);
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).to_ascii_lowercase();
+    let label = ["encoding=", "charset="].iter().find_map(|key| {
+        let pos = head.find(key)?;
+        let rest = head[pos + key.len()..].trim_start_matches([' ', '\t']);
+        let raw = if let Some(s) = rest.strip_prefix('"') {
+            s.split('"').next().unwrap_or("")
+        } else if let Some(s) = rest.strip_prefix('\'') {
+            s.split('\'').next().unwrap_or("")
+        } else {
+            rest.split(|c: char| c.is_whitespace() || matches!(c, '>' | ';' | '?' | '"' | '\'')).next().unwrap_or("")
+        };
+        if raw.is_empty() { None } else { Some(raw.to_string()) }
+    });
+    if let Some(label) = label {
+        if label != "utf-8" && label != "utf8" {
+            return crate::txt::decode_text_charset(bytes, &label);
+        }
+    }
+    crate::txt::decode_text(bytes)
+}
+
+fn read_zip_string(zip: &mut ZipArchive<File>, names: &NameMap, path: &str) -> Option<String> {
+    let buf = read_zip_bytes(zip, names, path)?;
     if buf.is_empty() { return Some(String::new()); }
-    Some(crate::txt::decode_text(&buf))
+    Some(decode_markup(&buf))
+}
+
+/// container.xml 缺失/损坏时退化：在压缩包里找 *.opf（优先 content.opf）
+fn find_opf_path(zip: &mut ZipArchive<File>, names: &NameMap) -> Option<String> {
+    if let Some(container) = read_zip_string(zip, names, "META-INF/container.xml") {
+        let re_root = Regex::new(r"(?is)<rootfile\b[^>]*>").unwrap();
+        let mut first: Option<String> = None;
+        for m in re_root.find_iter(&container) {
+            let Some(fp) = attr(m.as_str(), "full-path") else { continue; };
+            let fp = fp.trim().trim_start_matches('/').to_string();
+            if fp.is_empty() { continue; }
+            let media = attr(m.as_str(), "media-type").unwrap_or_default().to_ascii_lowercase();
+            if media.contains("oebps-package") || media.contains("package+xml") {
+                return Some(fp);
+            }
+            if first.is_none() { first = Some(fp); }
+        }
+        if first.is_some() { return first; }
+    }
+    let mut opfs: Vec<String> = names.values().filter(|n| n.to_ascii_lowercase().ends_with(".opf")).cloned().collect();
+    opfs.sort_by_key(|n| (!n.to_ascii_lowercase().ends_with("content.opf"), n.len()));
+    opfs.into_iter().next()
+}
+
+/// 是否含非字体混淆（即 DRM）加密项；EPUB 只允许字体混淆算法，其余视为加密出版。
+fn has_drm_encryption(xml: &str) -> bool {
+    let low = xml.to_ascii_lowercase();
+    if !low.contains("encryptionmethod") { return false; }
+    let re = Regex::new(r"(?is)<encryptionmethod\b[^>]*>").unwrap();
+    let mut found = false;
+    for m in re.find_iter(xml) {
+        found = true;
+        let alg = attr(m.as_str(), "Algorithm").unwrap_or_default().to_ascii_lowercase();
+        let font_only = alg == "http://www.idpf.org/2008/embedding" || alg == "http://ns.adobe.com/pdf/enc#rc";
+        if !font_only { return true; }
+    }
+    // 有 EncryptionMethod 但解析不出算法：保守当作加密
+    !found
 }
 
 fn plain_fragment(s: &str) -> String {
@@ -146,41 +319,13 @@ pub struct ParsedEpub {
     pub cover: Option<Vec<u8>>,
 }
 
-fn hash_hex(s: &str) -> String {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in s.as_bytes() { h ^= *b as u64; h = h.wrapping_mul(0x100000001b3); }
-    format!("{:016x}", h)
-}
-
 /// 与 attr() 类似，但允许属性名带命名空间前缀（如 xlink:href）。
 fn attr_lenient(tag: &str, name: &str) -> Option<String> {
-    let lower = tag.to_ascii_lowercase();
-    let needle = format!("{}=", name.to_ascii_lowercase());
-    let mut idx = 0usize;
-    while let Some(pos) = lower[idx..].find(&needle) {
-        let abs = idx + pos;
-        let before_ok = abs == 0 || {
-            let b = lower.as_bytes()[abs - 1];
-            !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-        };
-        let mut j = abs + needle.len();
-        let bytes = tag.as_bytes();
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() { j += 1; }
-        if before_ok && j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
-            let q = bytes[j] as char;
-            if let Some(end) = tag[j + 1..].find(q) {
-                return Some(tag[j + 1..j + 1 + end].to_string());
-            }
-        }
-        idx = abs + needle.len();
-    }
-    None
+    find_attr(tag, name, true)
 }
 
-fn zip_image_bytes(zip: &mut ZipArchive<File>, full: &str) -> Option<Vec<u8>> {
-    let mut f = zip.by_name(full).ok()?;
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf).ok()?;
+fn zip_image_bytes(zip: &mut ZipArchive<File>, names: &NameMap, full: &str) -> Option<Vec<u8>> {
+    let buf = read_zip_bytes(zip, names, full)?;
     if buf.is_empty() { None } else { Some(buf) }
 }
 
@@ -190,10 +335,11 @@ fn rewrite_images(
     html: &str,
     base_dir: &str,
     zip: &mut ZipArchive<File>,
+    names: &NameMap,
     images: &mut Vec<(String, Vec<u8>)>,
-    seen: &mut HashMap<String, String>,
+    seen: &mut crate::image::ImageSeen,
 ) -> String {
-    let re = Regex::new(r"(?is)<(?:img|image)\b[^>]*>").unwrap();
+    let re = img_tag_re();
     let mut out = String::with_capacity(html.len());
     let mut last = 0usize;
     for m in re.find_iter(html) {
@@ -212,24 +358,21 @@ fn rewrite_images(
         }
         let clean = src.split('#').next().unwrap_or(src).split('?').next().unwrap_or(src);
         let full = resolve(base_dir, clean);
-        if let Some(raw) = zip_image_bytes(zip, &full) {
-            let key = format!("{}:{}", full, raw.len());
-            let hash = if let Some(h) = seen.get(&key) {
-                h.clone()
-            } else {
-                let Some(img) = crate::image::decode_bytes(&raw) else { continue; };
-                // 正文长图限制在 1080×1600，避免单张图占满内存或超出多页高度
-                let img = img.resize_fit(1080, 1600);
-                let h = hash_hex(&format!("{}:{}:{}", key, img.w, img.h));
-                seen.insert(key, h.clone());
-                images.push((h.clone(), img.encode_raw()));
-                h
-            };
-            // 从 images 里找刚存的尺寸（已存在时从 hash 无法反推，用 marker 里额外记录：直接查 raw）
-            let (w, hgt) = images.iter().find(|(ih, _)| *ih == hash)
-                .and_then(|(_, raw)| crate::image::GrayImage::decode_raw(raw))
-                .map(|im| (im.w, im.h))
-                .unwrap_or((640, 800));
+        let key = norm_zip_key(&full);
+        // 同一图片整本会被反复引用（如每章页眉 logo），命中缓存就不必再读/解压压缩包
+        if let Some(cached) = seen.get(&key).cloned() {
+            if let Some((hash, w, hgt)) = cached {
+                out.push_str("<p>");
+                out.push_str(&crate::image::image_marker(&hash, w, hgt));
+                out.push_str("</p>");
+            }
+            continue;
+        }
+        let got = match zip_image_bytes(zip, names, &full) {
+            Some(raw) => crate::image::add_body_image(images, seen, key.clone(), &raw),
+            None => { seen.insert(key.clone(), None); None }
+        };
+        if let Some((hash, w, hgt)) = got {
             out.push_str("<p>");
             out.push_str(&crate::image::image_marker(&hash, w, hgt));
             out.push_str("</p>");
@@ -239,9 +382,44 @@ fn rewrite_images(
     out
 }
 
+/// 从一个 XHTML 页面里取第一张能解码的本地图片（封面页/首章兜底用）。
+fn first_image_of_html(zip: &mut ZipArchive<File>, names: &NameMap, html_path: &str) -> Option<Vec<u8>> {
+    let content = read_zip_string(zip, names, html_path)?;
+    let re = img_tag_re();
+    let base_dir = dirname(html_path);
+    for m in re.find_iter(&content) {
+        let tag = m.as_str();
+        let src = if tag.len() >= 4 && tag[..4].eq_ignore_ascii_case("<img") {
+            attr_lenient(tag, "src")
+        } else {
+            attr_lenient(tag, "xlink:href").or_else(|| attr_lenient(tag, "href"))
+        };
+        let Some(src) = src else { continue; };
+        let src = src.trim();
+        if src.is_empty() || src.starts_with("data:") || src.starts_with("http://") || src.starts_with("https://") { continue; }
+        let clean = src.split('#').next().unwrap_or(src).split('?').next().unwrap_or(src);
+        let full = resolve(&base_dir, clean);
+        if let Some(raw) = zip_image_bytes(zip, names, &full) {
+            if crate::image::decode_bytes(&raw).is_some() { return Some(raw); }
+        }
+    }
+    None
+}
+
+/// 是否正文 XHTML：优先看 media-type，缺失/写错时按扩展名兜底。
+fn is_html_item(mt: &str, href: &str) -> bool {
+    let mt = mt.trim().to_ascii_lowercase();
+    if mt.contains("html") || mt.contains("x-oeb1-document") || mt.contains("dtbook") { return true; }
+    if !(mt.is_empty() || mt.contains("xml")) { return false; }
+    let path = href.split(|c| c == '?' || c == '#').next().unwrap_or(href).to_ascii_lowercase();
+    path.ends_with(".xhtml") || path.ends_with(".html") || path.ends_with(".htm") || path.ends_with(".xht")
+}
+
 /// 从 OPF 里找封面图片：properties="cover-image" > <meta name="cover"> > id/href 含 cover。
-fn extract_cover(opf: &str, base: &str, manifest: &HashMap<String, (String, String, String)>, zip: &mut ZipArchive<File>) -> Option<Vec<u8>> {
+/// 旧式 EPUB 的封面常是一张 XHTML 封面页，此时取该页里的第一张图。
+fn extract_cover(opf: &str, base: &str, manifest: &HashMap<String, (String, String, String)>, zip: &mut ZipArchive<File>, names: &NameMap) -> Option<Vec<u8>> {
     let mut candidates: Vec<String> = Vec::new();
+    let mut page_candidates: Vec<String> = Vec::new();
     for (_, (href, mt, props)) in manifest.iter() {
         if mt.starts_with("image/") && props.split_whitespace().any(|p| p == "cover-image") {
             candidates.insert(0, resolve(base, href));
@@ -253,16 +431,18 @@ fn extract_cover(opf: &str, base: &str, manifest: &HashMap<String, (String, Stri
             if let Some(id) = attr(m.as_str(), "content") {
                 if let Some((href, mt, _)) = manifest.get(&id) {
                     if mt.starts_with("image/") { candidates.push(resolve(base, href)); }
+                    else { page_candidates.push(resolve(base, href)); }
                 }
             }
         }
     }
     let mut fallback: Vec<String> = Vec::new();
     for (id, (href, mt, _)) in manifest.iter() {
-        if !mt.starts_with("image/") { continue; }
         let low_h = href.to_ascii_lowercase();
         let low_id = id.to_ascii_lowercase();
-        if low_h.contains("cover") || low_id.contains("cover") { fallback.push(resolve(base, href)); }
+        if !(low_h.contains("cover") || low_id.contains("cover")) { continue; }
+        if mt.starts_with("image/") { fallback.push(resolve(base, href)); }
+        else if is_html_item(mt, href) { page_candidates.push(resolve(base, href)); }
     }
     candidates.extend(fallback);
     let re_ref = Regex::new(r#"(?is)<reference\b[^>]*>"#).unwrap();
@@ -270,19 +450,29 @@ fn extract_cover(opf: &str, base: &str, manifest: &HashMap<String, (String, Stri
         if attr(m.as_str(), "type").map(|v| v.eq_ignore_ascii_case("cover")).unwrap_or(false) {
             if let Some(href) = attr(m.as_str(), "href") {
                 let full = resolve(base, &href);
-                if let Some((_, (img_href, mt, _))) = manifest.iter().find(|(_, (h, _, _))| resolve(base, h) == full) {
+                if let Some((_, (img_href, mt, _))) = manifest.iter().find(|(_, (h, _, _))| norm_zip_key(&resolve(base, h)) == norm_zip_key(&full)) {
                     if mt.starts_with("image/") { candidates.push(resolve(base, img_href)); }
+                    else { page_candidates.push(full); }
+                } else {
+                    page_candidates.push(full);
                 }
             }
         }
     }
     let mut tried: Vec<String> = Vec::new();
     for path in candidates {
-        if tried.contains(&path) { continue; }
-        tried.push(path.clone());
-        if let Some(bytes) = zip_image_bytes(zip, &path) {
+        let key = norm_zip_key(&path);
+        if tried.contains(&key) { continue; }
+        tried.push(key);
+        if let Some(bytes) = zip_image_bytes(zip, names, &path) {
             if crate::image::decode_bytes(&bytes).is_some() { return Some(bytes); }
         }
+    }
+    for page in page_candidates {
+        let key = norm_zip_key(&page);
+        if tried.contains(&key) { continue; }
+        tried.push(key);
+        if let Some(bytes) = first_image_of_html(zip, names, &page) { return Some(bytes); }
     }
     None
 }
@@ -291,10 +481,9 @@ fn extract_cover(opf: &str, base: &str, manifest: &HashMap<String, (String, Stri
 pub fn extract_cover_file(path: &std::path::Path) -> Option<Vec<u8>> {
     let file = File::open(path).ok()?;
     let mut zip = ZipArchive::new(file).ok()?;
-    let container = read_zip_string(&mut zip, "META-INF/container.xml")?;
-    let re_root = Regex::new(r#"full-path\s*=\s*["']([^"']+)["']"#).ok()?;
-    let opf_path = re_root.captures(&container).map(|c| c[1].to_string())?;
-    let opf = read_zip_string(&mut zip, &opf_path)?;
+    let names = build_name_map(&mut zip);
+    let opf_path = find_opf_path(&mut zip, &names)?;
+    let opf = read_zip_string(&mut zip, &names, &opf_path)?;
     let base = dirname(&opf_path);
     let mut manifest: HashMap<String, (String, String, String)> = HashMap::new();
     let re_item = Regex::new(r"(?is)<item\b[^>]*>").unwrap();
@@ -305,17 +494,29 @@ pub fn extract_cover_file(path: &std::path::Path) -> Option<Vec<u8>> {
             manifest.insert(id, (href, mt, props));
         }
     }
-    extract_cover(&opf, &base, &manifest, &mut zip)
+    if let Some(cover) = extract_cover(&opf, &base, &manifest, &mut zip, &names) { return Some(cover); }
+    // 无封面元数据的旧 EPUB：按 spine 顺序找第一张正文图，通常就是封面页
+    let re_spine = Regex::new(r"(?is)<spine\b[^>]*>(.*?)</spine>").unwrap();
+    if let Some(sp) = re_spine.captures(&opf) {
+        let re_ref = Regex::new(r"(?is)<itemref\b[^>]*>").unwrap();
+        for m in re_ref.find_iter(&sp[1]) {
+            let Some(id) = attr(m.as_str(), "idref") else { continue; };
+            let Some((href, mt, props)) = manifest.get(&id) else { continue; };
+            if props.split_whitespace().any(|p| p.eq_ignore_ascii_case("nav")) { continue; }
+            if !is_html_item(mt, href) { continue; }
+            if let Some(img) = first_image_of_html(&mut zip, &names, &resolve(&base, href)) { return Some(img); }
+        }
+    }
+    None
 }
 
 /// 旧版导入的 EPUB 是否含封面以外的正文图片资源（决定首次打开是否需要重新解析升级）。
 pub fn has_content_images(path: &std::path::Path) -> bool {
     let file = match File::open(path) { Ok(f) => f, Err(_) => return false };
     let mut zip = match ZipArchive::new(file) { Ok(z) => z, Err(_) => return false };
-    let container = match read_zip_string(&mut zip, "META-INF/container.xml") { Some(c) => c, None => return false };
-    let re_root = match Regex::new(r#"full-path\s*=\s*["']([^"']+)["']"#) { Ok(r) => r, Err(_) => return false };
-    let opf_path = match re_root.captures(&container).map(|c| c[1].to_string()) { Some(p) => p, None => return false };
-    let opf = match read_zip_string(&mut zip, &opf_path) { Some(s) => s, None => return false };
+    let names = build_name_map(&mut zip);
+    let Some(opf_path) = find_opf_path(&mut zip, &names) else { return false; };
+    let Some(opf) = read_zip_string(&mut zip, &names, &opf_path) else { return false; };
     // 直接统计 manifest 里的图片项：封面图之外只要还有图片，就值得升级一次
     let re_item = Regex::new(r"(?is)<item\b[^>]*>").unwrap();
     let mut image_count = 0usize;
@@ -344,8 +545,9 @@ fn find_anchor(html: &str, fragment: &str) -> Option<usize> {
     let decoded = percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
     let frag = decoded.trim();
     if frag.is_empty() { return None; }
-    let re = Regex::new(&format!(r#"(?i)(?:id|name)\s*=\s*["']{}["']"#, regex::escape(frag))).ok()?;
-    for m in re.find_iter(html) {
+    for c in res().anchor_attr.captures_iter(html) {
+        if c.get(1).map(|v| v.as_str()) != Some(frag) { continue; }
+        let m = c.get(0)?;
         if let Some(lt) = html[..m.start()].rfind('<') {
             if !html[lt..m.start()].contains('>') { return Some(lt); }
         }
@@ -372,7 +574,8 @@ fn slice_by_fragments(html: &str, entries: &[TocEntry]) -> Option<Vec<(String, S
     found.sort_by_key(|(p, _)| *p);
     let mut out = Vec::new();
     for k in 0..found.len() {
-        let start = found[k].0;
+        // 第一个锚点之前若还有正文，并入第一节，避免丢失
+        let start = if k == 0 { 0 } else { found[k].0 };
         let end = if k + 1 < found.len() { found[k + 1].0 } else { html.len() };
         if end <= start { continue; }
         let text = html_to_text(&html[start..end]);
@@ -382,21 +585,26 @@ fn slice_by_fragments(html: &str, entries: &[TocEntry]) -> Option<Vec<(String, S
     if out.len() >= 2 { Some(out) } else { None }
 }
 
-/// 一份 XHTML 内出现多个“第X章/卷X”等标题元素时按标题元素切章（calibre 等合并文件）
+/// 一份 XHTML 内出现多个“第X章/卷X”等标题元素时按标题元素切章（calibre 等合并文件）。
+/// 标题不匹配中文/英文章节规则时（如纯英文标题、非编号章节名），退而按 h1~h3 标题元素切分。
 fn split_by_heading_elements(html: &str) -> Option<Vec<(String, String)>> {
-    let mut heads: Vec<(usize, usize, String)> = Vec::new();
+    let mut strict: Vec<(usize, usize, String)> = Vec::new();
+    let mut any: Vec<(usize, usize, String)> = Vec::new();
     for c in res().heading_elem.captures_iter(html) {
         let m = c.get(0).unwrap();
-        if let Some((_, prev_end, _)) = heads.last() {
-            if m.start() < *prev_end { continue; }
-        }
+        let level: u8 = c[1].parse().unwrap_or(6);
         let inner = html_to_text(&c[2]).replace('\n', " ");
         let inner = inner.trim();
         if inner.is_empty() || inner.chars().count() > 60 { continue; }
+        let overlaps = |list: &Vec<(usize, usize, String)>| list.last().map(|(_, pe, _)| m.start() < *pe).unwrap_or(false);
+        if level <= 3 && !inner.contains('。') && !overlaps(&any) {
+            any.push((m.start(), m.end(), inner.to_string()));
+        }
         if crate::txt::heading_title_line(inner).is_none() { continue; }
-        heads.push((m.start(), m.end(), inner.to_string()));
+        if overlaps(&strict) { continue; }
+        strict.push((m.start(), m.end(), inner.to_string()));
     }
-    if heads.len() < 2 { return None; }
+    let heads = if strict.len() >= 2 { strict } else if any.len() >= 2 { any } else { return None; };
     let mut out = Vec::new();
     for i in 0..heads.len() {
         let start = heads[i].0;
@@ -475,6 +683,7 @@ fn chapters_from_html(html: &str, entries: &[TocEntry], out: &mut Vec<Chapter>) 
         return;
     }
     // 2b) 标题不在 <h1>~<h6> 里（如 <p>第1章 ...</p>）时，用纯文本标题行兜底切分
+    // 先转一次纯文本，后续整份文件一章时直接复用，避免对同一份 XHTML 做两次完整转换
     let plain = html_to_text(html);
     let pieces = crate::txt::parse_heading_chapters(&plain, false);
     if pieces.len() >= 2 {
@@ -485,7 +694,8 @@ fn chapters_from_html(html: &str, entries: &[TocEntry], out: &mut Vec<Chapter>) 
         return;
     }
     // 3) 整份文件一章：标题顺序参考 Legado pickChapterTitle（TOC > h1~h4 > <title>）
-    let (heading, text) = html_to_text_with_title(html);
+    let heading = first_heading(html);
+    let text = plain;
     if text.trim().is_empty() { return; }
     let toc_title = entries.first().map(|e| e.title.trim().to_string()).unwrap_or_default();
     let mut title = choose_title(toc_title, heading);
@@ -494,18 +704,111 @@ fn chapters_from_html(html: &str, entries: &[TocEntry], out: &mut Vec<Chapter>) 
     push_chapter(out, title, text);
 }
 
+fn parse_ncx_entries(ncx: &str, ncx_path: &str) -> Vec<TocEntry> {
+    // 只解析 <navMap> 里的目录项，避免把后面的 <pageList> 页码当成章节
+    let lower = ncx.to_ascii_lowercase();
+    let nav_src: &str = match (lower.find("<navmap"), lower.find("</navmap>")) {
+        (Some(s), Some(e)) if e > s => &ncx[s..e],
+        _ => ncx,
+    };
+    let ncx_base = dirname(ncx_path);
+    // 按 <navPoint 切段：嵌套 navPoint 的正则非贪婪匹配会截断，分段后每段只含自己的 label 与 content
+    let re_point = Regex::new(r"(?i)<navpoint\b").unwrap();
+    let starts: Vec<usize> = re_point.find_iter(nav_src).map(|m| m.start()).collect();
+    let re_label = Regex::new(r"(?is)<navlabel\b[^>]*>\s*<text\b[^>]*>(.*?)</text>").unwrap();
+    let re_content = Regex::new(r#"(?is)<content\b[^>]*\bsrc\s*=\s*["']([^"']+)["']"#).unwrap();
+    let mut out = Vec::new();
+    for (i, &s) in starts.iter().enumerate() {
+        let e = starts.get(i + 1).copied().unwrap_or(nav_src.len());
+        let seg = &nav_src[s..e];
+        let Some(c) = re_content.captures(seg) else { continue; };
+        let title = re_label.captures(seg).map(|c| plain_fragment(&c[1])).unwrap_or_default();
+        if title.is_empty() { continue; }
+        let href = decode_attr_entities(&c[1]);
+        let (full, fragment) = resolve_toc(&ncx_base, &href);
+        if full.is_empty() { continue; }
+        out.push(TocEntry { title, full, fragment });
+    }
+    out
+}
+
+fn parse_nav_entries(nav: &str, nav_path: &str) -> Vec<TocEntry> {
+    let nav_base = dirname(nav_path);
+    // 优先只取 epub:type="toc" / role="doc-toc" 的 <nav>，避免把 landmarks、page-list 当目录
+    let mut source: &str = nav;
+    let re_nav = Regex::new(r"(?is)<nav\b[^>]*>.*?</nav>").unwrap();
+    for m in re_nav.find_iter(nav) {
+        let block = m.as_str();
+        let open_end = block.find('>').map(|i| i + 1).unwrap_or(block.len());
+        let open = &block[..open_end];
+        let kind = attr_lenient(open, "epub:type").unwrap_or_default().to_ascii_lowercase();
+        let role = attr(open, "role").unwrap_or_default().to_ascii_lowercase();
+        if kind.split_whitespace().any(|v| v == "toc") || role == "doc-toc" {
+            source = block;
+            break;
+        }
+    }
+    let re_a = Regex::new(r#"(?is)<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#).unwrap();
+    let re_alt = Regex::new(r#"(?is)<img\b[^>]*\balt\s*=\s*["']([^"']*)["']"#).unwrap();
+    let mut out = Vec::new();
+    for c in re_a.captures_iter(source) {
+        let inner = &c[2];
+        let mut title = plain_fragment(inner);
+        if title.is_empty() {
+            // 标题只有图片时取 aria-label / title / img alt
+            let whole = c.get(0).map(|m| m.as_str()).unwrap_or("");
+            let label = attr(whole, "aria-label")
+                .or_else(|| attr(whole, "title"))
+                .or_else(|| re_alt.captures(inner).map(|m| decode_attr_entities(&m[1])))
+                .unwrap_or_default();
+            title = plain_fragment(&label);
+        }
+        if title.is_empty() { continue; }
+        let href = decode_attr_entities(&c[1]);
+        let (full, fragment) = resolve_toc(&nav_base, &href);
+        if full.is_empty() { continue; }
+        out.push(TocEntry { title, full, fragment });
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_spine_file(
+    full: &str,
+    entries: &[TocEntry],
+    zip: &mut ZipArchive<File>,
+    names: &NameMap,
+    chapters: &mut Vec<Chapter>,
+    images: &mut Vec<(String, Vec<u8>)>,
+    seen: &mut crate::image::ImageSeen,
+    read_paths: &mut std::collections::HashSet<String>,
+) {
+    let Some(content) = read_zip_string(zip, names, full) else { return; };
+    read_paths.insert(norm_zip_key(full));
+    let content = rewrite_images(&content, &dirname(full), zip, names, images, seen);
+    chapters_from_html(&content, entries, chapters);
+}
+
 pub fn parse_epub(path: &std::path::Path) -> Result<ParsedEpub, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let mut zip = ZipArchive::new(file).map_err(|e| e.to_string())?;
-    let container = read_zip_string(&mut zip, "META-INF/container.xml").ok_or("missing META-INF/container.xml")?;
-    let re_root = Regex::new(r#"full-path\s*=\s*["']([^"']+)["']"#).unwrap();
-    let opf_path = re_root.captures(&container).map(|c| c[1].to_string()).ok_or("no rootfile in container.xml")?;
-    let opf = read_zip_string(&mut zip, &opf_path).ok_or("cannot read OPF")?;
+    let names = build_name_map(&mut zip);
+    // 只允许字体混淆算法的 encryption.xml；其余按受 DRM 加密处理，给出明确提示
+    if let Some(enc) = read_zip_string(&mut zip, &names, "META-INF/encryption.xml") {
+        if has_drm_encryption(&enc) {
+            return Err("该 EPUB 受 DRM 加密保护，暂不支持".to_string());
+        }
+    }
+    let opf_path = find_opf_path(&mut zip, &names).ok_or("缺少 META-INF/container.xml 且未找到 OPF 文件")?;
+    let opf = read_zip_string(&mut zip, &names, &opf_path).ok_or("cannot read OPF")?;
     let base = dirname(&opf_path);
 
     let mut title = String::new();
     let re_title = Regex::new(r"(?is)<dc:title[^>]*>(.*?)</dc:title>").unwrap();
-    if let Some(c) = re_title.captures(&opf) { title = plain_fragment(&c[1]); }
+    for c in re_title.captures_iter(&opf) {
+        let t = plain_fragment(&c[1]);
+        if !t.is_empty() { title = t; break; }
+    }
     let re_author = Regex::new(r"(?is)<dc:creator[^>]*>(.*?)</dc:creator>").unwrap();
     let mut authors: Vec<String> = Vec::new();
     for c in re_author.captures_iter(&opf) {
@@ -520,84 +823,116 @@ pub fn parse_epub(path: &std::path::Path) -> Result<ParsedEpub, String> {
     }
 
     let mut manifest: HashMap<String, (String, String, String)> = HashMap::new();
+    let mut manifest_order: Vec<(String, String, String, String)> = Vec::new();
     let re_item = Regex::new(r"(?is)<item\b[^>]*>").unwrap();
     for m in re_item.find_iter(&opf) {
         let tag = m.as_str();
         if let (Some(id), Some(href), Some(mt)) = (attr(tag, "id"), attr(tag, "href"), attr(tag, "media-type")) {
             let props = attr(tag, "properties").unwrap_or_default();
-            manifest.insert(id, (href, mt, props));
+            manifest.insert(id.clone(), (href.clone(), mt.clone(), props.clone()));
+            manifest_order.push((id, href, mt, props));
         }
     }
-    let cover = extract_cover(&opf, &base, &manifest, &mut zip);
-    let mut ncx_href: Option<String> = None;
-    let mut nav_href: Option<String> = None;
-    for (_, (href, mt, props)) in manifest.iter() {
-        if mt.contains("ncx") { ncx_href = Some(href.clone()); }
-        if props.split_whitespace().any(|p| p == "nav") { nav_href = Some(href.clone()); }
-    }
+    let mut cover = extract_cover(&opf, &base, &manifest, &mut zip, &names);
 
-    // 目录按顺序保留（含 fragment），参考 Legado 的 tableOfContents.tocReferences
-    let mut ncx_entries: Vec<TocEntry> = Vec::new();
-    if let Some(href) = ncx_href {
-        if let Some(ncx) = read_zip_string(&mut zip, &resolve(&base, &href)) {
-            // 只解析 <navMap> 里的目录项，避免把后面的 <pageList> 页码当成章节
-            let lower = ncx.to_ascii_lowercase();
-            let nav_src: &str = match (lower.find("<navmap"), lower.find("</navmap>")) {
-                (Some(s), Some(e)) if e > s => &ncx[s..e],
-                _ => ncx.as_str(),
-            };
-            let re_label = Regex::new(r"(?is)<navLabel[^>]*>\s*<text[^>]*>(.*?)</text>").unwrap();
-            let re_content = Regex::new(r#"(?is)<content[^>]*src\s*=\s*["']([^"']+)["']"#).unwrap();
-            let labels: Vec<String> = re_label.captures_iter(nav_src).map(|c| plain_fragment(&c[1])).collect();
-            let contents: Vec<String> = re_content.captures_iter(nav_src).map(|c| c[1].to_string()).collect();
-            let ncx_base = dirname(&resolve(&base, &href));
-            for (l, c) in labels.into_iter().zip(contents.into_iter()) {
-                if l.is_empty() { continue; }
-                let (full, fragment) = resolve_toc(&ncx_base, &c);
-                ncx_entries.push(TocEntry { title: l, full, fragment });
-            }
-        }
-    }
-    let mut nav_entries: Vec<TocEntry> = Vec::new();
-    if let Some(href) = nav_href {
-        if let Some(nav) = read_zip_string(&mut zip, &resolve(&base, &href)) {
-            let re_a = Regex::new(r#"(?is)<a[^>]*href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#).unwrap();
-            let nav_base = dirname(&resolve(&base, &href));
-            for c in re_a.captures_iter(&nav) {
-                let t = plain_fragment(&c[2]);
-                if t.is_empty() { continue; }
-                let (full, fragment) = resolve_toc(&nav_base, &c[1]);
-                nav_entries.push(TocEntry { title: t, full, fragment });
-            }
-        }
-    }
-    let toc_entries = if !ncx_entries.is_empty() { ncx_entries } else { nav_entries };
-    let mut toc_for_file: HashMap<String, Vec<TocEntry>> = HashMap::new();
-    for e in toc_entries {
-        if e.full.is_empty() { continue; }
-        toc_for_file.entry(e.full.clone()).or_default().push(e);
-    }
-
+    // spine 阅读顺序与 spine@toc
     let mut spine_ids: Vec<String> = Vec::new();
+    let mut spine_toc: Option<String> = None;
+    let re_spine_open = Regex::new(r"(?is)<spine\b[^>]*>").unwrap();
+    if let Some(m) = re_spine_open.find(&opf) { spine_toc = attr(m.as_str(), "toc"); }
     let re_spine = Regex::new(r"(?is)<spine\b[^>]*>(.*?)</spine>").unwrap();
     if let Some(sp) = re_spine.captures(&opf) {
-        let re_ref = Regex::new(r#"(?is)<itemref\b[^>]*idref\s*=\s*["']([^"']+)["']"#).unwrap();
-        for c in re_ref.captures_iter(&sp[1]) { spine_ids.push(c[1].to_string()); }
+        let re_ref = Regex::new(r"(?is)<itemref\b[^>]*>").unwrap();
+        for m in re_ref.find_iter(&sp[1]) {
+            if let Some(id) = attr(m.as_str(), "idref") { spine_ids.push(id); }
+        }
     }
 
-    let mut chapters = Vec::new();
+    // 目录：优先 EPUB3 nav，退回 NCX（manifest → spine@toc → 包内 *.ncx）
+    let mut nav_path: Option<String> = None;
+    let mut ncx_path: Option<String> = None;
+    for (_, (href, mt, props)) in manifest.iter() {
+        if mt.to_ascii_lowercase().contains("ncx") { ncx_path = Some(resolve(&base, href)); }
+        if props.split_whitespace().any(|p| p.eq_ignore_ascii_case("nav")) { nav_path = Some(resolve(&base, href)); }
+    }
+    if nav_path.is_none() {
+        // 有些 EPUB3 漏写 properties="nav"，按常见文件名兜底
+        if let Some((_, (href, _, _))) = manifest.iter().find(|(_, (h, mt, _))| {
+            is_html_item(mt, h) && {
+                let low = h.to_ascii_lowercase();
+                low.ends_with("nav.xhtml") || low.ends_with("nav.html") || low == "toc.xhtml"
+            }
+        }) {
+            nav_path = Some(resolve(&base, href));
+        }
+    }
+    if ncx_path.is_none() {
+        if let Some(id) = &spine_toc {
+            if let Some((href, _, _)) = manifest.get(id) { ncx_path = Some(resolve(&base, href)); }
+        }
+    }
+    if ncx_path.is_none() {
+        let mut ncxs: Vec<String> = names.values().filter(|n| n.to_ascii_lowercase().ends_with(".ncx")).cloned().collect();
+        ncxs.sort_by_key(|n| n.len());
+        ncx_path = ncxs.into_iter().next();
+    }
+    let mut toc_entries: Vec<TocEntry> = Vec::new();
+    if let Some(p) = &nav_path {
+        if let Some(nav) = read_zip_string(&mut zip, &names, p) {
+            toc_entries = parse_nav_entries(&nav, p);
+        }
+    }
+    if toc_entries.is_empty() {
+        if let Some(p) = &ncx_path {
+            if let Some(ncx) = read_zip_string(&mut zip, &names, p) {
+                toc_entries = parse_ncx_entries(&ncx, p);
+            }
+        }
+    }
+    let mut toc_for_file: HashMap<String, Vec<TocEntry>> = HashMap::new();
+    for e in &toc_entries {
+        if e.full.is_empty() { continue; }
+        toc_for_file.entry(norm_zip_key(&e.full)).or_default().push(e.clone());
+    }
+
+    let mut chapters: Vec<Chapter> = Vec::new();
     let mut images: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut seen_images: HashMap<String, String> = HashMap::new();
-    for id in spine_ids {
-        if let Some((href, mt, props)) = manifest.get(&id) {
-            if !(mt.contains("html") || mt.contains("xml")) { continue; }
-            if props.split_whitespace().any(|p| p == "nav") { continue; }
-            let full = resolve(&base, href);
-            if let Some(content) = read_zip_string(&mut zip, &full) {
-                let content = rewrite_images(&content, &dirname(&full), &mut zip, &mut images, &mut seen_images);
-                let empty: Vec<TocEntry> = Vec::new();
-                let entries = toc_for_file.get(&full).unwrap_or(&empty);
-                chapters_from_html(&content, entries, &mut chapters);
+    let mut seen_images: crate::image::ImageSeen = HashMap::new();
+    let mut read_paths: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let empty: Vec<TocEntry> = Vec::new();
+    for id in &spine_ids {
+        let Some((href, mt, props)) = manifest.get(id) else { continue; };
+        if props.split_whitespace().any(|p| p.eq_ignore_ascii_case("nav")) { continue; }
+        if !is_html_item(mt, href) { continue; }
+        let full = resolve(&base, href);
+        let key = norm_zip_key(&full);
+        if read_paths.contains(&key) { continue; }
+        let entries = toc_for_file.get(&key).map(|v| v.as_slice()).unwrap_or(&empty);
+        add_spine_file(&full, entries, &mut zip, &names, &mut chapters, &mut images, &mut seen_images, &mut read_paths);
+    }
+    // spine 缺失/损坏，或目录指向了没进 spine 的章节文件：按 manifest 顺序补齐
+    let spine_missing = chapters.is_empty();
+    for (_, href, mt, props) in &manifest_order {
+        if props.split_whitespace().any(|p| p.eq_ignore_ascii_case("nav")) { continue; }
+        if !is_html_item(mt, href) { continue; }
+        let full = resolve(&base, href);
+        let key = norm_zip_key(&full);
+        if read_paths.contains(&key) { continue; }
+        let toc = toc_for_file.get(&key);
+        if spine_missing || toc.is_some() {
+            let entries = toc.map(|v| v.as_slice()).unwrap_or(&empty);
+            add_spine_file(&full, entries, &mut zip, &names, &mut chapters, &mut images, &mut seen_images, &mut read_paths);
+        }
+    }
+    // 封面兜底：无封面元数据时按 spine 顺序取第一张正文图（通常首页就是封面图）
+    if cover.is_none() {
+        for id in &spine_ids {
+            let Some((href, mt, props)) = manifest.get(id) else { continue; };
+            if props.split_whitespace().any(|p| p.eq_ignore_ascii_case("nav")) { continue; }
+            if !is_html_item(mt, href) { continue; }
+            if let Some(img) = first_image_of_html(&mut zip, &names, &resolve(&base, href)) {
+                cover = Some(img);
+                break;
             }
         }
     }
@@ -710,5 +1045,137 @@ mod tests {
         assert_eq!(choose_title("第1章".to_string(), Some("第1章 天生风流种".to_string())), "第1章 天生风流种");
         assert_eq!(choose_title("第2章 继续".to_string(), Some("第2章".to_string())), "第2章 继续");
         assert_eq!(choose_title("".to_string(), Some("第3章".to_string())), "第3章");
+    }
+
+    fn write_test_epub(tag: &str, files: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
+        use std::io::Write as _;
+        let path = std::env::temp_dir().join(format!("legado-parse-epub-{}-{}.epub", tag, std::process::id()));
+        let cursor = std::io::Cursor::new(Vec::new());
+        let mut z = zip::ZipWriter::new(cursor);
+        let opts = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in files {
+            z.start_file(*name, opts).unwrap();
+            z.write_all(data).unwrap();
+        }
+        let cursor = z.finish().unwrap();
+        std::fs::write(&path, cursor.into_inner()).unwrap();
+        path
+    }
+
+    #[test]
+    fn epub_without_container_uses_nav_cover_page_and_case_insensitive_names() {
+        let png = crate::image::encode_png(&crate::image::GrayImage::new(4, 4, vec![120; 16])).unwrap();
+        let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+ <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title id = "t">My &amp; Book</dc:title>
+  <dc:creator>Author &amp; Co</dc:creator>
+ </metadata>
+ <manifest>
+  <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+  <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  <item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>
+  <item id="cov" href="text/cover.xhtml" media-type="application/xhtml+xml"/>
+  <item id="pic" href="images/pic.png" media-type="image/png"/>
+ </manifest>
+ <spine>
+  <itemref idref = "cov"/>
+  <itemref idref="c1"/>
+  <itemref idref="c2"/>
+ </spine>
+ <guide><reference type="cover" href="text/cover.xhtml"/></guide>
+</package>"#;
+        let nav = r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><nav epub:type="landmarks"><ol><li><a href="../text/cover.xhtml">Landmark</a></li></ol></nav><nav epub:type="toc"><ol><li><a href="text/ch1.xhtml">Start &amp; Go</a></li><li><a href="text/ch2.xhtml">Second</a></li></ol></nav></body></html>"#;
+        let cover = r#"<html><body><div><img src="../IMAGES/PIC.PNG"/></div></body></html>"#;
+        let ch1 = r#"<html><body><h1>Chapter One</h1><p>Hello &amp; world.</p><p><img src="../images/pic.png"/></p></body></html>"#;
+        let ch2 = r#"<html><body><h1>Second Heading</h1><p>Body two.</p></body></html>"#;
+        let path = write_test_epub("messy", &[
+            ("OEBPS/content.opf", opf.as_bytes().to_vec()),
+            ("OEBPS/nav.xhtml", nav.as_bytes().to_vec()),
+            ("OEBPS/text/cover.xhtml", cover.as_bytes().to_vec()),
+            ("OEBPS/Text/ch1.xhtml", ch1.as_bytes().to_vec()),
+            ("OEBPS/TEXT/CH2.XHTML", ch2.as_bytes().to_vec()),
+            ("OEBPS/Images/PIC.PNG", png.clone()),
+        ]);
+        let parsed = parse_epub(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(parsed.title, "My & Book");
+        assert_eq!(parsed.author, "Author & Co");
+        let titles: Vec<&str> = parsed.chapters.iter().map(|c| c.title.as_str()).collect();
+        assert!(titles.contains(&"Start & Go"), "titles={:?}", titles);
+        assert!(titles.contains(&"Second Heading"), "titles={:?}", titles);
+        assert!(!titles.contains(&"Landmark"), "titles={:?}", titles);
+        assert!(parsed.cover.is_some());
+        assert_eq!(parsed.images.len(), 1, "images={}", parsed.images.len());
+        assert!(parsed.chapters.iter().any(|c| c.text.contains(crate::image::IMG_MARK_START)));
+    }
+
+    #[test]
+    fn epub_drm_is_reported_and_font_obfuscation_allowed() {
+        let container = r#"<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>B</dc:title></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>"#;
+        let ch = "<html><body><h1>第一章</h1><p>正文。</p></body></html>";
+        let enc_drm = r#"<encryption><EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/></encryption>"#;
+        let enc_font = r#"<encryption><EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/></encryption>"#;
+        let path = write_test_epub("drm", &[
+            ("META-INF/container.xml", container.as_bytes().to_vec()),
+            ("META-INF/encryption.xml", enc_drm.as_bytes().to_vec()),
+            ("OEBPS/content.opf", opf.as_bytes().to_vec()),
+            ("OEBPS/c1.xhtml", ch.as_bytes().to_vec()),
+        ]);
+        let err = parse_epub(&path).unwrap_err();
+        let _ = std::fs::remove_file(&path);
+        assert!(err.contains("DRM"), "err={}", err);
+        let path2 = write_test_epub("fontobf", &[
+            ("META-INF/container.xml", container.as_bytes().to_vec()),
+            ("META-INF/encryption.xml", enc_font.as_bytes().to_vec()),
+            ("OEBPS/content.opf", opf.as_bytes().to_vec()),
+            ("OEBPS/c1.xhtml", ch.as_bytes().to_vec()),
+        ]);
+        assert!(parse_epub(&path2).is_ok());
+        let _ = std::fs::remove_file(&path2);
+    }
+
+    #[test]
+    fn epub_missing_spine_reads_manifest_order() {
+        let container = r#"<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>S</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest></package>"#;
+        let a = "<html><body><h1>第一章 甲</h1><p>一。</p></body></html>";
+        let b = "<html><body><h1>第二章 乙</h1><p>二。</p></body></html>";
+        let path = write_test_epub("nospine", &[
+            ("META-INF/container.xml", container.as_bytes().to_vec()),
+            ("OEBPS/content.opf", opf.as_bytes().to_vec()),
+            ("OEBPS/a.xhtml", a.as_bytes().to_vec()),
+            ("OEBPS/b.xhtml", b.as_bytes().to_vec()),
+        ]);
+        let parsed = parse_epub(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(parsed.chapters.len(), 2, "{:?}", parsed.chapters.iter().map(|c| &c.title).collect::<Vec<_>>());
+        assert_eq!(parsed.chapters[0].title, "第一章 甲");
+        assert_eq!(parsed.chapters[1].title, "第二章 乙");
+    }
+
+    #[test]
+    fn epub_repeated_image_reference_keeps_marker_and_dedupes() {
+        // 像《极品公子》这样每章页眉都引用同一张 logo：缓存命中后每章仍要有图片标记，图片只存一份
+        let png = crate::image::encode_png(&crate::image::GrayImage::new(4, 4, vec![90; 16])).unwrap();
+        let container = r#"<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>L</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/><item id="p" href="images/logo.png" media-type="image/png"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>"#;
+        let a = r#"<html><body><h1>第一章 甲</h1><p><img src="images/logo.png"/></p><p>一。</p></body></html>"#;
+        let b = r#"<html><body><h1>第二章 乙</h1><p><img src="images/logo.png"/></p><p>二。</p></body></html>"#;
+        let path = write_test_epub("repeated-img", &[
+            ("META-INF/container.xml", container.as_bytes().to_vec()),
+            ("OEBPS/content.opf", opf.as_bytes().to_vec()),
+            ("OEBPS/a.xhtml", a.as_bytes().to_vec()),
+            ("OEBPS/b.xhtml", b.as_bytes().to_vec()),
+            ("OEBPS/images/logo.png", png),
+        ]);
+        let parsed = parse_epub(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(parsed.chapters.len(), 2, "{:?}", parsed.chapters.iter().map(|c| &c.title).collect::<Vec<_>>());
+        assert_eq!(parsed.images.len(), 1, "images={}", parsed.images.len());
+        for ch in &parsed.chapters {
+            assert!(ch.text.contains(crate::image::IMG_MARK_START), "chapter {} 缺少图片标记: {}", ch.title, ch.text);
+        }
     }
 }

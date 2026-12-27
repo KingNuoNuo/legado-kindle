@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use crate::device::{mask_serial, platform_for_firmware};
 use crate::models::DeviceInfo;
 use crate::transport::{ensure_dir_allowed, ensure_write_allowed, split_dev_path, Transport};
@@ -83,6 +84,7 @@ struct MtpSession {
     device: IPortableDevice,
     content: IPortableDeviceContent,
     storage_id: String,
+    folders: HashMap<String, String>,
 }
 
 impl MtpSession {
@@ -107,9 +109,11 @@ impl MtpSession {
             device,
             content,
             storage_id: String::new(),
+            folders: HashMap::new(),
         };
         let storage = session.find_storage()?;
         session.storage_id = storage;
+        session.folders.insert(String::new(), session.storage_id.clone());
         Ok(session)
     }
 
@@ -206,7 +210,16 @@ impl MtpSession {
 
     fn ensure_folder(&mut self, parts: &[String]) -> Result<String, String> {
         let mut current = self.storage_id.clone();
+        let mut key = String::new();
         for part in parts {
+            if !key.is_empty() {
+                key.push('/');
+            }
+            key.push_str(part);
+            if let Some(id) = self.folders.get(&key) {
+                current = id.clone();
+                continue;
+            }
             match self.find_child(&current, part)? {
                 Some(id) => current = id,
                 None => {
@@ -220,6 +233,10 @@ impl MtpSession {
                             .map_err(|e| format!("设置父目录失败：{e}"))?;
                         vals.SetStringValue(&WPD_OBJECT_NAME, PCWSTR(name_w.as_ptr()))
                             .map_err(|e| format!("设置目录名失败：{e}"))?;
+                        // WPD/MTP 设备按 WPD_OBJECT_ORIGINAL_FILE_NAME 落实际目录名；
+                        // 只设 WPD_OBJECT_NAME 时部分固件会创建出无名目录，后续枚举不到。
+                        vals.SetStringValue(&WPD_OBJECT_ORIGINAL_FILE_NAME, PCWSTR(name_w.as_ptr()))
+                            .map_err(|e| format!("设置目录原始名失败：{e}"))?;
                         vals.SetGuidValue(&WPD_OBJECT_CONTENT_TYPE, &WPD_CONTENT_TYPE_FOLDER)
                             .map_err(|e| format!("设置目录类型失败：{e}"))?;
                     }
@@ -229,6 +246,7 @@ impl MtpSession {
                     current = take_pwstr(new_id);
                 }
             }
+            self.folders.insert(key.clone(), current.clone());
         }
         Ok(current)
     }

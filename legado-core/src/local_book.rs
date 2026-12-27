@@ -163,6 +163,7 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
             if !parsed.title.trim().is_empty() { t = parsed.title; }
             if !parsed.author.trim().is_empty() { a = parsed.author; }
             ep_cover = parsed.cover;
+            ep_images = parsed.images;
             let fmt = if ext == "azw3" { "azw3" } else { "mobi" };
             (t, a, parsed.chapters, fmt)
         }
@@ -171,7 +172,7 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
     let title = clean_book_title(&title);
     let id = format!("{:016x}", fnv1a(&format!("{}|{}|{}", path.display(), title, format)));
     save_chapters(data_dir, &id, &chapters)?;
-    if format == "epub" {
+    if format == "epub" || format == "mobi" || format == "azw3" {
         save_chapter_images(data_dir, &id, &ep_images)?;
     }
     let cover_bytes = ep_cover.or_else(|| sidecar_cover(path));

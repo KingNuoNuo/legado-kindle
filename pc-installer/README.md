@@ -78,7 +78,7 @@ cargo build --release      # 产出 target/release/yiyu-reader-installer.exe（�
 ## 使用
 
 0. 启动时先弹出「你的 Kindle 是否已经越狱？」：选「是，继续安装」进入向导；选「否，退出」关闭安装器。弹窗下方列出各越狱方式的开源链接（Véra 官方指南、WinterBreak、AdBreak、SpringBreak、SpiderCat、Shadow、LanguageBreak 的 GitHub 仓库与 KindleModding 越狱文档），点击用默认浏览器打开。
-1. 选择安装包：官方/仓库 manifest 地址，或本地 `.kpkg`（也可直接拖进窗口）。
+1. 选择安装包：官方/仓库 manifest 地址，或本地 `.kpkg`（也可直接拖进窗口）。安装包页提供「加速服务器」选择：直连 GitHub（默认）、gh-proxy.com、ghproxy.imciel.com、tvv.tw；选择后清单与安装包下载都会走所选前缀，仅对 GitHub 地址生效，选择会记住。github.akams.cn 需在网页输入框生成地址，不支持自动拼接。
 2. 用 USB 连接 Kindle，安装器自动识别型号、固件、通道、越狱状态与**真实已装 APP 版本**。
    - **MTP 设备**（新款 Kindle，无盘符）：通过 WPD 便携设备接口读写 Internal Storage；识别到 MTP 设备后不再显示「旧款 Kindle · USB 大容量存储」盘符选择区。
    - **旧款 Kindle · USB 大容量存储**：自动识别要求盘符根目录有 `documents`，且带 `system` / `legado-kindle` / `kindle-legado` / `kpm` / `kmc` / `libkh` / `.jailbreak` / `extensions` / `documents/legado-kindle.sh` 等 Kindle 特征（`system/version` 等）。识别不到或盘符不对时，第二步会列出含 `documents` / `system` 的盘符并标注 Kindle 特征，按「使用此盘符」手动选择；只接受含 `documents` 的盘符根目录，避免误写系统盘。

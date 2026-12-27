@@ -1,38 +1,156 @@
 use crate::Chapter;
-use encoding_rs::{BIG5, GB18030};
+use encoding_rs::{BIG5, GB18030, WINDOWS_1252};
 use regex::Regex;
 use std::sync::OnceLock;
+
+/// 常见中文高频字（简繁合并），用于在 GB18030 / Big5 之间做统计判别。
+const COMMON_HAN: &str = "的一是了我不人在他有這这个個们們中来到來上大为為和国國地到以说說时時要就出会會可也你对對生能而子那得于於着著下自之年过過发發后後作里裡用道行所然家种種事成方多经經么麼去法学學如都同现現当當没沒动動面起看定天分还還进進好小部其些主样樣理心她它们它之与與及等被把让讓给給但而或又才再已从從向比更最很太只刚剛正每边邊手年月日时分秒点點儿兒吗嗎呢吧啊嗯哦哈呀非可能应该應該需想知觉覺得候什怎为什么為因所虽雖然如但只不已经經始現自己别別大家";
+
+/// 统计用：越像正常中文得分越高；乱码替代符、生僻区、控制符扣分。
+fn cjk_score(text: &str) -> i64 {
+    let mut score = 0i64;
+    for ch in text.chars().take(30_000) {
+        match ch as u32 {
+            0xFFFD => score -= 30,
+            0x4E00..=0x9FFF => {
+                if COMMON_HAN.contains(ch) { score += 4; }
+                else if (0x3400..=0x4DBF).contains(&(ch as u32)) { score -= 2; }
+            }
+            0x3000..=0x303F | 0xFF00..=0xFFEF => score += 2,
+            0x2000..=0x206F => score += 1,
+            0x01..=0x08 | 0x0B | 0x0C | 0x0E..=0x1F => score -= 10,
+            _ => {}
+        }
+    }
+    score
+}
+
+fn latin_score(text: &str) -> i64 {
+    let mut score = 0i64;
+    for ch in text.chars().take(30_000) {
+        match ch as u32 {
+            0xFFFD => score -= 20,
+            0x09 | 0x0A | 0x0D => score += 1,
+            0x20..=0x7E => score += 1,
+            0xA0..=0xFF => score += 1,
+            0x01..=0x08 | 0x0B | 0x0C | 0x0E..=0x1F => score -= 10,
+            _ => score -= 3,
+        }
+    }
+    score
+}
+
+fn decode_utf16_pairs(bytes: &[u8], le: bool) -> String {
+    let u16s: Vec<u16> = bytes.chunks_exact(2)
+        .map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
+        .collect();
+    String::from_utf16_lossy(&u16s)
+}
+
+/// 无 BOM 的 UTF-16：只有出现重复且方向一致的换行字节模式才认定为 UTF-16。
+fn detect_utf16_no_bom(bytes: &[u8]) -> Option<bool> {
+    if bytes.len() < 8 || bytes.len() % 2 != 0 || !bytes.contains(&0) { return None; }
+    let n = bytes.len().min(65_536) & !1;
+    let mut le = 0usize;
+    let mut be = 0usize;
+    for pair in bytes[..n].chunks_exact(2) {
+        match pair {
+            [b'\r' | b'\n', 0] => le += 1,
+            [0, b'\r' | b'\n'] => be += 1,
+            _ => {}
+        }
+    }
+    if le >= 2 && be == 0 { Some(true) }
+    else if be >= 2 && le == 0 { Some(false) }
+    else { None }
+}
+
+/// 从头部的 XML 声明 / meta charset 里读出声明的编码名。
+fn declared_charset(bytes: &[u8]) -> Option<String> {
+    let n = bytes.len().min(4096);
+    let head = String::from_utf8_lossy(&bytes[..n]).to_ascii_lowercase();
+    for key in ["charset=", "encoding="] {
+        let mut idx = 0usize;
+        while let Some(pos) = head[idx..].find(key) {
+            let abs = idx + pos + key.len();
+            let rest = head[abs..].trim_start_matches([' ', '\t']);
+            let label: String = if let Some(s) = rest.strip_prefix('"') {
+                s.split('"').next().unwrap_or("").to_string()
+            } else if let Some(s) = rest.strip_prefix('\'') {
+                s.split('\'').next().unwrap_or("").to_string()
+            } else {
+                rest.split(|c: char| c.is_whitespace() || matches!(c, '>' | ';' | '?' | '"' | '\''))
+                    .next().unwrap_or("").to_string()
+            };
+            if !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                return Some(label);
+            }
+            idx = abs;
+        }
+    }
+    None
+}
+
+/// 只处理能明确识别的编码标签；utf-8 由调用方在更前面处理。
+fn decode_labeled(bytes: &[u8], label: &str) -> Option<String> {
+    let cs = label.trim().to_ascii_lowercase();
+    let enc = match cs.as_str() {
+        "gbk" | "gb2312" | "gb18030" | "x-gbk" | "gb_2312-80" => GB18030,
+        "big5" | "big5-hkscs" | "big5hkscs" => BIG5,
+        "utf-16" | "utf-16le" | "utf16le" => return Some(decode_utf16_pairs(bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes), true)),
+        "utf-16be" | "utf16be" => return Some(decode_utf16_pairs(bytes.strip_prefix(&[0xFE, 0xFF]).unwrap_or(bytes), false)),
+        "shift_jis" | "shift-jis" | "sjis" | "x-sjis" => encoding_rs::SHIFT_JIS,
+        "euc-kr" => encoding_rs::EUC_KR,
+        "windows-1252" | "cp1252" | "iso-8859-1" | "latin1" | "latin-1" => WINDOWS_1252,
+        "windows-1251" | "cp1251" => encoding_rs::WINDOWS_1251,
+        _ => return None,
+    };
+    Some(enc.decode(bytes).0.into_owned())
+}
 
 pub fn decode_text(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
         return String::from_utf8_lossy(&bytes[3..]).to_string();
     }
     if bytes.starts_with(&[0xFF, 0xFE]) {
-        let u16s: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-        return String::from_utf16_lossy(&u16s);
+        return decode_utf16_pairs(&bytes[2..], true);
     }
     if bytes.starts_with(&[0xFE, 0xFF]) {
-        let u16s: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
-        return String::from_utf16_lossy(&u16s);
+        return decode_utf16_pairs(&bytes[2..], false);
+    }
+    if let Some(le) = detect_utf16_no_bom(bytes) {
+        return decode_utf16_pairs(bytes, le);
     }
     if let Ok(s) = std::str::from_utf8(bytes) {
         return s.trim_start_matches('\u{feff}').to_string();
     }
-    // Legado 用 ICU 探测编码；轻量版先识别 HTML/XHTML 声明的 Big5，其余走 GB18030（兼容 GBK/GB2312）
-    if declares_big5(bytes) {
-        return BIG5.decode(bytes).0.to_string();
+    if let Some(label) = declared_charset(bytes) {
+        if let Some(s) = decode_labeled(bytes, &label) { return s; }
     }
-    GB18030.decode(bytes).0.to_string()
+    pick_legacy_encoding(bytes)
 }
 
-fn declares_big5(bytes: &[u8]) -> bool {
-    let n = bytes.len().min(4096);
-    let head = String::from_utf8_lossy(&bytes[..n]).to_ascii_lowercase();
-    head.contains("charset=big5")
-        || head.contains("charset=\"big5\"")
-        || head.contains("charset='big5'")
-        || head.contains("encoding=\"big5\"")
-        || head.contains("encoding='big5'")
+/// Legado 用 ICU 探测编码；这里用统计打分在 GB18030 / Big5 / Windows-1252 间择优。
+fn pick_legacy_encoding(bytes: &[u8]) -> String {
+    let (gb, _, _) = GB18030.decode(bytes);
+    let (b5, _, _) = BIG5.decode(bytes);
+    let gb_score = cjk_score(&gb);
+    let b5_score = cjk_score(&b5);
+    if b5_score > gb_score + 20 && b5_score > gb_score * 5 / 4 {
+        return b5.into_owned();
+    }
+    // 高字节占比很低时更像西文单字节编码（不要按 GB18030 解成生僻汉字）
+    let sample = bytes.len().min(65_536).max(1);
+    let high = bytes.iter().take(65_536).filter(|&&b| b >= 0x80).count();
+    if high * 100 < sample * 3 {
+        let (latin, _, _) = WINDOWS_1252.decode(bytes);
+        let l_score = latin_score(&latin);
+        let cjk_best = gb_score.max(b5_score);
+        if l_score > cjk_best && cjk_best < (sample as i64) / 20 + 50 {
+            return latin.into_owned();
+        }
+    }
+    gb.into_owned()
 }
 
 /// 统一空白：去掉行首缩进/行尾空格，全角空格和制表符转普通空格，连续空行最多保留一个。
@@ -41,9 +159,13 @@ fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut newlines = 0usize;
     let mut at_line_start = true;
-    for ch in text.chars() {
-        if ch == '\r' { continue; }
-        if ch == '\n' {
+    let mut it = text.chars().peekable();
+    while let Some(ch) = it.next() {
+        // 老 Mac 纯 CR 换行与 CRLF 都归一为 LF
+        if ch == '\r' {
+            if it.peek() == Some(&'\n') { it.next(); }
+        }
+        if ch == '\r' || ch == '\n' {
             while out.ends_with(' ') { out.pop(); }
             newlines += 1;
             if newlines <= 2 && !out.is_empty() { out.push('\n'); }
@@ -63,7 +185,7 @@ fn normalize(text: &str) -> String {
 fn heading_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(
-        r"(?i)^(?:[【〔〖「『〈［\[]\s*)?(?:第[ \t\u{3000}]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,12}[ \t\u{3000}]{0,2}[章卷节回篇部集话幕折]|(?:chapter|section|part|volume|episode)\s+(?:[0-9]+|[ivxlcdm]+|[a-z]+)\b|(?:楔子|序章|序言|自序|引子|引言|前言|后记|尾声|终章|结语|后序|完本感言|上架感言|作者的话|内容简介|简介|文案|番外[^\s：:]{0,8}|附录[^\s：:]{0,8})(?:\s|[：:、.．·\-—]|$|[】〕〗」』〉］\]])|卷[ \t\u{3000}]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}(?:\s|[：:、.．·\-—]|$)|正文(?:\s+\S.{0,20})?$|#{1,3}\s+\S|\d{1,5}[:：,.，、_—\- ]\S.{0,40}|[零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}章?[ \u{3000}、_—\-]\S.{0,30}|[☆★✦✧].{1,40})",
+        r"(?i)^(?:[【〔〖「『〈［\[]\s*)?(?:第[ \t\u{3000}]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,12}[ \t\u{3000}]{0,2}[章卷节節回篇部集话話幕折]|(?:chapter|section|part|volume|episode)\s+(?:[0-9]+|[ivxlcdm]+|[a-z]+)\b|(?:prologue|epilogue|interlude|afterword|foreword)\b|(?:楔子|序章|序言|自序|序|引子|引言|前言|后记|後記|尾声|尾聲|终章|終章|结语|結語|后序|後序|完本感言|上架感言|作者的话|内容简介|简介|文案|番外[^\s：:]{0,8}|附录[^\s：:]{0,8})(?:\s|[：:、.．·\-—]|$|[】〕〗」』〉］\]])|卷[ \t\u{3000}]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}(?:\s|[：:、.．·\-—]|$)|正文(?:\s+\S.{0,20})?$|#{1,3}\s+\S|\d{1,5}[:：,.，、_—\- ]\S.{0,40}|[零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}章?[ \u{3000}、_—\-]\S.{0,30}|[☆★✦✧].{1,40})",
     ).unwrap())
 }
 
@@ -253,7 +375,7 @@ pub fn parse_txt_with_rules(bytes: &[u8], rules: &[String]) -> Vec<Chapter> {
     parse_text_with_rules(&decode_text(bytes), rules)
 }
 
-/// 按指定编码解码（空/自动走 decode_text）："UTF-8" / "GBK" / "Big5"（大小写不敏感）。
+/// 按指定编码解码（空/自动走 decode_text）：UTF-8 / GBK / GB18030 / Big5 / UTF-16 / Shift-JIS 等（大小写不敏感）。
 pub fn decode_text_charset(bytes: &[u8], charset: &str) -> String {
     let cs = charset.trim().to_ascii_lowercase();
     match cs.as_str() {
@@ -265,9 +387,7 @@ pub fn decode_text_charset(bytes: &[u8], charset: &str) -> String {
                 String::from_utf8_lossy(bytes).to_string()
             }
         }
-        "gbk" | "gb18030" | "gb2312" => GB18030.decode(bytes).0.to_string(),
-        "big5" => BIG5.decode(bytes).0.to_string(),
-        _ => decode_text(bytes),
+        _ => decode_labeled(bytes, &cs).unwrap_or_else(|| decode_text(bytes)),
     }
 }
 
@@ -348,6 +468,48 @@ mod tests {
         let mut bytes = b"<meta charset=big5>".to_vec();
         bytes.extend_from_slice(&encoded);
         assert!(decode_text(&bytes).contains("第一章 中文"));
+    }
+
+    #[test]
+    fn gbk_auto_detect_without_declaration() {
+        let text = "第一章 初见\n深夜的图书馆里，只有一束灯光照在旧书架上，空气里有一股淡淡的纸墨味道，让人觉得安静又踏实。\n第二章 远行\n第二天清晨，他们收拾好行装，沿着河边的小路慢慢走向远方，谁也没有开口说话。\n";
+        let (encoded, _, _) = encoding_rs::GB18030.encode(text);
+        assert_eq!(decode_text(&encoded), text);
+    }
+
+    #[test]
+    fn big5_auto_detect_without_declaration() {
+        let text = "第一章 初見\n深夜的圖書館裡，只有一束燈光照在舊書架上，空氣裡有一股淡淡的紙墨味道，讓人覺得安靜又踏實。\n第二章 遠行\n第二天清晨，他們收拾好行裝，沿著河邊的小路慢慢走向遠方，誰也沒有開口說話。\n";
+        let (encoded, _, _) = encoding_rs::BIG5.encode(text);
+        assert_eq!(decode_text(&encoded).replace('\u{FFFD}', ""), text);
+    }
+
+    #[test]
+    fn utf16le_without_bom_is_detected() {
+        let text = "第一章 编码\n正文内容。\n第二章 继续\n更多正文。";
+        let mut bytes = Vec::new();
+        for u in text.encode_utf16() { bytes.extend_from_slice(&u.to_le_bytes()); }
+        assert_eq!(decode_text(&bytes), text);
+    }
+
+    #[test]
+    fn cr_only_line_endings_split_chapters() {
+        let text = "第一章 开始\r正文一。\r第二章 继续\r正文二。\r";
+        let ch = parse_text(text);
+        let titles: Vec<&str> = ch.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, vec!["第一章 开始", "第二章 继续"]);
+        assert_eq!(ch[0].text, "正文一。");
+    }
+
+    #[test]
+    fn traditional_and_english_headings() {
+        let text = "序\n开场白。\n第一章 開始\n正文一。\n後記\n结束语。\n";
+        let ch = parse_text(text);
+        let titles: Vec<&str> = ch.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, vec!["序", "第一章 開始", "後記"]);
+        let en = parse_text("Prologue\nOpening.\nChapter One\nBody.\nEpilogue\nEnd.\n");
+        let et: Vec<&str> = en.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(et, vec!["Prologue", "Chapter One", "Epilogue"]);
     }
 
     #[test]

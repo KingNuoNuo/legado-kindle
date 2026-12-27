@@ -1,6 +1,7 @@
 //! 多 APP 综合反馈服务端：axum + SQLite。
 //! 统一入口：/（应用门户）、/app/{app_id}（通用反馈页）、/api/v1/feedback（按 app_id 提交）。
 mod db;
+mod notify;
 mod validate;
 
 use axum::{
@@ -32,6 +33,7 @@ struct AppState {
     admin_token_hash: Arc<String>,
     admin_token_file: Arc<String>,
     trust_proxy: bool,
+    notify: Option<notify::NotifyConfig>,
 }
 
 fn json_resp(status: StatusCode, body: Value) -> Response {
@@ -346,6 +348,29 @@ async fn submit_feedback(
             }));
         }
         return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE_ERROR", "", "保存反馈失败");
+    }
+    if let Some(cfg) = state.notify.clone() {
+        notify::spawn_feedback_notification(cfg, notify::NotifyFeedback {
+            id: id.clone(),
+            app_id: app.id.clone(),
+            category: val.category.clone(),
+            description: val.description.clone(),
+            steps: val.steps.clone(),
+            contact: val.contact.clone(),
+            app_version: val.app_version.clone(),
+            platform: val.platform.clone(),
+            device_model: val.device_model.clone(),
+            firmware: val.firmware.clone(),
+            screen: val.screen.clone(),
+            refresh_mode: val.refresh_mode.clone(),
+            log_text: val.log_text.clone(),
+            include_book_info: val.include_book_info,
+            book_title: val.book_title.clone(),
+            chapter_title: val.chapter_title.clone(),
+            source_name: val.source_name.clone(),
+            image_count: img_rows.len(),
+            created_at: now,
+        });
     }
     json_resp(StatusCode::CREATED, json!({
         "id": id,
@@ -786,9 +811,16 @@ async fn admin_list_feedback(State(state): State<AppState>, headers: HeaderMap, 
         Some("") | None => None,
         Some(_) => return err_resp(StatusCode::BAD_REQUEST, "INVALID_ENUM", "deleted", "deleted 只支持 1 或 0"),
     };
+    // featured："1" 仅精华，"0" 仅非精华，缺省为全部
+    let featured_filter = match q.get("featured").map(|s| s.trim()) {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        Some("") | None => None,
+        Some(_) => return err_resp(StatusCode::BAD_REQUEST, "INVALID_ENUM", "featured", "featured 只支持 1 或 0"),
+    };
     let limit = q.get("limit").and_then(|s| s.parse::<i64>().ok()).unwrap_or(50).clamp(1, 100);
     let offset = q.get("offset").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0).max(0);
-    let rows = with_db(&state, |c| list_admin(c, app_filter.as_deref(), status.as_deref(), category.as_deref(), deleted_filter, limit, offset).unwrap_or_default());
+    let rows = with_db(&state, |c| list_admin(c, app_filter.as_deref(), status.as_deref(), category.as_deref(), deleted_filter, featured_filter, limit, offset).unwrap_or_default());
     let items: Vec<Value> = rows.iter().map(|f| {
         let count = with_db(&state, |c| list_images(c, &f.id).map(|v| v.len() as i64).unwrap_or(0));
         json!({
@@ -797,6 +829,7 @@ async fn admin_list_feedback(State(state): State<AppState>, headers: HeaderMap, 
             "device_model": f.device_model, "contact": f.contact, "image_count": count,
             "created_at": f.created_at, "updated_at": f.updated_at,
             "deleted": f.deleted_at.is_some(), "deleted_at": f.deleted_at,
+            "featured": f.featured_at.is_some(), "featured_at": f.featured_at,
         })
     }).collect();
     json_resp(StatusCode::OK, json!({"items": items, "limit": limit, "offset": offset}))
@@ -843,10 +876,15 @@ async fn admin_patch_feedback(State(state): State<AppState>, headers: HeaderMap,
         Some(Value::Bool(b)) => Some(*b),
         Some(_) => return err_resp(StatusCode::BAD_REQUEST, "INVALID_TYPE", "deleted", "deleted 必须是布尔值"),
     };
-    if status.is_none() && admin_note.is_none() && deleted.is_none() {
-        return err_resp(StatusCode::BAD_REQUEST, "NO_CHANGES", "", "未提供 status、admin_note 或 deleted");
+    let featured = match v.get("featured") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return err_resp(StatusCode::BAD_REQUEST, "INVALID_TYPE", "featured", "featured 必须是布尔值"),
+    };
+    if status.is_none() && admin_note.is_none() && deleted.is_none() && featured.is_none() {
+        return err_resp(StatusCode::BAD_REQUEST, "NO_CHANGES", "", "未提供 status、admin_note、deleted 或 featured");
     }
-    let ok = with_db(&state, |c| update_feedback_admin_ext(c, &id, status.as_deref(), admin_note.as_deref(), deleted).unwrap_or(false));
+    let ok = with_db(&state, |c| update_feedback_admin_ext(c, &id, status.as_deref(), admin_note.as_deref(), deleted, featured).unwrap_or(false));
     if !ok { return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE_ERROR", "", "更新失败"); }
     let f = with_db(&state, |c| get_feedback(c, &id).ok().flatten()).unwrap();
     let mut detail = with_db(&state, |c| admin_detail_json(c, &f));
@@ -937,6 +975,7 @@ async fn main() {
         std::process::exit(1);
     }
 
+    let notify_cfg = notify::NotifyConfig::from_env();
     let state = AppState {
         db: Arc::new(Mutex::new(conn)),
         data_dir: Arc::new(data_dir.clone()),
@@ -945,6 +984,7 @@ async fn main() {
         admin_token_hash: Arc::new(admin_token_hash),
         admin_token_file: Arc::new(admin_token_file.display().to_string()),
         trust_proxy,
+        notify: notify_cfg,
     };
 
     let router = Router::new()
@@ -972,6 +1012,10 @@ async fn main() {
     println!("feedback-server listening on http://{}", bind);
     println!("data dir: {}", data_dir.display());
     println!("admin token file: {} (or FEEDBACK_ADMIN_TOKEN env)", state.admin_token_file);
+    match &state.notify {
+        Some(cfg) => println!("email notify: enabled ({}:{} -> {})", cfg.host, cfg.port, cfg.to.join(", ")),
+        None => println!("email notify: disabled (set SMTP_USERNAME/SMTP_PASSWORD to enable)"),
+    }
 
     let make = router.into_make_service_with_connect_info::<SocketAddr>();
     if let Err(e) = axum::serve(listener, make)
