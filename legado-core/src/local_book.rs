@@ -211,22 +211,26 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
 }
 
 /// 每本书正文图片缓存上限（字节）：超限时按最久未访问（mtime）淘汰旧图，当前章图片受保护。
-pub const IMAGE_CACHE_CAP_BYTES: u64 = 128 * 1024 * 1024;
+pub const IMAGE_CACHE_CAP_BYTES: u64 = legado_ipc::image::BOOK_IMAGE_CACHE_CAP_BYTES;
 
-fn enforce_image_cache_cap(images_dir: &Path, cap: u64, protect: &[String]) {
-    let mut entries: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+fn collect_image_bins(dir: &Path, out: &mut Vec<(std::time::SystemTime, u64, PathBuf)>) -> u64 {
     let mut total: u64 = 0;
-    if let Ok(rd) = fs::read_dir(images_dir) {
+    if let Ok(rd) = fs::read_dir(dir) {
         for e in rd.flatten() {
             let name = e.file_name();
-            let name = name.to_string_lossy();
-            if !name.ends_with(".bin") { continue; }
+            if !name.to_string_lossy().ends_with(".bin") { continue; }
             let Ok(meta) = e.metadata() else { continue; };
             if !meta.is_file() { continue; }
             total = total.saturating_add(meta.len());
-            entries.push((meta.modified().unwrap_or(UNIX_EPOCH), meta.len(), e.path()));
+            out.push((meta.modified().unwrap_or(UNIX_EPOCH), meta.len(), e.path()));
         }
     }
+    total
+}
+
+fn enforce_image_cache_cap(images_dir: &Path, cap: u64, protect: &[String]) {
+    let mut entries: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    let mut total = collect_image_bins(images_dir, &mut entries);
     if total <= cap { return; }
     let protect: std::collections::HashSet<&str> = protect.iter().map(|s| s.as_str()).collect();
     entries.sort_by_key(|(t, _, _)| *t);
@@ -236,6 +240,40 @@ fn enforce_image_cache_cap(images_dir: &Path, cap: u64, protect: &[String]) {
         if protect.contains(stem) { continue; }
         if fs::remove_file(&p).is_ok() { total = total.saturating_sub(len); }
     }
+}
+
+fn prune_global_image_cache(data_dir: &Path, cap: u64, protect_book: &str, protect: &[String]) {
+    let books = books_dir(data_dir);
+    let mut entries: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    let mut total: u64 = 0;
+    if let Ok(rd) = fs::read_dir(&books) {
+        for ent in rd.flatten() {
+            let img_dir = ent.path().join("images");
+            if !img_dir.is_dir() { continue; }
+            total = total.saturating_add(collect_image_bins(&img_dir, &mut entries));
+        }
+    }
+    if total <= cap { return; }
+    let protected: std::collections::HashSet<PathBuf> = protect.iter()
+        .map(|h| books.join(protect_book).join("images").join(format!("{}.bin", h)))
+        .collect();
+    entries.sort_by_key(|(t, _, _)| *t);
+    for (_, len, p) in entries {
+        if total <= cap { break; }
+        if protected.contains(&p) { continue; }
+        if fs::remove_file(&p).is_ok() { total = total.saturating_sub(len); }
+    }
+}
+
+/// 全库正文图片缓存上限（512MB）：跨书按 mtime 淘汰最久未访问的图片，当前章受保护。
+/// 5 秒内最多巡检一次，避免分批提取时反复扫描全库。
+fn enforce_global_image_cache_cap(data_dir: &Path, protect_book: &str, protect: &[String]) {
+    static LAST_PRUNE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let last = LAST_PRUNE_MS.load(std::sync::atomic::Ordering::Relaxed);
+    if now_ms.saturating_sub(last) < 5000 { return; }
+    LAST_PRUNE_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+    prune_global_image_cache(data_dir, legado_ipc::image::GLOBAL_IMAGE_CACHE_CAP_BYTES, protect_book, protect);
 }
 
 /// 按 images.idx 索引从源 EPUB / MOBI / AZW3 解码指定正文图片，写入 books/<id>/images/<hash>.bin。
@@ -276,6 +314,7 @@ pub fn extract_book_images(data_dir: &Path, path: &Path, book_id: &str, hashes: 
     let mut keep: Vec<String> = protect.to_vec();
     keep.extend(done.iter().cloned());
     enforce_image_cache_cap(&images_dir, IMAGE_CACHE_CAP_BYTES, &keep);
+    enforce_global_image_cache_cap(data_dir, book_id, &keep);
     Ok(json!({ "extracted": done }))
 }
 
@@ -456,6 +495,30 @@ mod tests {
         assert!(!old.exists(), "最旧且未受保护的 old 应被淘汰");
         assert!(mid.exists(), "当前章图片 mid 受保护应保留");
         assert!(!new.exists(), "mid 跳过后应继续淘汰 new 直到不超上限");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn global_image_cache_evicts_oldest_across_books() {
+        let root = temp_dir("imgcap-global");
+        let data_dir = root.join("data");
+        let now = SystemTime::now();
+        let make = |book: &str, hash: &str, size: usize, age_secs: u64| {
+            let dir = data_dir.join("books").join(book).join("images");
+            fs::create_dir_all(&dir).unwrap();
+            let p = dir.join(format!("{}.bin", hash));
+            fs::write(&p, vec![1u8; size]).unwrap();
+            let t = now - std::time::Duration::from_secs(age_secs);
+            if let Ok(f) = fs::OpenOptions::new().write(true).open(&p) { let _ = f.set_modified(t); }
+            p
+        };
+        let a = make("book-a", "aaaa", 60, 300);
+        let b = make("book-b", "bbbb", 60, 200);
+        let c = make("book-b", "cccc", 60, 100);
+        prune_global_image_cache(&data_dir, 100, "book-b", &["bbbb".to_string()]);
+        assert!(!a.exists(), "最旧的其他书图片应被跨书淘汰");
+        assert!(b.exists(), "当前书受保护的图片应保留");
+        assert!(!c.exists(), "继续淘汰直到不超全库上限");
         let _ = fs::remove_dir_all(&root);
     }
 }

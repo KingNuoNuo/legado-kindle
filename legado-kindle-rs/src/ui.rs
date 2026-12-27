@@ -1143,6 +1143,10 @@ pub struct App {
     chapter_images: HashMap<String, Option<GrayImage>>,
     /// 正文图片缩放缓存：book_id/hash/宽x高 -> 已缩放到页面尺寸的灰度图
     scaled_images: HashMap<String, GrayImage>,
+    /// 正文图片缓存 LRU 顺序（最久未用在前）
+    chapter_image_lru: VecDeque<String>,
+    /// 正文图片缩放缓存 LRU 顺序
+    scaled_image_lru: VecDeque<String>,
     /// 内置 Web 服务句柄（主循环通过自管道接收数据变更通知）
     pub web: Option<crate::web::WebHandle>,
     /// SSH 空闲计时起点（无连接且超过阈值后自动关闭 Dropbear）
@@ -1924,6 +1928,8 @@ impl App {
             cover_blit_order: VecDeque::new(),
             chapter_images: HashMap::new(),
             scaled_images: HashMap::new(),
+            chapter_image_lru: VecDeque::new(),
+            scaled_image_lru: VecDeque::new(),
             web,
             ssh_idle_since: None,
         };
@@ -2745,6 +2751,8 @@ impl App {
         let offset = book.progress.char_offset;
         self.reader = Some(ReaderState { book_id: book.id.clone(), title: book.title.clone(), chapters, chapter, pages: Vec::new(), page: 0, menu: false, toc_page: 0, bookmark_page: 0, alt_pages: None });
         self.scaled_images.clear();
+        self.chapter_image_lru.clear();
+        self.scaled_image_lru.clear();
         self.image_job = None;
         self.layout_panel = false;
         self.bright_toolbar = false;
@@ -2775,6 +2783,8 @@ impl App {
                     self.cover_cache_clear();
                     self.chapter_images.clear();
                     self.scaled_images.clear();
+                    self.chapter_image_lru.clear();
+                    self.scaled_image_lru.clear();
                     eprintln!("epub lazy upgrade (bg): {} ({})", nb.title, nb.chapter_count);
                     nb
                 } else {
@@ -3198,6 +3208,8 @@ impl App {
         self.cover_cache_clear();
         self.chapter_images.clear();
         self.scaled_images.clear();
+        self.chapter_image_lru.clear();
+        self.scaled_image_lru.clear();
         // Web 端「在线资源」保存了 WebDAV / OPDS / 飞牛书库 / BookOrbit 配置：同步重载内存状态
         if resources_changed {
             self.config = self.store.load_config();
@@ -3744,6 +3756,8 @@ impl App {
                 if !done.is_empty() {
                     self.chapter_images.clear();
                     self.scaled_images.clear();
+                    self.chapter_image_lru.clear();
+                    self.scaled_image_lru.clear();
                     if self.current_page_uses_hashes(&job.book_id, &done) {
                         self.reader_body_cache = None;
                         self.flash = true;

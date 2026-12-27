@@ -1,6 +1,26 @@
 use super::*;
 use crate::model::LayoutTemplate;
 
+/// 阅读页图片内存缓存容量：按条数做 LRU，避免整表清空导致多图章节反复重读和缩放
+const CHAPTER_IMAGE_CACHE_CAP: usize = 20;
+const SCALED_IMAGE_CACHE_CAP: usize = 12;
+
+fn lru_touch(order: &mut VecDeque<String>, key: &str) {
+    if let Some(pos) = order.iter().position(|k| k == key) {
+        order.remove(pos);
+    }
+    order.push_back(key.to_string());
+}
+
+fn lru_insert<T>(map: &mut HashMap<String, T>, order: &mut VecDeque<String>, key: String, val: T, cap: usize) {
+    while map.len() >= cap {
+        let Some(old) = order.pop_front() else { break; };
+        map.remove(&old);
+    }
+    map.insert(key.clone(), val);
+    order.push_back(key);
+}
+
 /// 绘制自动翻页底部细进度条：浅灰轨道 + 按进度从左向右填充的黑色段。
 pub(super) fn draw_auto_turn_bar(canvas: &mut Canvas, x: i32, y: i32, w: i32, frac: f32) {
     let w = w.max(1);
@@ -524,16 +544,18 @@ impl App {
         if dw <= 0 || dh <= 0 { return false; }
         let key = format!("{}/{}", book_id, hash);
         let skey = format!("{}/{}/{}x{}", book_id, hash, dw, dh);
-        if !self.scaled_images.contains_key(&skey) {
-            if !self.chapter_images.contains_key(&key) {
-                if self.chapter_images.len() >= 16 { self.chapter_images.clear(); }
+        if self.scaled_images.contains_key(&skey) {
+            lru_touch(&mut self.scaled_image_lru, &skey);
+        } else {
+            if self.chapter_images.contains_key(&key) {
+                lru_touch(&mut self.chapter_image_lru, &key);
+            } else {
                 let img = self.store.load_chapter_image(book_id, hash);
-                self.chapter_images.insert(key.clone(), img);
+                lru_insert(&mut self.chapter_images, &mut self.chapter_image_lru, key.clone(), img, CHAPTER_IMAGE_CACHE_CAP);
             }
             let scaled = self.chapter_images.get(&key).and_then(|o| o.as_ref()).map(|img| img.resize_bilinear(dw as usize, dh as usize));
             if let Some(s) = scaled {
-                if self.scaled_images.len() >= 8 { self.scaled_images.clear(); }
-                self.scaled_images.insert(skey.clone(), s);
+                lru_insert(&mut self.scaled_images, &mut self.scaled_image_lru, skey.clone(), s, SCALED_IMAGE_CACHE_CAP);
             }
         }
         let invert = self.config.dark_mode;

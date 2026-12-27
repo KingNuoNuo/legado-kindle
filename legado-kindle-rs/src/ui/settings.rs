@@ -595,6 +595,8 @@ impl App {
                 self.cover_cache_clear();
                 self.chapter_images.clear();
                 self.scaled_images.clear();
+                self.chapter_image_lru.clear();
+                self.scaled_image_lru.clear();
                 self.message = format!("已从备份恢复（{} 项）", items.len());
             }
             Err(e) => { self.message = format!("恢复失败：{}", truncate(&e, 30)); }
@@ -612,6 +614,8 @@ impl App {
         self.cover_cache_clear();
         self.chapter_images.clear();
         self.scaled_images.clear();
+        self.chapter_image_lru.clear();
+        self.scaled_image_lru.clear();
         self.message = "缓存已清理".to_string();
         self.flash = true;
     }

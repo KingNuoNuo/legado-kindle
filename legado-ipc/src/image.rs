@@ -3,6 +3,10 @@ use std::sync::OnceLock;
 
 pub const IMG_MARK_START: char = '\u{FFFC}';
 
+/// 正文图片缓存配额：每本 128MB，全库 512MB；超限按 mtime（访问时间）LRU 淘汰。
+pub const BOOK_IMAGE_CACHE_CAP_BYTES: u64 = 128 * 1024 * 1024;
+pub const GLOBAL_IMAGE_CACHE_CAP_BYTES: u64 = 512 * 1024 * 1024;
+
 /// sRGB 8 位值 → 线性光强度（0.0–1.0）查找表。灰度缩放与彩色转灰度都在线性光下计算，
 /// 避免直接在 sRGB 空间平均导致的暗部发闷、亮部发灰。
 pub fn srgb_linear_lut() -> &'static [f32; 256] {
