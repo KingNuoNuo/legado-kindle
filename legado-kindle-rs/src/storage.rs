@@ -367,7 +367,20 @@ impl Store {
 
     pub fn load_chapter_image(&self, id: &str, hash: &str) -> Option<crate::image::GrayImage> {
         if hash.is_empty() || hash.contains('/') || hash.contains('\\') { return None; }
-        crate::image::read_raw_file(&self.image_path(id, hash))
+        let path = self.image_path(id, hash);
+        let img = crate::image::read_raw_file(&path)?;
+        // 刷新 mtime 作为访问时间供按本 LRU 淘汰；1 小时内不重复写，减少闪存元数据写
+        let stale = fs::metadata(&path).ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| SystemTime::now().duration_since(t).ok())
+            .map(|d| d.as_secs() >= 3600)
+            .unwrap_or(true);
+        if stale {
+            if let Ok(f) = fs::OpenOptions::new().write(true).open(&path) {
+                let _ = f.set_modified(SystemTime::now());
+            }
+        }
+        Some(img)
     }
 
     pub fn save_chapters(&self, id: &str, chapters: &[Chapter]) -> Result<(), String> {

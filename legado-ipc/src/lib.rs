@@ -225,6 +225,9 @@ pub enum WorkerRequest {
         book_id: String,
         #[serde(default)]
         hashes: Vec<String>,
+        /// 当前章节已引用的全部 hash：缓存淘汰时保护它们不被误删
+        #[serde(default)]
+        protect: Vec<String>,
     },
     /// 远程封面：下载并解码缩放后直接写入 cover.bin / cover.v2。
     CoverFromUrl {

@@ -3634,10 +3634,15 @@ impl App {
         if book.is_online || !lazy_fmt || book.source_path.is_empty() { return; }
         if !std::path::Path::new(&book.source_path).is_file() { return; }
         let mut hashes: Vec<String> = Vec::new();
+        let mut protect: Vec<String> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
+        let mut seen_all: HashSet<String> = HashSet::new();
         for line in text.lines() {
             let Some(mi) = image::parse_marker(line) else { continue; };
-            if hashes.len() >= 64 { break; }
+            if seen_all.len() < 512 && seen_all.insert(mi.hash.to_string()) {
+                protect.push(mi.hash.to_string());
+            }
+            if hashes.len() >= 64 { continue; }
             if !seen.insert(mi.hash.to_string()) { continue; }
             if self.store.image_path(book_id, mi.hash).is_file() { continue; }
             hashes.push(mi.hash.to_string());
@@ -3648,7 +3653,7 @@ impl App {
         let path = book.source_path.clone();
         let id = book_id.to_string();
         thread::spawn(move || {
-            let req = WorkerRequest::ExtractBookImages { path, book_id: id, hashes };
+            let req = WorkerRequest::ExtractBookImages { path, book_id: id, hashes, protect };
             let res = match crate::worker::pooled_request(&store.root, req, Duration::from_secs(120)) {
                 Ok(v) => Ok(v.get("extracted").and_then(|x| x.as_array())
                     .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())

@@ -528,11 +528,14 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
         "extract_book_images" => {
             let path = need_str(req, "path")?;
             let book_id = need_str(req, "book_id")?;
-            let hashes: Vec<String> = req.get("hashes")
-                .and_then(|v| v.as_array())
-                .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
-                .unwrap_or_default();
-            legado_core::local_book::extract_book_images(&cache_dir, Path::new(&path), &book_id, &hashes)
+            let list = |key: &str| -> Vec<String> {
+                req.get(key).and_then(|v| v.as_array())
+                    .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default()
+            };
+            let hashes = list("hashes");
+            let protect = list("protect");
+            legado_core::local_book::extract_book_images(&cache_dir, Path::new(&path), &book_id, &hashes, &protect)
         }
         "cover_from_file" => {
             let book_id = need_str(req, "book_id")?;
