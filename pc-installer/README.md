@@ -10,7 +10,7 @@
 
 最新发布：[v0.4.2 · 固定版式 EPUB 与反馈页更新](https://github.com/KingNuoNuo/legado-kindle/releases/tag/v0.4.2)（2026-12-27 发布）
 
-- `yiyu-reader-installer_0.1.3_x64.exe` · 8.56 MB · SHA-256 `ab75ddf31b68ee37f627afe5230da45238e1ac619b579040e517535d7da51383`
+- `yiyu-reader-installer_0.1.4_x64.exe` · 8.58 MB · SHA-256 `e0f7b2aecc1107788ec4e95c65535b9cdc05c099d9d0bed31c4b2e7bfa3b6a23`
 - Kindle 端安装包 `yiyu-reader_0.4.2_kindlehf-kindlepw2.kpkg` 同页下载；更新清单作为 Release 附件 `manifest.json` 发布，默认地址 `https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json`（镜像：`https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json`）
 
 设计文档：`design/PC_INSTALLER_DESIGN.md`；UI 稿：`design/pc-installer/`（含 `01`–`08` 分屏与 `overview.png` 总览）。
