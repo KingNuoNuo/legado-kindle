@@ -17,6 +17,19 @@ fn fnv_hex(s: &str) -> String {
     format!("{:016x}", h)
 }
 
+/// 正文图片缓存文件名（16 位 hash）：与 add_body_image 使用同一公式，
+/// 懒加载导入时只读图片头拿到宽高也能算出同样的 hash。
+pub fn body_image_hash(key: &str, raw_len: usize, w: usize, h: usize) -> String {
+    fnv_hex(&format!("{}:{}:{}:{}", key, raw_len, w, h))
+}
+
+/// 只读图片头解析原始宽高（不解码像素）；用于导入时只建图片索引、不抽图。
+pub fn image_dims(raw: &[u8]) -> Option<(usize, usize)> {
+    let reader = image::ImageReader::new(std::io::Cursor::new(raw)).with_guessed_format().ok()?;
+    let (w, h) = reader.into_dimensions().ok()?;
+    if w == 0 || h == 0 { None } else { Some((w as usize, h as usize)) }
+}
+
 /// 正文图片缓存：key -> Some((hash, 宽, 高)) 表示已解码；None 表示已尝试但失败/缺失，
 /// 后续同一 key 直接跳过，不再重复读压缩包、解压或解码（整本常反复引用同一张 logo/插图）。
 pub type ImageSeen = std::collections::HashMap<String, Option<(String, usize, usize)>>;
@@ -35,7 +48,7 @@ pub fn add_body_image(
         return None;
     };
     let img = img.resize_fit(1080, 1600);
-    let hash = fnv_hex(&format!("{}:{}:{}:{}", key, raw.len(), img.w, img.h));
+    let hash = body_image_hash(&key, raw.len(), img.w, img.h);
     let data = img.encode_raw();
     let v = (hash.clone(), img.w, img.h);
     seen.insert(key, Some(v.clone()));

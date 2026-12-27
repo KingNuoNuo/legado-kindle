@@ -218,6 +218,14 @@ pub enum WorkerRequest {
         path: String,
         book_id: String,
     },
+    /// 按需提取本地 EPUB 正文图片：按 images.idx 索引解码指定 hash 的图片写入
+    /// cache/books/<book_id>/images/<hash>.bin，返回实际写出的 hash 列表。
+    ExtractBookImages {
+        path: String,
+        book_id: String,
+        #[serde(default)]
+        hashes: Vec<String>,
+    },
     /// 远程封面：下载并解码缩放后直接写入 cover.bin / cover.v2。
     CoverFromUrl {
         book_id: String,
@@ -366,6 +374,7 @@ impl WorkerRequest {
             WorkerRequest::ImportBook { .. } => "import_book",
             WorkerRequest::UpgradeLocalBook { .. } => "upgrade_local_book",
             WorkerRequest::ExtractEpubCover { .. } => "extract_epub_cover",
+            WorkerRequest::ExtractBookImages { .. } => "extract_book_images",
             WorkerRequest::CoverFromUrl { .. } => "cover_from_url",
             WorkerRequest::CoverFromFile { .. } => "cover_from_file",
             WorkerRequest::CoverOnline { .. } => "cover_online",

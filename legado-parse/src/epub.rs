@@ -315,6 +315,8 @@ pub struct ParsedEpub {
     pub chapters: Vec<Chapter>,
     /// (hash, 灰度原图 raw 字节)，正文中的图片标记引用同一 hash。
     pub images: Vec<(String, Vec<u8>)>,
+    /// 懒加载模式下的图片索引：(hash, zip 内路径)，供 worker 打开章节时按需解码。
+    pub image_index: Vec<(String, String)>,
     /// 封面原始图片字节（JPEG/PNG/WebP/GIF 等，由导入侧解码缓存）。
     pub cover: Option<Vec<u8>>,
 }
@@ -324,6 +326,8 @@ pub struct ParsedEpub {
 enum ImageOut<'a> {
     Collect(&'a mut Vec<(String, Vec<u8>)>),
     Stream(&'a mut dyn FnMut(&str, &[u8]) -> Result<(), String>),
+    /// 只读图片头算 hash 与显示尺寸，记录 (hash, zip 路径) 索引，不整张解码。
+    Lazy(&'a mut Vec<(String, String)>),
 }
 
 impl ImageOut<'_> {
@@ -331,6 +335,7 @@ impl ImageOut<'_> {
         match self {
             ImageOut::Collect(v) => { v.push((hash.to_string(), data.to_vec())); Ok(()) }
             ImageOut::Stream(f) => f(hash, data),
+            ImageOut::Lazy(_) => Ok(()),
         }
     }
 }
@@ -375,6 +380,27 @@ fn rewrite_images(
         let clean = src.split('#').next().unwrap_or(src).split('?').next().unwrap_or(src);
         let full = resolve(base_dir, clean);
         let key = norm_zip_key(&full);
+        // 懒加载模式：只读图片头得到宽高并生成标记，真实解码留给打开章节时按需做
+        if let ImageOut::Lazy(index) = images {
+            if let Some(cached) = seen.get(&key).cloned() {
+                if let Some((hash, w, hgt)) = cached {
+                    out.push_str("<p>");
+                    out.push_str(&crate::image::image_marker(&hash, w, hgt));
+                    out.push_str("</p>");
+                }
+                continue;
+            }
+            let Some(raw) = zip_image_bytes(zip, names, &full) else { seen.insert(key.clone(), None); continue; };
+            let Some((ow, oh)) = crate::image::image_dims(&raw) else { seen.insert(key.clone(), None); continue; };
+            let (fw, fh) = legado_ipc::image::fit_dims(ow, oh, 1080, 1600);
+            let hash = crate::image::body_image_hash(&key, raw.len(), fw, fh);
+            seen.insert(key.clone(), Some((hash.clone(), fw, fh)));
+            index.push((hash.clone(), full.clone()));
+            out.push_str("<p>");
+            out.push_str(&crate::image::image_marker(&hash, fw, fh));
+            out.push_str("</p>");
+            continue;
+        }
         // 同一图片整本会被反复引用（如每章页眉 logo），命中缓存就不必再读/解压压缩包
         if let Some(cached) = seen.get(&key).cloned() {
             if let Some((hash, w, hgt)) = cached {
@@ -828,6 +854,43 @@ pub fn parse_epub_streaming(
     parse_epub_core(path, &mut out)
 }
 
+/// 懒加载解析：只建目录/正文/图片索引（image_index: hash -> zip 路径），不解码正文图片。
+/// 真正解码在打开章节时由 extract_epub_images 按需完成。
+pub fn parse_epub_lazy(path: &std::path::Path) -> Result<ParsedEpub, String> {
+    let mut index: Vec<(String, String)> = Vec::new();
+    let mut parsed = {
+        let mut out = ImageOut::Lazy(&mut index);
+        parse_epub_core(path, &mut out)?
+    };
+    parsed.image_index = index;
+    Ok(parsed)
+}
+
+/// 按 images.idx 索引从 EPUB 解码指定图片，逐张交给 sink(hash, YDR1 raw)。
+/// 返回成功写出的 hash 列表；单张缺失/损坏跳过，不影响其它图片。
+pub fn extract_epub_images(
+    path: &std::path::Path,
+    targets: &[(String, String)],
+    sink: &mut dyn FnMut(&str, &[u8]) -> Result<(), String>,
+) -> Result<Vec<String>, String> {
+    if targets.is_empty() { return Ok(Vec::new()); }
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut zip = ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let names = build_name_map(&mut zip);
+    let mut seen: crate::image::ImageSeen = HashMap::new();
+    let mut done: Vec<String> = Vec::new();
+    for (hash, zip_path) in targets {
+        if hash.is_empty() || hash.contains('/') || hash.contains('\\') { continue; }
+        let Some(raw) = zip_image_bytes(&mut zip, &names, zip_path) else { continue; };
+        let key = norm_zip_key(zip_path);
+        let Some((got_hash, _w, _h, data)) = crate::image::add_body_image(&mut seen, key, &raw) else { continue; };
+        // 源文件被改过时 hash 会与正文标记不一致：不写出，避免占位图对不上
+        if got_hash != *hash { continue; }
+        if let Some(d) = data { sink(&got_hash, &d)?; done.push(got_hash); }
+    }
+    Ok(done)
+}
+
 fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<ParsedEpub, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let mut zip = ZipArchive::new(file).map_err(|e| e.to_string())?;
@@ -975,7 +1038,7 @@ fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<Pars
         }
     }
     if chapters.is_empty() { return Err("未找到可读的 EPUB 章节".to_string()); }
-    Ok(ParsedEpub { title, author, chapters, images: Vec::new(), cover })
+    Ok(ParsedEpub { title, author, chapters, images: Vec::new(), image_index: Vec::new(), cover })
 }
 
 #[cfg(test)]
@@ -1250,5 +1313,51 @@ mod tests {
         let err = parse_epub_streaming(&path2, &mut bad).unwrap_err();
         let _ = std::fs::remove_file(&path2);
         assert!(err.contains("disk full"), "err={}", err);
+    }
+
+    #[test]
+    fn epub_lazy_parse_indexes_and_extracts_images_on_demand() {
+        // 懒加载导入只读图片头建索引（hash -> zip 路径），打开章节时再按索引解码，可复现同样 hash
+        let png = crate::image::encode_png(&crate::image::GrayImage::new(8, 6, vec![50; 48])).unwrap();
+        let container = r#"<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Lazy</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/><item id="p" href="images/pic.png" media-type="image/png"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>"#;
+        let a = r#"<html><body><h1>第一章 甲</h1><p><img src="images/pic.png"/></p><p>一。</p></body></html>"#;
+        let b = r#"<html><body><h1>第二章 乙</h1><p><img src="images/pic.png"/></p><p>二。</p></body></html>"#;
+        let path = write_test_epub("lazy-img", &[
+            ("META-INF/container.xml", container.as_bytes().to_vec()),
+            ("OEBPS/content.opf", opf.as_bytes().to_vec()),
+            ("OEBPS/a.xhtml", a.as_bytes().to_vec()),
+            ("OEBPS/b.xhtml", b.as_bytes().to_vec()),
+            ("OEBPS/images/pic.png", png.clone()),
+        ]);
+        let parsed = parse_epub_lazy(&path).unwrap();
+        assert!(parsed.images.is_empty(), "懒加载不应把图片 decoded 进内存");
+        assert_eq!(parsed.image_index.len(), 1, "同一张图跨章只索引一次: {:?}", parsed.image_index);
+        let (hash, zip_path) = &parsed.image_index[0];
+        assert_eq!(hash.len(), 16);
+        assert_eq!(zip_path, "OEBPS/images/pic.png");
+        assert_eq!(*hash, crate::image::body_image_hash(&zip_path.to_lowercase(), png.len(), 8, 6));
+        for ch in &parsed.chapters {
+            let found = ch.text.lines().filter_map(crate::image::parse_marker)
+                .any(|m| m.hash == hash && m.w == 8 && m.h == 6);
+            assert!(found, "chapter {} 缺少 (hash,8,6) 图片标记: {}", ch.title, ch.text);
+        }
+        let mut got: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut sink = |h: &str, raw: &[u8]| -> Result<(), String> { got.push((h.to_string(), raw.to_vec())); Ok(()) };
+        let done = extract_epub_images(&path, &parsed.image_index, &mut sink).unwrap();
+        assert_eq!(done, vec![hash.clone()]);
+        let img = crate::image::GrayImage::decode_raw(&got[0].1).unwrap();
+        assert_eq!((img.w, img.h), (8, 6));
+        // hash 与索引不一致（源文件被替换）时不写出
+        let wrong = vec![("0000000000000000".to_string(), zip_path.clone())];
+        let mut noop = |_h: &str, _raw: &[u8]| -> Result<(), String> { Ok(()) };
+        assert!(extract_epub_images(&path, &wrong, &mut noop).unwrap().is_empty());
+        let mut bad = |_h: &str, _raw: &[u8]| -> Result<(), String> { Err("disk full".to_string()) };
+        assert!(extract_epub_images(&path, &parsed.image_index, &mut bad).unwrap_err().contains("disk full"));
+        let _ = std::fs::remove_file(&path);
+        // 只读头算出的尺寸必须和真实解码缩放一致（大图走缩放分支）
+        let big = crate::image::GrayImage::new(1200, 100, vec![128; 120_000]);
+        let r = big.resize_fit(1080, 1600);
+        assert_eq!((r.w, r.h), legado_ipc::image::fit_dims(1200, 100, 1080, 1600));
     }
 }

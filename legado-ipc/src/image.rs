@@ -68,10 +68,7 @@ impl GrayImage {
 
     pub fn resize_fit(&self, max_w: usize, max_h: usize) -> Self {
         if self.w <= max_w && self.h <= max_h { return self.clone(); }
-        let sw = self.w.max(1); let sh = self.h.max(1);
-        let scale = (max_w as f32 / sw as f32).min(max_h as f32 / sh as f32);
-        let nw = ((sw as f32 * scale).round() as usize).clamp(1, max_w);
-        let nh = ((sh as f32 * scale).round() as usize).clamp(1, max_h);
+        let (nw, nh) = fit_dims(self.w, self.h, max_w, max_h);
         self.resize_area(nw, nh)
     }
 
@@ -162,6 +159,14 @@ impl GrayImage {
         }
         GrayImage { w: nw, h: nh, px: out }
     }
+}
+
+/// 计算 resize_fit 后的目标尺寸（不分配像素）：懒加载时无需解码整张图即可生成同样的宽高标记。
+pub fn fit_dims(w: usize, h: usize, max_w: usize, max_h: usize) -> (usize, usize) {
+    if w <= max_w && h <= max_h { return (w.max(1), h.max(1)); }
+    let sw = w.max(1); let sh = h.max(1);
+    let scale = (max_w as f32 / sw as f32).min(max_h as f32 / sh as f32);
+    (((sw as f32 * scale).round() as usize).clamp(1, max_w), ((sh as f32 * scale).round() as usize).clamp(1, max_h))
 }
 
 /// 生成图片标记段落文本（整段只含标记）。

@@ -525,6 +525,15 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             let book_id = need_str(req, "book_id")?;
             Ok(json!(legado_core::local_book::extract_epub_cover(&cache_dir, Path::new(&path), &book_id)?))
         }
+        "extract_book_images" => {
+            let path = need_str(req, "path")?;
+            let book_id = need_str(req, "book_id")?;
+            let hashes: Vec<String> = req.get("hashes")
+                .and_then(|v| v.as_array())
+                .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            legado_core::local_book::extract_book_images(&cache_dir, Path::new(&path), &book_id, &hashes)
+        }
         "cover_from_file" => {
             let book_id = need_str(req, "book_id")?;
             let path = need_str(req, "path")?;

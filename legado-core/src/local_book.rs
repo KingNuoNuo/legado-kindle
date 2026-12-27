@@ -87,6 +87,16 @@ fn save_chapter_images(data_dir: &Path, id: &str, images: &[(String, Vec<u8>)]) 
     Ok(())
 }
 
+/// 写 EPUB 正文图片索引：JSON 对象 { hash: zip 内路径 }，供打开章节时按需解码。
+fn save_image_index(data_dir: &Path, id: &str, index: &[(String, String)]) -> anyhow::Result<()> {
+    let d = books_dir(data_dir).join(id);
+    fs::create_dir_all(&d).with_context(|| format!("创建书籍目录失败: {}", d.display()))?;
+    let map: std::collections::HashMap<&str, &str> = index.iter().map(|(h, p)| (h.as_str(), p.as_str())).collect();
+    let json = serde_json::to_string(&map)?;
+    write_atomic(&d.join("images.idx"), json.as_bytes())?;
+    Ok(())
+}
+
 fn mark_images_current(data_dir: &Path, id: &str) -> anyhow::Result<()> {
     if !valid_book_id(id) { anyhow::bail!("invalid book_id"); }
     let dir = books_dir(data_dir).join(id).join("images");
@@ -130,7 +140,7 @@ pub fn import_book(data_dir: &Path, path: &Path, txt_rules: &[String]) -> anyhow
 pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[String], charset: &str) -> anyhow::Result<ImportedBook> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     let mut ep_images: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut ep_images_dir: Option<PathBuf> = None;
+    let mut ep_image_index: Vec<(String, String)> = Vec::new();
     let mut ep_cover: Option<Vec<u8>> = None;
     let (title, author, chapters, format) = match ext.as_str() {
         "txt" => {
@@ -140,27 +150,14 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
             (t, a, chapters, "txt")
         }
         "epub" => {
-            // 正文图片边解析边写到临时目录：多插图合集（如 400+ 张图）全攒在内存里会把
-            // Kindle 的 worker 撑到 OOM；写完后再整体挪到 books/<id>/images。
-            let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-            let tmp_dir = books_dir(data_dir).join(format!(".imgtmp-{}-{}", std::process::id(), seq));
-            let _ = fs::remove_dir_all(&tmp_dir);
-            if let Err(e) = fs::create_dir_all(&tmp_dir) {
-                return Err(anyhow::anyhow!("创建临时图片目录失败: {}", e));
-            }
-            let tmp_for_sink = tmp_dir.clone();
-            let mut sink = |hash: &str, raw: &[u8]| -> Result<(), String> {
-                if hash.is_empty() || hash.contains('/') || hash.contains('\\') { return Ok(()); }
-                write_atomic(&tmp_for_sink.join(format!("{}.bin", hash)), raw).map_err(|e| e.to_string())
-            };
-            let parsed = match legado_parse::epub::parse_epub_streaming(path, &mut sink) {
-                Ok(p) => p,
-                Err(e) => { let _ = fs::remove_dir_all(&tmp_dir); return Err(anyhow::anyhow!(e)); }
-            };
+            // 懒加载：只解析目录/正文并读图片头建索引（hash -> zip 路径），不整张解码正文图片。
+            // 真正解码推迟到打开章节时由 extract_book_images 按需完成：导入快、缓存只增长看过的图，
+            // 也避免多插图合集在 worker 里撑爆内存。
+            let parsed = legado_parse::epub::parse_epub_lazy(path).map_err(|e| anyhow::anyhow!(e))?;
             let mut a = parsed.author;
             if a.trim().is_empty() { a = analyze_name_author(path).1; }
             ep_cover = parsed.cover;
-            ep_images_dir = Some(tmp_dir);
+            ep_image_index = parsed.image_index;
             (parsed.title, a, parsed.chapters, "epub")
         }
         "html" | "htm" | "xhtml" => {
@@ -188,24 +185,12 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
     };
     let title = clean_book_title(&title);
     let id = format!("{:016x}", fnv1a(&format!("{}|{}|{}", path.display(), title, format)));
-    if let Err(e) = save_chapters(data_dir, &id, &chapters) {
-        if let Some(tmp) = &ep_images_dir { let _ = fs::remove_dir_all(tmp); }
-        return Err(e);
-    }
-    if let Some(tmp_dir) = ep_images_dir {
-        let moved = (|| -> anyhow::Result<()> {
-            let dir = books_dir(data_dir).join(&id).join("images");
-            let _ = fs::remove_dir_all(&dir);
-            if let Some(parent) = dir.parent() { fs::create_dir_all(parent)?; }
-            write_atomic(&tmp_dir.join(".v2"), b"2")?;
-            fs::rename(&tmp_dir, &dir).with_context(|| format!("保存正文图片失败: {}", dir.display()))?;
-            Ok(())
-        })();
-        if let Err(e) = moved {
-            let _ = fs::remove_dir_all(&tmp_dir);
-            return Err(e);
-        }
-    } else if format == "epub" || format == "mobi" || format == "azw3" {
+    save_chapters(data_dir, &id, &chapters)?;
+    if format == "epub" {
+        save_image_index(data_dir, &id, &ep_image_index)?;
+        // 图片目录先建空目录并写 .v2 标记：懒提取随后按 images.idx 往里写 <hash>.bin
+        save_chapter_images(data_dir, &id, &[])?;
+    } else if format == "mobi" || format == "azw3" {
         save_chapter_images(data_dir, &id, &ep_images)?;
     }
     let cover_bytes = ep_cover.or_else(|| sidecar_cover(path));
@@ -225,6 +210,38 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
         added_at: now,
         last_read: now,
     })
+}
+
+/// 按 images.idx 索引从源 EPUB 解码指定正文图片，写入 books/<id>/images/<hash>.bin。
+/// 已存在的跳过；源文件缺失/被替换导致 hash 不符的跳过，由主程序继续显示占位。
+pub fn extract_book_images(data_dir: &Path, path: &Path, book_id: &str, hashes: &[String]) -> anyhow::Result<Value> {
+    if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
+    if hashes.is_empty() { return Ok(json!({ "extracted": [] })); }
+    // 源文件已被删除/移走时无法再提取，静默返回空让正文继续显示占位
+    if !path.is_file() { return Ok(json!({ "extracted": [] })); }
+    let book_dir = books_dir(data_dir).join(book_id);
+    let Ok(idx_text) = fs::read_to_string(book_dir.join("images.idx")) else {
+        return Ok(json!({ "extracted": [] }));
+    };
+    let index: std::collections::HashMap<String, String> = serde_json::from_str(&idx_text).unwrap_or_default();
+    let images_dir = book_dir.join("images");
+    fs::create_dir_all(&images_dir)?;
+    let mut targets: Vec<(String, String)> = Vec::new();
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for h in hashes {
+        // hash 只允许字母数字，禁止路径分隔符和 ..
+        if h.is_empty() || h.len() > 64 || !h.bytes().all(|b| b.is_ascii_alphanumeric()) { continue; }
+        if !seen.insert(h.as_str()) { continue; }
+        if images_dir.join(format!("{}.bin", h)).is_file() { continue; }
+        if let Some(zp) = index.get(h) { targets.push((h.clone(), zp.clone())); }
+    }
+    if targets.is_empty() { return Ok(json!({ "extracted": [] })); }
+    let mut sink = |hash: &str, raw: &[u8]| -> Result<(), String> {
+        write_atomic(&images_dir.join(format!("{}.bin", hash)), raw).map_err(|e| e.to_string())
+    };
+    let done = legado_parse::epub::extract_epub_images(path, &targets, &mut sink)
+        .map_err(|e| anyhow::anyhow!(e))?;
+    Ok(json!({ "extracted": done }))
 }
 
 /// 旧 EPUB 懒升级：有正文图片则重新导入；否则只写 images/.v2 标记完成升级。
@@ -333,6 +350,53 @@ mod tests {
         fs::write(&path, "x").unwrap();
         assert!(extract_epub_cover(&root.join("data"), &path, "../evil").is_err());
         assert!(upgrade_local_book(&root.join("data"), &path, "").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn epub_lazy_import_then_extract_images_on_demand() {
+        use std::io::Write as _;
+        let root = temp_dir("epub-lazy");
+        let data_dir = root.join("data");
+        let book_path = root.join("插图.epub");
+        let png = legado_parse::image::encode_png(&legado_parse::image::GrayImage::new(4, 4, vec![100; 16])).unwrap();
+        let container = r#"<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>插图集</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="p" href="images/pic.png" media-type="image/png"/></manifest><spine><itemref idref="a"/></spine></package>"#;
+        let a = r#"<html><body><h1>第一章 甲</h1><p><img src="images/pic.png"/></p><p>一。</p></body></html>"#;
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let opts = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in [
+            ("META-INF/container.xml", container.as_bytes().to_vec()),
+            ("OEBPS/content.opf", opf.as_bytes().to_vec()),
+            ("OEBPS/a.xhtml", a.as_bytes().to_vec()),
+            ("OEBPS/images/pic.png", png),
+        ] {
+            z.start_file(name, opts).unwrap();
+            z.write_all(&data).unwrap();
+        }
+        fs::write(&book_path, z.finish().unwrap().into_inner()).unwrap();
+        let book = import_book(&data_dir, &book_path, &[]).unwrap();
+        let book_dir = data_dir.join("books").join(&book.id);
+        assert!(book_dir.join("images").join(".v2").is_file());
+        let idx: std::collections::HashMap<String, String> =
+            serde_json::from_str(&fs::read_to_string(book_dir.join("images.idx")).unwrap()).unwrap();
+        assert_eq!(idx.len(), 1, "idx={:?}", idx);
+        let hash = idx.keys().next().unwrap().clone();
+        // 导入时不解码正文图片：images 目录里只有 .v2 标记
+        assert!(!book_dir.join("images").join(format!("{}.bin", hash)).is_file());
+        let out = extract_book_images(&data_dir, &book_path, &book.id, &[hash.clone()]).unwrap();
+        assert_eq!(out["extracted"].as_array().unwrap().len(), 1, "out={}", out);
+        let raw = fs::read(book_dir.join("images").join(format!("{}.bin", hash))).unwrap();
+        let img = GrayImage::decode_raw(&raw).unwrap();
+        assert_eq!((img.w, img.h), (4, 4));
+        // 已存在则跳过
+        let out2 = extract_book_images(&data_dir, &book_path, &book.id, &[hash.clone()]).unwrap();
+        assert!(out2["extracted"].as_array().unwrap().is_empty());
+        // 源文件不在时静默返回空
+        fs::remove_file(book_dir.join("images").join(format!("{}.bin", hash))).unwrap();
+        fs::remove_file(&book_path).unwrap();
+        let out3 = extract_book_images(&data_dir, &book_path, &book.id, &[hash]).unwrap();
+        assert!(out3["extracted"].as_array().unwrap().is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 }

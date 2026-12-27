@@ -790,6 +790,12 @@ struct OpenJob {
     book_id: String,
 }
 
+/// 后台按章提取 EPUB 正文图片（worker 解码写入 images/<hash>.bin）
+struct ImageJob {
+    rx: Receiver<Result<Vec<String>, String>>,
+    book_id: String,
+}
+
 pub struct App {
     pub store: Store,
     pub config: ReadConfig,
@@ -902,6 +908,7 @@ pub struct App {
     pub file_manage_back: Screen,
     import_job: Option<ImportJob>,
     open_job: Option<OpenJob>,
+    image_job: Option<ImageJob>,
     /// 最近预取请求时间表：避免同一章节失败/排队期间重复请求
     prefetch_recent: HashMap<(String, usize), std::time::Instant>,
     pub message: String,
@@ -1784,7 +1791,7 @@ impl App {
             src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false, fnreader: FnReaderState::default(), opds: OpdsState::default(), bookorbit: BookOrbitState::default(),
             lib_status: 0, lib_format: 0, lib_page: 0, lib_manage: false, lib_selected: HashSet::new(), lib_files: None,
             shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, settings_panel: None, update_state: update::UpdateState::Idle, backup_view: 1, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
-            import_job: None, open_job: None, prefetch_recent: HashMap::new(),
+            import_job: None, open_job: None, image_job: None, prefetch_recent: HashMap::new(),
             message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None, load_modal: None,
             client,
             pending: None,
@@ -2525,6 +2532,7 @@ impl App {
     /// 主循环轮询后台导入消息；返回 true 表示界面数据有更新需要重绘。
     pub fn poll_import(&mut self) -> bool {
         if self.poll_open_job() { return true; }
+        let img_changed = self.poll_image_job();
         let mut msgs: Vec<ImportMsg> = Vec::new();
         let mut disconnected = false;
         if let Some(job) = self.import_job.as_ref() {
@@ -2536,9 +2544,9 @@ impl App {
                 }
             }
         } else {
-            return false;
+            return img_changed;
         }
-        if msgs.is_empty() && !disconnected { return false; }
+        if msgs.is_empty() && !disconnected { return img_changed; }
         let mut changed = false;
         let mut finished = false;
         for msg in msgs {
@@ -2585,7 +2593,7 @@ impl App {
             if self.lib_page >= pages { self.lib_page = pages.saturating_sub(1); }
             changed = true;
         }
-        changed
+        changed || img_changed
     }
 
     /// 对已扫描到的书库文件应用格式/状态筛选，避免同一次渲染重复扫目录。
@@ -3610,7 +3618,83 @@ impl App {
             if matches!(target, ChapterLoad::At { .. }) { r.toc_page = 0; r.bookmark_page = 0; }
         }
         if !matches!(target, ChapterLoad::Open { .. }) { self.save_progress(); }
+        // 本地 EPUB 正文图片按需提取：先显示占位，worker 写完后自动重绘补齐
+        let bid = self.reader.as_ref().map(|r| r.book_id.clone()).unwrap_or_default();
+        self.ensure_chapter_images(&bid, text);
         self.flash = true;
+    }
+
+    /// 当前章缺失的 EPUB 正文图片交给 worker 按需解码写入 images/<hash>.bin（每章最多 64 张）。
+    fn ensure_chapter_images(&mut self, book_id: &str, text: &str) {
+        if self.image_job.is_some() || book_id.is_empty() { return; }
+        let book = match self.books.iter().find(|b| b.id == book_id) { Some(b) => b.clone(), None => return };
+        if book.is_online || !book.format.eq_ignore_ascii_case("epub") || book.source_path.is_empty() { return; }
+        if !std::path::Path::new(&book.source_path).is_file() { return; }
+        let mut hashes: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for line in text.lines() {
+            let Some(mi) = image::parse_marker(line) else { continue; };
+            if hashes.len() >= 64 { break; }
+            if !seen.insert(mi.hash.to_string()) { continue; }
+            if self.store.image_path(book_id, mi.hash).is_file() { continue; }
+            hashes.push(mi.hash.to_string());
+        }
+        if hashes.is_empty() { return; }
+        let (tx, rx) = mpsc::channel::<Result<Vec<String>, String>>();
+        let store = Store::new(self.store.root.clone());
+        let path = book.source_path.clone();
+        let id = book_id.to_string();
+        thread::spawn(move || {
+            let req = WorkerRequest::ExtractBookImages { path, book_id: id, hashes };
+            let res = match crate::worker::pooled_request(&store.root, req, Duration::from_secs(120)) {
+                Ok(v) => Ok(v.get("extracted").and_then(|x| x.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default()),
+                Err(e) => Err(format!("图片提取失败: {}", e)),
+            };
+            let _ = tx.send(res);
+        });
+        self.image_job = Some(ImageJob { rx, book_id: book_id.to_string() });
+    }
+
+    /// 轮询后台正文图片提取结果：有新图写入时清图片缓存与正文渲染缓存后重绘。
+    fn poll_image_job(&mut self) -> bool {
+        let res = match self.image_job.as_ref() {
+            Some(j) => match j.rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some(Err("图片提取中断".to_string())),
+            },
+            None => return false,
+        };
+        let Some(res) = res else { return false; };
+        let job = self.image_job.take().unwrap();
+        match res {
+            Ok(done) => {
+                if done.is_empty() {
+                    // 提取失败/无新图：若期间已切到别的书章，补发那本书的图片请求
+                    let cur = self.reader.as_ref().filter(|r| r.book_id != job.book_id)
+                        .map(|r| (r.book_id.clone(), r.chapters.get(r.chapter).map(|c| c.text.clone()).unwrap_or_default()));
+                    if let Some((bid, text)) = cur { self.ensure_chapter_images(&bid, &text); }
+                    return false;
+                }
+                self.chapter_images.clear();
+                self.scaled_images.clear();
+                self.reader_body_cache = None;
+                self.flash = true;
+                // 当前章还有未提取的图（或期间切了书/章）继续请求下一批
+                let cur = self.reader.as_ref()
+                    .map(|r| (r.book_id.clone(), r.chapters.get(r.chapter).map(|c| c.text.clone()).unwrap_or_default()));
+                if let Some((bid, text)) = cur {
+                    self.ensure_chapter_images(&bid, &text);
+                }
+                true
+            }
+            Err(e) => {
+                eprintln!("extract book images failed {}: {}", job.book_id, e);
+                false
+            }
+        }
     }
 
 
