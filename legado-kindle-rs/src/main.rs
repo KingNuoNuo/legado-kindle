@@ -872,6 +872,7 @@ fn main() {
         let worker_fd = if worker_pending { app.client.as_ref().and_then(|c| c.fd()).unwrap_or(-1) } else { -1 };
         let web_fd = app.web_fd();
         let import_active = app.import_active();
+        let image_job_active = app.image_job_active();
         let hall_fd = hall.fd();
         let key_fds = keys.fds();
         let mut fds = vec![
@@ -900,6 +901,9 @@ fn main() {
             // worker fd 已在 poll 集合中，结果到达会立即唤醒；有 fd 时直接睡到截止时间，没有 fd 才短轮询兜底
             let rem = app.client.as_ref().map(|c| c.remaining_ms()).unwrap_or(500).max(1);
             if worker_fd >= 0 { rem } else { rem.min(200) }
+        } else if image_job_active {
+            // 图片提取/预取线程完成时通过 channel 通知，短间隔轮询及时重绘当前页
+            80
         } else if import_active {
             250
         } else if app.cover_poll_needed() {
