@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>远程书库 · 连接状态图标重绘</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { width: 1560px; padding: 36px 40px 40px; background: #ececec; color: #111;
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; -webkit-font-smoothing: antialiased; }
+  h1 { font-size: 32px; margin: 0 0 6px; letter-spacing: .5px; }
+  .sub { font-size: 17px; color: #444; line-height: 1.65; margin-bottom: 18px; }
+  .sub b { color: #000; }
+  .now { display: flex; align-items: center; gap: 26px; background: #fff; border: 2px solid #d6d6d6; border-radius: 18px; padding: 14px 22px; margin-bottom: 22px; }
+  .now h2 { font-size: 22px; margin: 0 0 4px; }
+  .now .cap { font-size: 14px; color: #666; }
+  .pair { display: flex; gap: 16px; align-items: center; }
+  .it { width: 62px; height: 62px; border: 2px solid #e2e2e2; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: #fff; }
+  .paircap { display: flex; gap: 16px; font-size: 13px; color: #555; text-align: center; margin-top: 4px; }
+  .pairwrap { display: flex; flex-direction: column; align-items: center; }
+  .pairwrap .t { margin-top: 4px; font-size: 13px; color: #555; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; align-items: stretch; }
+  .opt { background: #fff; border: 2px solid #d6d6d6; border-radius: 18px; padding: 16px 18px 14px; display: flex; flex-direction: column; }
+  .opt.win { border-color: #111; box-shadow: 0 4px 0 #111; }
+  .ohead { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .code { font-size: 15px; font-weight: 700; color: #fff; background: #111; border-radius: 7px; padding: 2px 9px; letter-spacing: .5px; }
+  .oname { font-size: 23px; font-weight: 700; }
+  .win-tag { margin-left: auto; font-size: 13px; font-weight: 700; color: #fff; background: #111; border-radius: 999px; padding: 3px 11px; }
+  .states { display: flex; gap: 12px; }
+  .st { flex: 1; border: 1px solid #e3e3e3; border-radius: 12px; padding: 10px 8px 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .st .big { height: 112px; display: flex; align-items: center; justify-content: center; }
+  .st .lbl { font-size: 16px; font-weight: 700; color: #111; display: flex; align-items: center; gap: 6px; }
+  .st .lbl i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .st.on .lbl i { background: #000; }
+  .st.off .lbl i { background: #fff; border: 2px solid #666; }
+  .st .sizes { display: flex; align-items: center; gap: 10px; height: 44px; color: #555; font-size: 13px; }
+  .desc { font-size: 15px; color: #444; line-height: 1.62; margin: 10px 2px 0; min-height: 50px; }
+  .desc b { color: #000; }
+  .ctxwrap { margin-top: 24px; background: #fff; border: 2px solid #d6d6d6; border-radius: 18px; padding: 18px 22px 20px; }
+  .ctxwrap h3 { margin: 0 0 4px; font-size: 21px; }
+  .sub2 { font-size: 15px; color: #555; margin-bottom: 16px; }
+  .ctxrow { display: flex; gap: 34px; align-items: flex-start; flex-wrap: wrap; }
+  .dev { width: 364px; padding: 2px 0 0; }
+  .dev .sec { font-size: 22px; color: #666; margin: 0 2px 10px; }
+  .card { position: relative; display: flex; align-items: center; height: 104px; border: 2px solid #000; border-radius: 12px; background: #fff; margin-bottom: 6px; padding: 0 18px; }
+  .card .name { font-size: 25px; font-weight: 500; color: #000; white-space: nowrap; line-height: 1; }
+  .card .chev { font-size: 30px; color: #666; margin-left: 6px; line-height: 1; position: relative; top: -2px; }
+  .card .right { display: flex; align-items: center; gap: 14px; margin-left: auto; }
+  .tog { width: 92px; height: 48px; border-radius: 24px; position: relative; flex: 0 0 92px; }
+  .tog.on { background: #000; }
+  .tog.on::after { content: ""; position: absolute; width: 40px; height: 40px; border-radius: 50%; background: #fff; right: 4px; top: 4px; }
+  .tog.off { background: #fff; border: 2px solid #999; }
+  .tog.off::after { content: ""; position: absolute; width: 40px; height: 40px; border-radius: 50%; background: #666; left: 4px; top: 2px; }
+  .legend { width: 460px; font-size: 15px; color: #444; line-height: 1.85; padding-top: 4px; }
+  .legend b { color: #000; }
+  .zoomcol { flex: 1; min-width: 320px; }
+  .zoomcol .sec { font-size: 19px; color: #333; margin: 2px 0 12px; font-weight: 700; }
+  .zoomrow { display: flex; gap: 20px; align-items: flex-end; }
+  .zcell { text-align: center; font-size: 13px; color: #555; }
+  .zcell .box { border: 1px solid #e3e3e3; border-radius: 10px; padding: 8px 14px; display: flex; align-items: center; justify-content: center; background: #fff; margin-bottom: 5px; height: 82px; }
+</style>
+</head>
+<body>
+<h1>远程书库 · 连接状态图标重绘</h1>
+<div class="sub">现行图标（下方「现状」）是 23 点手绘多边形云 + 对勾 / 斜杠，云形凹凸不匀，缩到 38px 发虚。下面 <b>6 个方案</b>统一按 <b>24×24</b> 网格重画，每个方案分别给出 <b>在线</b> 与 <b>不在线</b>：图形只用纯黑（在线，G_INK #000）与中灰（不在线，G_MUTED #666），在墨水屏与深色反色下都成立。</div>
+
+<div class="now">
+  <div><h2>现状</h2><div class="cap">设置页 38px 实际大小</div></div>
+  <div class="pairwrap"><div class="it" id="now-on"></div><div class="t">在线</div></div>
+  <div class="pairwrap"><div class="it" id="now-off"></div><div class="t">不在线</div></div>
+  <div style="font-size:14px;color:#666;line-height:1.7;max-width:620px">问题：手绘云轮廓线宽不均、底部太平；对勾/斜杠在 38px 下笔画挤在一起；云和状态符号叠在一层，远看是一团黑。</div>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<div class="ctxwrap">
+  <h3>设置页实际效果（以推荐方案 <span id="ctxname"></span> 为例，1:1 像素）</h3>
+  <div class="sub2">左栏 364px、卡片高 104px、标题 25px、图标 38px、开关 92×48，与 render_settings 的布局一致；三行分别是已连接 / 连接失败（开关仍开）/ 已关闭。</div>
+  <div class="ctxrow">
+    <div class="dev">
+      <div class="sec">远程书库</div>
+      <div class="card"><span class="name">飞牛书库</span><span class="chev">›</span><span class="right"><span id="ctx-1"></span><span class="tog on"></span></span></div>
+      <div class="card"><span class="name">OPDS 书库</span><span class="chev">›</span><span class="right"><span id="ctx-2"></span><span class="tog on"></span></span></div>
+      <div class="card"><span class="name">BookOrbit</span><span class="chev">›</span><span class="right"><span id="ctx-3"></span><span class="tog off"></span></span></div>
+    </div>
+    <div class="legend">
+      <b>在线</b> → 黑色实心图标；<b>不在线</b> → 灰色描边 / 灰色状态图标（覆盖关闭、未配置、连接失败）；<br>
+      换用其它方案时只替换 <code>draw_conn_icon</code> 一处即可，4 处调用点（设置页卡片、飞牛 / OPDS / BookOrbit 设置页头部）自动统一；<br>
+      尺寸仍按 <b>24 网格 × size/24</b> 等比缩放，24 / 38 / 64px 与不同 PPI、不同分辨率都不会糊；<br>
+      图标墨迹纵向范围 2.95–21.1，中心落在 12 格线上，与「飞牛书库」等标题、箭头共用卡片中线（cy = 卡片 y + 52）；<br>图标内不出现任何汉字或图片资源，纯 Canvas 原语绘制。
+    </div>
+    <div class="zoomcol">
+      <div class="sec">同款图标多尺寸检查（在线 / 不在线）</div>
+      <div class="zoomrow" id="zoom"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const CLOUD = "M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z";
+const BOOK = '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>';
+const INK = "#000", MUT = "#666", WHT = "#fff";
+function svg(inner, px) {
+  return '<svg width="' + px + '" height="' + px + '" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none">' + inner + '</svg>';
+}
+function cloudFill(c) { return '<g transform="translate(1.2 1.8) scale(0.9)"><path d="' + CLOUD + '" fill="' + c + '"/></g>'; }
+function cloudLine(c, sw) { return '<g transform="translate(1.2 1.8) scale(0.9)"><path d="' + CLOUD + '" stroke="' + c + '" stroke-width="' + (sw || 2.0) + '" stroke-linejoin="round"/></g>'; }
+function book(tx, ty, sc, c, sw) {
+  return '<g transform="translate(' + tx + ' ' + ty + ') scale(' + sc + ')" stroke="' + c + '" stroke-width="' + sw + '" stroke-linecap="round" stroke-linejoin="round">' + BOOK + '</g>';
+}
+
+// 现状（按 render.rs draw_conn_icon 的 23 点坐标原样复刻）
+const NOW_PTS = "4.04,19.68 2.21,18.27 1.50,15.88 2.07,13.48 3.47,11.65 4.88,10.38 5.45,7.99 6.72,6.01 8.55,4.75 10.66,4.32 12.78,4.60 14.75,5.59 16.16,7.14 17.00,8.97 18.27,9.54 20.10,10.10 21.65,11.37 22.50,13.20 22.50,15.17 21.65,16.86 20.24,18.27 18.55,19.40 16.16,19.68";
+const NOW_ON = '<polygon points="' + NOW_PTS + '" fill="#000"/><polyline points="7.98,12.07 10.80,14.89 16.58,8.27" fill="none" stroke="#fff" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>';
+const NOW_OFF = '<polygon points="' + NOW_PTS + '" fill="none" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><line x1="1.2" y1="22.4" x2="22.8" y2="1.6" stroke="#000" stroke-width="2.1" stroke-linecap="round"/>';
+
+const OPTIONS = [
+  {
+    id: "A", name: "云中书",
+    on: function(){ return cloudFill(INK) + book(7.9, 10.6, 0.41, WHT, 4.0); },
+    off: function(){ return cloudLine(MUT, 2.0) + book(7.9, 10.6, 0.41, MUT, 4.0); },
+    desc: "<b>云内嵌开本书</b>，云=远程、书=书库。在线实心黑云负形白书，不在线改灰色描边。元素集中，轮廓饱满。"
+  },
+  {
+    id: "B", name: "书上云",
+    on: function(){ return '<g transform="translate(5.76 1.6) scale(0.52)"><path d="' + CLOUD + '" fill="' + INK + '"/></g>' + book(6.6, 13.0, 0.56, INK, 3.3); },
+    off: function(){ return '<g transform="translate(5.76 1.6) scale(0.52)"><path d="' + CLOUD + '" stroke="' + MUT + '" stroke-width="3.5" stroke-linejoin="round"/></g>' + book(6.6, 13.0, 0.56, MUT, 3.3); },
+    desc: "<b>上云下书</b>两段式，开本书托住云。在线实心云+黑线书，不在线整体灰色描边。几何最规整，缩到 38px 仍清楚。"
+  },
+  {
+    id: "C", name: "圆形徽章",
+    on: function(){ return '<circle cx="12" cy="12" r="10.2" fill="' + INK + '"/><g transform="translate(4.08 4.08) scale(0.66)"><path d="' + CLOUD + '" fill="' + WHT + '"/></g>'; },
+    off: function(){ return '<circle cx="12" cy="12" r="9.9" stroke="' + MUT + '" stroke-width="2.0"/><g transform="translate(4.08 4.08) scale(0.66)"><path d="' + CLOUD + '" stroke="' + MUT + '" stroke-width="2.7" stroke-linejoin="round"/></g>'; },
+    desc: "<b>实心圆徽章 + 云</b>，像应用状态灯。在线黑底白云，不在线灰色圆环。视觉最醒目，适合把状态当重点强调。"
+  },
+  {
+    id: "D", name: "书 + 信号",
+    on: function(){ return '<circle cx="12" cy="10.1" r="1.4" fill="' + INK + '"/><path d="M9.60 7.70 A3.4 3.4 0 0 1 14.40 7.70" stroke="' + INK + '" stroke-width="1.9" stroke-linecap="round"/><path d="M7.62 5.72 A6.2 6.2 0 0 1 16.38 5.72" stroke="' + INK + '" stroke-width="1.9" stroke-linecap="round"/><path d="M11 14.0 C9.2 12.8 6.9 12.4 4.2 12.7 V19.0 C6.9 18.7 9.2 19.1 11 20.2 Z" stroke="' + INK + '" stroke-width="1.8" stroke-linejoin="round"/><path d="M13 14.0 C14.8 12.8 17.1 12.4 19.8 12.7 V19.0 C17.1 18.7 14.8 19.1 13 20.2 Z" stroke="' + INK + '" stroke-width="1.8" stroke-linejoin="round"/>'; },
+    off: function(){ return '<circle cx="12" cy="10.1" r="1.4" fill="' + MUT + '"/><path d="M9.60 7.70 A3.4 3.4 0 0 1 14.40 7.70" stroke="' + MUT + '" stroke-width="1.9" stroke-linecap="round"/><path d="M7.62 5.72 A6.2 6.2 0 0 1 16.38 5.72" stroke="' + MUT + '" stroke-width="1.9" stroke-linecap="round"/><path d="M11 14.0 C9.2 12.8 6.9 12.4 4.2 12.7 V19.0 C6.9 18.7 9.2 19.1 11 20.2 Z" stroke="' + MUT + '" stroke-width="1.8" stroke-linejoin="round"/><path d="M13 14.0 C14.8 12.8 17.1 12.4 19.8 12.7 V19.0 C17.1 18.7 14.8 19.1 13 20.2 Z" stroke="' + MUT + '" stroke-width="1.8" stroke-linejoin="round"/><line x1="7.4" y1="9.2" x2="16.6" y2="3.4" stroke="' + MUT + '" stroke-width="2.0" stroke-linecap="round"/>'; },
+    desc: "<b>开本书 + 两道信号波</b>，直接表达「远程书库」。在线满波+实心点，不在线灰化并在信号波上划断线。语义最直白，小尺寸略密。"
+  },
+  {
+    id: "E", name: "云 + 状态灯",
+    on: function(){ return cloudFill(INK) + book(7.9, 10.6, 0.41, WHT, 4.0) + '<circle cx="19.2" cy="18.8" r="4.3" fill="' + WHT + '"/><circle cx="19.2" cy="18.8" r="2.5" fill="' + INK + '"/>'; },
+    off: function(){ return cloudLine(MUT, 2.0) + book(7.9, 10.6, 0.41, MUT, 4.0) + '<circle cx="19.2" cy="18.8" r="4.3" fill="' + WHT + '"/><circle cx="19.2" cy="18.8" r="2.4" fill="' + WHT + '" stroke="' + MUT + '" stroke-width="1.8"/>'; },
+    desc: "云中书 + <b>右下角状态灯</b>：在线实心云+实心灯，不在线灰描边+空心灯。保留云与书，同时把在线 / 离线差异叠成独立信号。"
+  },
+  {
+    id: "F", name: "改良勾 / 断",
+    on: function(){ return cloudFill(INK) + '<polyline points="8.2,12.3 10.9,15.0 16.0,9.4" fill="none" stroke="' + WHT + '" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>'; },
+    off: function(){ return cloudLine(MUT, 2.0) + '<line x1="3.6" y1="20.8" x2="20.4" y2="3.4" stroke="' + MUT + '" stroke-width="2.0" stroke-linecap="round"/>'; },
+    desc: "<b>保留现有「对勾 / 斜杠」语义</b>，只重画饱满云形并把勾、斜线收细、统一灰度。改动最小，老用户无感知。"
+  }
+];
+const WINNER = "D";
+
+document.getElementById("now-on").innerHTML = svg(NOW_ON, 38);
+document.getElementById("now-off").innerHTML = svg(NOW_OFF, 38);
+
+const grid = document.getElementById("grid");
+OPTIONS.forEach(function(o) {
+  const win = o.id === WINNER;
+  const sec = document.createElement("section");
+  sec.className = "opt" + (win ? " win" : "");
+  sec.innerHTML =
+    '<div class="ohead"><span class="code">方案 ' + o.id + '</span><span class="oname">' + o.name + '</span>' + (win ? '<span class="win-tag">推荐</span>' : '') + '</div>' +
+    '<div class="states">' +
+      '<div class="st on"><div class="big">' + svg(o.on(), 104) + '</div><div class="lbl"><i></i>在线</div><div class="sizes">' + svg(o.on(), 38) + svg(o.on(), 24) + '<span>38 / 24px</span></div></div>' +
+      '<div class="st off"><div class="big">' + svg(o.off(), 104) + '</div><div class="lbl"><i></i>不在线</div><div class="sizes">' + svg(o.off(), 38) + svg(o.off(), 24) + '<span>38 / 24px</span></div></div>' +
+    '</div>' +
+    '<p class="desc">' + o.desc + '</p>';
+  grid.appendChild(sec);
+});
+
+const winOpt = OPTIONS.find(function(o){ return o.id === WINNER; });
+document.getElementById("ctxname").textContent = "方案 " + winOpt.id + " · " + winOpt.name;
+document.getElementById("ctx-1").innerHTML = svg(winOpt.on(), 38);
+document.getElementById("ctx-2").innerHTML = svg(winOpt.off(), 38);
+document.getElementById("ctx-3").innerHTML = svg(winOpt.off(), 38);
+
+const zoom = document.getElementById("zoom");
+[24, 38, 64].forEach(function(px) {
+  const d = document.createElement("div");
+  d.className = "zcell";
+  d.innerHTML = '<div class="box">' + svg(winOpt.on(), px) + '</div>' + px + 'px 在线';
+  zoom.appendChild(d);
+});
+[24, 38, 64].forEach(function(px) {
+  const d = document.createElement("div");
+  d.className = "zcell";
+  d.innerHTML = '<div class="box">' + svg(winOpt.off(), px) + '</div>' + px + 'px 不在线';
+  zoom.appendChild(d);
+});
+</script>
+</body>
+</html>

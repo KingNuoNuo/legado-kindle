@@ -128,25 +128,49 @@ impl App {
         self.ui_font.draw_text_box_centered(canvas, x, y, w, h, text, size, color);
     }
 
-    /// 远端书库连接状态图标：实心云+对勾 = 已连接；空心云+斜杠 = 未连接（含未配置/关闭/失败）。
-    pub(crate) fn draw_conn_icon(&self, canvas: &mut Canvas, x: i32, y: i32, size: i32, connected: bool, color: u8, check_color: u8) {
+    /// 远端书库连接状态图标（方案 D「书 + 信号」）：开本书 + 两道信号波。
+    /// 在线 = 信号波、圆点与书全部实心绘制；不在线 = 中灰（选中深底行保持 color），并在信号波上划斜线。
+    /// 全部坐标按 24×24 网格缩放（含描边外扩），墨迹纵向范围约 2.95..21.1，中心落在 12 上，
+    /// 与「飞牛书库」等标题的墨迹中线对齐（卡片里以 cy - size/2 传入）。
+    pub(crate) fn draw_conn_icon(&self, canvas: &mut Canvas, x: i32, y: i32, size: i32, connected: bool, color: u8, _check_color: u8) {
         let s = size as f32 / 24.0;
-        // 坐标已归一化到 24×24 盒内（原始 4.6..19.5 × 8.1..19.0 等比放大到 1.5..22.5），图标视觉尺寸更饱满
-        let raw: [(f32, f32); 23] = [
-            (4.04, 19.68), (2.21, 18.27), (1.50, 15.88), (2.07, 13.48), (3.47, 11.65), (4.88, 10.38),
-            (5.45, 7.99), (6.72, 6.01), (8.55, 4.75), (10.66, 4.32), (12.78, 4.60), (14.75, 5.59),
-            (16.16, 7.14), (17.00, 8.97), (18.27, 9.54), (20.10, 10.10), (21.65, 11.37), (22.50, 13.20),
-            (22.50, 15.17), (21.65, 16.86), (20.24, 18.27), (18.55, 19.40), (16.16, 19.68),
-        ];
-        let pts: Vec<(f32, f32)> = raw.iter().map(|(px, py)| (x as f32 + px * s, y as f32 + py * s)).collect();
-        if connected {
-            canvas.fill_polygon(&pts, color);
-            let chk = [(7.98f32, 12.07f32), (10.80, 14.89), (16.58, 8.27)];
-            let cpts: Vec<(f32, f32)> = chk.iter().map(|(px, py)| (x as f32 + px * s, y as f32 + py * s)).collect();
-            canvas.stroke_polyline(&cpts, (2.0 * s).max(1.8), check_color, false);
-        } else {
-            canvas.stroke_polyline(&pts, (1.8 * s).max(1.8), color, true);
-            canvas.stroke_line(x as f32 + 1.2 * s, y as f32 + 22.4 * s, x as f32 + 22.8 * s, y as f32 + 1.6 * s, (2.1 * s).max(2.0), color);
+        let p = |vx: f32, vy: f32| (x as f32 + vx * s, y as f32 + vy * s);
+        let off_color = if color == G_INK { G_MUTED } else { color };
+        let ink = if connected { color } else { off_color };
+        let sw_arc = (1.9 * s).max(1.5);
+        let sw_book = (1.8 * s).max(1.4);
+        // 圆点 + 两道信号波（开口向下，从 225° 经顶部 270° 到 315°）
+        let dot = p(12.0, 10.1);
+        canvas.fill_circle(dot.0, dot.1, (1.4 * s).max(1.0), ink);
+        canvas.stroke_arc(dot.0, dot.1, 3.4 * s, 225.0, 315.0, sw_arc, ink);
+        canvas.stroke_arc(dot.0, dot.1, 6.2 * s, 225.0, 315.0, sw_arc, ink);
+        // 开本书：左右页用三次贝塞尔采样成折线，闭合成页形
+        let cubic = |p0: (f32, f32), c1: (f32, f32), c2: (f32, f32), p3: (f32, f32)| -> Vec<(f32, f32)> {
+            (1..=8)
+                .map(|i| {
+                    let t = i as f32 / 8.0;
+                    let u = 1.0 - t;
+                    (
+                        u * u * u * p0.0 + 3.0 * u * u * t * c1.0 + 3.0 * u * t * t * c2.0 + t * t * t * p3.0,
+                        u * u * u * p0.1 + 3.0 * u * u * t * c1.1 + 3.0 * u * t * t * c2.1 + t * t * t * p3.1,
+                    )
+                })
+                .collect()
+        };
+        let mut page = |start: (f32, f32), top_c1: (f32, f32), top_c2: (f32, f32), top_end: (f32, f32),
+                        bottom_c1: (f32, f32), bottom_c2: (f32, f32), bottom_end: (f32, f32)| {
+            let mut pts: Vec<(f32, f32)> = vec![p(start.0, start.1)];
+            for (vx, vy) in cubic(start, top_c1, top_c2, top_end) { pts.push(p(vx, vy)); }
+            pts.push(p(top_end.0, 19.0));
+            for (vx, vy) in cubic((top_end.0, 19.0), bottom_c1, bottom_c2, bottom_end) { pts.push(p(vx, vy)); }
+            canvas.stroke_polyline(&pts, sw_book, ink, true);
+        };
+        page((11.0, 14.0), (9.2, 12.8), (6.9, 12.4), (4.2, 12.7), (6.9, 18.7), (9.2, 19.1), (11.0, 20.2));
+        page((13.0, 14.0), (14.8, 12.8), (17.1, 12.4), (19.8, 12.7), (17.1, 18.7), (14.8, 19.1), (13.0, 20.2));
+        if !connected {
+            let a = p(7.4, 9.2);
+            let b = p(16.6, 3.4);
+            canvas.stroke_line(a.0, a.1, b.0, b.1, (2.0 * s).max(1.6), ink);
         }
     }
 
