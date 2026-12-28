@@ -28,6 +28,7 @@ impl LegadoClient {
         let data_dir = root_dir.join("data");
         let state_dir = root_dir.join("cache").join("source-state");
         let _ = std::fs::create_dir_all(&state_dir);
+        crate::crawler::webview_bridge::configure_root(root_dir);
         js::set_js_storage_dir(&state_dir);
         let http = HttpClient::new(20, None)?;
         // 读取主程序写入的网络设置（代理 / User-Agent），让首次启动的 worker 与后台预取/封面线程也使用同一配置。
@@ -121,6 +122,10 @@ impl LegadoClient {
         })?;
         if source.reverse_proxy.unwrap_or(false) {
             spec.url = crate::crawler::reverse_proxy::rewrite_url(&spec.url);
+        }
+        // 书源规则带 webView:true：由电脑端一隅助手用 WebView2 渲染页面后回填 HTML/URL/Cookie。
+        if spec.web_view {
+            return crate::crawler::webview_bridge::render(&spec, &request_ctx.session.cookies);
         }
         // 正常书源请求也必须走源级客户端：与 JS fetch/XHR 共用同一个 cookie jar，
         // 否则脚本里 `document.cookie`/fetch 建立的会话在下一次规则请求时丢失。
@@ -265,9 +270,11 @@ impl LegadoClient {
         let mut all = String::new();
         let mut current = chapter_url.to_string();
         let mut visited: HashSet<String> = HashSet::new();
+        let mut last_status: u16 = 0;
         for _ in 0..10 {
             if !visited.insert(current.clone()) { break; }
             let res = self.fetch_rule(source, &current, "", 1, &source.book_source_url)?;
+            last_status = res.status;
             if res.body.trim().is_empty() {
                 anyhow::bail!("正文响应为空（HTTP {}）", res.status);
             }
@@ -299,6 +306,9 @@ impl LegadoClient {
             }
         }
         if all.trim().is_empty() {
+            if last_status >= 400 {
+                anyhow::bail!("正文请求失败（HTTP {}）", last_status);
+            }
             anyhow::bail!("正文解析为空");
         }
         Ok(all)
@@ -306,8 +316,17 @@ impl LegadoClient {
     /// 通用 HTTP GET 原始字节（Web 端封面/正文图片与书源 JSON 导入用）。
     /// 已带反代前缀且开启自动切换时，失败后换另一条线路重试一次。
     pub fn fetch_bytes(&self, url: &str, referer: Option<&str>, timeout_secs: u64) -> anyhow::Result<Vec<u8>> {
+        self.fetch_bytes_ex(url, referer, timeout_secs, false)
+    }
+
+    /// 与 fetch_bytes 相同；use_reverse_proxy=true 时先按当前反代配置改写 URL（受总开关与策略控制）。
+    pub fn fetch_bytes_ex(&self, url: &str, referer: Option<&str>, timeout_secs: u64, use_reverse_proxy: bool) -> anyhow::Result<Vec<u8>> {
         let client = self.http.client();
-        let mut current = url.to_string();
+        let mut current = if use_reverse_proxy {
+            crate::crawler::reverse_proxy::rewrite_url(url)
+        } else {
+            url.to_string()
+        };
         let mut switched = false;
         loop {
             let mut req = client.get(&current).timeout(Duration::from_secs(timeout_secs.clamp(1, 60)));
@@ -578,7 +597,7 @@ fn parse_explore_kinds(source: &BookSource, info_map: &HashMap<String, String>) 
             }
         }
     }
-    let splitter = regex::Regex::new(r"&{2,}|\r?\n|<br\s*/?>").unwrap();
+    let splitter = crate::util::regex_cache::cached_regex(r"&{2,}|\r?\n|<br\s*/?>").expect("固定正则");
     Ok(splitter.split(&text).filter_map(|item| {
         let item = item.trim();
         if item.is_empty() { return None; }
@@ -588,4 +607,59 @@ fn parse_explore_kinds(source: &BookSource, info_map: &HashMap<String, String>) 
         let url = parts.next().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
         Some(ExploreKind { title: title.to_string(), url, ..ExploreKind::default() })
     }).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    /// 5xx 错误页不是空响应：不能丢给 #nr1 解析后报「正文解析为空」，要报出 HTTP 状态。
+    #[test]
+    fn content_reports_http_status_instead_of_empty_parse() {
+        let _guard = crate::crawler::reverse_proxy::TEST_STATE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut sock) = stream else { break };
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf);
+                let body = "error code: 502";
+                let resp = format!(
+                    "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(), body
+                );
+                let _ = sock.write_all(resp.as_bytes());
+                let _ = sock.flush();
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("legado-content-status-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // 不调用 LegadoClient::new：它会用 OnceLock 设置 webview 桥的全局根目录，
+        // 并行跑测试时会干扰 webview_bridge 的队列测试。
+        let http = HttpClient::new(20, None).unwrap();
+        let rt = std::sync::Arc::new(
+            tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap(),
+        );
+        let client = LegadoClient { http, parser: RuleEngine::new().unwrap(), rt, user_ns: "local".to_string() };
+        let source: BookSource = serde_json::from_value(json!({
+            "bookSourceName": "Mock",
+            "bookSourceUrl": format!("http://{addr}"),
+            "ruleContent": {"content": "@css:#nr1@html"}
+        })).unwrap();
+        let err = client.content(
+            &source,
+            &format!("http://{addr}/ch1.html"),
+            &format!("http://{addr}/b"),
+            "B",
+            "C1",
+            0,
+        ).unwrap_err().to_string();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(err.contains("HTTP 502"), "应报 HTTP 状态而不是解析为空，实际: {err}");
+    }
 }

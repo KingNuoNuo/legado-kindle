@@ -107,6 +107,7 @@ impl App {
 
     pub(super) fn finish_save_online(&mut self, source_url: &str, sb: &OnlineSearchBook, open_after: bool, info: BookInfo, toc_url: String, toc: Vec<BookChapterLite>) {
         let source = match self.source_from_json(source_url) { Some(s) => s, None => { self.message = "找不到书源".to_string(); self.flash = true; return; } };
+        let source_reverse_proxy = self.source_reverse_proxy(source_url);
         let book_url = absolute_url(&source.book_source_url, &sb.book_url);
         let title = if !info.name.trim().is_empty() { info.name.clone() } else { sb.name.clone() };
         let author = if !info.author.trim().is_empty() { info.author.clone() } else { sb.author.clone() };
@@ -142,7 +143,7 @@ impl App {
         }
         // 在线书封面走独立后台线程下载，不阻塞当前加书/打开书籍流程
         if let Some(cu) = info.cover_url.as_deref() {
-            crate::web::download_cover_in_background(self.store.root.clone(), id.clone(), cu.to_string(), source.book_source_url.clone());
+            crate::web::download_cover_in_background(self.store.root.clone(), id.clone(), cu.to_string(), source.book_source_url.clone(), source_reverse_proxy);
         }
         self.message.clear();
         if open_after {

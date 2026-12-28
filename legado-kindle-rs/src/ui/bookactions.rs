@@ -2,8 +2,8 @@
 //!
 //! - 主视图：左侧封面/元数据/进度/书籍详情入口；右侧 继续阅读 / 更换封面 / 编辑信息 /
 //!   喜爱 / 收藏夹 / 分类 / 标记已读(未读) / 清理本书缓存 / 移出书架 / 删除书籍；
-//! - 更换封面弹窗：候选封面预览网格（自动搜索 Google Books / 豆瓣读书 / Open Library
-//!   与本地图片 `{root}/import/covers`、`/mnt/us/covers`），点击即应用；
+//! - 更换封面弹窗：候选封面预览网格（自动搜索 Google Books / 豆瓣读书 / 起点中文网 / 番茄小说 /
+//!   Open Library 与本地图片 `{root}/import/covers`、`/mnt/us/covers`），每页 6 张可翻页，点击即应用；
 //!   另有提取原封面（本地 EPUB）与恢复默认封面；
 //! - 编辑信息子视图：修改书名 / 作者（复用弹出键盘）。
 
@@ -37,15 +37,20 @@ fn popup_shift() -> (i32, i32) {
 const POP_REFRESH: (i32, i32, i32, i32) = (828, 164, 130, 56);
 const POP_CLOSE: (i32, i32, i32, i32) = (972, 164, 140, 56);
 const GRID_X: i32 = 160;
-const GRID_Y: i32 = 280;
+const GRID_Y: i32 = 316;
 const CELL_W: i32 = 304;
 const CELL_H: i32 = 352;
 const CELL_COLS: usize = 3;
 const CELL_PAGE: usize = 6;
 const THUMB_W: i32 = 210;
 const THUMB_H: i32 = 290;
-const POP_PREV: (i32, i32, i32, i32) = (740, 968, 150, 54);
-const POP_NEXT: (i32, i32, i32, i32) = (910, 968, 150, 54);
+// 弹窗底部操作行（与「恢复默认封面」同高 78px）：非 EPUB 三按钮 300 宽，EPUB 四按钮 226 宽
+const COVER_FOOTER_Y: i32 = 1040;
+const COVER_FOOTER_H: i32 = 78;
+// 弹窗内书名行与右侧「修改书名」主按钮（整行加高，便于点击和阅读）
+const POP_TITLE_Y: i32 = POP_Y + 98;
+const POP_TITLE_H: i32 = 76;
+const POP_EDIT_BTN: (i32, i32, i32, i32) = (GRID_X + 952 - 210, POP_TITLE_Y + 10, 194, 56);
 
 #[derive(Clone)]
 pub(super) struct CoverCandidate {
@@ -57,6 +62,7 @@ pub(super) struct CoverCandidate {
     pub url: String,
     pub referer: String,
     pub path: String,
+    pub reverse_proxy: bool,
 }
 
 #[derive(Clone)]
@@ -72,6 +78,37 @@ pub(super) struct BookActionsState {
 
 fn hit(r: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
     x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3
+}
+
+type Rect = (i32, i32, i32, i32);
+
+/// 封面弹窗底部按钮布局：返回（提取原封面，恢复默认封面，上一页，下一页）。
+/// 提取/恢复/翻页按钮等高 78，同行水平对齐并铺满版心；无翻页时恢复默认保持 300 宽。
+fn cover_footer_rects(can_extract: bool, pages: usize) -> (Option<Rect>, Rect, Option<Rect>, Option<Rect>) {
+    let by = COVER_FOOTER_Y;
+    let h = COVER_FOOTER_H;
+    if can_extract {
+        if pages > 1 {
+            let w = 226;
+            let gap = 16;
+            let x0 = GRID_X;
+            let x1 = x0 + w + gap;
+            let x2 = x1 + w + gap;
+            let x3 = x2 + w + gap;
+            (Some((x0, by, w, h)), (x1, by, w, h), Some((x2, by, w, h)), Some((x3, by, w, h)))
+        } else {
+            (Some((160, by, 300, h)), (476, by, 300, h), None, None)
+        }
+    } else if pages > 1 {
+        let w = 300;
+        let gap = 26;
+        let x0 = GRID_X;
+        let x1 = x0 + w + gap;
+        let x2 = x1 + w + gap;
+        (None, (x0, by, w, h), Some((x1, by, w, h)), Some((x2, by, w, h)))
+    } else {
+        (None, (160, by, 300, h), None, None)
+    }
 }
 
 impl App {
@@ -164,7 +201,7 @@ impl App {
     }
 
     /// 从网络 URL 应用所选候选封面（写入 cover.bin）。
-    fn start_cover_from_url(&mut self, b: &Book, url: &str, referer: &str) {
+    fn start_cover_from_url(&mut self, b: &Book, url: &str, referer: &str, reverse_proxy: bool) {
         if self.pending.is_some() {
             self.message = "正在处理中，请稍候...".to_string();
             self.flash = true;
@@ -175,6 +212,7 @@ impl App {
             url: url.to_string(),
             referer: referer.to_string(),
             timeout: 20,
+            reverse_proxy,
         };
         let started = Instant::now();
         self.message = "正在更换封面…".to_string();
@@ -203,10 +241,20 @@ impl App {
             return;
         }
         let paths: Vec<String> = self.scan_cover_images().into_iter().take(8).map(|p| p.display().to_string()).collect();
+        let cover_url = if b.is_online && (b.cover_url.starts_with("http://") || b.cover_url.starts_with("https://")) {
+            b.cover_url.trim().to_string()
+        } else {
+            String::new()
+        };
+        let cover_referer = if !b.source_url.trim().is_empty() { b.source_url.trim().to_string() } else { b.book_url.trim().to_string() };
+        let cover_reverse_proxy = !cover_url.is_empty() && self.source_reverse_proxy(&b.source_url);
         let req = WorkerRequest::CoverCandidates {
             title: b.title.clone(),
             author: b.author.clone(),
             paths,
+            cover_url,
+            cover_referer,
+            cover_reverse_proxy,
             timeout: 8,
         };
         let started = Instant::now();
@@ -241,6 +289,7 @@ impl App {
                             url: item.get("url").and_then(Value::as_str).unwrap_or("").to_string(),
                             referer: item.get("referer").and_then(Value::as_str).unwrap_or("").to_string(),
                             path: item.get("path").and_then(Value::as_str).unwrap_or("").to_string(),
+                            reverse_proxy: item.get("reverse_proxy").and_then(Value::as_bool).unwrap_or(false),
                         });
                     }
                 }
@@ -348,7 +397,20 @@ impl App {
                     return;
                 }
                 self.update_book(&id, |b| b.title = val.clone());
-                self.message = "书名已修改".to_string();
+                if st.view == 1 {
+                    self.message = "书名已修改，正在重新搜索封面…".to_string();
+                    if let Some(b) = self.books.iter().find(|b| b.id == id).cloned() {
+                        if let Some(s) = self.book_actions.as_mut() {
+                            s.cover_candidates.clear();
+                            s.cover_loading = true;
+                            s.cover_error.clear();
+                            s.cover_page = 0;
+                        }
+                        self.start_cover_candidates(&b);
+                    }
+                } else {
+                    self.message = "书名已修改".to_string();
+                }
             }
             KeyboardTarget::BookAuthor => {
                 self.update_book(&id, |b| b.author = val.clone());
@@ -489,22 +551,23 @@ impl App {
         self.ui_draw_text(canvas, POP_X + 40, POP_Y + 36, "选择封面", 36, G_INK);
         self.draw_button(canvas, POP_REFRESH.0, POP_REFRESH.1, POP_REFRESH.2, POP_REFRESH.3, "刷新", 24, false);
         self.draw_button(canvas, POP_CLOSE.0, POP_CLOSE.1, POP_CLOSE.2, POP_CLOSE.3, "关闭", 24, false);
-        let hint = "点击封面应用 · 候选来自 Google Books / 豆瓣读书 / Open Library 与本地图片";
-        let hint = self.ui_fit_text(hint, 20, 952);
-        self.ui_draw_text(canvas, GRID_X, POP_Y + 110, &hint, 20, G_MUTED);
+        // 可点击修改书名：确认后保存书名并用新书名重新并发搜索
+        let field_y = POP_TITLE_Y;
+        draw_ui_card(canvas, GRID_X, field_y, 952, POP_TITLE_H, G_BORDER, 2.0);
+        self.ui_draw_text(canvas, GRID_X + 20, field_y + 27, "书名", 22, G_MUTED);
+        let title_val = self.ui_fit_text(&b.title, 28, 580);
+        self.ui_draw_text(canvas, GRID_X + 84, field_y + 23, &title_val, 28, G_INK);
+        self.draw_button(canvas, POP_EDIT_BTN.0, POP_EDIT_BTN.1, POP_EDIT_BTN.2, POP_EDIT_BTN.3, "修改书名", 26, true);
 
         let total = st.cover_candidates.len();
         let pages = ((total + CELL_PAGE - 1) / CELL_PAGE).max(1);
         let page = st.cover_page.min(pages - 1);
         if st.cover_loading {
-            self.ui_draw_text_centered(canvas, GRID_X, GRID_Y + 160, 952, 60, "正在搜索候选封面…", 30, G_MUTED);
-            let sub = "正在从 Google Books / 豆瓣读书 / Open Library 与本地图片收集";
-            let sub = self.ui_fit_text(sub, 21, 900);
-            self.ui_draw_text_centered(canvas, GRID_X, GRID_Y + 236, 952, 44, &sub, 21, G_MUTED);
+            self.ui_draw_text_centered(canvas, GRID_X, GRID_Y + 160, 952, 60, "正在搜索封面…", 30, G_MUTED);
         } else if total == 0 {
             self.ui_draw_text_centered(canvas, GRID_X, GRID_Y + 130, 952, 60, "没有找到候选封面", 30, G_MUTED);
             let sub = if st.cover_error.is_empty() {
-                "可点「刷新」重试；本地图片放到 import/covers 或 /mnt/us/covers".to_string()
+                "可点上方书名修改后重新搜索".to_string()
             } else {
                 st.cover_error.clone()
             };
@@ -530,34 +593,27 @@ impl App {
                     }
                 }
                 canvas.stroke_round_rect(tx, y, THUMB_W, THUMB_H, 10, 2.0, G_BORDER);
-                let label = if cand.kind == 1 {
-                    format!("本地 · {}", cand.label)
-                } else {
-                    cand.source.clone()
-                };
-                let label = self.ui_fit_text(&label, 20, CELL_W);
-                self.ui_draw_text_centered(canvas, x, y + THUMB_H + 10, CELL_W, 28, &label, 20, G_MUTED);
             }
         }
-        if pages > 1 {
-            self.draw_button(canvas, POP_PREV.0, POP_PREV.1, POP_PREV.2, POP_PREV.3, "上一页", 23, false);
-            self.draw_button(canvas, POP_NEXT.0, POP_NEXT.1, POP_NEXT.2, POP_NEXT.3, "下一页", 23, false);
-            let info = format!("{} / {}", page + 1, pages);
-            self.ui_draw_text(canvas, 580, 982, &info, 22, G_MUTED);
-        }
-
         let can_extract = !b.is_online && b.format.eq_ignore_ascii_case("epub")
             && !b.source_path.trim().is_empty() && Path::new(&b.source_path).is_file();
-        let by = 1040;
-        if can_extract {
-            self.draw_button(canvas, 160, by, 300, 78, "提取原封面", 24, false);
-            self.draw_button(canvas, 476, by, 300, 78, "恢复默认封面", 24, false);
-        } else {
-            self.draw_button(canvas, 160, by, 300, 78, "恢复默认封面", 24, false);
+        let (extract_r, restore_r, prev_r, next_r) = cover_footer_rects(can_extract, pages);
+        if pages > 1 {
+            let info = format!("{} / {}", page + 1, pages);
+            self.ui_draw_text_centered(canvas, GRID_X, 998, 952, 28, &info, 23, G_MUTED);
         }
-        self.ui_draw_text(canvas, 796, by + 8, "本地图片目录", 19, G_MUTED);
-        let dir_hint = self.ui_fit_text("import/covers · /mnt/us/covers", 17, 316);
-        self.ui_draw_text(canvas, 796, by + 42, &dir_hint, 17, G_MUTED);
+        if let Some(r) = extract_r {
+            self.draw_button(canvas, r.0, r.1, r.2, r.3, "提取原封面", 24, false);
+        }
+        self.draw_button(canvas, restore_r.0, restore_r.1, restore_r.2, restore_r.3, "恢复默认封面", 24, false);
+        if let Some(r) = prev_r {
+            self.draw_button(canvas, r.0, r.1, r.2, r.3, "上一页", 24, false);
+        }
+        if let Some(r) = next_r {
+            self.draw_button(canvas, r.0, r.1, r.2, r.3, "下一页", 24, false);
+        }
+        let note = self.ui_fit_text("本地图片目录：import/covers · /mnt/us/covers", 18, 952);
+        self.ui_draw_text_centered(canvas, GRID_X, 1120, 952, 24, &note, 18, G_MUTED);
     }
 
     fn render_book_edit(&mut self, canvas: &mut Canvas, b: &Book) {
@@ -749,6 +805,18 @@ impl App {
             self.flash = true;
             return;
         }
+        if hit((GRID_X, POP_TITLE_Y, 952, POP_TITLE_H), x, y) {
+            if self.pending.is_some() {
+                self.message = "正在处理中，请稍候...".to_string();
+                self.flash = true;
+                return;
+            }
+            self.ime.clear();
+            self.ime.set_text(b.title.clone());
+            self.ime.ascii = false;
+            self.open_keyboard(KeyboardTarget::BookTitle);
+            return;
+        }
         if hit(POP_REFRESH, x, y) {
             if self.pending.is_some() {
                 self.message = "正在处理中，请稍候...".to_string();
@@ -767,39 +835,44 @@ impl App {
             self.flash = true;
             return;
         }
+        let total = st.cover_candidates.len();
+        let pages = ((total + CELL_PAGE - 1) / CELL_PAGE).max(1);
+        let page = st.cover_page.min(pages - 1);
         let can_extract = !b.is_online && b.format.eq_ignore_ascii_case("epub")
             && !b.source_path.trim().is_empty() && Path::new(&b.source_path).is_file();
-        let by = 1040;
-        if can_extract && hit((160, by, 300, 78), x, y) {
-            let b2 = b.clone();
-            self.book_actions = None;
-            self.start_cover_extract(&b2);
-            return;
+        let (extract_r, restore_r, prev_r, next_r) = cover_footer_rects(can_extract, pages);
+        if let Some(r) = extract_r {
+            if hit(r, x, y) {
+                let b2 = b.clone();
+                self.book_actions = None;
+                self.start_cover_extract(&b2);
+                return;
+            }
         }
-        let restore_x = if can_extract { 476 } else { 160 };
-        if hit((restore_x, by, 300, 78), x, y) {
+        if hit(restore_r, x, y) {
             let b2 = b.clone();
             self.book_actions = None;
             self.restore_default_cover(&b2);
             return;
         }
-        let total = st.cover_candidates.len();
-        let pages = ((total + CELL_PAGE - 1) / CELL_PAGE).max(1);
-        let page = st.cover_page.min(pages - 1);
         if pages > 1 {
-            if hit(POP_PREV, x, y) {
-                if page > 0 {
-                    if let Some(s) = self.book_actions.as_mut() { s.cover_page = page - 1; }
-                    self.flash = true;
+            if let Some(r) = prev_r {
+                if hit(r, x, y) {
+                    if page > 0 {
+                        if let Some(s) = self.book_actions.as_mut() { s.cover_page = page - 1; }
+                        self.flash = true;
+                    }
+                    return;
                 }
-                return;
             }
-            if hit(POP_NEXT, x, y) {
-                if page + 1 < pages {
-                    if let Some(s) = self.book_actions.as_mut() { s.cover_page = page + 1; }
-                    self.flash = true;
+            if let Some(r) = next_r {
+                if hit(r, x, y) {
+                    if page + 1 < pages {
+                        if let Some(s) = self.book_actions.as_mut() { s.cover_page = page + 1; }
+                        self.flash = true;
+                    }
+                    return;
                 }
-                return;
             }
         }
         if st.cover_loading { return; }
@@ -817,7 +890,7 @@ impl App {
                 if cand.kind == 1 {
                     self.start_cover_from_file(&b2, Path::new(&cand.path));
                 } else {
-                    self.start_cover_from_url(&b2, &cand.url, &cand.referer);
+                    self.start_cover_from_url(&b2, &cand.url, &cand.referer, cand.reverse_proxy);
                 }
                 return;
             }

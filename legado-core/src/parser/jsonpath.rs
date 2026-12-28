@@ -83,7 +83,7 @@ fn render_embedded_paths(value: &Value, rule: &str) -> Option<String> {
     if !rule.contains("{$") {
         return None;
     }
-    let re = regex::Regex::new(r"\{\s*(\$[^}]+)\}").unwrap();
+    let re = crate::util::regex_cache::cached_regex(r"\{\s*(\$[^}]+)\}").expect("固定正则");
     let mut replaced_any = false;
     let rendered = re
         .replace_all(rule, |captures: &regex::Captures| {

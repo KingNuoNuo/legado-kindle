@@ -33,6 +33,7 @@ struct CoverJob {
     url: String,
     referer: Option<String>,
     timeout: u64,
+    reverse_proxy: bool,
     root_dir: PathBuf,
     hash: String,
 }
@@ -58,7 +59,7 @@ fn spawn_cover_worker() -> Sender<CoverJob> {
             }
             let c = client.as_ref().unwrap();
             let t0 = Instant::now();
-            match c.fetch_bytes(&job.url, job.referer.as_deref(), job.timeout) {
+            match c.fetch_bytes_ex(&job.url, job.referer.as_deref(), job.timeout, job.reverse_proxy) {
                 Ok(bytes) if !bytes.is_empty() => {
                     let ok = legado_core::local_book::ingest_explore_cover(&job.root_dir.join("cache"), &job.hash, &bytes);
                     if !ok { eprintln!("cover decode {} failed", job.hash); }
@@ -465,10 +466,12 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             let timeout = need_i32(req, "timeout", 8).clamp(1, 60) as u64;
             let hash = need_str(req, "hash")?;
             if !valid_hash(&hash) { return Err(anyhow::anyhow!("invalid hash")); }
+            let reverse_proxy = req.get("reverse_proxy").and_then(|v| v.as_bool()).unwrap_or(false);
             cover_tx.send(CoverJob {
                 url,
                 referer,
                 timeout,
+                reverse_proxy,
                 root_dir: root_dir.to_path_buf(),
                 hash,
             }).map_err(|_| anyhow::anyhow!("cover worker unavailable"))?;
@@ -572,15 +575,19 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
                 .and_then(|v| v.as_array())
                 .map(|items| items.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
                 .unwrap_or_default();
+            let cover_url = req.get("cover_url").and_then(|v| v.as_str()).unwrap_or("");
+            let cover_referer = req.get("cover_referer").and_then(|v| v.as_str()).unwrap_or("");
+            let cover_reverse_proxy = req.get("cover_reverse_proxy").and_then(|v| v.as_bool()).unwrap_or(false);
             let timeout = need_i32(req, "timeout", 12).clamp(1, 25) as u64;
-            legado_core::service::cover_search::collect_candidates(client, &cache_dir, &title, author, &paths, timeout)
+            legado_core::service::cover_search::collect_candidates(client, &cache_dir, &title, author, &paths, cover_url, cover_referer, cover_reverse_proxy, timeout)
         }
         "cover_from_url" => {
             let book_id = need_str(req, "book_id")?;
             let url = need_str(req, "url")?;
             let referer = req.get("referer").and_then(|v| v.as_str()).map(str::to_string);
+            let reverse_proxy = req.get("reverse_proxy").and_then(|v| v.as_bool()).unwrap_or(false);
             let timeout = need_i32(req, "timeout", 20).clamp(1, 60) as u64;
-            let bytes = client.fetch_bytes(&url, referer.as_deref(), timeout)?;
+            let bytes = client.fetch_bytes_ex(&url, referer.as_deref(), timeout, reverse_proxy)?;
             let saved = legado_core::local_book::save_cover_bytes(&cache_dir, &book_id, &bytes);
             Ok(json!(saved))
         }

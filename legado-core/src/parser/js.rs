@@ -388,6 +388,22 @@ fn active_source() -> JsSourceInfo {
     ACTIVE_SOURCE.with(|cell| cell.borrow().clone().unwrap_or_default())
 }
 
+/// 当前书源会话 Cookie + 书源请求头 Cookie，供一隅助手 WebView 任务注入。
+pub fn webview_cookie_context(target_url: &str) -> Vec<crate::service::webview_cookies::CookieRecord> {
+    let jar = ACTIVE_HTTP.with(|cell| cell.borrow().as_ref().map(|http| http.session.cookies.clone()));
+    let headers = active_source().headers;
+    crate::crawler::webview_bridge::combined_cookies(jar.as_deref(), &headers, target_url)
+}
+
+/// 把一隅助手交互窗口回传的 Cookie 写回当前书源会话。
+pub fn webview_store_cookies(final_url: &str, cookies: &[crate::service::webview_cookies::CookieRecord]) {
+    if cookies.is_empty() { return; }
+    let jar = ACTIVE_HTTP.with(|cell| cell.borrow().as_ref().map(|http| http.session.cookies.clone()));
+    if let Some(jar) = jar {
+        crate::crawler::webview_bridge::apply_cookie_records(&jar, final_url, cookies);
+    }
+}
+
 /// 记录一条 JS 日志(`java.log`、脚本异常等), 同时输出到 tracing。
 pub fn push_js_log(message: impl Into<String>) {
     let message = message.into();

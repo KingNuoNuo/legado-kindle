@@ -382,10 +382,10 @@ pub fn render_input_dialog(canvas: &mut Canvas, ui_font: &mut FontCtx, body_font
         canvas.fill_rect(tx + 2, cy - 18, 3, 36, G_INK);
     } else {
         let win = body_font.cursor_window(&display, cursor, 36, fw - 48 - 12);
-        body_font.draw_text_ink_left_center_y(canvas, tx, cy, &win.shown, 36, G_INK);
+        body_font.draw_text_left_center_y(canvas, tx, cy, &win.shown, 36, G_INK);
         let prefix: String = win.shown.chars().take(win.caret_chars).collect();
         let pw = body_font.text_width(&prefix, 36) as i32;
-        canvas.fill_rect(tx + pw + 4, cy - 18, 3, 36, G_INK);
+        canvas.fill_rect(tx + pw + 2, cy - 18, 3, 36, G_INK);
     }
     if !hint.is_empty() {
         body_font.draw_text(canvas, DIALOG_X + 38, DIALOG_Y + 182, &clip(hint, 44), 20, G_MUTED);
@@ -469,14 +469,14 @@ fn draw_header_echo(
     let end = win.end.min(dchars.len());
     let mut x = x0;
     if win.left_mark {
-        body_font.draw_text_ink_left_center_y(canvas, x, mid_y, "…", FS_ECHO, G_MUTED);
+        body_font.draw_text_left_center_y(canvas, x, mid_y, "…", FS_ECHO, G_MUTED);
         x += body_font.text_width("…", FS_ECHO) as i32;
     }
     // 已上屏文字（光标之前）
     let before_end = end.min(cursor);
     if start < before_end {
         let seg: String = dchars[start..before_end].iter().collect();
-        body_font.draw_text_ink_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_INK);
+        body_font.draw_text_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_INK);
         x += body_font.text_width(&seg, FS_ECHO) as i32;
     }
     // 未上屏拼音：灰字 + 2px 黑下划线（距 30px 字盒底 6px）
@@ -484,7 +484,7 @@ fn draw_header_echo(
     let pre_end = end.min(cursor + pre_len);
     if pre_start < pre_end {
         let seg: String = dchars[pre_start..pre_end].iter().collect();
-        body_font.draw_text_ink_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_MUTED);
+        body_font.draw_text_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_MUTED);
         let seg_w = body_font.text_width(&seg, FS_ECHO) as i32;
         canvas.fill_rect(x, mid_y + 15 + 6, seg_w.max(1), 2, G_INK);
         x += seg_w;
@@ -499,11 +499,11 @@ fn draw_header_echo(
     let after_begin = start.max(cursor + pre_len);
     if after_begin < end {
         let seg: String = dchars[after_begin..end].iter().collect();
-        body_font.draw_text_ink_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_INK);
+        body_font.draw_text_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_INK);
         x += body_font.text_width(&seg, FS_ECHO) as i32;
     }
     if win.right_mark {
-        body_font.draw_text_ink_left_center_y(canvas, x, mid_y, "…", FS_ECHO, G_MUTED);
+        body_font.draw_text_left_center_y(canvas, x, mid_y, "…", FS_ECHO, G_MUTED);
     }
 }
 

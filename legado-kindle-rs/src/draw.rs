@@ -675,14 +675,13 @@ impl FontCtx {
         for ch in text.chars() {
             if ch == ' ' { pen_x += self.advance(ch, psize); continue; }
             if ch == '\n' { continue; }
-            let (gw, gh, gxmin, gymin) = {
+            {
                 let g = self.glyph(ch, psize);
-                (g.metrics.width, g.metrics.height, g.metrics.xmin, g.metrics.ymin)
-            };
-            if gw > 0 && gh > 0 {
+                let (gw, gh, gxmin, gymin) =
+                    (g.metrics.width, g.metrics.height, g.metrics.xmin, g.metrics.ymin);
+                if gw > 0 && gh > 0 {
                 let left = pen_x.round() as i32 + gxmin;
                 let top = baseline.round() as i32 - gh as i32 - gymin;
-                let g = self.glyph(ch, psize);
                 let cx0 = left.max(0);
                 let cx1 = (left + gw as i32).min(pw);
                 let cy0 = top.max(0);
@@ -708,6 +707,7 @@ impl FontCtx {
                             dst[i] = nv.clamp(0, 255) as u8;
                         }
                     }
+                }
                 }
             }
             pen_x += self.advance(ch, psize);
@@ -1218,6 +1218,15 @@ impl FontCtx {
         let tx = ink_left_x - ink_left;
         let baseline = center_y - (min_y + max_y) / 2;
         self.draw_text_raw(canvas, tx, baseline - sz as i32, text, sz, color);
+    }
+
+    /// 指定笔位左沿与垂直中心：与 text_width 同一坐标系，供输入框文字与光标/点击定位对齐。
+    pub fn draw_text_left_center_y(&mut self, canvas: &mut Canvas, pen_x: i32, center_y: i32, text: &str, size_px: u32, color: u8) {
+        if text.is_empty() { return; }
+        let sz = self.eff(size_px);
+        let (_ink_left, _ink_w, min_y, max_y) = self.measure_ink_raw(text, sz);
+        let baseline = center_y - (min_y + max_y) / 2;
+        self.draw_text_raw(canvas, pen_x, baseline - sz as i32, text, sz, color);
     }
 
     pub fn wrap_text(&mut self, text: &str, size_px: u32, max_width: usize) -> Vec<String> {

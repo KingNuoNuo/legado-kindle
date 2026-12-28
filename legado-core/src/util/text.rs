@@ -5,7 +5,7 @@ pub fn strip_whitespace(s: &str) -> String {
 }
 
 pub fn apply_regex_replace(input: &str, pattern: &str, replace: &str) -> String {
-    if let Ok(re) = Regex::new(pattern) {
+    if let Some(re) = crate::util::regex_cache::cached_regex(pattern) {
         re.replace_all(input, replace).to_string()
     } else {
         input.to_string()
@@ -13,12 +13,20 @@ pub fn apply_regex_replace(input: &str, pattern: &str, replace: &str) -> String 
 }
 
 pub fn normalize_source_url(input: &str) -> String {
-    input
+    // 绝大多数 URL 不含控制字符：直接 trim 拷贝一次，省掉中间的过滤 String。
+    if input
         .chars()
-        .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'))
-        .collect::<String>()
-        .trim()
-        .to_string()
+        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+    {
+        input
+            .chars()
+            .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'))
+            .collect::<String>()
+            .trim()
+            .to_string()
+    } else {
+        input.trim().to_string()
+    }
 }
 
 /// 统计正文的"读者可见字数"。

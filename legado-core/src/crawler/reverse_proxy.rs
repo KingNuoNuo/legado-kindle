@@ -247,12 +247,17 @@ fn is_local_host(host: &str) -> bool {
     false
 }
 
+/// 测试里会改写反代全局状态，跨模块的测试用它串行化。
+#[cfg(test)]
+pub(crate) static TEST_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn rewrite_rules() {
+        let _guard = TEST_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_reverse_proxy(Some("http://proxy.example:18080/".into()), Some("k1".into()));
         assert_eq!(rewrite_url("https://www.biqug5.com/sort/1/1/"), "http://proxy.example:18080/p/k1/https/www.biqug5.com/sort/1/1/");
         assert_eq!(rewrite_url("https://www.biqug5.com/"), "http://proxy.example:18080/p/k1/https/www.biqug5.com/");

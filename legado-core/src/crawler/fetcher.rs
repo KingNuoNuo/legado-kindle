@@ -341,16 +341,20 @@ async fn fetch_inner(
                         is_successful,
                     });
                 }
-                // 自动切换：5xx 视为线路失败，换另一条线路并额外重试一次（4xx 不切换）
-                if status >= 500 && bonus_retry == 0 {
-                    if let Some(next) = crate::crawler::reverse_proxy::retry_url_on_failure(&req.url) {
+                // 自动切换：5xx 视为线路失败，按「当前尝试的地址」换到另一条线路，
+                // 下一次失败还能再换回来（不能拿原始地址去匹配已经切换过的前缀，
+                // 否则切到一条不可用的线路后，剩余重试会全耗在它上面）。
+                // 4xx 不切换；重试用尽时原样返回最后一次响应（调用方据此报 HTTP 状态）。
+                let mut should_retry = attempt < max_retries + bonus_retry;
+                if status >= 500 && (should_retry || bonus_retry == 0) {
+                    let current = url_override.clone().unwrap_or_else(|| req.url.clone());
+                    if let Some(next) = crate::crawler::reverse_proxy::retry_url_on_failure(&current) {
                         url_override = Some(next);
-                        bonus_retry = 1;
+                        if bonus_retry == 0 { bonus_retry = 1; }
+                        should_retry = true;
                     }
                 }
-                if attempt < max_retries + bonus_retry {
-                    last_err = Some(anyhow::anyhow!("request failed with status {}", status));
-                } else {
+                if !should_retry {
                     return Ok(FetchResponse {
                         url,
                         status,
@@ -361,14 +365,16 @@ async fn fetch_inner(
                         is_successful,
                     });
                 }
+                last_err = Some(anyhow::anyhow!("request failed with status {}", status));
             }
             Err(e) => {
                 last_err = Some(e.into());
-                // 网络错误（超时 / 连接失败等）：自动切换线路并额外重试一次
-                if bonus_retry == 0 {
-                    if let Some(next) = crate::crawler::reverse_proxy::retry_url_on_failure(&req.url) {
+                // 网络错误（超时 / 连接失败等）：还有重试机会时按当前线路地址切换线路
+                if attempt < max_retries + bonus_retry || bonus_retry == 0 {
+                    let current = url_override.clone().unwrap_or_else(|| req.url.clone());
+                    if let Some(next) = crate::crawler::reverse_proxy::retry_url_on_failure(&current) {
                         url_override = Some(next);
-                        bonus_retry = 1;
+                        if bonus_retry == 0 { bonus_retry = 1; }
                     }
                 }
             }
@@ -607,5 +613,55 @@ mod tests {
     fn decode_body_leaves_plain_json_untouched() {
         let text = decode_body(br#"{"a":1}"#, None, Some("application/json"));
         assert_eq!(text, r#"{"a":1}"#);
+    }
+
+    /// 自动换线：首选线路一次 5xx 失败后切到备线，备线也失败时须按当前线路地址切回首选，
+    /// 不能在坏线路上把剩余重试耗尽（否则每次都白打在同一条线上）。
+    #[test]
+    fn auto_switch_alternates_lines_across_retries() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        fn spawn(statuses: Vec<u16>) -> String {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            std::thread::spawn(move || {
+                let mut i = 0usize;
+                for stream in listener.incoming() {
+                    let Ok(mut sock) = stream else { break };
+                    let st = *statuses.get(i).unwrap_or(statuses.last().unwrap());
+                    i += 1;
+                    let mut buf = [0u8; 2048];
+                    let _ = sock.read(&mut buf);
+                    let body = "<div id=\"nr1\">ok</div>";
+                    let resp = format!(
+                        "HTTP/1.1 {} X\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        st, body.len(), body
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    let _ = sock.flush();
+                }
+            });
+            addr
+        }
+
+        let _guard = crate::crawler::reverse_proxy::TEST_STATE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let self_srv = spawn(vec![502]);
+        let cf_srv = spawn(vec![520, 200]);
+        crate::crawler::reverse_proxy::set_from_mode(
+            true, true, "cf",
+            &format!("http://{self_srv}"), "ks",
+            &format!("http://{cf_srv}"), "kc",
+        );
+        let url = format!("http://{cf_srv}/p/kc/https/example.test/ch.html");
+        let req = RequestSpec { url, retry: 2, ..Default::default() };
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let res = rt.block_on(fetch_with_client(&client, req)).unwrap();
+        crate::crawler::reverse_proxy::set_reverse_proxy(None, None);
+        assert!(res.is_successful, "备线失败后应切回首选并成功，实际 status={}", res.status);
+        assert_eq!(res.status, 200);
     }
 }

@@ -542,7 +542,7 @@ fn extract_legacy_header(input: &str) -> Option<(usize, usize, String)> {
 }
 
 fn convert_legacy_page_braces(input: &str) -> String {
-    let re = regex::Regex::new(r"\{(\s*\d+(?:\s*,\s*\d+)+\s*)\}").unwrap();
+    let re = crate::util::regex_cache::cached_regex(r"\{(\s*\d+(?:\s*,\s*\d+)+\s*)\}").expect("固定正则");
     re.replace_all(input, "<$1>").into_owned()
 }
 

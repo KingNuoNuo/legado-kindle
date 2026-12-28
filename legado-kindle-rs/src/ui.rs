@@ -80,9 +80,9 @@ const SHELF_PER_PAGE: usize = SHELF_COLS * SHELF_ROWS;
 const SHELF_MARGIN_X: i32 = 56;
 const SHELF_GAP_X: i32 = 24;
 const SHELF_COVER_W: i32 = (SCREEN_W as i32 - 2 * SHELF_MARGIN_X - SHELF_GAP_X * (SHELF_COLS as i32 - 1)) / SHELF_COLS as i32;
-/// 卡片式书架：卡片 272×540，两行间距 28；网格从分区标题下方开始，底边 1532 紧邻导航栏 1540
+/// 卡片式书架：卡片 272×540，行间距 18；网格从分区标题下方开始，最下排底边 1522 距导航栏 1540 同为 18
 const SHELF_CARD_H: i32 = 540;
-const SHELF_ROW_GAP: i32 = 28;
+const SHELF_ROW_GAP: i32 = 18;
 const SHELF_GRID_TOP: i32 = 424;
 const SHELF_ROW_H: i32 = SHELF_CARD_H + SHELF_ROW_GAP;
 const SHELF_CHIP_Y: i32 = 30;
@@ -2990,6 +2990,17 @@ impl App {
         serde_json::from_value::<BookSource>(v).ok()
     }
 
+    /// 书源是否开启反代；图片与封面下载按书源开关决定是否走反代。
+    pub(super) fn source_reverse_proxy(&self, source_url: &str) -> bool {
+        let u = source_url.trim();
+        if u.is_empty() { return false; }
+        self.sources.iter()
+            .find(|s| s.get("bookSourceUrl").and_then(|v| v.as_str()) == Some(u))
+            .and_then(|s| s.get("reverseProxy"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    }
+
     fn paginate_display(&mut self, text: &str) -> Vec<Page> {
         let book_id = self.reader.as_ref().map(|r| r.book_id.clone()).unwrap_or_default();
         let reseg = self.books.iter().find(|b| b.id == book_id).map(|b| b.re_segment).unwrap_or(false);
@@ -3082,6 +3093,26 @@ impl App {
         s.replace('$', "$$")
     }
 
+/// 本地替换规则的正则缓存（按线程、有界）：换章/重排时同一批规则反复应用，
+/// 避免正文分页热路径里每次重新编译正则。
+fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static CACHE: RefCell<HashMap<String, Option<regex::Regex>>> = RefCell::new(HashMap::new());
+    }
+    if let Some(hit) = CACHE.with(|c| c.borrow().get(pattern).cloned()) {
+        return hit;
+    }
+    let compiled = regex::Regex::new(pattern).ok();
+    CACHE.with(|c| {
+        let mut map = c.borrow_mut();
+        if map.len() >= 256 { map.clear(); }
+        map.insert(pattern.to_string(), compiled.clone());
+    });
+    compiled
+}
+
     /// 无 JS 规则时的本地路径（以及 worker 失败时的降级路径）。
     fn apply_replace_local(text: &str, rules: &[ReplaceRule]) -> String {
         let mut out = text.to_string();
@@ -3091,9 +3122,14 @@ impl App {
                 continue;
             }
             if r.is_regex {
-                match regex::Regex::new(&r.pattern) {
-                    Ok(re) => out = re.replace_all(&out, r.replacement.as_str()).into_owned(),
-                    Err(e) => eprintln!("replace regex rule {} invalid: {}", r.name, e),
+                match Self::cached_local_regex(&r.pattern) {
+                    Some(re) => out = re.replace_all(&out, r.replacement.as_str()).into_owned(),
+                    None => {
+                        // 非法规则：重新编译一次取详细错误文案（罕见路径）
+                        if let Err(e) = regex::Regex::new(&r.pattern) {
+                            eprintln!("replace regex rule {} invalid: {}", r.name, e);
+                        }
+                    }
                 }
             } else {
                 out = out.replace(&r.pattern, &r.replacement);
@@ -3554,11 +3590,13 @@ impl App {
             break;
         }
         let Some((hash, url)) = target else { return; };
+        let reverse_proxy = self.source_reverse_proxy(&self.explore_source_url);
         let req = WorkerRequest::FetchImageCache {
             url,
             referer: self.explore_source_url.clone(),
             timeout: 6,
             hash: hash.clone(),
+            reverse_proxy,
         };
         if let Some(client) = self.client.as_mut() {
             match client.start_async(req, Duration::from_secs(10)) {
@@ -3608,11 +3646,13 @@ impl App {
             self.explore_cover_inflight = None;
         }
         if self.explore_cover_tried.contains(&hash) { return; }
+        let reverse_proxy = self.source_reverse_proxy(&d.source_url);
         let req = WorkerRequest::FetchImageCache {
             url: abs,
             referer: d.source_url.clone(),
             timeout: 8,
             hash: hash.clone(),
+            reverse_proxy,
         };
         if let Some(client) = self.client.as_mut() {
             match client.start_async(req, Duration::from_secs(12)) {

@@ -1,5 +1,5 @@
 use scraper::{ElementRef, Html, Selector};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use crate::parser::rule_analyzer::split_top_level;
@@ -197,6 +197,29 @@ fn legado_to_css(selector: &str) -> String {
 }
 
 fn parse_selector_with_index(selector: &str) -> ParsedSelector {
+    use std::cell::RefCell;
+    // 字段规则的选择器解析（去索引、legado→CSS 转换、分配字符串）对列表里每个元素
+    // 都会重复一遍，这里按线程缓存解析结果。
+    const MAX_PARSED_SELECTOR_CACHE: usize = 512;
+    thread_local! {
+        static CACHE: RefCell<HashMap<String, ParsedSelector>> =
+            RefCell::new(HashMap::new());
+    }
+    if let Some(hit) = CACHE.with(|c| c.borrow().get(selector).cloned()) {
+        return hit;
+    }
+    let parsed = parse_selector_with_index_uncached(selector);
+    CACHE.with(|c| {
+        let mut map = c.borrow_mut();
+        if map.len() >= MAX_PARSED_SELECTOR_CACHE {
+            map.clear();
+        }
+        map.insert(selector.to_string(), parsed.clone());
+    });
+    parsed
+}
+
+fn parse_selector_with_index_uncached(selector: &str) -> ParsedSelector {
     let selector = selector.trim();
 
     if let Some((base, index_mode, index_items)) = parse_bracket_index_spec(selector) {
@@ -620,19 +643,19 @@ fn apply_jsoup_filters<'a>(matches: &mut Vec<ElementRef<'a>>, filters: &[JsoupFi
                 matches.retain(|el| own_text(el).contains(text.as_str()));
             }
             JsoupFilter::Matches(pattern) => {
-                let Ok(re) = regex::Regex::new(pattern) else { continue };
+                let Some(re) = crate::util::regex_cache::cached_regex(pattern) else { continue };
                 matches.retain(|el| re.is_match(&normalize_ws(&full_text(el))));
             }
             JsoupFilter::MatchesOwn(pattern) => {
-                let Ok(re) = regex::Regex::new(pattern) else { continue };
+                let Some(re) = crate::util::regex_cache::cached_regex(pattern) else { continue };
                 matches.retain(|el| re.is_match(&normalize_ws(&own_text(el))));
             }
             JsoupFilter::MatchesWholeText(pattern) => {
-                let Ok(re) = regex::Regex::new(pattern) else { continue };
+                let Some(re) = crate::util::regex_cache::cached_regex(pattern) else { continue };
                 matches.retain(|el| re.is_match(&full_text(el)));
             }
             JsoupFilter::MatchesWholeOwnText(pattern) => {
-                let Ok(re) = regex::Regex::new(pattern) else { continue };
+                let Some(re) = crate::util::regex_cache::cached_regex(pattern) else { continue };
                 matches.retain(|el| re.is_match(&own_text(el)));
             }
             JsoupFilter::Empty => {
@@ -700,13 +723,46 @@ fn normalize_ws(text: &str) -> String {
     out.trim_end().to_string()
 }
 
-fn parse_css_selector(selector: &str) -> Option<Selector> {    if let Ok(parsed) = Selector::parse(selector) { return Some(parsed); }
-    // Jsoup accepts values such as [property=og:novel:book_name] without
-    // quotes. Quote these values before handing the selector to scraper.
-    static ATTR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let re = ATTR.get_or_init(|| regex::Regex::new(r#"(\[[^\]\s=~|^$*]+[~|^$*]?=)([^"'\]\s]+)(\])"#).unwrap());
-    let normalized = re.replace_all(selector, "${1}\"${2}\"${3}");
-    Selector::parse(&normalized).ok()
+fn parse_css_selector(selector: &str) -> Option<Selector> {
+    use std::cell::RefCell;
+    // 选择器编译（CSS 解析 + selector 构造）不便宜，而搜索/目录/正文字段规则里
+    // 同一条选择器会对每个元素反复使用。按线程缓存解析结果（含失败结果）。
+    const MAX_SELECTOR_CACHE: usize = 512;
+    thread_local! {
+        static CACHE: RefCell<HashMap<String, Option<Selector>>> =
+            RefCell::new(HashMap::new());
+    }
+    if let Some(hit) = CACHE.with(|c| c.borrow().get(selector).cloned()) {
+        return hit;
+    }
+    let parsed = if let Ok(parsed) = Selector::parse(selector) {
+        Some(parsed)
+    } else {
+        // Jsoup accepts values such as [property=og:novel:book_name] without
+        // quotes. Quote these values before handing the selector to scraper.
+        static ATTR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let re = ATTR.get_or_init(|| regex::Regex::new(r#"(\[[^\]\s=~|^$*]+[~|^$*]?=)([^"'\]\s]+)(\])"#).unwrap());
+        let normalized = re.replace_all(selector, "${1}\"${2}\"${3}");
+        Selector::parse(&normalized).ok()
+    };
+    CACHE.with(|c| {
+        let mut map = c.borrow_mut();
+        if map.len() >= MAX_SELECTOR_CACHE {
+            map.clear();
+        }
+        map.insert(selector.to_string(), parsed.clone());
+    });
+    parsed
+}
+
+fn star_selector() -> &'static Selector {
+    static STAR: OnceLock<Selector> = OnceLock::new();
+    STAR.get_or_init(|| Selector::parse("*").expect("'*' 选择器固定可用"))
+}
+
+fn script_style_selector() -> Option<&'static Selector> {
+    static SEL: OnceLock<Option<Selector>> = OnceLock::new();
+    SEL.get_or_init(|| Selector::parse("script, style").ok()).as_ref()
 }
 
 fn child_elements<'a>(el: ElementRef<'a>) -> Vec<ElementRef<'a>> {
@@ -714,8 +770,7 @@ fn child_elements<'a>(el: ElementRef<'a>) -> Vec<ElementRef<'a>> {
 }
 
 fn select_by_text_doc<'a>(doc: &'a Html, needle: &str) -> Vec<ElementRef<'a>> {
-    let sel = Selector::parse("*").unwrap();
-    doc.select(&sel)
+    doc.select(star_selector())
         .filter(|el| own_text(el).contains(needle))
         .collect()
 }
@@ -725,12 +780,10 @@ fn select_by_text_from_element<'a>(el: ElementRef<'a>, needle: &str) -> Vec<Elem
     if own_text(&el).contains(needle) {
         matches.push(el);
     }
-    if let Ok(sel) = Selector::parse("*") {
-        matches.extend(
-            el.select(&sel)
-                .filter(|candidate| own_text(candidate).contains(needle)),
-        );
-    }
+    matches.extend(
+        el.select(star_selector())
+            .filter(|candidate| own_text(candidate).contains(needle)),
+    );
     matches
 }
 
@@ -955,12 +1008,19 @@ pub fn extract_text(el: &ElementRef, extractor: &str) -> Option<String> {
 
     match extractor {
         "text" | "@text" => {
-            let text = el.text().collect::<Vec<_>>().join(" ");
-            let text = text.trim().to_string();
-            if text.is_empty() {
+            // 直接拼接，免去 Vec<&str> + join 的中间分配
+            let mut text = String::new();
+            for part in el.text() {
+                if !text.is_empty() { text.push(' '); }
+                text.push_str(part);
+            }
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
                 None
-            } else {
+            } else if trimmed.len() == text.len() {
                 Some(text)
+            } else {
+                Some(trimmed.to_string())
             }
         }
         "textNodes" | "@textNodes" => {
@@ -979,11 +1039,13 @@ pub fn extract_text(el: &ElementRef, extractor: &str) -> Option<String> {
                     own_text.push(' ');
                 }
             }
-            let text = own_text.trim().to_string();
-            if text.is_empty() {
+            let trimmed = own_text.trim();
+            if trimmed.is_empty() {
                 None
+            } else if trimmed.len() == own_text.len() {
+                Some(own_text)
             } else {
-                Some(text)
+                Some(trimmed.to_string())
             }
         }
         "html" | "@html" => Some(element_outer_html_without_scripts(el)),
@@ -1010,7 +1072,7 @@ fn element_outer_html_without_scripts(el: &ElementRef) -> String {
     if !original.contains("<script") && !original.contains("<style") {
         return original;
     }
-    let Ok(selector) = Selector::parse("script, style") else {
+    let Some(selector) = script_style_selector() else {
         return original;
     };
     let fragment = Html::parse_fragment(&original);
@@ -1045,21 +1107,22 @@ fn parse_attr_extractor(extractor: &str) -> Option<&str> {    let extractor = ex
 
 /// Get all text nodes from an element, preserving structure
 fn get_text_nodes(el: &ElementRef) -> String {
-    let mut texts = Vec::new();
-    collect_text_nodes(*el, &mut texts);
-    texts.join("\n")
+    let mut out = String::new();
+    collect_text_nodes(*el, &mut out);
+    out
 }
 
-fn collect_text_nodes(el: ElementRef, texts: &mut Vec<String>) {
+fn collect_text_nodes(el: ElementRef, out: &mut String) {
     for node in el.children() {
         if let Some(text_node) = node.value().as_text() {
-            let text = text_node.text.trim().to_string();
+            let text = text_node.text.trim();
             if !text.is_empty() {
-                texts.push(text);
+                if !out.is_empty() { out.push('\n'); }
+                out.push_str(text);
             }
         }
         if let Some(child_el) = ElementRef::wrap(node) {
-            collect_text_nodes(child_el, texts);
+            collect_text_nodes(child_el, out);
         }
     }
 }
@@ -1072,12 +1135,23 @@ fn collect_text_nodes(el: ElementRef, texts: &mut Vec<String>) {
 fn extract_block_text(el: &ElementRef) -> Option<String> {
     let mut raw = String::new();
     collect_block_text(*el, &mut raw);
-    let text = raw
-        .split('\n')
-        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
+    // 逐行把连续空白折叠成单个空格、丢弃空行并用换行拼接，全程写入一个输出串，
+    // 避免每行各分配一次 Vec/String。
+    let mut text = String::with_capacity(raw.len());
+    for line in raw.split('\n') {
+        let line_start = text.len();
+        let mut pending_space = false;
+        for ch in line.chars() {
+            if ch.is_whitespace() {
+                if text.len() > line_start { pending_space = true; }
+            } else {
+                if pending_space { text.push(' '); pending_space = false; }
+                text.push(ch);
+            }
+        }
+        if text.len() > line_start { text.push('\n'); }
+    }
+    if text.ends_with('\n') { text.pop(); }
     if text.is_empty() {
         None
     } else {
@@ -1154,8 +1228,29 @@ fn collect_block_text(el: ElementRef, out: &mut String) {
     }
 }
 
+/// 按 `@` 拆分链式规则并缓存结果：同一条字段规则会对列表里的每个元素反复求值，
+/// 拆分结果只与规则字符串有关。
+fn cached_at_parts(rule: &str) -> std::rc::Rc<Vec<String>> {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    const MAX_AT_PARTS_CACHE: usize = 512;
+    thread_local! {
+        static CACHE: RefCell<HashMap<String, Rc<Vec<String>>>> = RefCell::new(HashMap::new());
+    }
+    if let Some(hit) = CACHE.with(|c| c.borrow().get(rule).cloned()) {
+        return hit;
+    }
+    let parts = Rc::new(split_top_level(rule, &["@"]).parts);
+    CACHE.with(|c| {
+        let mut map = c.borrow_mut();
+        if map.len() >= MAX_AT_PARTS_CACHE { map.clear(); }
+        map.insert(rule.to_string(), parts.clone());
+    });
+    parts
+}
+
 pub fn select_text_from_element(el: &ElementRef, rule: &str) -> Option<String> {
-    let parts = split_top_level(rule, &["@"]).parts;
+    let parts = cached_at_parts(rule);
     let mut current_matches = vec![*el];
 
     for i in 0..parts.len() {
@@ -1207,7 +1302,7 @@ pub fn select_all_content_text(doc: &Html, rule: &str) -> Option<String> {
 }
 
 fn select_all_text_inner(doc: &Html, rule: &str, paragraphs: bool) -> Option<String> {
-    let parts = split_top_level(rule, &["@"]).parts;
+    let parts = cached_at_parts(rule);
     if parts.is_empty() {
         return None;
     }

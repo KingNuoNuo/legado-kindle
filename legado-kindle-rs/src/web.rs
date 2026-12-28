@@ -730,6 +730,10 @@ fn add_book_by_url(store: &Store, url: &str, hint_origin: Option<&str>) -> Resul
     }
     let sources = store.load_sources();
     let src_opt = match_source(&sources, url, hint_origin);
+    let reverse_proxy = src_opt.as_ref()
+        .and_then(|s| s.get("reverseProxy"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let mut name = String::new();
     let mut author = String::new();
     let mut intro = String::new();
@@ -785,7 +789,7 @@ fn add_book_by_url(store: &Store, url: &str, hint_origin: Option<&str>) -> Resul
     // 在线封面交给 worker 下载/解码/缩放并落 cover.bin；失败不影响加书
     if !cover_url.is_empty() {
         let req = WorkerRequest::CoverFromUrl {
-            book_id: id.clone(), url: cover_url.clone(), referer: source_url_used.clone(), timeout: 20,
+            book_id: id.clone(), url: cover_url.clone(), referer: source_url_used.clone(), timeout: 20, reverse_proxy,
         };
         if let Ok(saved) = worker_sync(store, req, Duration::from_secs(25)) {
             if saved.as_bool().unwrap_or(false) { book.cover_url = store.cover_path(&id).display().to_string(); }
@@ -842,13 +846,13 @@ fn strip_image_markers(text: &str) -> String {
 }
 
 /// 供原生在线加书成功后，在后台独立 worker 拉取真实封面并写入 cover.bin（不阻塞阅读打开）。
-pub fn download_cover_in_background(root_dir: PathBuf, book_id: String, cover_url: String, referer: String) {
+pub fn download_cover_in_background(root_dir: PathBuf, book_id: String, cover_url: String, referer: String, reverse_proxy: bool) {
     let url = cover_url.trim().to_string();
     if !(url.starts_with("http://") || url.starts_with("https://")) { return; }
     let _ = thread::Builder::new().name("legado-cover".to_string()).spawn(move || {
         let store = Store::new(root_dir);
         if store.cover_path(&book_id).is_file() { return; }
-        let req = WorkerRequest::CoverFromUrl { book_id: book_id.clone(), url, referer, timeout: 15 };
+        let req = WorkerRequest::CoverFromUrl { book_id: book_id.clone(), url, referer, timeout: 15, reverse_proxy };
         if let Ok(v) = worker_sync(&store, req, Duration::from_secs(22)) {
             if v.as_bool().unwrap_or(false) {
                 eprintln!("cover cached for {}", book_id);
@@ -1367,9 +1371,246 @@ fn resource_test(store: &Store, body: &[u8]) -> Result<String, String> {
     }
 }
 
+fn handle_webview_bridge_api(store: &Store, method: &str, path: &str, body: &[u8]) -> Option<(u16, &'static str, Vec<u8>, bool)> {
+    match (method, path) {
+        ("GET", "/booksource/loginList") => Some(api_ok(Value::Array(bridge_login_list(store)))),
+        ("POST", "/booksource/cookie") => {
+            let Some(v) = json_body(body) else { return Some(api_err("参数格式错误")); };
+            let url = v.get("url").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            let cookie = v.get("cookie").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            if url.is_empty() { return Some(api_err("缺少书源地址")); }
+            let mut list = store.load_sources();
+            let Some(pos) = list.iter().position(|s| source_url(s) == url) else {
+                return Some(api_err("未找到书源，请检查书源地址"));
+            };
+            match set_source_header_cookie(&mut list[pos], &cookie) {
+                Ok(count) => {
+                    save_source_list(store, &list);
+                    let mut r = api_ok(json!({ "cookieCount": count }));
+                    r.3 = true;
+                    Some(r)
+                }
+                Err(e) => Some(api_err(&e)),
+            }
+        }
+        ("GET", "/webview/ping") => {
+            touch_webview_heartbeat(store);
+            cleanup_webview_queue(store);
+            Some(api_ok(Value::Array(Vec::new())))
+        }
+        ("GET", "/webview/tasks") => {
+            touch_webview_heartbeat(store);
+            Some(api_ok(Value::Array(claim_webview_tasks(store))))
+        }
+        ("POST", "/webview/result") => {
+            let Some(v) = json_body(body) else { return Some(api_err("参数格式错误")); };
+            let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            if id.is_empty() { return Some(api_err("缺少任务 id")); }
+            let safe = safe_task_id(&id);
+            let dir = store.cache_dir.join("webview-queue");
+            if fs::create_dir_all(&dir).is_err() { return Some(api_err("创建任务目录失败")); }
+            let tmp = dir.join(format!("{}.result.tmp", safe));
+            let path = dir.join(format!("{}.result.json", safe));
+            let bytes = serde_json::to_vec(&v).unwrap_or_default();
+            if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, &path).is_ok() {
+                let _ = fs::remove_file(dir.join(format!("{}.running", safe)));
+                let _ = fs::remove_file(dir.join(format!("{}.task.json", safe)));
+                Some(api_ok(Value::Null))
+            } else {
+                let _ = fs::remove_file(&tmp);
+                Some(api_err("保存渲染结果失败"))
+            }
+        }
+        _ => None,
+    }
+}
+
+fn safe_task_id(id: &str) -> String {
+    id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
+}
+
+fn touch_webview_heartbeat(store: &Store) {
+    let _ = fs::create_dir_all(&store.cache_dir);
+    let _ = fs::write(store.cache_dir.join("webview-heartbeat"), now_ms_u64().to_string());
+}
+
+fn cleanup_webview_queue(store: &Store) {
+    let dir = store.cache_dir.join("webview-queue");
+    let Ok(rd) = fs::read_dir(&dir) else { return; };
+    let now = SystemTime::now();
+    for ent in rd.flatten() {
+        let path = ent.path();
+        if !path.is_file() { continue; }
+        let stale = ent.metadata().ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| now.duration_since(t).ok())
+            .map(|d| d.as_secs() > 15 * 60)
+            .unwrap_or(false);
+        if stale { let _ = fs::remove_file(&path); }
+    }
+}
+
+fn claim_webview_tasks(store: &Store) -> Vec<Value> {
+    cleanup_webview_queue(store);
+    let dir = store.cache_dir.join("webview-queue");
+    let Ok(rd) = fs::read_dir(&dir) else { return Vec::new(); };
+    let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
+    for ent in rd.flatten() {
+        let name = ent.file_name().to_string_lossy().to_string();
+        if !name.ends_with(".task.json") { continue; }
+        let path = ent.path();
+        let modified = ent.metadata().ok().and_then(|m| m.modified().ok()).unwrap_or(UNIX_EPOCH);
+        files.push((modified, path));
+    }
+    files.sort_by_key(|(t, _)| *t);
+    let mut out = Vec::new();
+    for (_, path) in files.into_iter().take(2) {
+        let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_string()) else { continue; };
+        let id = name.trim_end_matches(".task.json").to_string();
+        let running = dir.join(format!("{}.running", id));
+        if fs::rename(&path, &running).is_err() { continue; }
+        let Ok(text) = fs::read_to_string(&running) else { let _ = fs::remove_file(&running); continue; };
+        match serde_json::from_str::<Value>(&text) {
+            Ok(mut v) => {
+                let missing = v.get("id").and_then(|x| x.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true);
+                if missing {
+                    if let Some(obj) = v.as_object_mut() { obj.insert("id".to_string(), json!(id)); }
+                }
+                out.push(v);
+            }
+            Err(_) => { let _ = fs::remove_file(&running); }
+        }
+    }
+    out
+}
+
+fn bridge_string(v: &Value, key: &str) -> String {
+    v.get(key).and_then(|x| x.as_str()).unwrap_or("").trim().to_string()
+}
+
+fn header_cookie_value(src: &Value) -> Option<String> {
+    match src.get("header")? {
+        Value::String(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.starts_with("@js:") || trimmed.starts_with("<js>") { return None; }
+            let parsed: Value = serde_json::from_str(trimmed).ok()?;
+            let obj = parsed.as_object()?;
+            obj.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("cookie"))
+                .and_then(|(_, v)| v.as_str().map(str::trim).map(str::to_string))
+                .filter(|s| !s.is_empty())
+        }
+        Value::Object(obj) => obj.iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("cookie"))
+            .and_then(|(_, v)| v.as_str().map(str::trim).map(str::to_string))
+            .filter(|s| !s.is_empty()),
+        _ => None,
+    }
+}
+
+fn cookie_pair_count(cookie: &str) -> usize {
+    cookie.split(';').filter(|p| {
+        let t = p.trim();
+        !t.is_empty() && t.contains('=')
+    }).count()
+}
+
+fn set_source_header_cookie(src: &mut Value, cookie: &str) -> Result<usize, String> {
+    let Some(src_obj) = src.as_object_mut() else { return Err("书源格式错误".to_string()); };
+    let mut obj = match src_obj.get("header") {
+        None | Some(Value::Null) => serde_json::Map::new(),
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() { serde_json::Map::new() }
+            else if trimmed.starts_with("@js:") || trimmed.starts_with("<js>") {
+                return Err("该书源使用脚本请求头，无法写入 Cookie".to_string());
+            } else {
+                let parsed: Value = serde_json::from_str(trimmed)
+                    .map_err(|_| "该书源请求头不是 JSON 格式，无法写入 Cookie".to_string())?;
+                parsed.as_object().cloned()
+                    .ok_or_else(|| "该书源请求头不是 JSON 对象，无法写入 Cookie".to_string())?
+            }
+        }
+        Some(Value::Object(m)) => m.clone(),
+        Some(_) => return Err("该书源请求头格式不支持写入 Cookie".to_string()),
+    };
+    let existing: Vec<String> = obj.keys().filter(|k| k.eq_ignore_ascii_case("cookie")).cloned().collect();
+    if cookie.is_empty() {
+        for k in existing { obj.remove(&k); }
+        if obj.is_empty() {
+            src_obj.insert("header".to_string(), Value::String(String::new()));
+        } else {
+            src_obj.insert("header".to_string(), Value::String(serde_json::to_string(&Value::Object(obj)).unwrap_or_default()));
+        }
+        return Ok(0);
+    }
+    let mut first = true;
+    for k in existing {
+        if first {
+            obj.insert(k, Value::String(cookie.to_string()));
+            first = false;
+        } else {
+            obj.remove(&k);
+        }
+    }
+    if first {
+        obj.insert("Cookie".to_string(), Value::String(cookie.to_string()));
+    }
+    let header_text = serde_json::to_string(&Value::Object(obj)).map_err(|e| format!("保存请求头失败：{}", e))?;
+    src_obj.insert("header".to_string(), Value::String(header_text));
+    Ok(cookie_pair_count(cookie))
+}
+
+fn bridge_login_list(store: &Store) -> Vec<Value> {
+    let sources = store.load_sources();
+    let mut items: Vec<(u8, Value)> = Vec::new();
+    for src in sources {
+        let url = source_url(&src);
+        if url.is_empty() { continue; }
+        let name = source_name(&src);
+        let group = bridge_string(&src, "group");
+        let login_url = bridge_string(&src, "loginUrl");
+        let login_ui_raw = src.get("loginUi");
+        let has_login_ui = match login_ui_raw {
+            Some(Value::String(s)) => !s.trim().is_empty(),
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Array(a)) => !a.is_empty(),
+            _ => false,
+        };
+        let login_check = bridge_string(&src, "loginCheckJs");
+        let login_kind = if has_login_ui {
+            "ui"
+        } else if login_url.starts_with("http://") || login_url.starts_with("https://") {
+            "url"
+        } else if !login_url.is_empty() || !login_check.is_empty() {
+            "script"
+        } else {
+            "none"
+        };
+        let cookie = header_cookie_value(&src).unwrap_or_default();
+        let count = cookie_pair_count(&cookie);
+        let has_cookie = count > 0;
+        let rank = if login_kind != "none" { 0 } else if has_cookie { 1 } else { 2 };
+        items.push((rank, json!({
+            "url": url,
+            "name": name,
+            "group": group,
+            "loginUrl": login_url,
+            "loginKind": login_kind,
+            "hasCookie": has_cookie,
+            "cookieCount": count,
+        })));
+    }
+    items.sort_by_key(|(rank, _)| *rank);
+    items.into_iter().map(|(_, v)| v).collect()
+}
+
 fn handle_api(store: &Store, method: &str, path: &str, query: &HashMap<String, String>,
               headers: &HashMap<String, String>, body: &[u8], write_fd: RawFd, dirty: &Arc<AtomicBool>, res_dirty: &Arc<AtomicBool>, net_dirty: &Arc<AtomicBool>) -> Option<(u16, &'static str, Vec<u8>, bool)> {
     if let Some(ans) = crate::feedback::handle_api(store, method, path, query, headers, body, write_fd, dirty) {
+        return Some(ans);
+    }
+    if let Some(ans) = handle_webview_bridge_api(store, method, path, body) {
         return Some(ans);
     }
     let q = |k: &str| query.get(k).map(|s| s.as_str()).unwrap_or("");
@@ -2057,5 +2298,131 @@ mod tests {
         let mut q = HashMap::new();
         q.insert("auth".to_string(), "secret".to_string());
         assert!(auth_allowed(&HashMap::new(), &q, "secret"));
+    }
+
+    fn temp_store(tag: &str) -> (Store, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("legado-web-test-{}-{}", tag, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let store = Store::new(dir.clone());
+        (store, dir)
+    }
+
+    #[test]
+    fn source_header_cookie_roundtrip() {
+        let mut src = json!({
+            "bookSourceUrl": "https://book.washai.net",
+            "bookSourceName": "书海阁",
+            "header": "{\"User-Agent\":\"UA\",\"Cookie\":\"old=1\"}"
+        });
+        assert_eq!(header_cookie_value(&src).as_deref(), Some("old=1"));
+        assert_eq!(set_source_header_cookie(&mut src, "a=1; b=2").unwrap(), 2);
+        let header = src.get("header").and_then(|v| v.as_str()).unwrap();
+        let parsed: Value = serde_json::from_str(header).unwrap();
+        assert_eq!(parsed.get("User-Agent").and_then(|v| v.as_str()), Some("UA"));
+        assert_eq!(parsed.get("Cookie").and_then(|v| v.as_str()), Some("a=1; b=2"));
+        assert_eq!(header_cookie_value(&src).as_deref(), Some("a=1; b=2"));
+        assert_eq!(set_source_header_cookie(&mut src, "").unwrap(), 0);
+        assert_eq!(header_cookie_value(&src), None);
+        let header = src.get("header").and_then(|v| v.as_str()).unwrap();
+        let parsed: Value = serde_json::from_str(header).unwrap();
+        assert_eq!(parsed.get("User-Agent").and_then(|v| v.as_str()), Some("UA"));
+
+        let mut scripted = json!({
+            "bookSourceUrl": "https://x.test",
+            "header": "@js:result"
+        });
+        assert!(set_source_header_cookie(&mut scripted, "a=1").is_err());
+    }
+
+    #[test]
+    fn login_list_reports_url_kind_and_cookie() {
+        let (store, dir) = temp_store("loginlist");
+        store.save_sources(&[
+            json!({
+                "bookSourceUrl": "https://book.washai.net",
+                "bookSourceName": "书海阁",
+                "group": "正版",
+                "loginUrl": "https://book.washai.net/login.html",
+                "header": "{\"Cookie\":\"sid=1; uid=2\"}"
+            }),
+            json!({
+                "bookSourceUrl": "https://plain.test",
+                "bookSourceName": "普通源"
+            })
+        ]);
+        let list = bridge_login_list(&store);
+        assert_eq!(list.len(), 2);
+        let first = &list[0];
+        assert_eq!(first.get("url").and_then(|v| v.as_str()), Some("https://book.washai.net"));
+        assert_eq!(first.get("loginKind").and_then(|v| v.as_str()), Some("url"));
+        assert_eq!(first.get("hasCookie").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(first.get("cookieCount").and_then(|v| v.as_u64()), Some(2));
+        assert_eq!(first.get("group").and_then(|v| v.as_str()), Some("正版"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn http_req(port: u16, method: &str, path: &str, body: &str) -> Value {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+        let req = format!(
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(req.as_bytes()).unwrap();
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        let body = text.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+        serde_json::from_str(body).unwrap_or_else(|e| panic!("bad response json: {e}: {text}"))
+    }
+
+    #[test]
+    fn bridge_endpoints_over_http() {
+        let (store, dir) = temp_store("bridgehttp");
+        store.save_sources(&[json!({
+            "bookSourceUrl": "https://book.washai.net",
+            "bookSourceName": "书海阁",
+            "loginUrl": "https://book.washai.net/login.html",
+            "header": "{\"User-Agent\":\"UA\"}"
+        })]);
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let mut handle = start(&store, port).expect("web start");
+        let v = http_req(port, "GET", "/booksource/loginList", "");
+        assert_eq!(v.get("isSuccess").and_then(|x| x.as_bool()), Some(true));
+        let list = v.get("data").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].get("name").and_then(|x| x.as_str()), Some("书海阁"));
+
+        let v = http_req(port, "POST", "/booksource/cookie", r#"{"url":"https://book.washai.net","cookie":"sid=abc; uid=1"}"#);
+        assert_eq!(v.get("isSuccess").and_then(|x| x.as_bool()), Some(true));
+        assert_eq!(v.get("data").and_then(|d| d.get("cookieCount")).and_then(|x| x.as_u64()), Some(2));
+        let saved = store.load_sources();
+        let header = saved[0].get("header").and_then(|x| x.as_str()).unwrap();
+        let parsed: Value = serde_json::from_str(header).unwrap();
+        assert_eq!(parsed.get("Cookie").and_then(|x| x.as_str()), Some("sid=abc; uid=1"));
+        assert_eq!(parsed.get("User-Agent").and_then(|x| x.as_str()), Some("UA"));
+
+        let queue = store.cache_dir.join("webview-queue");
+        fs::create_dir_all(&queue).unwrap();
+        fs::write(queue.join("t-1.task.json"), r#"{"id":"t-1","kind":"render","url":"https://book.washai.net/a"}"#).unwrap();
+        let v = http_req(port, "GET", "/webview/tasks", "");
+        assert_eq!(v.get("isSuccess").and_then(|x| x.as_bool()), Some(true));
+        let tasks = v.get("data").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].get("id").and_then(|x| x.as_str()), Some("t-1"));
+        assert!(store.cache_dir.join("webview-heartbeat").is_file());
+        assert!(queue.join("t-1.running").is_file());
+
+        let v = http_req(port, "POST", "/webview/result", r#"{"id":"t-1","ok":true,"url":"https://book.washai.net/a","html":"<p>hi</p>","cookies":[]}"#);
+        assert_eq!(v.get("isSuccess").and_then(|x| x.as_bool()), Some(true));
+        assert!(queue.join("t-1.result.json").is_file());
+        assert!(!queue.join("t-1.running").is_file());
+
+        handle.stop();
+        let _ = fs::remove_dir_all(&dir);
     }
 }

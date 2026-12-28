@@ -8,6 +8,7 @@ use crate::parser::{
     jsonpath,
     rule_analyzer::split_top_level,
 };
+use crate::util::regex_cache::cached_regex;
 use crate::util::text::{apply_regex_replace, normalize_source_url};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -266,12 +267,18 @@ impl RuleEngine {
             // book.bookUrl 暂存仅在本次搜索内有效。
             with_book_scratch_scope(|| {
             if let Some(pattern) = source.book_url_pattern.as_deref().filter(|p| !p.trim().is_empty()) {
-                match regex::Regex::new(&format!("^(?:{pattern})$")) {
-                    Ok(pattern) if pattern.is_match(base_url) => {
+                let wrapped = format!("^(?:{pattern})$");
+                match cached_regex(&wrapped) {
+                    Some(pattern) if pattern.is_match(base_url) => {
                         return self.search_detail_fallback(source, body, base_url).into_iter().collect();
                     }
-                    Err(err) => push_js_log(format!("[书籍地址规则] {err}")),
-                    _ => {}
+                    Some(_) => {}
+                    None => {
+                        // 仅非法规则需要错误文案；重新编译一次取详细错误（罕见路径）。
+                        if let Err(err) = regex::Regex::new(&wrapped) {
+                            push_js_log(format!("[书籍地址规则] {err}"));
+                        }
+                    }
                 }
             }
             let rule = source.rule_search.clone().unwrap_or_default();
@@ -1077,9 +1084,8 @@ impl RuleEngine {
             .strip_mode_prefix(list_rule)
             .trim_start_matches(':')
             .trim();
-        let re = match regex::Regex::new(pattern) {
-            Ok(re) => re,
-            Err(_) => return vec![],
+        let Some(re) = cached_regex(pattern) else {
+            return vec![];
         };
 
         let mut out = Vec::new();
@@ -1224,9 +1230,8 @@ impl RuleEngine {
             .strip_mode_prefix(list_rule)
             .trim_start_matches(':')
             .trim();
-        let re = match regex::Regex::new(pattern) {
-            Ok(re) => re,
-            Err(_) => return (vec![], vec![]),
+        let Some(re) = cached_regex(pattern) else {
+            return (vec![], vec![]);
         };
 
         let mut out = Vec::new();
@@ -2547,7 +2552,7 @@ fn regex_extract_first(text: &str, pattern: &str) -> Option<String> {
     if pattern.is_empty() {
         return None;
     }
-    let re = regex::Regex::new(pattern).ok()?;
+    let re = cached_regex(pattern)?;
     let caps = re.captures(text)?;
     Some(caps
         .get(1)
@@ -2561,7 +2566,7 @@ fn regex_extract_all(text: &str, pattern: &str) -> Vec<String> {
     if pattern.is_empty() {
         return Vec::new();
     }
-    let Ok(re) = regex::Regex::new(pattern) else {
+    let Some(re) = cached_regex(pattern) else {
         return Vec::new();
     };
     re.captures_iter(text)
@@ -2856,7 +2861,8 @@ fn eval_field_html_with_ctx(
     // 反过来的话，该源的 `class.title@html||$.title##<span …>|<.*?>` 会把
     // `##<span…>|<.*?>` 并进第二个候选，`||` 取走第一个非空的 `class.title@html`
     // 之后替换永远不执行 —— 书名里于是留着 `<h4 class="title">…` 标签。
-    let has_combo = split_top_level(rule, &["&&", "||", "%%"]).delimiter.is_some();
+    let has_combo = (rule.contains("&&") || rule.contains("||") || rule.contains("%%"))
+        && split_top_level(rule, &["&&", "||", "%%"]).delimiter.is_some();
     if has_combo {
         // `##` 之前的部分才是可组合的规则主体，之后是替换段（可能只有一段 =
         // 删除匹配内容）。
@@ -2927,7 +2933,7 @@ fn eval_field_html_single_with_ctx(
         ctx.insert(key.clone(), val.clone());
         put_rule_variable(&key, &val, base_url);
     }
-    let rule = stripped.as_str();
+    let rule: &str = &stripped;
     if rule.starts_with("@css:") {
         let pure = &rule[5..];
         return eval_field_html_with_ctx(pure, el, base_url, ctx);
@@ -2951,8 +2957,13 @@ fn eval_field_html_single_with_ctx(
     // `{{@@class.tag@text}}` 是该源的写法：`@@` 后面是 CSS 选择器，要作用在
     // 当前元素上再取 `@text`。早先这里传 `textNodes`（纯文本），选择器在纯文本上
     // 什么都选不到，于是该模板恒为空 —— `ruleExplore.kind` 因此变成 `",,,,,"`。
-    let input = el.html();
-    let interpolated_rule = interpolate_common_templates(rule, &input, base_url, ctx);
+    //
+    // 绝大多数字段规则不含模板，此时不必把当前元素序列化成 HTML 字符串。
+    let interpolated_rule = if rule_may_have_templates(rule) {
+        interpolate_common_templates(rule, &el.html(), base_url, ctx)
+    } else {
+        rule.to_string()
+    };
     let had_templates = interpolated_rule != rule;
     let (pure_rule, regex_part) = split_legado_regex(&interpolated_rule);
     let (pure, js) = extract_js(&pure_rule);
@@ -3041,7 +3052,11 @@ fn eval_field_html_doc_with_ctx(
         return Some(res);
     }
 
-    let interpolated_rule = interpolate_common_templates(rule, &doc.html(), base_url, ctx);
+    let interpolated_rule = if rule_may_have_templates(rule) {
+        interpolate_common_templates(rule, &doc.html(), base_url, ctx)
+    } else {
+        rule.to_string()
+    };
     let had_templates = interpolated_rule != rule;
     // `##匹配##替换` 段必须在这里切开。
     //
@@ -3053,11 +3068,15 @@ fn eval_field_html_doc_with_ctx(
     // 「脚本段 + 后续选择器段」的链式字段规则（见 `eval_field_rule_chain`）。
     // 必须在 `extract_js` 之前接管：后者只认 `</js>` 之前的部分，会把脚本
     // 之后的选择器整段丢掉，脚本输出于是被当成字段值（简介变成整页 HTML）。
-    if let Some(value) = eval_field_rule_chain(&pure_rule, &doc.html(), base_url) {
-        return Some(match regex_part {
-            Some(reg) => apply_legado_regex(&value, &reg),
-            None => value,
-        });
+    // 只有规则里真的带脚本段时才需要整页 HTML；无脚本规则直接跳过，避免每个字段
+    // 都无条件 doc.html() 序列化一次。
+    if has_any_script_marker(&pure_rule) {
+        if let Some(value) = eval_field_rule_chain(&pure_rule, &doc.html(), base_url) {
+            return Some(match regex_part {
+                Some(reg) => apply_legado_regex(&value, &reg),
+                None => value,
+            });
+        }
     }
     let (pure, js) = extract_js(&pure_rule);
     let mut text = if pure.is_empty() {
@@ -3277,11 +3296,15 @@ fn eval_field_xpath_single_with_ctx(
         ctx.insert(key.clone(), val.clone());
         put_rule_variable(&key, &val, base_url);
     }
-    let rule = stripped.as_str();
+    let rule: &str = &stripped;
     if rule.trim().is_empty() {
         return None;
     }
-    let interpolated_rule = interpolate_common_templates(rule, &node.string_value(), base_url, ctx);
+    let interpolated_rule = if rule_may_have_templates(rule) {
+        interpolate_common_templates(rule, &node.string_value(), base_url, ctx)
+    } else {
+        rule.to_string()
+    };
     let had_templates = interpolated_rule != rule;
     let (pure_rule, regex_part) = split_legado_regex(&interpolated_rule);
     let (pure, js) = extract_js(&pure_rule);
@@ -3669,7 +3692,7 @@ fn eval_field_json_single_with_ctx(
         ctx.insert(key.clone(), val.clone());
         put_rule_variable(&key, &val, base_url);
     }
-    let rule = stripped.as_str();
+    let rule: &str = &stripped;
     let interpolated_rule = interpolate_json_templates(rule, v, base_url, ctx);
     let had_templates = interpolated_rule != rule;
     let (pure_rule, regex_part) = split_legado_regex(&interpolated_rule);
@@ -3723,9 +3746,10 @@ fn inline_put_re() -> &'static regex::Regex {
 /// 分离规则中**任意位置**的 `@put:{...}` 段（legado putPattern 语义，
 /// 如书源的 `title@put:{"bid":"$.id"}`），返回剩余取值规则与
 /// `(key, 值规则)` 列表，由调用方在当前节点上求值后写入。
-fn split_inline_put_rules(rule: &str) -> (String, Vec<(String, String)>) {
+fn split_inline_put_rules(rule: &str) -> (std::borrow::Cow<'_, str>, Vec<(String, String)>) {
     if !rule.contains("@put:") {
-        return (rule.to_string(), Vec::new());
+        // 常见情况没有 @put：直接借用原规则，避免每个字段规则都复制一份字符串
+        return (std::borrow::Cow::Borrowed(rule), Vec::new());
     }
     let re = inline_put_re();
     let mut rest = String::with_capacity(rule.len());
@@ -3758,7 +3782,7 @@ fn split_inline_put_rules(rule: &str) -> (String, Vec<(String, String)>) {
         }
     }
     rest.push_str(&rule[last..]);
-    (rest, puts)
+    (std::borrow::Cow::Owned(rest), puts)
 }
 
 /// legado 的 `@put:{...}` 除写入本次解析上下文外, 还落到
@@ -3901,12 +3925,12 @@ fn try_put_get_xpath(
     None
 }
 
-fn split_legado_regex(rule: &str) -> (String, Option<&str>) {
+fn split_legado_regex(rule: &str) -> (&str, Option<&str>) {
     if let Some(idx) = rule.find("##") {
         let (pure, reg) = rule.split_at(idx);
-        return (pure.trim().to_string(), Some(reg));
+        return (pure.trim(), Some(reg));
     }
-    (rule.to_string(), None)
+    (rule, None)
 }
 
 fn apply_legado_regex(text: &str, regex_part: &str) -> String {
@@ -3949,9 +3973,8 @@ fn apply_legado_regex(text: &str, regex_part: &str) -> String {
 
 /// Apply regex replacement to first match only
 fn apply_regex_replace_first(text: &str, pattern: &str, replacement: &str) -> String {
-    let re = match regex::Regex::new(pattern) {
-        Ok(r) => r,
-        Err(_) => return text.to_string(),
+    let Some(re) = cached_regex(pattern) else {
+        return text.to_string();
     };
     re.replace(text, replacement).to_string()
 }
@@ -4009,9 +4032,30 @@ fn strip_web_js_prefix(rule: &str) -> Option<&str> {
     }
 }
 
-/// 在规则串里定位 `@webjs:` 标记（大小写不敏感）。
+/// 在规则串里定位 `@webjs:` 标记（大小写不敏感；无分配扫描）。
 fn find_web_js_marker(text: &str) -> Option<usize> {
-    text.to_ascii_lowercase().find("@webjs:")
+    const MARK: &[u8] = b"@webjs:";
+    let bytes = text.as_bytes();
+    if bytes.len() < MARK.len() {
+        return None;
+    }
+    bytes
+        .windows(MARK.len())
+        .position(|w| w.eq_ignore_ascii_case(MARK))
+}
+
+/// 规则里是否存在任何脚本段标记（用于避免无脚本规则去序列化整棵 DOM）。
+#[inline]
+fn has_any_script_marker(rule: &str) -> bool {
+    rule.contains("<js>") || rule.contains("@js:") || find_web_js_marker(rule).is_some()
+}
+
+/// 规则是否可能包含需要求值的模板（`{{...}}` / `@get:{...}`）。
+/// 不含模板时 `interpolate_common_templates` 不会改动字符串，可直接跳过，
+/// 省掉为它提前序列化 DOM（`el.html()` / `doc.html()`）的开销。
+#[inline]
+fn rule_may_have_templates(rule: &str) -> bool {
+    rule.contains("{{") || rule.contains("@get:{")
 }
 
 fn eval_leading_js_rule<'a>(rule: &'a str, body: &str, base_url: &str) -> anyhow::Result<(String, &'a str)> {
@@ -4406,7 +4450,7 @@ fn capture_rule_value(rule: Option<&str>, captures: &regex::Captures<'_>) -> Opt
             })
     });
     let (pure, regex_part) = split_legado_regex(&replaced);
-    let mut output = pure;
+    let mut output = pure.to_string();
     if let Some(regex_part) = regex_part {
         output = apply_legado_regex(&output, regex_part);
     }

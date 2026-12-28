@@ -216,10 +216,10 @@ impl App {
             return;
         }
         let win = font.cursor_window(text, cursor, size, (max_w - 10).max(20));
-        font.draw_text_ink_left_center_y(canvas, x, cy, &win.shown, size, color);
+        font.draw_text_left_center_y(canvas, x, cy, &win.shown, size, color);
         let prefix: String = win.shown.chars().take(win.caret_chars).collect();
         let pw = font.text_width(&prefix, size) as i32;
-        canvas.fill_rect(x + pw + 4, cy - ch / 2, 3, ch, color);
+        canvas.fill_rect(x + pw + 2, cy - ch / 2, 3, ch, color);
     }
 
     pub(crate) fn ui_draw_text_centered(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, text: &str, size: u32, color: u8) {

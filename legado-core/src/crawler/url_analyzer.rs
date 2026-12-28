@@ -4,7 +4,6 @@ use crate::model::book_source::BookSource;
 use crate::parser::js::{eval_js, eval_js_url, with_source, login_headers};
 use crate::util::text::normalize_source_url;
 use encoding_rs::Encoding;
-use regex::Regex;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -426,7 +425,7 @@ fn eval_url_js_segments(
     source_key: &str,
     base_url: &str,
 ) -> Result<String, AppError> {
-    let re = Regex::new(r"(?is)<js>(.*?)</js>|@js:([\w\W]*)").unwrap();
+    let re = crate::util::regex_cache::cached_regex(r"(?is)<js>(.*?)</js>|@js:([\w\W]*)").expect("固定正则");
     if !re.is_match(rule) {
         return Ok(rule.to_string());
     }
@@ -471,7 +470,7 @@ fn replace_inline_js(
     source_key: &str,
     base_url: &str,
 ) -> Result<String, AppError> {
-    let re = Regex::new(r"\{\{([\w\W]*?)\}\}").unwrap();
+    let re = crate::util::regex_cache::cached_regex(r"\{\{([\w\W]*?)\}\}").expect("固定正则");
     let mut output = String::with_capacity(rule.len());
     let mut last = 0usize;
     for captures in re.captures_iter(rule) {
@@ -497,7 +496,7 @@ fn replace_legacy_placeholders(rule: &str, key: &str, page: i32) -> String {
 }
 
 fn replace_page_choices(rule: &str, page: i32) -> String {
-    let re = Regex::new(r"<(.*?)>").unwrap();
+    let re = crate::util::regex_cache::cached_regex(r"<(.*?)>").expect("固定正则");
     re.replace_all(rule, |captures: &regex::Captures| {
         let pages = captures
             .get(1)

@@ -104,12 +104,20 @@ pub struct ReplaceRuleStep {
 }
 
 fn normalize_source_url(input: &str) -> String {
-    input
+    // 绝大多数 URL 不含控制字符：直接 trim 拷贝一次，省掉中间的过滤 String。
+    if input
         .chars()
-        .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'))
-        .collect::<String>()
-        .trim()
-        .to_string()
+        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+    {
+        input
+            .chars()
+            .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'))
+            .collect::<String>()
+            .trim()
+            .to_string()
+    } else {
+        input.trim().to_string()
+    }
 }
 
 /// 与 legado-core 的 absolute_url 语义保持一致的精简实现。
@@ -183,7 +191,14 @@ pub enum WorkerRequest {
         chapter_index: i32,
         book_id: String,
     },
-    FetchImageCache { url: String, referer: String, timeout: u32, hash: String },
+    FetchImageCache {
+        url: String,
+        referer: String,
+        timeout: u32,
+        hash: String,
+        #[serde(default)]
+        reverse_proxy: bool,
+    },
     Webdav {
         action: String,
         url: String,
@@ -252,6 +267,8 @@ pub enum WorkerRequest {
         #[serde(default)]
         referer: String,
         timeout: u32,
+        #[serde(default)]
+        reverse_proxy: bool,
     },
     /// 本地图片更换封面：读取图片文件并写入 cover.bin / cover.v2。
     CoverFromFile {
@@ -273,6 +290,12 @@ pub enum WorkerRequest {
         author: String,
         #[serde(default)]
         paths: Vec<String>,
+        #[serde(default)]
+        cover_url: String,
+        #[serde(default)]
+        cover_referer: String,
+        #[serde(default)]
+        cover_reverse_proxy: bool,
         #[serde(default)]
         timeout: u32,
     },

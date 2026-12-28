@@ -25,53 +25,58 @@ fn res() -> &'static HtmlTextRes {
     })
 }
 
+/// 还原数字/命名实体；调用方保证输入含 '&'。
 fn decode_entities(s: &str) -> String {
-    if !s.contains('&') { return s.to_string(); }
     let re = &res().entities;
     let mut out = String::with_capacity(s.len());
     let mut last = 0usize;
     for m in re.find_iter(s) {
         out.push_str(&s[last..m.start()]);
         let body = &s[m.start() + 1..m.end() - 1];
-        let decoded: Option<String> = if let Some(hex) = body.strip_prefix("#x").or_else(|| body.strip_prefix("#X")) {
-            u32::from_str_radix(hex, 16).ok().and_then(char::from_u32).map(|c| c.to_string())
-        } else if let Some(dec) = body.strip_prefix('#') {
-            dec.parse::<u32>().ok().and_then(char::from_u32).map(|c| c.to_string())
-        } else {
-            match body {
-                "nbsp" => Some("\u{00A0}".to_string()),
-                "amp" => Some("&".to_string()),
-                "lt" => Some("<".to_string()),
-                "gt" => Some(">".to_string()),
-                "quot" => Some("\"".to_string()),
-                "apos" => Some("'".to_string()),
-                "mdash" => Some("—".to_string()),
-                "ndash" => Some("–".to_string()),
-                "hellip" => Some("…".to_string()),
-                "ldquo" => Some("“".to_string()),
-                "rdquo" => Some("”".to_string()),
-                "lsquo" => Some("‘".to_string()),
-                "rsquo" => Some("’".to_string()),
-                "middot" => Some("·".to_string()),
-                "bull" => Some("•".to_string()),
-                "copy" => Some("©".to_string()),
-                "reg" => Some("®".to_string()),
-                "trade" => Some("™".to_string()),
-                "times" => Some("×".to_string()),
-                "divide" => Some("÷".to_string()),
-                "plusmn" => Some("±".to_string()),
-                "deg" => Some("°".to_string()),
-                "laquo" => Some("«".to_string()),
-                "raquo" => Some("»".to_string()),
-                "emsp" => Some(" ".to_string()),
-                "ensp" => Some(" ".to_string()),
-                "thinsp" => Some(" ".to_string()),
-                _ => None,
+        let mut pushed = false;
+        if let Some(hex) = body.strip_prefix("#x").or_else(|| body.strip_prefix("#X")) {
+            if let Some(c) = u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
+                out.push(c);
+                pushed = true;
             }
-        };
-        match decoded {
-            Some(d) => out.push_str(&d),
-            None => out.push_str(&s[m.start()..m.end()]),
+        } else if let Some(dec) = body.strip_prefix('#') {
+            if let Some(c) = dec.parse::<u32>().ok().and_then(char::from_u32) {
+                out.push(c);
+                pushed = true;
+            }
+        } else if let Some(d) = match body {
+            "nbsp" => Some("\u{00A0}"),
+            "amp" => Some("&"),
+            "lt" => Some("<"),
+            "gt" => Some(">"),
+            "quot" => Some("\""),
+            "apos" => Some("'"),
+            "mdash" => Some("—"),
+            "ndash" => Some("–"),
+            "hellip" => Some("…"),
+            "ldquo" => Some("“"),
+            "rdquo" => Some("”"),
+            "lsquo" => Some("‘"),
+            "rsquo" => Some("’"),
+            "middot" => Some("·"),
+            "bull" => Some("•"),
+            "copy" => Some("©"),
+            "reg" => Some("®"),
+            "trade" => Some("™"),
+            "times" => Some("×"),
+            "divide" => Some("÷"),
+            "plusmn" => Some("±"),
+            "deg" => Some("°"),
+            "laquo" => Some("«"),
+            "raquo" => Some("»"),
+            "emsp" | "ensp" | "thinsp" => Some(" "),
+            _ => None,
+        } {
+            out.push_str(d);
+            pushed = true;
+        }
+        if !pushed {
+            out.push_str(&s[m.start()..m.end()]);
         }
         last = m.end();
     }
@@ -89,21 +94,36 @@ fn is_wide(c: char) -> bool {
 /// 合并源码换行产生的空白，中文/全角标点之间的空白直接去掉，英文单词间保留单个空格。
 pub fn html_to_text(html: &str) -> String {
     let r = res();
-    let mut s = r.comment.replace_all(html, " ").into_owned();
-    s = r.skip.replace_all(&s, " ").into_owned();
-    s = r.ruby_ann.replace_all(&s, "").into_owned();
-    s = r.br.replace_all(&s, "\u{0001}").into_owned();
-    s = r.block.replace_all(&s, "\u{0001}").into_owned();
-    s = r.tags.replace_all(&s, "").into_owned();
-    s = decode_entities(&s);
+    // 每趟替换用 Cow 链传递：本趟没有命中时保持借用、不复制整串。
+    let s = r.comment.replace_all(html, " ");
+    let s = r.skip.replace_all(&s, " ");
+    let s = r.ruby_ann.replace_all(&s, "");
+    let s = r.br.replace_all(&s, "\u{0001}");
+    let s = r.block.replace_all(&s, "\u{0001}");
+    let s = r.tags.replace_all(&s, "");
+    let owned;
+    let s: &str = if s.contains('&') {
+        owned = decode_entities(&s);
+        &owned
+    } else {
+        &s
+    };
 
-    let mut paras: Vec<String> = Vec::new();
+    // 分段时直接写入输出串，避免每段 String 再 join 一次。
+    let mut out = String::with_capacity(s.len());
     let mut cur = String::new();
+    let mut last_ch = ' ';
+    let mut has_para = false;
     let mut pending_space = false;
     let mut pending_newline = false;
     for ch in s.chars() {
         if ch == '\u{0001}' {
-            if !cur.is_empty() { paras.push(std::mem::take(&mut cur)); }
+            if !cur.is_empty() {
+                if has_para { out.push('\n'); }
+                out.push_str(&cur);
+                cur.clear();
+                has_para = true;
+            }
             pending_space = false;
             pending_newline = false;
             continue;
@@ -116,16 +136,21 @@ pub fn html_to_text(html: &str) -> String {
             continue;
         }
         if pending_space {
-            let prev = cur.chars().last().unwrap_or(' ');
             // 源码换行造成的中文间空白去掉；显式空格（如“第一章 标题”）保留
-            if !(is_wide(prev) && is_wide(ch) && pending_newline) { cur.push(' '); }
+            if !(is_wide(last_ch) && is_wide(ch) && pending_newline) {
+                cur.push(' ');
+            }
             pending_space = false;
             pending_newline = false;
         }
         cur.push(ch);
+        last_ch = ch;
     }
-    if !cur.is_empty() { paras.push(cur); }
-    paras.join("\n")
+    if !cur.is_empty() {
+        if has_para { out.push('\n'); }
+        out.push_str(&cur);
+    }
+    out
 }
 
 #[cfg(test)]
