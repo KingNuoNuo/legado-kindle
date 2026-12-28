@@ -8,7 +8,7 @@ use crate::parser::{
     jsonpath,
     rule_analyzer::split_top_level,
 };
-use crate::util::text::{apply_regex_replace, normalize_source_url};
+use crate::util::text::{apply_regex_replace, cached_regex, normalize_source_url};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -266,11 +266,11 @@ impl RuleEngine {
             // book.bookUrl 暂存仅在本次搜索内有效。
             with_book_scratch_scope(|| {
             if let Some(pattern) = source.book_url_pattern.as_deref().filter(|p| !p.trim().is_empty()) {
-                match regex::Regex::new(&format!("^(?:{pattern})$")) {
-                    Ok(pattern) if pattern.is_match(base_url) => {
+                match cached_regex(&format!("^(?:{pattern})$")) {
+                    Some(pattern) if pattern.is_match(base_url) => {
                         return self.search_detail_fallback(source, body, base_url).into_iter().collect();
                     }
-                    Err(err) => push_js_log(format!("[书籍地址规则] {err}")),
+                    None => push_js_log(format!("[书籍地址规则] 无效正则: {pattern}")),
                     _ => {}
                 }
             }
@@ -1077,9 +1077,8 @@ impl RuleEngine {
             .strip_mode_prefix(list_rule)
             .trim_start_matches(':')
             .trim();
-        let re = match regex::Regex::new(pattern) {
-            Ok(re) => re,
-            Err(_) => return vec![],
+        let Some(re) = cached_regex(pattern) else {
+            return vec![];
         };
 
         let mut out = Vec::new();
@@ -1224,9 +1223,8 @@ impl RuleEngine {
             .strip_mode_prefix(list_rule)
             .trim_start_matches(':')
             .trim();
-        let re = match regex::Regex::new(pattern) {
-            Ok(re) => re,
-            Err(_) => return (vec![], vec![]),
+        let Some(re) = cached_regex(pattern) else {
+            return (vec![], vec![]);
         };
 
         let mut out = Vec::new();
@@ -2547,7 +2545,7 @@ fn regex_extract_first(text: &str, pattern: &str) -> Option<String> {
     if pattern.is_empty() {
         return None;
     }
-    let re = regex::Regex::new(pattern).ok()?;
+    let re = cached_regex(pattern)?;
     let caps = re.captures(text)?;
     Some(caps
         .get(1)
@@ -2561,7 +2559,7 @@ fn regex_extract_all(text: &str, pattern: &str) -> Vec<String> {
     if pattern.is_empty() {
         return Vec::new();
     }
-    let Ok(re) = regex::Regex::new(pattern) else {
+    let Some(re) = cached_regex(pattern) else {
         return Vec::new();
     };
     re.captures_iter(text)
@@ -3949,11 +3947,10 @@ fn apply_legado_regex(text: &str, regex_part: &str) -> String {
 
 /// Apply regex replacement to first match only
 fn apply_regex_replace_first(text: &str, pattern: &str, replacement: &str) -> String {
-    let re = match regex::Regex::new(pattern) {
-        Ok(r) => r,
-        Err(_) => return text.to_string(),
+    let Some(re) = cached_regex(pattern) else {
+        return text.to_string();
     };
-    re.replace(text, replacement).to_string()
+    re.replace(text, replacement).into_owned()
 }
 
 fn normalize_list_rule(rule: &str) -> (&str, bool) {

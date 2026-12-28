@@ -545,7 +545,8 @@ fn parse_explore_kinds(source: &BookSource, info_map: &HashMap<String, String>) 
             }
         }
     }
-    let splitter = regex::Regex::new(r"&{2,}|\r?\n|<br\s*/?>").unwrap();
+    static SPLITTER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let splitter = SPLITTER.get_or_init(|| regex::Regex::new(r"&{2,}|\r?\n|<br\s*/?>").unwrap());
     Ok(splitter.split(&text).filter_map(|item| {
         let item = item.trim();
         if item.is_empty() { return None; }

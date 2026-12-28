@@ -1,5 +1,5 @@
 use super::*;
-use super::network::{reverse_proxy_mode, reverse_proxy_base_key, reverse_proxy_summary};
+use super::network::{reverse_proxy_mode, reverse_proxy_base_key};
 
 const PX_ROW_X: i32 = 56;
 const PX_ROW_W: i32 = 1160;

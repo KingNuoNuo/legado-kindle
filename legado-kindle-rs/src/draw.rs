@@ -571,19 +571,22 @@ impl FontCtx {
         let key = (ch, size_px);
         self.glyph_tick = self.glyph_tick.wrapping_add(1);
         let tick = self.glyph_tick;
-        if let Some(v) = self.cache.get_mut(&key) {
-            v.1 = tick;
-        } else {
-            if self.cache.len() >= GLYPH_CACHE_CAP {
-                // 批量淘汰最久未使用的字形，保留当前页/常用字号的热点字形
-                let mut ages: Vec<(u64, (char, u32))> = self.cache.iter().map(|(k, v)| (v.1, *k)).collect();
-                ages.sort_unstable_by_key(|x| x.0);
-                for (_, k) in ages.into_iter().take(GLYPH_CACHE_EVICT) { self.cache.remove(&k); }
-            }
-            let (metrics, bitmap) = self.font.rasterize(ch, size_px as f32);
-            self.cache.insert(key, (Glyph { metrics, bitmap }, tick));
+        if self.cache.len() >= GLYPH_CACHE_CAP && !self.cache.contains_key(&key) {
+            // 批量淘汰最久未使用的字形，保留当前页/常用字号的热点字形
+            let mut ages: Vec<(u64, (char, u32))> = self.cache.iter().map(|(k, v)| (v.1, *k)).collect();
+            ages.sort_unstable_by_key(|x| x.0);
+            for (_, k) in ages.into_iter().take(GLYPH_CACHE_EVICT) { self.cache.remove(&k); }
         }
-        &self.cache.get(&key).unwrap().0
+        match self.cache.entry(key) {
+            std::collections::hash_map::Entry::Occupied(mut e) => {
+                e.get_mut().1 = tick;
+                &e.into_mut().0
+            }
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let (metrics, bitmap) = self.font.rasterize(ch, size_px as f32);
+                &e.insert((Glyph { metrics, bitmap }, tick)).0
+            }
+        }
     }
 
     pub fn advance(&mut self, ch: char, size_px: u32) -> f32 {
@@ -675,14 +678,11 @@ impl FontCtx {
         for ch in text.chars() {
             if ch == ' ' { pen_x += self.advance(ch, psize); continue; }
             if ch == '\n' { continue; }
-            let (gw, gh, gxmin, gymin) = {
-                let g = self.glyph(ch, psize);
-                (g.metrics.width, g.metrics.height, g.metrics.xmin, g.metrics.ymin)
-            };
+            let g = self.glyph(ch, psize);
+            let (gw, gh, gxmin, gymin) = (g.metrics.width, g.metrics.height, g.metrics.xmin, g.metrics.ymin);
             if gw > 0 && gh > 0 {
                 let left = pen_x.round() as i32 + gxmin;
                 let top = baseline.round() as i32 - gh as i32 - gymin;
-                let g = self.glyph(ch, psize);
                 let cx0 = left.max(0);
                 let cx1 = (left + gw as i32).min(pw);
                 let cy0 = top.max(0);
@@ -869,10 +869,8 @@ impl FontCtx {
 
     fn blit_glyph(&mut self, canvas: &mut Canvas, ch: char, px: i32, baseline: i32, size_px: u32, color: u8) {
         let psize = ((size_px as f32) * canvas.scale).round().max(1.0) as u32;
-        let (gw, gh, gxmin, gymin) = {
-            let g = self.glyph(ch, psize);
-            (g.metrics.width, g.metrics.height, g.metrics.xmin, g.metrics.ymin)
-        };
+        let g = self.glyph(ch, psize);
+        let (gw, gh, gxmin, gymin) = (g.metrics.width, g.metrics.height, g.metrics.xmin, g.metrics.ymin);
         if gw == 0 || gh == 0 { return; }
         let left = canvas.px(px as f32).round() as i32 + gxmin;
         let baseline_p = canvas.py(baseline as f32).round() as i32;
@@ -887,16 +885,15 @@ impl FontCtx {
         let col0 = (cx0 - left) as usize;
         let cols = (cx1 - cx0) as usize;
         let color_i = color as i32;
-        let g = self.glyph(ch, psize);
         let bitmap = &g.bitmap;
         let stride = gw;
+        let dark = TEXT_DARKEN.load(std::sync::atomic::Ordering::Relaxed);
         for yy in cy0..cy1 {
             let gy = (yy - top) as usize;
             let row_off = gy * stride + col0;
             let base = yy as usize * canvas.phys_w + cx0 as usize;
             let src = &bitmap[row_off..row_off + cols];
             let dst = &mut canvas.buf[base..base + cols];
-            let dark = TEXT_DARKEN.load(std::sync::atomic::Ordering::Relaxed);
             for i in 0..cols {
                 let mut cov = src[i] as i32;
                 if cov == 0 { continue; }

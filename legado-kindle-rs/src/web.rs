@@ -12,7 +12,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::io::RawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -197,6 +197,154 @@ fn notify(write_fd: RawFd, dirty: &Arc<AtomicBool>) {
     let byte = [1u8; 1];
     let _ = unsafe { libc::write(write_fd, byte.as_ptr() as *const libc::c_void, 1) };
 }
+
+fn notify_wake(write_fd: RawFd) {
+    let byte = [1u8; 1];
+    let _ = unsafe { libc::write(write_fd, byte.as_ptr() as *const libc::c_void, 1) };
+}
+
+/// 设备当前输入框快照：Web 端「在线输入」轮询读取
+#[derive(Clone, Default, PartialEq)]
+pub struct RemoteInputSnapshot {
+    pub active: bool,
+    pub target: String,
+    pub title: String,
+    pub hint: String,
+    pub text: String,
+    pub multiline: bool,
+    pub digits_only: bool,
+}
+
+#[derive(Clone)]
+struct RemoteInputPending {
+    id: u64,
+    target: String,
+    text: String,
+}
+
+/// 主循环取走的待写入请求
+pub struct RemoteInputRequest {
+    pub id: u64,
+    pub target: String,
+    pub text: String,
+}
+
+struct RemoteInputBridge {
+    snapshot: RemoteInputSnapshot,
+    seq: u64,
+    next_id: u64,
+    pending: Option<RemoteInputPending>,
+    ack: Option<(u64, bool, String)>,
+}
+
+fn remote_input_bridge() -> &'static Mutex<RemoteInputBridge> {
+    static BRIDGE: OnceLock<Mutex<RemoteInputBridge>> = OnceLock::new();
+    BRIDGE.get_or_init(|| Mutex::new(RemoteInputBridge {
+        snapshot: RemoteInputSnapshot::default(),
+        seq: 0,
+        next_id: 0,
+        pending: None,
+        ack: None,
+    }))
+}
+
+/// 主循环发布设备输入框快照；内容或目标变化时序号自增，供 Web 端增量跟随。
+pub fn publish_remote_input(snap: RemoteInputSnapshot) {
+    let mut b = remote_input_bridge().lock().unwrap_or_else(|e| e.into_inner());
+    if b.snapshot != snap {
+        b.snapshot = snap;
+        b.seq = b.seq.wrapping_add(1);
+    }
+}
+
+/// 主循环读取待写入设备输入框的请求（不消费，处理完由 finish_remote_input 确认）。
+pub fn take_pending_remote_input() -> Option<RemoteInputRequest> {
+    let b = remote_input_bridge().lock().unwrap_or_else(|e| e.into_inner());
+    b.pending.as_ref().map(|p| RemoteInputRequest {
+        id: p.id,
+        target: p.target.clone(),
+        text: p.text.clone(),
+    })
+}
+
+/// 主循环处理完写入请求后回执并清理 pending。
+pub fn finish_remote_input(id: u64, ok: bool, msg: &str) {
+    let mut b = remote_input_bridge().lock().unwrap_or_else(|e| e.into_inner());
+    if b.pending.as_ref().map(|p| p.id) == Some(id) {
+        b.pending = None;
+    }
+    b.ack = Some((id, ok, msg.to_string()));
+}
+
+fn remote_input_json(s: &RemoteInputSnapshot, seq: u64) -> Value {
+    json!({
+        "seq": seq,
+        "active": s.active,
+        "target": s.target,
+        "title": s.title,
+        "hint": s.hint,
+        "text": s.text,
+        "multiline": s.multiline,
+        "digitsOnly": s.digits_only,
+    })
+}
+
+const MAX_REMOTE_INPUT: usize = 2 * 1024 * 1024;
+
+fn handle_remote_input_get(query: &HashMap<String, String>) -> (u16, &'static str, Vec<u8>, bool) {
+    let since = query.get("since").and_then(|v| v.trim().parse::<u64>().ok());
+    let b = remote_input_bridge().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(since) = since {
+        if since == b.seq {
+            return api_ok(json!({ "unchanged": true, "seq": b.seq }));
+        }
+    }
+    api_ok(remote_input_json(&b.snapshot, b.seq))
+}
+
+fn handle_remote_input_apply(body: &[u8], write_fd: RawFd) -> (u16, &'static str, Vec<u8>, bool) {
+    if body.len() > MAX_REMOTE_INPUT { return api_err("输入内容过大"); }
+    let Some(v) = json_body(body) else { return api_err("数据格式错误"); };
+    let target = v.get("target").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if target.is_empty() { return api_err("缺少输入框标识，请先刷新"); }
+    let Some(text) = v.get("text").and_then(Value::as_str).map(|s| s.to_string()) else {
+        return api_err("缺少输入框内容");
+    };
+    if text.len() > MAX_REMOTE_INPUT { return api_err("输入内容过长（上限 2MB）"); }
+    let id = {
+        let mut b = remote_input_bridge().lock().unwrap_or_else(|e| e.into_inner());
+        if b.pending.is_some() { return api_err("上一次修改仍在处理中，请稍后再试"); }
+        b.next_id = b.next_id.wrapping_add(1).max(1);
+        let id = b.next_id;
+        b.pending = Some(RemoteInputPending { id, target, text });
+        b.ack = None;
+        id
+    };
+    notify_wake(write_fd);
+    let deadline = Instant::now() + Duration::from_millis(1800);
+    loop {
+        {
+            let b = remote_input_bridge().lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((aid, ok, msg)) = b.ack.clone() {
+                if aid == id {
+                    if ok {
+                        let seq = b.seq;
+                        let input = remote_input_json(&b.snapshot, seq);
+                        return api_ok(json!({ "message": msg, "input": input }));
+                    }
+                    return api_err(&msg);
+                }
+            }
+        }
+        if Instant::now() >= deadline {
+            let mut b = remote_input_bridge().lock().unwrap_or_else(|e| e.into_inner());
+            if b.pending.as_ref().map(|p| p.id) == Some(id) { b.pending = None; }
+            return api_err("设备未响应，可能正在休眠；请点亮设备后重试");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 
 fn handle_connection(mut stream: TcpStream, store: &Store, write_fd: RawFd, dirty: &Arc<AtomicBool>, res_dirty: &Arc<AtomicBool>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
@@ -424,7 +572,7 @@ fn parse_multipart(content_type: &str, body: &[u8]) -> Multipart {
     // 尾部内容（闭合 --boundary-- 之前）
     if start < body.len() {
         let mut chunk = &body[start..];
-        if chunk.starts_with(b"--") { chunk = &[]; } else {
+        if !chunk.starts_with(b"--") {
             if chunk.starts_with(b"\r\n") { chunk = &chunk[2..]; }
             let end = find_bytes(chunk, &delim).unwrap_or(chunk.len());
             let mut c = &chunk[..end];
@@ -1219,6 +1367,11 @@ fn handle_api(store: &Store, method: &str, path: &str, query: &HashMap<String, S
               headers: &HashMap<String, String>, body: &[u8], write_fd: RawFd, dirty: &Arc<AtomicBool>, res_dirty: &Arc<AtomicBool>) -> Option<(u16, &'static str, Vec<u8>, bool)> {
     if let Some(ans) = crate::feedback::handle_api(store, method, path, query, headers, body, write_fd, dirty) {
         return Some(ans);
+    }
+    match (method, path) {
+        ("GET", "/api/input") => return Some(handle_remote_input_get(query)),
+        ("POST", "/api/input/apply") => return Some(handle_remote_input_apply(body, write_fd)),
+        _ => {}
     }
     let q = |k: &str| query.get(k).map(|s| s.as_str()).unwrap_or("");
     match (method, path) {

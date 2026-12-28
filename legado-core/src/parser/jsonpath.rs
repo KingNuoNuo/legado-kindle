@@ -83,7 +83,8 @@ fn render_embedded_paths(value: &Value, rule: &str) -> Option<String> {
     if !rule.contains("{$") {
         return None;
     }
-    let re = regex::Regex::new(r"\{\s*(\$[^}]+)\}").unwrap();
+    static EMBEDDED_PATH_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = EMBEDDED_PATH_RE.get_or_init(|| regex::Regex::new(r"\{\s*(\$[^}]+)\}").unwrap());
     let mut replaced_any = false;
     let rendered = re
         .replace_all(rule, |captures: &regex::Captures| {

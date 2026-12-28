@@ -426,7 +426,8 @@ fn eval_url_js_segments(
     source_key: &str,
     base_url: &str,
 ) -> Result<String, AppError> {
-    let re = Regex::new(r"(?is)<js>(.*?)</js>|@js:([\w\W]*)").unwrap();
+    static JS_SEG_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = JS_SEG_RE.get_or_init(|| Regex::new(r"(?is)<js>(.*?)</js>|@js:([\w\W]*)").unwrap());
     if !re.is_match(rule) {
         return Ok(rule.to_string());
     }
@@ -471,7 +472,8 @@ fn replace_inline_js(
     source_key: &str,
     base_url: &str,
 ) -> Result<String, AppError> {
-    let re = Regex::new(r"\{\{([\w\W]*?)\}\}").unwrap();
+    static INLINE_JS_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = INLINE_JS_RE.get_or_init(|| Regex::new(r"\{\{([\w\W]*?)\}\}").unwrap());
     let mut output = String::with_capacity(rule.len());
     let mut last = 0usize;
     for captures in re.captures_iter(rule) {
@@ -497,7 +499,8 @@ fn replace_legacy_placeholders(rule: &str, key: &str, page: i32) -> String {
 }
 
 fn replace_page_choices(rule: &str, page: i32) -> String {
-    let re = Regex::new(r"<(.*?)>").unwrap();
+    static PAGE_CHOICE_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = PAGE_CHOICE_RE.get_or_init(|| Regex::new(r"<(.*?)>").unwrap());
     re.replace_all(rule, |captures: &regex::Captures| {
         let pages = captures
             .get(1)

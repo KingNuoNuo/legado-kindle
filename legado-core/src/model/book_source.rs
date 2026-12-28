@@ -542,7 +542,8 @@ fn extract_legacy_header(input: &str) -> Option<(usize, usize, String)> {
 }
 
 fn convert_legacy_page_braces(input: &str) -> String {
-    let re = regex::Regex::new(r"\{(\s*\d+(?:\s*,\s*\d+)+\s*)\}").unwrap();
+    static PAGE_BRACES_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = PAGE_BRACES_RE.get_or_init(|| regex::Regex::new(r"\{(\s*\d+(?:\s*,\s*\d+)+\s*)\}").unwrap());
     re.replace_all(input, "<$1>").into_owned()
 }
 

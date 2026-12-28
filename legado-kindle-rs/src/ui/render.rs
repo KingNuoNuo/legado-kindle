@@ -80,6 +80,31 @@ fn firmware_display(raw: &str) -> String {
     }
     if t.is_empty() || t.eq_ignore_ascii_case("unknown") { "未知".to_string() } else { t.to_string() }
 }
+/// 零分配的 FNV-1a 写入器：供缓存键边格式化边累加哈希，避免拼接大字符串。
+struct FnvWriter { hash: u64 }
+
+impl FnvWriter {
+    fn new() -> Self { Self { hash: 0xcbf29ce484222325 } }
+    fn push_bytes(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.hash ^= b as u64;
+            self.hash = self.hash.wrapping_mul(0x100000001b3);
+        }
+    }
+    fn push_str(&mut self, s: &str) { self.push_bytes(s.as_bytes()); }
+    fn push_char(&mut self, ch: char) {
+        let mut buf = [0u8; 4];
+        self.push_str(ch.encode_utf8(&mut buf));
+    }
+    fn finish(&self) -> u64 { self.hash }
+}
+
+impl std::fmt::Write for FnvWriter {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.push_str(s);
+        Ok(())
+    }
+}
 
 impl App {
     pub fn render(&mut self, canvas: &mut Canvas) {
@@ -87,7 +112,9 @@ impl App {
         set_orientation(orient);
         canvas.set_landscape(orient != 0);
         crate::draw::set_text_darken(self.config.text_darken);
-        canvas.clear(255);
+        // 阅读页正文绘制会整屏写入 canvas（缓存拷贝或临时缓冲拷贝），无需先清屏
+        let reader_fills_canvas = self.screen == Screen::Reader && self.reader.is_some();
+        if !reader_fills_canvas { canvas.clear(255); }
         match self.screen {
             Screen::Shelf => self.render_shelf(canvas),
             Screen::Discover => self.render_discover(canvas),
@@ -268,7 +295,7 @@ impl App {
 
     pub(crate) fn draw_cover_box(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, book: &Book) {
         if !self.covers.contains_key(&book.id) {
-            let mut img = self.store.load_cover(&book.id);
+            let img = self.store.load_cover(&book.id);
             // 旧版导入的 EPUB 没有 cover.bin 或缓存版本较旧（透明底曾发黑）：交给 worker 异步提取
             if !book.is_online && book.format.eq_ignore_ascii_case("epub") && !book.source_path.is_empty()
                 && (img.is_none() || !self.store.cover_is_current(&book.id)) {
@@ -314,7 +341,7 @@ impl App {
     /// 只绘制封面/占位图（可选描边），不画左下角格式胶囊；用于书架卡片封面框与续读卡小封面。
     fn draw_cover_image(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, book: &Book, border: Option<u8>) {
         if !self.covers.contains_key(&book.id) {
-            let mut img = self.store.load_cover(&book.id);
+            let img = self.store.load_cover(&book.id);
             if !book.is_online && book.format.eq_ignore_ascii_case("epub") && !book.source_path.is_empty()
                 && (img.is_none() || !self.store.cover_is_current(&book.id)) {
                 self.maybe_request_local_cover(book);
@@ -2056,8 +2083,6 @@ impl App {
                         chosen.push(e.clone());
                     }
                 }
-                if !chosen.is_empty() { used += DISC_CHIP_GAP; }
-                used += fw;
                 chosen.push(entries[pos].clone());
             }
         } else {
@@ -2682,47 +2707,41 @@ impl App {
         self.render_nav(canvas, 3);
     }
 
-    fn reader_body_cache_key(&self, book_id: &str, chapter_idx: usize, page_idx: usize, chrome: bool, lines: &[String], justifies: &[bool], page_hl: &[Vec<HlSpan>], canvas: &Canvas) -> String {
-        let c = &self.config;
-        let mut s = format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
-            book_id, chapter_idx, page_idx, chrome as u8, c.dark_mode as u8,
-            canvas.phys_w, canvas.phys_h, canvas.scale,
-            c.font_size, c.line_height, c.pad_top(), c.pad_bottom(), c.pad_left(), c.pad_right(),
-            c.show_header as u8, c.show_footer as u8,
-            c.font_path, c.font_family, c.indent as u8, c.indent_chars,
-            c.paragraph_spacing, c.letter_spacing, c.text_weight, c.text_justify as u8,
-            c.hanging_punctuation as u8, c.punct_compress, c.chinese_convert as u8,
-            c.header_font_size, c.footer_font_size,
-            c.underline_mode, c.underline_width, c.underline_distance, c.underline_body_enabled as u8, c.underline_title_enabled as u8,
-            c.title_mode, c.title_size, c.title_weight, c.title_underline as u8,
-            c.compress_empty_lines as u8, c.text_darken,
-        );
-        for line in lines { s.push('\u{1f}'); s.push_str(line); }
-        for j in justifies { s.push(if *j { '1' } else { '0' }); }
-        for hl in page_hl {
-            s.push('\u{1e}');
-            for sp in hl { s.push_str(&format!("{}:{}:{:?};", sp.start, sp.end, sp.style)); }
+    #[allow(clippy::too_many_arguments)]
+    fn reader_body_cache_key(
+        c: &ReadConfig, book_id: &str, chapter_idx: usize, page_idx: usize, chrome: bool,
+        canvas: &Canvas, lines: &[String], justifies: &[bool], page_hl: &[Vec<HlSpan>], note_hl: &[Vec<HlSpan>],
+    ) -> String {
+        use std::fmt::Write as _;
+        let mut w = FnvWriter::new();
+        let _ = write!(&mut w, "{}|{}|{}|{}|{}|{}|{}|{}|", book_id, chapter_idx, page_idx, chrome as u8, c.dark_mode as u8, canvas.phys_w, canvas.phys_h, canvas.scale);
+        let _ = write!(&mut w, "{}|{}|{}|{}|{}|{}|{}|{}|", c.font_size, c.line_height, c.pad_top(), c.pad_bottom(), c.pad_left(), c.pad_right(), c.show_header as u8, c.show_footer as u8);
+        let _ = write!(&mut w, "{}|{}|{}|{}|{}|{}|{}|{}|", c.font_path, c.font_family, c.indent as u8, c.indent_chars, c.paragraph_spacing, c.letter_spacing, c.text_weight, c.text_justify as u8);
+        let _ = write!(&mut w, "{}|{}|{}|{}|{}|{}|{}|{}|", c.hanging_punctuation as u8, c.punct_compress, c.chinese_convert as u8, c.header_font_size, c.footer_font_size, c.underline_mode, c.underline_width, c.underline_distance);
+        let _ = write!(&mut w, "{}|{}|{}|{}|{}|{}|{}|{}|", c.underline_body_enabled as u8, c.underline_title_enabled as u8, c.title_mode, c.title_size, c.title_weight, c.title_underline as u8, c.compress_empty_lines as u8, c.text_darken);
+        for line in lines { w.push_char('\u{1f}'); w.push_str(line); }
+        for j in justifies { w.push_char(if *j { '1' } else { '0' }); }
+        let total_hl = page_hl.len().max(note_hl.len()).max(lines.len());
+        for i in 0..total_hl {
+            w.push_char('\u{1e}');
+            if let Some(spans) = page_hl.get(i) {
+                for sp in spans { let _ = write!(&mut w, "{}:{}:{:?};", sp.start, sp.end, sp.style); }
+            }
+            if let Some(spans) = note_hl.get(i) {
+                for sp in spans { let _ = write!(&mut w, "{}:{}:{:?};", sp.start, sp.end, sp.style); }
+            }
         }
-        format!("{:016x}", Self::fnv_str(&s))
+        format!("{:016x}", w.finish())
     }
-
     fn render_reader(&mut self, canvas: &mut Canvas) {
         let marked = self.is_page_bookmarked();
-        let (chapter_title, book_id, chapter_idx, chapter_cnt, page_idx, page_cnt, lines, justifies, mut page_hl, menu) = match &self.reader {
+        let (chapter_title, book_id, chapter_idx, chapter_cnt, page_idx, page_cnt, menu) = match &self.reader {
             Some(r) => {
                 let ct = r.chapters.get(r.chapter).map(|c| c.title.clone()).unwrap_or_default();
-                let (lines, justifies, hl) = r.pages.get(r.page).map(|p| (p.lines.clone(), p.justify.clone(), p.hl.clone())).unwrap_or_default();
-                (ct, r.book_id.clone(), r.chapter, r.chapters.len(), r.page, r.pages.len(), lines, justifies, hl, r.menu)
+                (ct, r.book_id.clone(), r.chapter, r.chapters.len(), r.page, r.pages.len(), r.menu)
             }
             None => return,
         };
-        // 把用户笔记/划线/当前选区叠加到本页高亮区间（无规则时 page_hl 为空，需要先补齐行数）
-        if page_hl.len() < lines.len() { page_hl.resize(lines.len(), Vec::new()); }
-        let note_hl = self.note_spans_for_page(chapter_idx, page_idx, &lines);
-        for (i, spans) in note_hl.into_iter().enumerate() {
-            if i < page_hl.len() { page_hl[i].extend(spans); }
-        }
         let chrome = self.reader_chrome;
         // 工具栏以浮层覆盖正文，不改变正文分页/位置；排版面板打开时隐藏工具栏
         let chrome_bars = chrome && !self.layout_panel;
@@ -2736,9 +2755,6 @@ impl App {
         let content_w = (sw() - ml - mr).max(100);
         let col_w = if double_page { ((content_w - col_gap) / 2).max(100) } else { content_w };
         let max_w = col_w;
-        let (lines2, justifies2, page_hl2) = if double_page {
-            self.reader.as_ref().and_then(|r| r.pages.get(r.page + 1)).map(|p| (p.lines.clone(), p.justify.clone(), p.hl.clone())).unwrap_or_default()
-        } else { (Vec::new(), Vec::new(), Vec::new()) };
         let footer_h = if show_footer { PAGE_FOOTER_H } else { 0 };
         let area_bottom = sh() - footer_h - self.config.pad_bottom() as i32;
 
@@ -2748,11 +2764,34 @@ impl App {
         let punct_mode = self.config.punct_mode();
         let weight = self.config.text_weight;
         let do_justify = self.config.text_justify;
-        let body_key = self.reader_body_cache_key(&book_id, chapter_idx, page_idx, false, &lines, &justifies, &page_hl, canvas);
+        // 先用借用计算正文缓存键与笔记高亮：命中缓存时不再克隆整页 lines/justify/hl
+        let (body_key, note_hl) = match self.reader.as_ref() {
+            Some(r) => {
+                let lines_ref: &[String] = r.pages.get(r.page).map(|p| p.lines.as_slice()).unwrap_or(&[]);
+                let just_ref: &[bool] = r.pages.get(r.page).map(|p| p.justify.as_slice()).unwrap_or(&[]);
+                let hl_ref: &[Vec<HlSpan>] = r.pages.get(r.page).map(|p| p.hl.as_slice()).unwrap_or(&[]);
+                let note_hl = self.note_spans_for_page(r.chapter, r.page, lines_ref);
+                let key = Self::reader_body_cache_key(&self.config, &r.book_id, r.chapter, r.page, false, canvas, lines_ref, just_ref, hl_ref, &note_hl);
+                (key, note_hl)
+            }
+            None => return,
+        };
         let hit = self.reader_body_cache.as_ref().map(|(k, _)| k == &body_key).unwrap_or(false);
         if hit {
             if let Some((_, buf)) = &self.reader_body_cache { canvas.buf.copy_from_slice(buf); }
         } else {
+            let (lines, justifies, mut page_hl) = match self.reader.as_ref().and_then(|r| r.pages.get(r.page)) {
+                Some(p) => (p.lines.clone(), p.justify.clone(), p.hl.clone()),
+                None => (Vec::new(), Vec::new(), Vec::new()),
+            };
+            // 把用户笔记/划线/当前选区叠加到本页高亮区间（无规则时 page_hl 为空，需要先补齐行数）
+            if page_hl.len() < lines.len() { page_hl.resize(lines.len(), Vec::new()); }
+            for (i, spans) in note_hl.into_iter().enumerate() {
+                if i < page_hl.len() { page_hl[i].extend(spans); }
+            }
+            let (lines2, justifies2, page_hl2) = if double_page {
+                self.reader.as_ref().and_then(|r| r.pages.get(r.page + 1)).map(|p| (p.lines.clone(), p.justify.clone(), p.hl.clone())).unwrap_or_default()
+            } else { (Vec::new(), Vec::new(), Vec::new()) };
             let mut tmp = canvas.blank_like();
             let title_h = if page_idx == 0 { title_block_height(&self.config, size, line_h) } else { 0 };
             if page_idx == 0 && self.config.title_mode() != 2 {
@@ -3530,7 +3569,6 @@ impl App {
 
         // 底部分页条：页码 + 上一页 / 下一页
         canvas.fill_rect(56, TOC_RULE_Y, sw() - 112, 2, G_SUNK);
-        let center_y = TOC_PAGER_Y + TOC_BTN_H / 2;
         let page_label = format!("第 {} / {} 页", toc_page + 1, pages);
         self.draw_bottom_back(canvas);
         let prev_x = sw() - 56 - TOC_BTN_W * 2 - 16;
@@ -4680,5 +4718,33 @@ mod device_info_tests {
             "041-juno_1806_sangria_bellatrix4-458621"
         );
         assert_eq!(firmware_display("unknown"), "未知");
+    }
+}
+
+#[cfg(test)]
+mod body_cache_tests {
+    use super::*;
+
+    #[test]
+    fn key_changes_with_content_notes_and_config() {
+        let cfg = ReadConfig::default();
+        let canvas = Canvas::new();
+        let lines = vec!["第一行".to_string(), "第二行".to_string()];
+        let just = vec![true, false];
+        let hl: Vec<Vec<HlSpan>> = vec![Vec::new(), Vec::new()];
+        let notes: Vec<Vec<HlSpan>> = vec![Vec::new(), Vec::new()];
+        let k0 = App::reader_body_cache_key(&cfg, "book", 0, 0, false, &canvas, &lines, &just, &hl, &notes);
+        let k1 = App::reader_body_cache_key(&cfg, "book", 0, 0, false, &canvas, &lines, &just, &hl, &notes);
+        assert_eq!(k0, k1);
+        let mut lines2 = lines.clone();
+        lines2[0].push('!');
+        assert_ne!(k0, App::reader_body_cache_key(&cfg, "book", 0, 0, false, &canvas, &lines2, &just, &hl, &notes));
+        let mut notes2 = notes.clone();
+        notes2[0].push(HlSpan { start: 0, end: 1, style: crate::model::HighlightStyle::default() });
+        assert_ne!(k0, App::reader_body_cache_key(&cfg, "book", 0, 0, false, &canvas, &lines, &just, &hl, &notes2));
+        let mut cfg2 = cfg.clone();
+        cfg2.font_size += 1.0;
+        assert_ne!(k0, App::reader_body_cache_key(&cfg2, "book", 0, 0, false, &canvas, &lines, &just, &hl, &notes));
+        assert_ne!(k0, App::reader_body_cache_key(&cfg, "book2", 0, 0, false, &canvas, &lines, &just, &hl, &notes));
     }
 }

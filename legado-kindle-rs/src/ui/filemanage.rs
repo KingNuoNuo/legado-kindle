@@ -370,7 +370,7 @@ impl App {
             st.manage = true;
             st.selected.clear();
             if let Some(p) = select { st.selected.insert(p); }
-            st.page = st.page;
+
         }
         self.flash = true;
     }
@@ -625,13 +625,10 @@ impl App {
         }
         let manage = st.manage;
         let move_mode = st.move_mode;
-        let dir = st.dir.clone();
-        let move_dest = st.move_dest.clone();
         let entries = st.entries.clone();
         let move_entries = st.move_entries.clone();
         let page = if move_mode { st.move_page } else { st.page };
         let selected = st.selected.clone();
-        let move_copy = st.move_copy;
         let move_src_n = st.move_src.len();
         // 底部返回（移动态取消移动 / 管理态退出管理 / 浏览态回设置）
         if self.bottom_back_hit(x, y) {

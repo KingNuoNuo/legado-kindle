@@ -158,6 +158,8 @@
     if (on) document.body.setAttribute('data-eink', 'on');
     else document.body.removeAttribute('data-eink');
 
+    styleInputBtn(on);
+
     var btn = document.querySelector('.einkBtn');
     if (!btn) return;
 
@@ -207,9 +209,388 @@
     apply(isOn());
   }
 
+  /* ==================== 在线输入 ==================== */
+  /* 顶栏按钮 + 弹层：读取设备当前输入框，自动跟随设备切换/输入；
+     本地有未发送修改时不覆盖，手动刷新强制同步。 */
+  var OI = {
+    open: false, seq: -1, timer: null, dirty: false, state: null,
+    fieldKey: '', field: null, busy: false, focusDone: false, mask: null, els: {},
+    capturing: false, shotPending: false
+  };
+
+  function styleInputBtn(on) {
+    var ib = document.querySelector('.onlineInputBtn');
+    if (!ib) return;
+    ib.setAttribute('style', on ? ST.eink : ST.color);
+    var ico = ib.querySelector('.ico');
+    if (ico) ico.setAttribute('style', 'color:' + (on ? '#000000' : '#ffffff') +
+      ' !important;display:inline-flex !important;align-items:center !important');
+    var lbl = ib.querySelector('.lbl');
+    if (lbl) lbl.setAttribute('style', 'color:' + (on ? '#000000' : '#ffffff') + ' !important');
+  }
+
+  function ensureInputBtn() {
+    var ib = document.querySelector('.onlineInputBtn');
+    if (!ib) {
+      var bar = document.querySelector('.topbar');
+      if (!bar) return;
+      ib = document.createElement('span');
+      ib.className = 'onlineInputBtn';
+      ib.setAttribute('role', 'button');
+      ib.setAttribute('tabindex', '0');
+      ib.title = '查看并修改设备当前输入框';
+      ib.innerHTML = '<span class="ico" data-ico="edit"></span>' +
+                     '<span class="lbl">在线输入</span>';
+      ib.onclick = oiOpenPanel;
+      ib.onkeydown = function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); oiOpenPanel(); }
+      };
+      var eink = bar.querySelector('.einkBtn');
+      if (eink && eink.parentNode === bar) bar.insertBefore(ib, eink);
+      else bar.appendChild(ib);
+    }
+    styleInputBtn(isOn());
+  }
+
+  function oiGet(url, cb) {
+    var x = new XMLHttpRequest();
+    x.open('GET', url, true);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var r = null;
+      try { r = JSON.parse(x.responseText); } catch (e) { r = null; }
+      cb(r, x.status);
+    };
+    x.send();
+  }
+
+  function oiPost(url, obj, cb) {
+    var x = new XMLHttpRequest();
+    x.open('POST', url, true);
+    x.setRequestHeader('Content-Type', 'text/plain');
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var r = null;
+      try { r = JSON.parse(x.responseText); } catch (e) { r = null; }
+      cb(r, x.status);
+    };
+    x.send(JSON.stringify(obj));
+  }
+
+  function oiSetStatus(text, cls) {
+    if (!OI.els.status) return;
+    OI.els.status.className = 'oi-status' + (cls ? ' ' + cls : '');
+    OI.els.status.textContent = text || '';
+  }
+
+  function oiBuild() {
+    if (OI.mask) return;
+    var mask = document.createElement('div');
+    mask.className = 'oi-mask';
+    mask.id = 'oiMask';
+    mask.style.display = 'none';
+    mask.innerHTML =
+      '<div class="oi-panel" role="dialog" aria-modal="true">' +
+        '<div class="oi-head">' +
+          '<span class="oi-title">在线输入</span>' +
+          '<span class="oi-badge" id="oiBadge">读取中</span>' +
+          '<button type="button" class="oi-x" id="oiX" title="关闭">×</button>' +
+        '</div>' +
+        '<div class="oi-body">' +
+          '<div class="oi-main">' +
+            '<div class="oi-meta">' +
+              '<span class="oi-name" id="oiName">—</span>' +
+              '<span class="oi-hint" id="oiHint"></span>' +
+            '</div>' +
+            '<div class="oi-field" id="oiFieldWrap"></div>' +
+            '<div class="oi-status" id="oiStatus"></div>' +
+            '<div class="oi-actions">' +
+              '<button type="button" class="btn sm" id="oiRefresh"><span class="ico" data-ico="refresh"></span><span>刷新</span></button>' +
+              '<button type="button" class="btn sm primary" id="oiSend"><span class="ico" data-ico="upload"></span><span>发送到设备</span></button>' +
+              '<button type="button" class="btn sm" id="oiClose">关闭</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="oi-screen">' +
+            '<div class="oi-screen-head">' +
+              '<span class="oi-screen-title">设备当前屏幕</span>' +
+              '<button type="button" class="btn sm" id="oiShotBtn"><span class="ico" data-ico="refresh"></span><span>刷新屏幕</span></button>' +
+            '</div>' +
+            '<div class="oi-screen-box">' +
+              '<img id="oiShotImg" alt="设备当前屏幕"/>' +
+              '<span class="oi-screen-empty" id="oiShotEmpty">点「刷新屏幕」查看设备画面</span>' +
+            '</div>' +
+            '<div class="oi-screen-status" id="oiShotStatus"></div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(mask);
+    OI.mask = mask;
+    OI.els = {
+      badge: mask.querySelector('#oiBadge'),
+      name: mask.querySelector('#oiName'),
+      hint: mask.querySelector('#oiHint'),
+      fieldWrap: mask.querySelector('#oiFieldWrap'),
+      status: mask.querySelector('#oiStatus'),
+      refresh: mask.querySelector('#oiRefresh'),
+      send: mask.querySelector('#oiSend'),
+      close: mask.querySelector('#oiClose'),
+      x: mask.querySelector('#oiX'),
+      shotBtn: mask.querySelector('#oiShotBtn'),
+      shotImg: mask.querySelector('#oiShotImg'),
+      shotEmpty: mask.querySelector('#oiShotEmpty'),
+      shotStatus: mask.querySelector('#oiShotStatus')
+    };
+    OI.els.x.onclick = oiClosePanel;
+    OI.els.close.onclick = oiClosePanel;
+    OI.els.refresh.onclick = function () { oiFetch(true); oiCaptureScreen(false); };
+    OI.els.send.onclick = oiSend;
+    OI.els.shotBtn.onclick = function () { oiCaptureScreen(true); };
+    paintIcons(mask);
+  }
+
+  function oiEnsureField(s) {
+    var key = (s.multiline ? 't' : 'i') + (s.digitsOnly ? 'd' : '');
+    if (OI.fieldKey === key && OI.field) return;
+    OI.fieldKey = key;
+    var el;
+    if (s.multiline) {
+      el = document.createElement('textarea');
+      el.rows = 8;
+      el.placeholder = '输入内容';
+    } else {
+      el = document.createElement('input');
+      el.type = 'text';
+      el.placeholder = '输入内容';
+      if (s.digitsOnly) el.setAttribute('inputmode', 'numeric');
+    }
+    el.addEventListener('input', function () {
+      OI.dirty = true;
+      oiSetStatus('已修改，点「发送到设备」写入设备输入框', '');
+    });
+    el.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); oiSend(); }
+    });
+    OI.els.fieldWrap.innerHTML = '';
+    OI.els.fieldWrap.appendChild(el);
+    OI.field = el;
+  }
+
+  function oiApplyState(s, force, note) {
+    OI.state = s;
+    OI.seq = s.seq;
+    var active = !!s.active;
+    OI.els.badge.textContent = active ? '已连接' : '未打开输入框';
+    OI.els.badge.className = 'oi-badge' + (active ? '' : ' off');
+    OI.els.name.textContent = active ? (s.title || s.target || '输入框') : '设备当前没有打开输入框';
+    OI.els.hint.textContent = active ? (s.hint || '') : '在设备上点开任意输入框后，这里会自动出现内容';
+    oiEnsureField(s);
+    if (!active) {
+      if (OI.field) { OI.field.value = ''; OI.field.disabled = true; }
+      OI.els.send.disabled = true;
+      OI.dirty = false;
+    } else {
+      OI.field.disabled = false;
+      OI.els.send.disabled = OI.busy;
+      if (force || !OI.dirty) {
+        OI.field.value = s.text || '';
+        OI.dirty = false;
+      }
+      if (!OI.focusDone) {
+        OI.focusDone = true;
+        setTimeout(function () {
+          if (!OI.field || OI.field.disabled) return;
+          try {
+            OI.field.focus();
+            if (OI.field.setSelectionRange && !s.multiline) {
+              var n = OI.field.value.length;
+              OI.field.setSelectionRange(n, n);
+            }
+          } catch (e) {}
+        }, 30);
+      }
+    }
+    if (note) oiSetStatus(note, '');
+  }
+
+  function oiHandleSnapshot(data, force, manual) {
+    if (!data) return;
+    if (data.unchanged) {
+      if (manual) oiSetStatus('已刷新，内容没有变化', '');
+      return;
+    }
+    var prev = OI.state;
+    if (!data.active) {
+      var wasActive = prev && prev.active;
+      oiApplyState(data, true, wasActive ? '设备已收起输入框' : (manual ? '设备未打开输入框' : ''));
+      if (wasActive) oiCaptureScreen(false);
+      return;
+    }
+    if (manual) {
+      oiApplyState(data, true, '已刷新：' + (data.title || '当前输入框'));
+      return;
+    }
+    var targetChanged = !prev || prev.target !== data.target || !!prev.active !== !!data.active;
+    if (targetChanged) {
+      oiApplyState(data, true, '设备已切换到：' + (data.title || data.target || '新输入框'));
+      oiCaptureScreen(false);
+      return;
+    }
+    if (OI.dirty) {
+      OI.state = data;
+      OI.seq = data.seq;
+      OI.els.name.textContent = data.title || data.target || '输入框';
+      OI.els.hint.textContent = data.hint || '';
+      oiSetStatus('设备端内容已变化；点「刷新」会丢弃本地修改并同步设备内容', '');
+      return;
+    }
+    oiApplyState(data, true, '已自动同步设备内容');
+  }
+
+  function oiFetch(force) {
+    if (!OI.open) return;
+    var url = '/api/input' + (force || OI.seq < 0 ? '' : '?since=' + OI.seq);
+    oiGet(url, function (r, st) {
+      if (!OI.open) return;
+      if (!r || !r.isSuccess || !r.data) {
+        if (force) oiSetStatus('读取失败' + (st && st !== 200 ? '（HTTP ' + st + '）' : ''), 'err');
+        return;
+      }
+      oiHandleSnapshot(r.data, force, !!force);
+    });
+  }
+
+  function oiSchedule() {
+    if (OI.timer) { clearTimeout(OI.timer); OI.timer = null; }
+    if (!OI.open) return;
+    OI.timer = setTimeout(function () {
+      OI.timer = null;
+      if (!OI.open) return;
+      if (OI.busy) { oiSchedule(); return; }
+      var url = OI.seq < 0 ? '/api/input' : '/api/input?since=' + OI.seq;
+      oiGet(url, function (r) {
+        if (!OI.open) return;
+        if (r && r.isSuccess && r.data) oiHandleSnapshot(r.data, false, false);
+        oiSchedule();
+      });
+    }, 900);
+  }
+
+  function oiSend() {
+    if (OI.busy) return;
+    var s = OI.state;
+    if (!s || !s.active) { oiSetStatus('设备当前没有打开输入框', 'err'); return; }
+    if (!OI.field) return;
+    var text = OI.field.value;
+    OI.busy = true;
+    OI.els.send.disabled = true;
+    oiSetStatus('正在写入设备…', '');
+    oiPost('/api/input/apply', { target: s.target, text: text }, function (r) {
+      OI.busy = false;
+      if (!OI.open) return;
+      if (!r) { OI.els.send.disabled = false; oiSetStatus('发送失败（连接中断）', 'err'); return; }
+      if (!r.isSuccess) {
+        OI.els.send.disabled = false;
+        oiSetStatus(r.errorMsg || '写入失败', 'err');
+        return;
+      }
+      var msg = (r.data && r.data.message) || '已写入设备输入框';
+      var inp = r.data && r.data.input;
+      OI.dirty = false;
+      if (inp) oiApplyState(inp, true, msg);
+      oiSetStatus(msg, 'ok');
+      oiCaptureScreen(false);
+    });
+  }
+
+  function oiSetShotStatus(text, isErr) {
+    if (!OI.els.shotStatus) return;
+    OI.els.shotStatus.className = 'oi-screen-status' + (isErr ? ' err' : '');
+    OI.els.shotStatus.textContent = text || '';
+  }
+
+  function oiCaptureScreen(manual) {
+    if (!OI.open) return;
+    if (OI.busy) return;
+    if (OI.capturing) {
+      if (manual) oiSetShotStatus('正在截取设备屏幕…', false);
+      OI.shotPending = true;
+      return;
+    }
+    OI.capturing = true;
+    if (OI.els.shotBtn) OI.els.shotBtn.disabled = true;
+    if (manual) oiSetShotStatus('正在截取设备屏幕…', false);
+    oiPost('/api/feedback/capture', {}, function (r) {
+      OI.capturing = false;
+      if (!OI.open) return;
+      if (OI.els.shotBtn) OI.els.shotBtn.disabled = false;
+      if (!r || !r.id) {
+        if (manual) oiSetShotStatus('截取失败' + (r && r.message ? '：' + r.message : ''), true);
+        if (OI.shotPending) { OI.shotPending = false; oiCaptureScreen(false); }
+        return;
+      }
+      var url = r.url + '?t=' + new Date().getTime();
+      var img = OI.els.shotImg;
+      img.onload = function () {
+        if (!OI.open) return;
+        img.style.display = 'block';
+        if (OI.els.shotEmpty) OI.els.shotEmpty.style.display = 'none';
+        oiSetShotStatus('最近截取 ' + new Date().toLocaleTimeString(), false);
+        if (OI.shotPending) { OI.shotPending = false; oiCaptureScreen(false); }
+      };
+      img.onerror = function () {
+        if (manual) oiSetShotStatus('屏幕图片加载失败', true);
+        if (OI.shotPending) { OI.shotPending = false; oiCaptureScreen(false); }
+      };
+      img.src = url;
+    });
+  }
+
+  function oiKeyDown(e) {
+    if (!OI.open) return;
+    if (e.key === 'Escape') { e.preventDefault(); oiClosePanel(); }
+  }
+
+  function oiOpenPanel() {
+    oiBuild();
+    OI.open = true;
+    OI.seq = -1;
+    OI.state = null;
+    OI.dirty = false;
+    OI.focusDone = false;
+    OI.els.badge.textContent = '读取中';
+    OI.els.badge.className = 'oi-badge';
+    OI.els.name.textContent = '—';
+    OI.els.hint.textContent = '';
+    OI.els.send.disabled = true;
+    if (OI.field) OI.field.disabled = true;
+    OI.mask.style.display = 'flex';
+    oiSetStatus('正在读取设备输入框…', '');
+    OI.els.shotImg.style.display = 'none';
+    if (OI.els.shotEmpty) OI.els.shotEmpty.style.display = '';
+    oiSetShotStatus('正在截取设备屏幕…', false);
+    document.addEventListener('keydown', oiKeyDown);
+    oiFetch(true);
+    oiSchedule();
+    oiCaptureScreen(false);
+    if (OI.shotTimer) clearInterval(OI.shotTimer);
+    OI.shotTimer = setInterval(function () {
+      if (!OI.open || document.hidden || OI.busy) return;
+      oiCaptureScreen(false);
+    }, 5000);
+  }
+
+  function oiClosePanel() {
+    OI.open = false;
+    if (OI.timer) { clearTimeout(OI.timer); OI.timer = null; }
+    if (OI.shotTimer) { clearInterval(OI.shotTimer); OI.shotTimer = null; }
+    if (OI.mask) OI.mask.style.display = 'none';
+    document.removeEventListener('keydown', oiKeyDown);
+  }
+
   /* ==================== 启动 ==================== */
   function boot() {
     ensureBtn();
+    ensureInputBtn();
     paintIcons(document);
     replaceEmoji(document.body);
   }

@@ -263,7 +263,6 @@ fn palmdoc_decompress(input: &[u8]) -> Result<Vec<u8>, String> {
                 for j in 0..len { out.push(out[start + (j % dist)]); }
             }
             0xC0..=0xFF => { out.push(b' '); out.push(b ^ 0x80); }
-            _ => {}
         }
     }
     Ok(out)
@@ -323,8 +322,8 @@ impl HuffCdic {
     fn load_cdic(&mut self, cdic: &[u8]) -> Result<(), String> {
         if cdic.len() < 16 || &cdic[0..8] != b"CDIC\x00\x00\x00\x10" { return Err("CDIC 头无效".to_string()); }
         let phrases = be32(cdic, 8) as usize;
-        let bits = be32(cdic, 12) as u32;
-        let entry_cap = u32::try_from(bits).ok().and_then(|b| 1usize.checked_shl(b)).unwrap_or(usize::MAX);
+        let bits = be32(cdic, 12);
+        let entry_cap = 1usize.checked_shl(bits).unwrap_or(usize::MAX);
         let n = std::cmp::min(entry_cap, phrases.saturating_sub(self.dictionary.len()));
         if n.checked_mul(2).and_then(|b| b.checked_add(16)).map(|e| e > cdic.len()).unwrap_or(true) {
             return Err("CDIC 偏移表截断".to_string());
@@ -966,7 +965,6 @@ fn parse_bytes_mode(data: &[u8], lazy: bool) -> Result<ParsedMobi, String> {
     let title = book_title;
     let author = exth.authors.iter().map(|s| clean_title(s)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / ");
     let cover = extract_cover(data, &pdb, record_offset, &h, &exth);
-    drop(image_out);
     Ok(ParsedMobi { title, author, chapters, cover, images, image_index })
 }
 

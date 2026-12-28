@@ -34,6 +34,28 @@ fn res() -> &'static HtmlRes {
     })
 }
 
+macro_rules! lazy_regex {
+    ($name:ident, $pat:expr) => {
+        static $name: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new($pat).unwrap());
+    };
+}
+lazy_regex!(RE_ROOTFILE, r"(?is)<rootfile\b[^>]*>");
+lazy_regex!(RE_ENCRYPTION_METHOD, r"(?is)<encryptionmethod\b[^>]*>");
+lazy_regex!(RE_META_TAG, r#"(?is)<meta\b[^>]*>"#);
+lazy_regex!(RE_REFERENCE_TAG, r#"(?is)<reference\b[^>]*>"#);
+lazy_regex!(RE_ITEM_TAG, r"(?is)<item\b[^>]*>");
+lazy_regex!(RE_SPINE_TAG, r"(?is)<spine\b[^>]*>(.*?)</spine>");
+lazy_regex!(RE_SPINE_OPEN, r"(?is)<spine\b[^>]*>");
+lazy_regex!(RE_ITEMREF_TAG, r"(?is)<itemref\b[^>]*>");
+lazy_regex!(RE_NAVPOINT, r"(?i)<navpoint\b");
+lazy_regex!(RE_NAVLABEL, r"(?is)<navlabel\b[^>]*>\s*<text\b[^>]*>(.*?)</text>");
+lazy_regex!(RE_NAV_CONTENT, r#"(?is)<content\b[^>]*\bsrc\s*=\s*["']([^"']+)["']"#);
+lazy_regex!(RE_NAV_BLOCK, r"(?is)<nav\b[^>]*>.*?</nav>");
+lazy_regex!(RE_ANCHOR, r#"(?is)<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#);
+lazy_regex!(RE_IMG_ALT, r#"(?is)<img\b[^>]*\balt\s*=\s*["']([^"']*)["']"#);
+lazy_regex!(RE_DC_TITLE, r"(?is)<dc:title[^>]*>(.*?)</dc:title>");
+lazy_regex!(RE_DC_CREATOR, r"(?is)<dc:creator[^>]*>(.*?)</dc:creator>");
+
 pub use legado_ipc::html::html_to_text;
 
 fn first_heading(html: &str) -> Option<String> {
@@ -255,7 +277,7 @@ fn read_zip_string(zip: &mut ZipArchive<File>, names: &NameMap, path: &str) -> O
 /// container.xml 缺失/损坏时退化：在压缩包里找 *.opf（优先 content.opf）
 fn find_opf_path(zip: &mut ZipArchive<File>, names: &NameMap) -> Option<String> {
     if let Some(container) = read_zip_string(zip, names, "META-INF/container.xml") {
-        let re_root = Regex::new(r"(?is)<rootfile\b[^>]*>").unwrap();
+        let re_root = &*RE_ROOTFILE;
         let mut first: Option<String> = None;
         for m in re_root.find_iter(&container) {
             let Some(fp) = attr(m.as_str(), "full-path") else { continue; };
@@ -278,7 +300,7 @@ fn find_opf_path(zip: &mut ZipArchive<File>, names: &NameMap) -> Option<String> 
 fn has_drm_encryption(xml: &str) -> bool {
     let low = xml.to_ascii_lowercase();
     if !low.contains("encryptionmethod") { return false; }
-    let re = Regex::new(r"(?is)<encryptionmethod\b[^>]*>").unwrap();
+    let re = &*RE_ENCRYPTION_METHOD;
     let mut found = false;
     for m in re.find_iter(xml) {
         found = true;
@@ -454,7 +476,7 @@ fn is_html_item(mt: &str, href: &str) -> bool {
     let mt = mt.trim().to_ascii_lowercase();
     if mt.contains("html") || mt.contains("x-oeb1-document") || mt.contains("dtbook") { return true; }
     if !(mt.is_empty() || mt.contains("xml")) { return false; }
-    let path = href.split(|c| c == '?' || c == '#').next().unwrap_or(href).to_ascii_lowercase();
+    let path = href.split(['?', '#']).next().unwrap_or(href).to_ascii_lowercase();
     path.ends_with(".xhtml") || path.ends_with(".html") || path.ends_with(".htm") || path.ends_with(".xht")
 }
 
@@ -463,12 +485,12 @@ fn is_html_item(mt: &str, href: &str) -> bool {
 fn extract_cover(opf: &str, base: &str, manifest: &HashMap<String, (String, String, String)>, zip: &mut ZipArchive<File>, names: &NameMap) -> Option<Vec<u8>> {
     let mut candidates: Vec<String> = Vec::new();
     let mut page_candidates: Vec<String> = Vec::new();
-    for (_, (href, mt, props)) in manifest.iter() {
+    for (href, mt, props) in manifest.values() {
         if mt.starts_with("image/") && props.split_whitespace().any(|p| p == "cover-image") {
             candidates.insert(0, resolve(base, href));
         }
     }
-    let re_meta = Regex::new(r#"(?is)<meta\b[^>]*>"#).unwrap();
+    let re_meta = &*RE_META_TAG;
     for m in re_meta.find_iter(opf) {
         if attr(m.as_str(), "name").map(|v| v.eq_ignore_ascii_case("cover")).unwrap_or(false) {
             if let Some(id) = attr(m.as_str(), "content") {
@@ -488,7 +510,7 @@ fn extract_cover(opf: &str, base: &str, manifest: &HashMap<String, (String, Stri
         else if is_html_item(mt, href) { page_candidates.push(resolve(base, href)); }
     }
     candidates.extend(fallback);
-    let re_ref = Regex::new(r#"(?is)<reference\b[^>]*>"#).unwrap();
+    let re_ref = &*RE_REFERENCE_TAG;
     for m in re_ref.find_iter(opf) {
         if attr(m.as_str(), "type").map(|v| v.eq_ignore_ascii_case("cover")).unwrap_or(false) {
             if let Some(href) = attr(m.as_str(), "href") {
@@ -529,7 +551,7 @@ pub fn extract_cover_file(path: &std::path::Path) -> Option<Vec<u8>> {
     let opf = read_zip_string(&mut zip, &names, &opf_path)?;
     let base = dirname(&opf_path);
     let mut manifest: HashMap<String, (String, String, String)> = HashMap::new();
-    let re_item = Regex::new(r"(?is)<item\b[^>]*>").unwrap();
+    let re_item = &*RE_ITEM_TAG;
     for m in re_item.find_iter(&opf) {
         let tag = m.as_str();
         if let (Some(id), Some(href), Some(mt)) = (attr(tag, "id"), attr(tag, "href"), attr(tag, "media-type")) {
@@ -539,9 +561,9 @@ pub fn extract_cover_file(path: &std::path::Path) -> Option<Vec<u8>> {
     }
     if let Some(cover) = extract_cover(&opf, &base, &manifest, &mut zip, &names) { return Some(cover); }
     // 无封面元数据的旧 EPUB：按 spine 顺序找第一张正文图，通常就是封面页
-    let re_spine = Regex::new(r"(?is)<spine\b[^>]*>(.*?)</spine>").unwrap();
+    let re_spine = &*RE_SPINE_TAG;
     if let Some(sp) = re_spine.captures(&opf) {
-        let re_ref = Regex::new(r"(?is)<itemref\b[^>]*>").unwrap();
+        let re_ref = &*RE_ITEMREF_TAG;
         for m in re_ref.find_iter(&sp[1]) {
             let Some(id) = attr(m.as_str(), "idref") else { continue; };
             let Some((href, mt, props)) = manifest.get(&id) else { continue; };
@@ -561,7 +583,7 @@ pub fn has_content_images(path: &std::path::Path) -> bool {
     let Some(opf_path) = find_opf_path(&mut zip, &names) else { return false; };
     let Some(opf) = read_zip_string(&mut zip, &names, &opf_path) else { return false; };
     // 直接统计 manifest 里的图片项：封面图之外只要还有图片，就值得升级一次
-    let re_item = Regex::new(r"(?is)<item\b[^>]*>").unwrap();
+    let re_item = &*RE_ITEM_TAG;
     let mut image_count = 0usize;
     for m in re_item.find_iter(&opf) {
         let tag = m.as_str();
@@ -756,10 +778,10 @@ fn parse_ncx_entries(ncx: &str, ncx_path: &str) -> Vec<TocEntry> {
     };
     let ncx_base = dirname(ncx_path);
     // 按 <navPoint 切段：嵌套 navPoint 的正则非贪婪匹配会截断，分段后每段只含自己的 label 与 content
-    let re_point = Regex::new(r"(?i)<navpoint\b").unwrap();
+    let re_point = &*RE_NAVPOINT;
     let starts: Vec<usize> = re_point.find_iter(nav_src).map(|m| m.start()).collect();
-    let re_label = Regex::new(r"(?is)<navlabel\b[^>]*>\s*<text\b[^>]*>(.*?)</text>").unwrap();
-    let re_content = Regex::new(r#"(?is)<content\b[^>]*\bsrc\s*=\s*["']([^"']+)["']"#).unwrap();
+    let re_label = &*RE_NAVLABEL;
+    let re_content = &*RE_NAV_CONTENT;
     let mut out = Vec::new();
     for (i, &s) in starts.iter().enumerate() {
         let e = starts.get(i + 1).copied().unwrap_or(nav_src.len());
@@ -779,7 +801,7 @@ fn parse_nav_entries(nav: &str, nav_path: &str) -> Vec<TocEntry> {
     let nav_base = dirname(nav_path);
     // 优先只取 epub:type="toc" / role="doc-toc" 的 <nav>，避免把 landmarks、page-list 当目录
     let mut source: &str = nav;
-    let re_nav = Regex::new(r"(?is)<nav\b[^>]*>.*?</nav>").unwrap();
+    let re_nav = &*RE_NAV_BLOCK;
     for m in re_nav.find_iter(nav) {
         let block = m.as_str();
         let open_end = block.find('>').map(|i| i + 1).unwrap_or(block.len());
@@ -791,8 +813,8 @@ fn parse_nav_entries(nav: &str, nav_path: &str) -> Vec<TocEntry> {
             break;
         }
     }
-    let re_a = Regex::new(r#"(?is)<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#).unwrap();
-    let re_alt = Regex::new(r#"(?is)<img\b[^>]*\balt\s*=\s*["']([^"']*)["']"#).unwrap();
+    let re_a = &*RE_ANCHOR;
+    let re_alt = &*RE_IMG_ALT;
     let mut out = Vec::new();
     for c in re_a.captures_iter(source) {
         let inner = &c[2];
@@ -906,12 +928,12 @@ fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<Pars
     let base = dirname(&opf_path);
 
     let mut title = String::new();
-    let re_title = Regex::new(r"(?is)<dc:title[^>]*>(.*?)</dc:title>").unwrap();
+    let re_title = &*RE_DC_TITLE;
     for c in re_title.captures_iter(&opf) {
         let t = plain_fragment(&c[1]);
         if !t.is_empty() { title = t; break; }
     }
-    let re_author = Regex::new(r"(?is)<dc:creator[^>]*>(.*?)</dc:creator>").unwrap();
+    let re_author = &*RE_DC_CREATOR;
     let mut authors: Vec<String> = Vec::new();
     for c in re_author.captures_iter(&opf) {
         let a = plain_fragment(&c[1]);
@@ -926,7 +948,7 @@ fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<Pars
 
     let mut manifest: HashMap<String, (String, String, String)> = HashMap::new();
     let mut manifest_order: Vec<(String, String, String, String)> = Vec::new();
-    let re_item = Regex::new(r"(?is)<item\b[^>]*>").unwrap();
+    let re_item = &*RE_ITEM_TAG;
     for m in re_item.find_iter(&opf) {
         let tag = m.as_str();
         if let (Some(id), Some(href), Some(mt)) = (attr(tag, "id"), attr(tag, "href"), attr(tag, "media-type")) {
@@ -940,11 +962,11 @@ fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<Pars
     // spine 阅读顺序与 spine@toc
     let mut spine_ids: Vec<String> = Vec::new();
     let mut spine_toc: Option<String> = None;
-    let re_spine_open = Regex::new(r"(?is)<spine\b[^>]*>").unwrap();
+    let re_spine_open = &*RE_SPINE_OPEN;
     if let Some(m) = re_spine_open.find(&opf) { spine_toc = attr(m.as_str(), "toc"); }
-    let re_spine = Regex::new(r"(?is)<spine\b[^>]*>(.*?)</spine>").unwrap();
+    let re_spine = &*RE_SPINE_TAG;
     if let Some(sp) = re_spine.captures(&opf) {
-        let re_ref = Regex::new(r"(?is)<itemref\b[^>]*>").unwrap();
+        let re_ref = &*RE_ITEMREF_TAG;
         for m in re_ref.find_iter(&sp[1]) {
             if let Some(id) = attr(m.as_str(), "idref") { spine_ids.push(id); }
         }
@@ -953,7 +975,7 @@ fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<Pars
     // 目录：优先 EPUB3 nav，退回 NCX（manifest → spine@toc → 包内 *.ncx）
     let mut nav_path: Option<String> = None;
     let mut ncx_path: Option<String> = None;
-    for (_, (href, mt, props)) in manifest.iter() {
+    for (href, mt, props) in manifest.values() {
         if mt.to_ascii_lowercase().contains("ncx") { ncx_path = Some(resolve(&base, href)); }
         if props.split_whitespace().any(|p| p.eq_ignore_ascii_case("nav")) { nav_path = Some(resolve(&base, href)); }
     }

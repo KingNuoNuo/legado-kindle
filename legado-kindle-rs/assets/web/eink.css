@@ -215,7 +215,9 @@ body[data-eink="on"] .pick {
    注意：这是原生 <button>，必须先清掉 WebView 的 UA 默认样式
    （-webkit-appearance: push-button 会盖掉 background/padding/border）。 */
 .topbar .einkBtn,
-.einkBtn {
+.einkBtn,
+.topbar .onlineInputBtn,
+.onlineInputBtn {
   -webkit-appearance: none;
   appearance: none;
   -webkit-border-radius: 999px;
@@ -241,21 +243,27 @@ body[data-eink="on"] .pick {
   text-align: center;
 }
 .topbar .einkBtn:hover,
-.einkBtn:hover {
+.einkBtn:hover,
+.topbar .onlineInputBtn:hover,
+.onlineInputBtn:hover {
   background: var(--accent-d, #3449c9);
   border-color: var(--accent-d, #3449c9);
   color: #fff;
   box-shadow: 0 4px 12px rgba(67,97,238,.36);
 }
 .topbar .einkBtn:active,
-.einkBtn:active { transform: translateY(1px); box-shadow: 0 1px 3px rgba(67,97,238,.3); }
-.einkBtn .ico { display: inline-flex; align-items: center; }
-.einkBtn .ico svg { width: 13px; height: 13px; display: block; }
-.einkBtn .lbl { letter-spacing: .3px; color: inherit; }
+.einkBtn:active,
+.topbar .onlineInputBtn:active,
+.onlineInputBtn:active { transform: translateY(1px); box-shadow: 0 1px 3px rgba(67,97,238,.3); }
+.einkBtn .ico, .onlineInputBtn .ico { display: inline-flex; align-items: center; }
+.einkBtn .ico svg, .onlineInputBtn .ico svg { width: 13px; height: 13px; display: block; }
+.einkBtn .lbl, .onlineInputBtn .lbl { letter-spacing: .3px; color: inherit; }
 
 /* 墨水屏模式：方角黑框白底 */
 body[data-eink="on"] .topbar .einkBtn,
-body[data-eink="on"] .einkBtn {
+body[data-eink="on"] .einkBtn,
+body[data-eink="on"] .topbar .onlineInputBtn,
+body[data-eink="on"] .onlineInputBtn {
   -webkit-border-radius: 0;
   padding: 6px 11px;
   border: 2px solid #000;
@@ -267,10 +275,13 @@ body[data-eink="on"] .einkBtn {
   transform: none;
 }
 body[data-eink="on"] .topbar .einkBtn:hover,
-body[data-eink="on"] .einkBtn:hover {
+body[data-eink="on"] .einkBtn:hover,
+body[data-eink="on"] .topbar .onlineInputBtn:hover,
+body[data-eink="on"] .onlineInputBtn:hover {
   background: #f0f0f0; color: #000; border-color: #000; box-shadow: none;
 }
-body[data-eink="on"] .einkBtn:active { background: #e0e0e0; transform: none; }
+body[data-eink="on"] .einkBtn:active,
+body[data-eink="on"] .onlineInputBtn:active { background: #e0e0e0; transform: none; }
 
 /* ============================================================
    彩色主题：让工具按钮有层次，不再是一排同样的灰框
@@ -380,7 +391,8 @@ body:not([data-eink="on"]) .badge.gray { background: #f0f2f6; color: var(--ink2)
 .topbar { flex-wrap: nowrap; }
 .topbar h1 { flex: 1 1 auto; min-width: 0; white-space: nowrap;
              overflow: hidden; text-overflow: ellipsis; }
-.topbar .einkBtn { flex: 0 0 auto; }
+.topbar .einkBtn,
+.topbar .onlineInputBtn { flex: 0 0 auto; }
 .topbar .btn { flex: 0 0 auto; white-space: nowrap; }
 .topbar .brand { flex: 0 0 auto; }
 
@@ -391,3 +403,118 @@ body:not([data-eink="on"]) .badge.gray { background: #f0f2f6; color: var(--ink2)
 
 /* 文件管理页顶栏按钮多：图标化省空间 */
 .topbar .btn.sm { padding: 6px 9px; }
+
+/* ============ 在线输入（顶栏按钮共用 einkBtn 外观，弹层） ============ */
+.oi-mask {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(20, 26, 48, .42);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 44px 16px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  z-index: 9999;
+}
+.oi-panel {
+  width: 100%;
+  max-width: 1000px;
+  background: var(--card, #ffffff);
+  color: var(--ink, #182339);
+  border: 1px solid var(--line, #e3e7f0);
+  border-radius: 16px;
+  box-shadow: 0 12px 36px rgba(24, 39, 75, .18);
+  padding: 16px;
+  box-sizing: border-box;
+  font-family: inherit;
+  text-align: left;
+}
+.oi-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.oi-title { font-size: 15px; font-weight: 700; }
+.oi-badge {
+  font-size: 11px; font-weight: 700; padding: 3px 8px;
+  border-radius: 999px; background: var(--accent-soft, #eef1ff); color: var(--accent, #4361ee);
+}
+.oi-badge.off { background: #f0f2f6; color: #667085; }
+.oi-x {
+  margin-left: auto; cursor: pointer; border: 0; background: transparent;
+  color: var(--ink2, #4b5567); font-size: 20px; line-height: 1; padding: 2px 8px;
+  font-family: inherit;
+}
+.oi-meta { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.oi-name { font-size: 14px; font-weight: 700; }
+.oi-hint { font-size: 12px; color: var(--ink3, #8892a6); }
+.oi-field input,
+.oi-field textarea {
+  width: 100%; box-sizing: border-box; font-family: inherit;
+  font-size: 14px; line-height: 1.5; color: var(--ink, #182339);
+  background: var(--bg2, #f7f8fb); border: 1px solid var(--line, #e3e7f0);
+  border-radius: 10px; padding: 10px 12px; outline: none;
+  -webkit-appearance: none; appearance: none;
+}
+.oi-field textarea { min-height: 220px; resize: vertical; }
+.oi-field input:focus,
+.oi-field textarea:focus { border-color: var(--accent, #4361ee); background: #ffffff; }
+.oi-field input:disabled,
+.oi-field textarea:disabled { opacity: .55; }
+.oi-status { min-height: 18px; margin: 8px 0 4px; font-size: 12px; color: var(--ink2, #4b5567); }
+.oi-status.err { color: #d92d20; font-weight: 700; }
+.oi-status.ok { color: #1a7f53; font-weight: 700; }
+.oi-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
+.oi-actions .btn { display: inline-flex; align-items: center; gap: 5px; }
+.oi-actions .btn .ico { display: inline-flex; align-items: center; }
+.oi-actions .btn .ico svg { width: 14px; height: 14px; display: block; }
+
+.oi-body { display: flex; gap: 16px; align-items: flex-start; }
+.oi-main { flex: 1 1 360px; min-width: 0; }
+.oi-screen { flex: 0 0 300px; max-width: 300px; min-width: 0; }
+.oi-screen-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.oi-screen-title { font-size: 13px; font-weight: 700; }
+.oi-screen-box {
+  position: relative; min-height: 180px; padding: 8px; box-sizing: border-box;
+  border: 1px solid var(--line, #e3e7f0); border-radius: 10px;
+  background: var(--bg2, #f7f8fb);
+  display: flex; align-items: center; justify-content: center;
+}
+.oi-screen-box img {
+  display: none; width: 100%; height: auto; max-height: 520px;
+  object-fit: contain; border-radius: 6px; background: #ffffff;
+}
+.oi-screen-empty { font-size: 12px; color: var(--ink3, #8892a6); text-align: center; padding: 24px 6px; }
+.oi-screen-status { min-height: 16px; margin-top: 6px; font-size: 11px; color: var(--ink3, #8892a6); }
+.oi-screen-status.err { color: #d92d20; font-weight: 700; }
+@media (max-width: 760px) {
+  .oi-body { flex-direction: column; }
+  .oi-screen { flex: 0 0 auto; max-width: none; width: 100%; }
+  .oi-screen-box img { max-height: 360px; }
+}
+
+/* 墨水屏模式：方角黑框白底无阴影 */
+body[data-eink="on"] .oi-mask { background: rgba(0, 0, 0, .35); }
+body[data-eink="on"] .oi-panel {
+  background: #ffffff; color: #000000; border: 2px solid #000000;
+  border-radius: 0; box-shadow: none;
+}
+body[data-eink="on"] .oi-x { color: #000000; }
+body[data-eink="on"] .oi-badge {
+  border: 1px solid #000000; border-radius: 0; background: #ffffff; color: #000000;
+}
+body[data-eink="on"] .oi-hint { color: #333333; }
+body[data-eink="on"] .oi-field input,
+body[data-eink="on"] .oi-field textarea {
+  border: 2px solid #000000; border-radius: 0; background: #ffffff; color: #000000;
+  font-size: 14px; box-shadow: none;
+}
+body[data-eink="on"] .oi-field input:focus,
+body[data-eink="on"] .oi-field textarea:focus { background: #f0f0f0; border-color: #000000; }
+body[data-eink="on"] .oi-status { color: #000000; }
+body[data-eink="on"] .oi-status.err,
+body[data-eink="on"] .oi-status.ok { color: #000000; font-weight: 700; }
+body[data-eink="on"] .oi-screen-box {
+  border: 2px solid #000000; border-radius: 0; background: #ffffff;
+}
+body[data-eink="on"] .oi-screen-box img { border-radius: 0; }
+body[data-eink="on"] .oi-screen-status { color: #333333; }
+body[data-eink="on"] .oi-screen-status.err { color: #000000; }
+
