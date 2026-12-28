@@ -12,7 +12,7 @@ pub const DEFAULT_UPDATE_MANIFEST_URL: &str =
 /// 关于面板内「软件更新」区域的顶部位置（面板 top=548，区域在 top+286）。
 pub(super) const UPDATE_SECTION_TOP: i32 = 834;
 const UPDATE_BTN_W: i32 = 220;
-const UPDATE_BTN_H: i32 = 72;
+const UPDATE_BTN_H: i32 = 64;
 
 /// 更新加速服务（GitHub 代理）：id、显示名、前缀。
 pub const UPDATE_ACCEL_SERVICES: [(&str, &str, &str); 5] = [
@@ -327,7 +327,8 @@ impl App {
     }
 
     pub(super) fn update_button_rect() -> (i32, i32, i32, i32) {
-        (sw() - 84 - UPDATE_BTN_W, UPDATE_SECTION_TOP + 24, UPDATE_BTN_W, UPDATE_BTN_H)
+        // 标题行移到卡片外（占 40px），卡片内顶部留 20px
+        (sw() - 84 - UPDATE_BTN_W, UPDATE_SECTION_TOP + 60, UPDATE_BTN_W, UPDATE_BTN_H)
     }
 
     /// 更新卡片下半的分段选择器：6 条线路按文字宽度排布，整体右对齐到卡片内边距 84。
@@ -347,7 +348,7 @@ impl App {
         let total: i32 = items.iter().map(|(_, _, w)| *w).sum::<i32>()
             + CHIP_GAP * items.len().saturating_sub(1) as i32;
         let mut x = sw() - 84 - total;
-        let y = UPDATE_SECTION_TOP + 160;
+        let y = UPDATE_SECTION_TOP + 166;
         items
             .into_iter()
             .map(|(id, label, w)| {
@@ -400,16 +401,17 @@ impl App {
         let top = UPDATE_SECTION_TOP;
         let full_w = sw();
         let inner_x = 84;
-        // 与感谢名单同款的圆角卡片，包裹整块软件更新区
-        let card_w = full_w - 112;
-        let card_h = 240;
-        let radius = Canvas::ui_radius(card_w, card_h);
-        canvas.fill_round_rect(56, top, card_w, card_h, radius, 255);
-        canvas.stroke_round_rect(56, top, card_w, card_h, radius, 2.0, G_BORDER);
-
-        self.ui_draw_text(canvas, inner_x, top + 18, "软件更新", 28, G_INK);
+        // 标题行与「感谢名单」同级，放在卡片外；卡片占 200px
+        self.ui_draw_text(canvas, 56, top, "软件更新", 28, G_INK);
         let title_w = self.ui_text_width("软件更新", 28) as i32;
-        self.ui_draw_text(canvas, inner_x + title_w + 16, top + 24, &format!("当前 v{}", APP_VERSION), 20, G_MUTED);
+        self.ui_draw_text(canvas, 56 + title_w + 16, top + 6, &format!("当前 v{}", APP_VERSION), 20, G_MUTED);
+
+        let card_top = top + 40;
+        let card_w = full_w - 112;
+        let card_h = 200;
+        let radius = Canvas::ui_radius(card_w, card_h);
+        canvas.fill_round_rect(56, card_top, card_w, card_h, radius, 255);
+        canvas.stroke_round_rect(56, card_top, card_w, card_h, radius, 2.0, G_BORDER);
 
         let (bx, by, bw, bh) = Self::update_button_rect();
         let line_w = (bx - 24 - inner_x).max(320);
@@ -481,10 +483,10 @@ impl App {
         }
 
         let status_fit = self.ui_fit_text(&status, 26, line_w);
-        self.ui_draw_text(canvas, inner_x, top + 60, &status_fit, 26, G_INK);
+        self.ui_draw_text(canvas, inner_x, card_top + 24, &status_fit, 26, G_INK);
         if let Some(percent) = bar {
             let px = inner_x;
-            let py = top + 94;
+            let py = card_top + 60;
             let pw = line_w;
             let ph = 14;
             canvas.fill_rect(px, py, pw, ph, 255);
@@ -492,21 +494,21 @@ impl App {
             let inner = ((pw - 4) as f32 * (percent.min(100) as f32 / 100.0)) as i32;
             if inner > 0 { canvas.fill_rect(px + 2, py + 2, inner, ph - 4, G_INK); }
         }
-        let line_base = if bar.is_some() { top + 114 } else { top + 92 };
+        let line_base = if bar.is_some() { card_top + 80 } else { card_top + 58 };
         let max_lines = if bar.is_some() { 1 } else { 2 };
         for (i, line) in lines.iter().enumerate().take(max_lines) {
             let fit = self.ui_fit_text(line, 20, line_w);
             self.ui_draw_text(canvas, inner_x, line_base + i as i32 * 22, &fit, 20, G_MUTED);
         }
 
-        canvas.fill_rect(inner_x, top + 136, full_w - 168, 1, G_SUNK);
+        canvas.fill_rect(inner_x, card_top + 112, full_w - 168, 1, G_SUNK);
 
         // 下半：网络加速分段选择（点一下直接选中，不再循环切换）
         let chips = self.update_accel_chip_rects();
         let chip_left = chips.first().map(|c| c.2).unwrap_or(full_w - 84);
-        self.ui_draw_text(canvas, inner_x, top + 158, "网络加速", 24, G_INK);
+        self.ui_draw_text(canvas, inner_x, card_top + 126, "网络加速", 24, G_INK);
         let hint = self.ui_fit_text("GitHub 线路 · 自定义源直连", 20, (chip_left - 24 - inner_x).max(120));
-        self.ui_draw_text(canvas, inner_x, top + 194, &hint, 20, G_MUTED);
+        self.ui_draw_text(canvas, inner_x, card_top + 160, &hint, 20, G_MUTED);
         let cur_id = resolve_update_accel(&self.config.update_accel).0;
         for (id, label, x, y, w, h) in chips {
             let selected = id == cur_id;

@@ -120,22 +120,22 @@ function updateA(st) {
 function updateB(st) {
   const busy = st.progress !== null;
   let h = '';
-  h += '<div style="left:56px;top:286px;width:1160px;height:240px;border:2px solid #999;border-radius:12px;background:#fff"></div>';
-  h += txt('软件更新',84,304,28);
-  h += txt('当前 v0.4.2',212,310,20,'#666');
-  h += '<div class="btn'+(st.btnActive?' dark':'')+(busy?' disabled':'')+'" style="left:968px;top:310px;width:220px;height:72px;font-size:24px">'+esc(st.btn)+'</div>';
-  h += txt(st.status,84,346,26);
+  h += txt('软件更新',56,286,28);
+  h += txt('当前 v0.4.2',184,292,20,'#666');
+  h += '<div style="left:56px;top:326px;width:1160px;height:200px;border:2px solid #999;border-radius:12px;background:#fff"></div>';
+  h += '<div class="btn'+(st.btnActive?' dark':'')+(busy?' disabled':'')+'" style="left:968px;top:346px;width:220px;height:64px;font-size:24px">'+esc(st.btn)+'</div>';
+  h += txt(st.status,84,350,26);
   if (busy) {
-    h += progress(84,380,820,14,st.progress);
-    h += txt(st.lines[0],84,400,20,'#666');
+    h += progress(84,386,820,14,st.progress);
+    h += txt(st.lines[0],84,406,20,'#666');
   } else {
-    h += txt(st.lines[0],84,378,20,'#666');
-    if (st.lines[1]) h += txt(st.lines[1],84,400,20,'#666');
+    h += txt(st.lines[0],84,384,20,'#666');
+    if (st.lines[1]) h += txt(st.lines[1],84,406,20,'#666');
   }
-  h += '<div class="hr" style="left:84px;top:422px;width:1104px;height:1px"></div>';
-  h += txt('网络加速',84,444,24);
-  h += txt('GitHub 线路 · 自定义源直连',84,480,20,'#666');
-  h += chips(null,84,446,busy);
+  h += '<div class="hr" style="left:84px;top:438px;width:1104px;height:1px"></div>';
+  h += txt('网络加速',84,452,24);
+  h += txt('GitHub 线路 · 自定义源直连',84,486,20,'#666');
+  h += chips(null,84,452,busy);
   return h;
 }
 // ---------- 方案 C：右侧双按钮堆叠（保留循环切换） ----------
@@ -158,7 +158,7 @@ function updateC(st) {
 }
 const SCHEMES = [
   { key:'A', name:'方案 A · 一行分段选择器（推荐）', desc:'标题与「检查更新」按钮居中对齐；去掉重复的「当前版本」行；底部一行「网络加速」+ 6 个分段按钮，<b>点一下直接选中目标线路</b>，不再循环猜下一个；下载/检查中整行置灰禁用。', fn:updateA },
-  { key:'B', name:'方案 B · 卡片分组（与感谢名单同款）', desc:'整个软件更新区收进一张圆角卡片，与下方感谢名单统一；上半是标题、状态与「检查更新」，下半是「网络加速」设置行与分段按钮，<b>信息层级更清楚</b>。', fn:updateB },
+  { key:'B', name:'方案 B · 卡片分组（与感谢名单同款）', desc:'「软件更新」标题行与「感谢名单」同级放在卡片外；卡片内上半是状态与「检查更新」，下半是「网络加速」设置行与分段按钮，<b>信息层级更清楚</b>。', fn:updateB },
   { key:'C', name:'方案 C · 右侧双按钮堆叠（改动最小）', desc:'保持原无卡片布局，左侧只放标题、状态、说明与进度条；右侧把「检查更新」和「网络加速」两枚同宽按钮上下排列，<b>加速仍点击循环切换</b>，占用高度不变。', fn:updateC },
 ];
 const STATE_LABELS = [['idle','① 默认（未检查）'],['available','② 发现新版本'],['downloading','③ 下载中']];
