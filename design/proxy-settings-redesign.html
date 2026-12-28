@@ -1,0 +1,198 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>反代设置改版（自建服务器 / Cloudflare Worker）</title><style>
+* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 40px; width:1440px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
+.sub { font-size:16px; line-height:1.55; color:#444; margin:0 0 22px; width:1350px; }
+.grid { display:flex; flex-wrap:wrap; gap:26px 24px; width:1352px; }
+figure { margin:0; }
+figcaption { font-size:15px; font-weight:600; color:#333; margin:0 0 8px 2px; }
+.panel-wrap { width:662px; height:882px; overflow:hidden; border-radius:10px; background:#fff; box-shadow:0 0 0 2px #d0d0d0; position:relative; }
+.screen { width:1272px; height:1696px; transform:scale(0.52); transform-origin:0 0; position:relative; background:#fff; overflow:hidden; }
+.title { position:absolute; left:56px; top:22px; font-size:44px; line-height:44px; font-weight:700; color:#000; white-space:nowrap; }
+.meta { position:absolute; right:56px; top:32px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.divider { position:absolute; left:56px; top:94px; width:1160px; height:2px; background:#ddd; }
+.sec { position:absolute; left:56px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.mode { position:absolute; top:142px; width:376px; height:132px; border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; border:2px solid #999; background:#fff; color:#111; }
+.mode.sel { background:#111; border-color:#111; color:#fff; }
+.mode .mt { font-size:28px; line-height:32px; font-weight:600; white-space:nowrap; }
+.mode .ms { font-size:20px; line-height:22px; color:#666; white-space:nowrap; }
+.mode.sel .ms { color:#cfcfcf; }
+.card { position:absolute; left:56px; width:1160px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; overflow:hidden; }
+.card.hl { border-color:#111; border-width:3px; }
+.card .rl { position:absolute; left:28px; top:16px; font-size:27px; line-height:30px; font-weight:500; color:#000; white-space:nowrap; }
+.card .rv { position:absolute; right:28px; top:18px; font-size:25px; line-height:28px; color:#222; white-space:nowrap; }
+.card .rs { position:absolute; left:28px; top:56px; width:1096px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.card .big { position:absolute; left:28px; top:22px; font-size:30px; line-height:32px; font-weight:700; color:#000; }
+.card .p { position:absolute; left:28px; font-size:23px; line-height:34px; color:#333; white-space:nowrap; }
+.card .mono { position:absolute; left:28px; font-size:21px; line-height:36px; color:#111; font-family:Consolas,"Courier New",monospace; white-space:nowrap; }
+.card .tag { position:absolute; right:28px; top:18px; font-size:21px; line-height:26px; padding:4px 14px; border-radius:999px; border:2px solid #111; color:#000; background:#f1f1f1; white-space:nowrap; }
+.ok { font-weight:600; color:#000; }
+.back { position:absolute; left:56px; top:1592px; width:180px; height:80px; border:2px solid #999; border-radius:12px; background:#eee; display:flex; align-items:center; justify-content:center; font-size:26px; color:#000; }
+.foot { position:absolute; right:56px; top:1616px; font-size:24px; line-height:28px; color:#666; white-space:nowrap; }
+.hint { position:absolute; left:56px; width:1160px; font-size:21px; line-height:34px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.notes { margin-top:22px; background:#fff; border:1px solid #d4d4d4; border-radius:10px; padding:14px 18px; font-size:14px; line-height:1.75; color:#333; width:1352px; }
+.notes b { color:#111; }
+.notes ul { margin:4px 0 0; padding-left:20px; }
+</style></head><body>
+<h1>反代设置改版（模式选择：自建服务器 / Cloudflare Worker）</h1>
+<div class="sub">从「网络设置」里原来并列的「反代服务器 / 反代 Key」两行，改为单独一页 <b>反代设置</b>：顶部三档模式（关闭 / 自建服务器 / Cloudflare Worker），下方按所选模式只显示需要填的地址与 Key，并提供连接测试、地址改写示例和说明。底部返回；所有修改立即生效并写入 network.json。</div>
+<div class="grid">
+
+<figure>
+  <figcaption>① 自建服务器（已配置 · 测试成功）</figcaption>
+  <div class="panel-wrap"><div class="screen">
+    <div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+    <div class="sec" style="top:108px;">模式</div>
+    <div class="mode" style="left:56px;"><div class="mt">关闭</div><div class="ms">不用反代</div></div>
+    <div class="mode sel" style="left:448px;"><div class="mt">自建服务器</div><div class="ms">自己的 VPS / 云服务器</div></div>
+    <div class="mode" style="left:840px;"><div class="mt">Cloudflare Worker</div><div class="ms">免服务器 · 边缘节点</div></div>
+
+    <div class="sec" style="top:304px;">自建服务器配置</div>
+    <div class="card" style="top:338px;height:104px;">
+      <div class="rl">服务器地址</div><div class="rv">http://proxy.example.com:18080</div>
+      <div class="rs">gh-proxy 风格前缀；请求改写为 {地址}/p/{Key}/{目标地址}（点击编辑，留空清除）</div>
+    </div>
+    <div class="card" style="top:454px;height:104px;">
+      <div class="rl">访问 Key</div><div class="rv">已设置（20 位）</div>
+      <div class="rs">与服务端 BOOKD_PROXY_KEY 一致；点击编辑，留空清除</div>
+    </div>
+
+    <div class="sec" style="top:586px;">连接测试</div>
+    <div class="card" style="top:620px;height:104px;">
+      <div class="rl">测试反代</div><div class="rv ok">✓ 成功 · 412 ms · 23.7 KB</div>
+      <div class="rs">通过当前反代请求 www.350zw.com 首页；失败时显示原因（超时 / 403 / Key 错误）</div>
+    </div>
+
+    <div class="sec" style="top:752px;">地址改写示例</div>
+    <div class="card" style="top:786px;height:196px;">
+      <div class="mono" style="top:14px;color:#666;">目标　https://www.350zw.com/sort/1/1/</div>
+      <div class="mono" style="top:52px;">http://proxy.example.com:18080/p/k1a2b3c4/https/www.350zw.com/sort/1/1/</div>
+      <div class="mono" style="top:100px;color:#666;">书源未打开「反代」开关时仍走原地址直连</div>
+    </div>
+
+    <div class="sec" style="top:1010px;">说明</div>
+    <div class="hint" style="top:1044px;">· 只对书源编辑页第一行打开了「反代」开关的书源生效，其他书源保持直连。</div>
+    <div class="hint" style="top:1078px;">· 自建服务器适合已有 VPS：部署一个支持 /p/ 前缀的反代程序即可，复用现有端口。</div>
+    <div class="hint" style="top:1112px;">· 地址与 Key 都填写后自动启用；清空任意一项回到「关闭」。</div>
+    <div class="hint" style="top:1146px;">· 修改立即生效并写入 network.json；应用重启后自动恢复。</div>
+
+    <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div>
+  </div></div>
+</figure>
+
+<figure>
+  <figcaption>② Cloudflare Worker（已配置）</figcaption>
+  <div class="panel-wrap"><div class="screen">
+    <div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+    <div class="sec" style="top:108px;">模式</div>
+    <div class="mode" style="left:56px;"><div class="mt">关闭</div><div class="ms">不用反代</div></div>
+    <div class="mode" style="left:448px;"><div class="mt">自建服务器</div><div class="ms">自己的 VPS / 云服务器</div></div>
+    <div class="mode sel" style="left:840px;"><div class="mt">Cloudflare Worker</div><div class="ms">免服务器 · 边缘节点</div></div>
+
+    <div class="sec" style="top:304px;">Cloudflare Worker 配置</div>
+    <div class="card" style="top:338px;height:104px;">
+      <div class="rl">Worker 地址</div><div class="rv">https://biqu-proxy.example.workers.dev</div>
+      <div class="rs">形如 https://biqu-proxy.example.workers.dev，也支持绑定的自定义域名</div>
+    </div>
+    <div class="card" style="top:454px;height:104px;">
+      <div class="rl">访问 Key</div><div class="rv">已设置（20 位）</div>
+      <div class="rs">与 Worker 环境变量 AUTH_KEY 一致；请求以 /p/{Key}/{目标地址} 形式发送</div>
+    </div>
+
+    <div class="sec" style="top:586px;">连接测试</div>
+    <div class="card" style="top:620px;height:104px;">
+      <div class="rl">测试反代</div><div class="rv ok">✓ 成功 · 386 ms · 54.1 KB</div>
+      <div class="rs">通过 Worker 请求 www.350zw.com 首页；失败时提示检查 Worker 地址、Key 与部署状态</div>
+    </div>
+
+    <div class="sec" style="top:752px;">地址改写示例</div>
+    <div class="card" style="top:786px;height:196px;">
+      <div class="mono" style="top:14px;color:#666;">目标　https://www.350zw.com/sort/1/1/</div>
+      <div class="mono" style="top:52px;">https://biqu-proxy.example.workers.dev/p/k1a2b3c4/https/www.350zw.com/sort/1/1/</div>
+      <div class="mono" style="top:100px;color:#666;">Worker 端需校验 Key，并拒绝内网 / 元数据地址</div>
+    </div>
+
+    <div class="sec" style="top:1010px;">说明</div>
+    <div class="hint" style="top:1044px;">· 适合没有 VPS 的情况：在 Cloudflare 免费创建一个 Worker，粘贴反代脚本并设置 AUTH_KEY。</div>
+    <div class="hint" style="top:1078px;">· Worker 走 Cloudflare 边缘节点，本机网络访问 workers.dev 通常比直连被拦站点更稳定。</div>
+    <div class="hint" style="top:1112px;">· 免费额度每天 10 万次请求，小说书源抓取足够；需注意 Worker 出口 IP 被站点限流的情况。</div>
+    <div class="hint" style="top:1146px;">· 与「自建服务器」二选一，切换后立即写入 network.json 并同步后台引擎。</div>
+
+    <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div>
+  </div></div>
+</figure>
+
+<figure>
+  <figcaption>③ 关闭（未启用 · 说明面板）</figcaption>
+  <div class="panel-wrap"><div class="screen">
+    <div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+    <div class="sec" style="top:108px;">模式</div>
+    <div class="mode sel" style="left:56px;"><div class="mt">关闭</div><div class="ms">不用反代</div></div>
+    <div class="mode" style="left:448px;"><div class="mt">自建服务器</div><div class="ms">自己的 VPS / 云服务器</div></div>
+    <div class="mode" style="left:840px;"><div class="mt">Cloudflare Worker</div><div class="ms">免服务器 · 边缘节点</div></div>
+
+    <div class="sec" style="top:304px;">当前状态</div>
+    <div class="card" style="top:338px;height:264px;">
+      <div class="big" style="top:26px;">未启用反代</div>
+      <div class="p" style="top:82px;">所有书源请求仍由本机网络直接发出。</div>
+      <div class="p" style="top:120px;">遇到打不开的站点时，在顶部切换到下面任一模式：</div>
+      <div class="p" style="top:162px;">· 自建服务器 —— 有 VPS / 云服务器，部署前缀反代程序</div>
+      <div class="p" style="top:200px;">· Cloudflare Worker —— 免服务器，部署一个 Worker 脚本</div>
+    </div>
+
+    <div class="sec" style="top:638px;">书源端</div>
+    <div class="card" style="top:672px;height:104px;">
+      <div class="rl">书源开关</div><div class="rv">沿用书源编辑页第一行</div>
+      <div class="rs">启用任一种反代模式后，仍需在具体书源打开「反代」开关，该源才会走反代</div>
+    </div>
+
+    <div class="sec" style="top:806px;">说明</div>
+    <div class="hint" style="top:840px;">· 关闭状态不会改动任何请求，原有代理 / 直连设置保持原样。</div>
+    <div class="hint" style="top:874px;">· 重新打开「自建服务器」或「Cloudflare Worker」时，会保留上次填写的地址与 Key。</div>
+    <div class="hint" style="top:908px;">· 测试反代只在选中后两种模式时出现；关闭状态不显示测试项。</div>
+
+    <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div>
+  </div></div>
+</figure>
+
+<figure>
+  <figcaption>④ 网络设置页：原来的两行合并为一行「反代」入口</figcaption>
+  <div class="panel-wrap"><div class="screen">
+    <div class="title">网络设置</div><div class="meta">本机网络</div><div class="divider"></div>
+    <div class="sec" style="top:108px;">连接</div>
+    <div class="card" style="top:142px;height:88px;"><div class="rl" style="top:14px;">代理模式</div><div class="rv" style="top:16px;">直连</div><div class="rs" style="top:52px;font-size:19px;">点击切换：跟随系统 / 手动代理 / 直连；书源与网络测试共用</div></div>
+    <div class="card" style="top:238px;height:88px;"><div class="rl" style="top:14px;">代理地址</div><div class="rv" style="top:16px;">未设置</div><div class="rs" style="top:52px;font-size:19px;">手动代理地址，如 http://127.0.0.1:7890（点击编辑，留空清除）</div></div>
+    <div class="card hl" style="top:334px;height:88px;"><div class="rl" style="top:14px;">反代</div><div class="rv" style="top:16px;right:56px;">自建服务器 · 已配置</div><div class="rs" style="top:52px;font-size:19px;color:#333;">点击进入：模式切换（自建 / Cloudflare Worker）/ 地址与 Key / 连接测试</div><div style="position:absolute;right:26px;top:14px;font-size:30px;color:#000;">›</div></div>
+    <div class="card" style="top:430px;height:88px;"><div class="rl" style="top:14px;">默认 User-Agent</div><div class="rv" style="top:16px;">默认（Chrome 120）</div><div class="rs" style="top:52px;font-size:19px;">点击编辑；留空恢复内置默认 UA，对书源与 HTTP 请求生效</div></div>
+    <div class="card" style="top:526px;height:88px;"><div class="rl" style="top:14px;">校验超时</div><div class="rv" style="top:16px;">25 秒</div><div class="rs" style="top:52px;font-size:19px;">点击切换：10 / 15 / 20 / 25 / 30 / 45 / 60 秒</div></div>
+    <div class="card" style="top:622px;height:88px;"><div class="rl" style="top:14px;">搜索线程</div><div class="rv" style="top:16px;">2 线程</div><div class="rs" style="top:52px;font-size:19px;">点击切换：1 / 2 / 4 / 8 线程；书源搜索并发数（默认 2 线程）</div></div>
+
+    <div class="sec" style="top:744px;">传送服务</div>
+    <div class="card" style="top:778px;height:88px;"><div class="rl" style="top:14px;">Web 服务</div><div class="rv" style="top:16px;">http://192.168.1.20:1122 · 已关闭</div><div class="rs" style="top:52px;font-size:19px;">点击开启 / 关闭 Web 传送服务（端口 1122）</div></div>
+    <div class="card" style="top:874px;height:88px;"><div class="rl" style="top:14px;">Web 访问密码</div><div class="rv" style="top:16px;">未设置（关闭认证）</div><div class="rs" style="top:52px;font-size:19px;">点击设置 / 修改；留空清除密码并关闭 Web 认证</div></div>
+
+    <div class="sec" style="top:996px;">预下载</div>
+    <div class="card" style="top:1030px;height:88px;"><div class="rl" style="top:14px;">章节预下载</div><div class="rv" style="top:16px;">前后 3 章</div><div class="rs" style="top:52px;font-size:19px;">点击切换：关闭 / 前后 1 / 3 / 5 章；默认前后 3 章</div></div>
+
+    <div class="sec" style="top:1152px;">诊断</div>
+    <div class="card" style="top:1186px;height:88px;"><div class="rl" style="top:14px;">测试网络连接</div><div class="rv" style="top:16px;">点击测试（www.baidu.com）</div><div class="rs" style="top:52px;font-size:19px;">通过后台引擎请求 https://www.baidu.com/，验证代理与网络是否可用</div></div>
+    <div class="card" style="top:1282px;height:88px;"><div class="rl" style="top:14px;">重置网络设置</div><div class="rv" style="top:16px;">恢复默认代理 / 反代 / UA / 超时 / 线程 / 预下载</div><div class="rs" style="top:52px;font-size:19px;">点击确认重置</div></div>
+
+    <div class="hint" style="top:1400px;">说明：代理 / User-Agent / 反代由后台引擎应用，保存后立即生效并写入 network.json；反代入口已合并为本页一行。</div>
+    <div class="back">返回</div><div class="foot">修改立即生效 · 配置保存在本机</div>
+  </div></div>
+</figure>
+
+</div>
+<div class="notes">
+  <b>改版要点</b>
+  <ul>
+    <li><b>入口合并</b>：网络设置页原来的「反代服务器」「反代 Key」两行合并为一行「反代」，右侧显示当前模式摘要（如「自建服务器 · 已配置」/「Cloudflare Worker · 未配置」/「未启用」），点击进入独立设置页；网络设置页恢复 11 行，不再挤压其他项。</li>
+    <li><b>三档模式</b>：顶部三张大卡片「关闭 / 自建服务器 / Cloudflare Worker」，选中项黑底白字；不同模式只显示对应字段，切换时保留另一模式已填内容，便于来回对比。</li>
+    <li><b>字段</b>：自建服务器 = 服务器地址（http/https，如 http://proxy.example.com:18080）+ 访问 Key；Cloudflare Worker = Worker 地址（https://biqu-proxy.example.workers.dev 或自定义域名）+ 访问 Key（对应 Worker 的 AUTH_KEY）。两者请求格式统一为 {地址}/p/{Key}/https/{目标域名}/{路径}。</li>
+    <li><b>连接测试</b>：点击后通过当前反代请求 www.350zw.com 首页，成功显示「✓ 成功 · 延迟 · 大小」，失败显示原因（超时 / Key 错误 / 站点拦截）；仅在非「关闭」模式出现。</li>
+    <li><b>即时生效</b>：任何字段改动保存后立即写入 network.json 并下发后台引擎；底部提示「修改立即生效 · 保存在本机」。重置网络设置仍会清空反代配置。</li>
+    <li><b>书源端</b>：书源编辑页第一行的「反代」开关保持不变，只有打开的书源才走当前选中的反代模式。</li>
+  </ul>
+</div>
+</body></html>

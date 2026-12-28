@@ -501,7 +501,12 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             let mode = req.get("proxy_mode").and_then(|v| v.as_str()).unwrap_or("system");
             let proxy = req.get("proxy").and_then(|v| v.as_str()).unwrap_or("");
             let ua = req.get("user_agent").and_then(|v| v.as_str()).map(|s| s.to_string());
-            client.configure_network(mode, proxy, ua)
+            let rp_mode = req.get("reverse_proxy_mode").and_then(|v| v.as_str()).unwrap_or("");
+            let rp = req.get("reverse_proxy").and_then(|v| v.as_str()).unwrap_or("");
+            let rpk = req.get("reverse_proxy_key").and_then(|v| v.as_str()).unwrap_or("");
+            let cfp = req.get("cf_proxy").and_then(|v| v.as_str()).unwrap_or("");
+            let cfk = req.get("cf_proxy_key").and_then(|v| v.as_str()).unwrap_or("");
+            client.configure_network(mode, proxy, ua, rp_mode, rp, rpk, cfp, cfk)
         }
         "apply_replace_js" => {
             let text = need_str(req, "text")?;

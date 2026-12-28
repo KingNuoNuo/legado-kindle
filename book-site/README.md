@@ -42,3 +42,10 @@
 - 启动：`bookd.exe -addr 127.0.0.1:18080 -data data -importer importer/import_book.py -pybin .venv/Scripts/python.exe`
 - 重新导入种子书：`tools/reimport.py`；截图：`tools/shot.py`；部署：`tools/deploy.py`
 - 种子书来自 Project Gutenberg（公有领域）及 1 个 CC0 AZW3 样例，共 26 本
+
+## 通用反代（/p/，gh-proxy 风格）
+- 路由注册在 `server/proxy.go`，复用 :18080（无需云安全组新端口）；key 由 systemd drop-in `/etc/systemd/system/shiye.service.d/proxy.conf` 的 `BOOKD_PROXY_KEY` 注入，本地副本 `book-site/.secrets/proxy_key.txt`（已 gitignore）。
+- 用法：`http://40.233.123.183:18080/p/<key>/<scheme>/<host>/<path>?<query>`，省略 scheme 默认 https，例如 `.../p/<key>/https/www.biqug5.com/`、`.../p/<key>/www.350zw.com/sort/1/1/`。
+- HTML 的 href/src/action/poster/data-* 与 srcset、CSS 的 `url()`、`Location` 重定向都会改写成带前缀的链接；响应带 `Access-Control-Allow-Origin: *`。
+- 仅允许 GET/HEAD/POST；目标 host 若解析到内网/回环/链路本地（含 Oracle 元数据 169.254.169.254）一律 403；错误 key 返回 403；未带 key 的 `/p/` 只显示用法、不泄露 key。
+- 自动过 biqug5 的 `challenge.php` 安全验证（`proxySolveChallenge`）：上游 302 到 challenge.php 时，用脚本构造的稳定指纹 POST `action=verify`（version 2.0）换 `client_fingerprint*` cookie，按 host 缓存在内存 jar 并按 name 合并进后续 Cookie 头，然后重放原请求（最多重试 2 次）；进程重启后首次请求会自动重新验证。

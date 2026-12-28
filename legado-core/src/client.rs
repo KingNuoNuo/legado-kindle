@@ -41,6 +41,12 @@ impl LegadoClient {
                 };
                 let proxy = v.get("proxy").and_then(|x| x.as_str()).unwrap_or("");
                 let ua = v.get("user_agent").and_then(|x| x.as_str()).map(|s| s.to_string());
+                let rp_mode = v.get("reverse_proxy_mode").and_then(|x| x.as_str()).unwrap_or("");
+                let rp = v.get("reverse_proxy").and_then(|x| x.as_str()).unwrap_or("");
+                let rpk = v.get("reverse_proxy_key").and_then(|x| x.as_str()).unwrap_or("");
+                let cfp = v.get("cf_proxy").and_then(|x| x.as_str()).unwrap_or("");
+                let cfk = v.get("cf_proxy_key").and_then(|x| x.as_str()).unwrap_or("");
+                crate::crawler::reverse_proxy::set_from_mode(rp_mode, rp, rpk, cfp, cfk);
                 if http.configure_network(mode, if proxy.trim().is_empty() { None } else { Some(proxy) }, ua.clone()).is_err() {
                     let _ = http.configure_network(ProxyMode::System, None, ua);
                 }
@@ -57,8 +63,18 @@ impl LegadoClient {
         Ok(Self { http, parser: RuleEngine::new()?, rt, user_ns: "local".to_string() })
     }
 
-    /// 应用网络设置（代理模式/地址、默认 User-Agent）。
-    pub fn configure_network(&self, proxy_mode: &str, proxy: &str, user_agent: Option<String>) -> anyhow::Result<serde_json::Value> {
+    /// 应用网络设置（代理模式/地址、默认 User-Agent、通用反代服务器与 key）。
+    pub fn configure_network(
+        &self,
+        proxy_mode: &str,
+        proxy: &str,
+        user_agent: Option<String>,
+        reverse_proxy_mode: &str,
+        reverse_proxy: &str,
+        reverse_proxy_key: &str,
+        cf_proxy: &str,
+        cf_proxy_key: &str,
+    ) -> anyhow::Result<serde_json::Value> {
         let mode = match proxy_mode {
             "manual" => ProxyMode::Manual,
             "direct" => ProxyMode::Direct,
@@ -66,10 +82,18 @@ impl LegadoClient {
         };
         let proxy_opt = if proxy.trim().is_empty() { None } else { Some(proxy) };
         let status = self.http.configure_network(mode, proxy_opt, user_agent)?;
+        crate::crawler::reverse_proxy::set_from_mode(
+            reverse_proxy_mode,
+            reverse_proxy,
+            reverse_proxy_key,
+            cf_proxy,
+            cf_proxy_key,
+        );
         Ok(json!({
             "proxy_active": status.active,
             "proxy_address": status.address,
             "user_agent": crate::crawler::http_client::current_user_agent(),
+            "reverse_proxy_active": crate::crawler::reverse_proxy::reverse_proxy_config().is_some(),
         }))
     }
 
@@ -80,11 +104,14 @@ impl LegadoClient {
     fn fetch_rule(&self, source: &BookSource, rule: &str, key: &str, page: i32, base: &str) -> anyhow::Result<FetchResponse> {
         let ctx = self.source_ctx(source)?;
         let request_ctx = ctx.clone();
-        let spec = js::with_http_context(ctx, || {
+        let mut spec = js::with_http_context(ctx, || {
             js::with_source(source, || {
                 js::with_search_context(key, page, || analyze_url(rule, key, page, base, source))
             })
         })?;
+        if source.reverse_proxy.unwrap_or(false) {
+            spec.url = crate::crawler::reverse_proxy::rewrite_url(&spec.url);
+        }
         // 正常书源请求也必须走源级客户端：与 JS fetch/XHR 共用同一个 cookie jar，
         // 否则脚本里 `document.cookie`/fetch 建立的会话在下一次规则请求时丢失。
         let custom_proxy = spec

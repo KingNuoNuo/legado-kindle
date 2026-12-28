@@ -23,6 +23,7 @@ mod render;
 mod settings;
 mod sources;
 mod network;
+mod proxy;
 mod stats;
 mod feedback;
 mod filemanage;
@@ -363,7 +364,7 @@ const CACHE_ACT_GAP: i32 = 16;
 const CACHE_FAIL_SHOW: usize = 8;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, RuleEdit, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings, Stats, FilePicker, FileManage, Notes, Records, RecordsExport, RecordsBackup, FeedbackHint, CategoryManage, FnReaderSettings, OpdsSettings, BookOrbitSettings, BackupRestore, ReaderEdit, ReaderCharset, ReaderEffectiveReplace, ReaderLog }
+pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, RuleEdit, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings, ProxySettings, Stats, FilePicker, FileManage, Notes, Records, RecordsExport, RecordsBackup, FeedbackHint, CategoryManage, FnReaderSettings, OpdsSettings, BookOrbitSettings, BackupRestore, ReaderEdit, ReaderCharset, ReaderEffectiveReplace, ReaderLog }
 
 #[derive(Clone, Debug)]
 pub struct SelState {
@@ -438,7 +439,7 @@ pub enum ExploreView { Kinds, Books }
 
 /// 弹出键盘当前服务的输入目标；新增输入框时在这里加变体并接入 open/submit 分支
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum KeyboardTarget { Search, ReaderSearch, CacheStart, CacheEnd, ShelfSearch, ShelfNewCat, WebDav, SourceSearch, SourceField, SourceGroup, SourceUrl, SourceDebug, SourceCookie, SourceCheckKey, NetworkInput, FileRename, FileNewFolder, NoteText, RuleField, FnReaderBase, FnReaderToken, OpdsUrl, OpdsUser, OpdsPass, BookOrbitUrl, BookOrbitApiKey, BookOrbitUser, BookOrbitPass, BookTitle, BookAuthor, ReaderEdit, RecordsSearch, DictWord }
+pub enum KeyboardTarget { Search, ReaderSearch, CacheStart, CacheEnd, ShelfSearch, ShelfNewCat, WebDav, SourceSearch, SourceField, SourceGroup, SourceUrl, SourceDebug, SourceCookie, SourceCheckKey, NetworkInput, ProxyInput, FileRename, FileNewFolder, NoteText, RuleField, FnReaderBase, FnReaderToken, OpdsUrl, OpdsUser, OpdsPass, BookOrbitUrl, BookOrbitApiKey, BookOrbitUser, BookOrbitPass, BookTitle, BookAuthor, ReaderEdit, RecordsSearch, DictWord }
 
 /// 规则自定义编辑草稿：替换净化 / 高亮 / 字典 / TXT 目录
 #[derive(Clone)]
@@ -719,6 +720,8 @@ enum PendingJob {
     SourceCheck { keyword: String, queue: Vec<String>, idx: usize, ok: usize, fail: usize },
     /// 网络设置：测试连接
     NetTest { started: std::time::Instant },
+    /// 反代设置：连接测试
+    ProxyTest { started: std::time::Instant },
     /// 飞牛书库：拉取书架（/api/m/shelf）
     FnReaderShelf { started: std::time::Instant },
     /// 飞牛书库：测试连接（/api/m/info）
@@ -854,6 +857,9 @@ pub struct App {
     pub net_input_field: u8,
     pub net_test_result: String,
     pub net_test_ok: bool,
+    pub px_input_field: u8,
+    pub px_test_result: String,
+    pub px_test_ok: bool,
     /// 飞牛书库（FnReader）：配置与运行状态
     pub fnreader: FnReaderState,
     /// OPDS 书库：配置与运行状态
@@ -1801,7 +1807,7 @@ impl App {
         let mut app = App {
             store, config, font, ui_font, cover_font: None, cover_font_path, books, sources,
             screen: Screen::Shelf, reader: None, shelf_page: 0, library_back: Screen::Shelf, shelf_filter: 1, shelf_menu: false, source_page: 0,
-            src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false, fnreader: FnReaderState::default(), opds: OpdsState::default(), bookorbit: BookOrbitState::default(),
+            src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false, px_input_field: 0, px_test_result: String::new(), px_test_ok: false, fnreader: FnReaderState::default(), opds: OpdsState::default(), bookorbit: BookOrbitState::default(),
             lib_status: 0, lib_format: 0, lib_page: 0, lib_manage: false, lib_selected: HashSet::new(), lib_files: None,
             shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, settings_panel: None, update_state: update::UpdateState::Idle, backup_view: 1, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
             import_job: None, open_job: None, image_job: None, prefetch_recent: HashMap::new(),

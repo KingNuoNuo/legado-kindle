@@ -1184,6 +1184,7 @@ impl App {
             PendingJob::SourceDebugExplore { url } => self.finish_source_debug_explore(&url, res),
             PendingJob::SourceCheck { keyword, queue, idx, ok, fail } => self.finish_source_check(&keyword, queue, idx, ok, fail, res),
             PendingJob::NetTest { started } => self.finish_net_test(started, res),
+            PendingJob::ProxyTest { started } => self.finish_proxy_test(started, res),
             PendingJob::FnReaderShelf { started } => self.finish_fnreader_shelf(started, res),
             PendingJob::FnReaderTest { started } => self.finish_fnreader_test(started, res),
             PendingJob::OpdsShelf { started } => self.finish_opds_shelf(started, res),

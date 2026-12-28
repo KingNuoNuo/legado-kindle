@@ -200,6 +200,16 @@ pub enum WorkerRequest {
         proxy: String,
         #[serde(default)]
         user_agent: String,
+        #[serde(default)]
+        reverse_proxy_mode: String,
+        #[serde(default)]
+        reverse_proxy: String,
+        #[serde(default)]
+        reverse_proxy_key: String,
+        #[serde(default)]
+        cf_proxy: String,
+        #[serde(default)]
+        cf_proxy_key: String,
     },
     /// 本地书籍导入/解析：worker 读取原文件并写入 chapters/toc/images/cover 缓存。
     ImportBook {

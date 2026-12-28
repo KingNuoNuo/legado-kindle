@@ -110,6 +110,7 @@ impl App {
             Screen::SourceDebug => self.render_source_debug(canvas),
             Screen::SourceLogin => self.render_source_login(canvas),
             Screen::NetworkSettings => self.render_network_settings(canvas),
+            Screen::ProxySettings => self.render_proxy_settings(canvas),
             Screen::FnReaderSettings => self.render_fnreader_settings(canvas),
             Screen::OpdsSettings => self.render_opds_settings(canvas),
             Screen::BookOrbitSettings => self.render_bookorbit_settings(canvas),
@@ -3783,6 +3784,17 @@ impl App {
                 };
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let placeholder = if self.net_input_field == 2 { "留空清除密码并关闭 Web 认证" } else { "输入后点保存" };
+                keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, placeholder, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, placeholder);
+            }
+            KeyboardTarget::ProxyInput => {
+                let (title, hint, placeholder) = match self.px_input_field {
+                    0 => ("自建服务器地址", "如 http://proxy.example.com:18080；留空清除", "http://proxy.example.com:18080"),
+                    1 => ("自建服务器 Key", "与服务端访问 Key 一致；留空清除", "输入访问 Key"),
+                    2 => ("Cloudflare Worker 地址", "如 https://biqu-proxy.example.workers.dev；留空清除", "https://biqu-proxy.example.workers.dev"),
+                    _ => ("Cloudflare Worker Key", "与 Worker 环境变量 AUTH_KEY 一致；留空清除", "输入访问 Key"),
+                };
+                let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, placeholder, hint);
                 keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, placeholder);
             }
