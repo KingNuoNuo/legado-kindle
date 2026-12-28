@@ -305,9 +305,15 @@ pub struct ReadConfig {
     /// 默认 User-Agent；为空使用内置 Chrome UA
     #[serde(default)]
     pub network_user_agent: String,
-    /// 反代模式：0 关闭 1 自建服务器 2 Cloudflare Worker；缺省时按旧配置（地址+Key 已填）按自建服务器处理
+    /// 反代总开关；缺省（旧配置）时按旧 mode 字段推导
+    #[serde(default)]
+    pub network_reverse_proxy_enabled: Option<bool>,
+    /// 反代首选线路：1 自建服务器 2 Cloudflare Worker（旧配置 0 表示关闭）
     #[serde(default)]
     pub network_reverse_proxy_mode: Option<u8>,
+    /// 反代策略：0 固定（只用首选线路） 1 自动切换（两条线路容错）
+    #[serde(default)]
+    pub network_reverse_proxy_strategy: Option<u8>,
     /// 自建反代服务器地址（gh-proxy 风格前缀，如 http://<主机>:18080）
     #[serde(default)]
     pub network_reverse_proxy: String,
@@ -828,7 +834,9 @@ impl Default for ReadConfig {
             network_proxy_mode: 0,
             network_proxy: String::new(),
             network_user_agent: String::new(),
-            network_reverse_proxy_mode: Some(0),
+            network_reverse_proxy_enabled: Some(false),
+            network_reverse_proxy_mode: Some(1),
+            network_reverse_proxy_strategy: Some(0),
             network_reverse_proxy: String::new(),
             network_reverse_proxy_key: String::new(),
             network_cf_proxy: String::new(),

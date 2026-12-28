@@ -35,8 +35,14 @@
   .hint-line { font-size:11.5px; color:var(--ink3); margin-top:6px; line-height:1.55; }
   .pane .card { margin-bottom:12px; }
   .tabs .tab { gap:0; }
+  .seg { display:flex; gap:8px; flex-wrap:wrap; }
+  .seg button { flex:1 1 0; min-width:92px; border:1px solid var(--line); background:#fbfcfe; color:var(--ink2);
+                border-radius:10px; padding:9px 8px; font-size:13px; font-family:inherit; cursor:pointer; }
+  .seg button.on { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); font-weight:700; }
   body:not([data-theme="eink"]) .tab .status-dot { margin-right:6px; }
   body[data-eink="on"] .svc-ico { background:#fff; border:2px solid #000; color:#000; }
+  body[data-eink="on"] .seg button { background:#fff; border:2px solid #000; color:#000; }
+  body[data-eink="on"] .seg button.on { background:#000; color:#fff; }
   body[data-eink="on"] .in { border:2px solid #000; background:#fff; }
   body[data-eink="on"] .switch .slider { background:#fff; border:2px solid #000; }
   body[data-eink="on"] .switch input:checked + .slider { background:#000; }
@@ -57,6 +63,7 @@
     <div class="tab" data-svc="opds"><span class="status-dot" id="dot-opds"></span>OPDS</div>
     <div class="tab" data-svc="fnreader"><span class="status-dot" id="dot-fnreader"></span>飞牛书库</div>
     <div class="tab" data-svc="bookorbit"><span class="status-dot" id="dot-bookorbit"></span>BookOrbit</div>
+    <div class="tab" data-svc="network"><span class="status-dot" id="dot-network"></span>网络代理</div>
   </div>
 
   <!-- ================= WebDAV ================= -->
@@ -170,6 +177,55 @@
     </div>
   </div>
 
+  <!-- ================= 网络代理 ================= -->
+  <div class="pane" id="pane-network">
+    <div class="card">
+      <div class="svc-head">
+        <div class="svc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></div>
+        <div class="svc-title">
+          <div class="svc-name">代理与反代 <span class="badge gray" id="badge-network">未启用</span></div>
+          <div class="svc-sub">对应 APP「网络设置」：代理模式 / 代理地址、反代整组与默认 User-Agent。保存在本机 config.json 与 network.json，保存后立即生效。</div>
+        </div>
+      </div>
+      <div class="fld">
+        <label>代理模式</label>
+        <div class="seg" id="net-proxy-mode">
+          <button type="button" data-v="0" class="on">跟随系统</button>
+          <button type="button" data-v="1">手动代理</button>
+          <button type="button" data-v="2">直连</button>
+        </div>
+      </div>
+      <div class="fld"><label>代理地址</label><div class="in"><input id="net-proxy" type="text" placeholder="http://127.0.0.1:7890（支持 http:// 或 socks5://）"/></div></div>
+      <div class="fld"><label>默认 User-Agent</label><div class="in"><input id="net-ua" type="text" placeholder="留空恢复内置默认 UA"/></div></div>
+    </div>
+    <div class="card">
+      <div class="row-line" style="border-top:0;padding-top:0;">
+        <div><div class="rt">启用反代</div><div class="rs">关闭后所有书源请求直连，不改写请求；线路地址与 Key 会保留</div></div>
+        <label class="switch"><input type="checkbox" id="net-rp-enabled"/><span class="slider"></span></label>
+      </div>
+      <div class="fld" style="margin-top:10px;">
+        <label>首选线路</label>
+        <div class="seg" id="net-rp-pref">
+          <button type="button" data-v="1" class="on">自建服务器</button>
+          <button type="button" data-v="2">Cloudflare Worker</button>
+        </div>
+      </div>
+      <div class="fld"><label>自建服务器地址</label><div class="in"><input id="net-rp-self" type="text" placeholder="http://your-server:18080"/></div></div>
+      <div class="fld"><label>自建访问 Key</label><div class="in"><input id="net-rp-self-key" type="password" placeholder="输入访问 Key"/><span class="eye" data-eye="net-rp-self-key">显示</span></div></div>
+      <div class="fld"><label>Cloudflare Worker 地址</label><div class="in"><input id="net-rp-cf" type="text" placeholder="https://biqu-proxy.example.workers.dev"/></div></div>
+      <div class="fld"><label>Worker 访问 Key</label><div class="in"><input id="net-rp-cf-key" type="password" placeholder="输入访问 Key"/><span class="eye" data-eye="net-rp-cf-key">显示</span></div></div>
+      <div class="row-line">
+        <div><div class="rt">自动切换</div><div class="rs">两条线路都填好地址与 Key 才能开启；首选失败（超时 / 连接失败 / 5xx）时自动换到备用线路并重试一次</div></div>
+        <label class="switch"><input type="checkbox" id="net-rp-auto"/><span class="slider"></span></label>
+      </div>
+      <div class="btn-row" style="margin-top:12px;">
+        <button class="btn primary" id="btn-save-network" type="button">保存网络设置</button>
+      </div>
+      <div class="msg" id="msg-network"></div>
+      <div class="hint-line">访问 Key 留空表示保持原值；只对书源编辑页打开「反代」开关的书源生效。反代配置写入 config.json，并同步 network.json 与后台引擎。</div>
+    </div>
+  </div>
+
   <div class="foot">在线资源配置保存在本机 · 保存后设备端同步生效</div>
 </div>
 <script src="../eink.js?v=20261208i"></script>
@@ -248,6 +304,26 @@
     setPlaceholder('bo-pass', !!b.hasKoreaderKey, '输入密码');
     $('en-bookorbit').checked = !!b.enabled;
     $('bo-progress').checked = b.reportProgress !== false;
+
+    var n = state.network || {};
+    setNetSeg('net-proxy-mode', n.proxyMode == null ? 0 : n.proxyMode);
+    $('net-proxy').value = n.proxy || '';
+    $('net-ua').value = n.userAgent || '';
+    $('net-rp-enabled').checked = !!n.reverseProxyEnabled;
+    setNetSeg('net-rp-pref', n.reverseProxyPreferred === 2 ? 2 : 1);
+    $('net-rp-self').value = n.reverseProxy || '';
+    $('net-rp-cf').value = n.cfProxy || '';
+    $('net-rp-self-key').value = '';
+    $('net-rp-cf-key').value = '';
+    setPlaceholder('net-rp-self-key', !!n.hasReverseProxyKey, '输入访问 Key');
+    setPlaceholder('net-rp-cf-key', !!n.hasCfProxyKey, '输入访问 Key');
+    $('net-rp-auto').checked = !!n.reverseProxyAuto;
+    var netActive = !!(n.reverseProxyEnabled || (n.proxyMode === 1 && n.proxy) || n.userAgent);
+    var netBadge = $('badge-network');
+    netBadge.textContent = n.reverseProxyEnabled ? '反代已启用' : '反代已关闭';
+    netBadge.className = 'badge ' + (n.reverseProxyEnabled ? 'green' : 'gray');
+    var netDot = $('dot-network');
+    if (netDot) netDot.classList.toggle('ok', netActive);
     refreshStatus();
   }
   function payload(svc) {
@@ -314,6 +390,50 @@
     var en = $('en-' + svc);
     if (en) en.onchange = refreshStatus;
   }
+  // ---------- 网络代理栏 ----------
+  function setNetSeg(id, val) {
+    var btns = $(id).querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-v') === String(val));
+  }
+  function netSegVal(id) {
+    var on = $(id).querySelector('button.on');
+    return on ? Number(on.getAttribute('data-v')) : 0;
+  }
+  function bindNetSeg(id) {
+    var btns = $(id).querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].onclick = function () {
+        var all = $(id).querySelectorAll('button');
+        for (var j = 0; j < all.length; j++) all[j].classList.toggle('on', all[j] === this);
+      };
+    }
+  }
+  bindNetSeg('net-proxy-mode');
+  bindNetSeg('net-rp-pref');
+  $('btn-save-network').onclick = function () {
+    setMsg('network', '正在保存…');
+    post('../resources/save', {
+      service: 'network',
+      proxyMode: netSegVal('net-proxy-mode'),
+      proxy: $('net-proxy').value.trim(),
+      userAgent: $('net-ua').value.trim(),
+      reverseProxyEnabled: $('net-rp-enabled').checked,
+      reverseProxyPreferred: netSegVal('net-rp-pref') === 2 ? 2 : 1,
+      reverseProxyAuto: $('net-rp-auto').checked,
+      reverseProxy: $('net-rp-self').value.trim(),
+      reverseProxyKey: $('net-rp-self-key').value.trim(),
+      cfProxy: $('net-rp-cf').value.trim(),
+      cfProxyKey: $('net-rp-cf-key').value.trim()
+    }, function (res) {
+      if (res.isSuccess) {
+        setMsg('network', '已保存，设备端已同步生效', 'ok');
+        loadState();
+      } else {
+        setMsg('network', res.errorMsg || '保存失败', 'err');
+      }
+    });
+  };
+
   // 显示/隐藏密码
   var eyes = document.querySelectorAll('.eye[data-eye]');
   for (var i = 0; i < eyes.length; i++) {
@@ -331,7 +451,8 @@
     tabs[j].onclick = function () {
       var svc = this.getAttribute('data-svc');
       for (var k = 0; k < tabs.length; k++) tabs[k].classList.toggle('on', tabs[k] === this);
-      SVC.forEach(function (s) { $('pane-' + s).classList.toggle('on', s === svc); });
+      var panes = document.querySelectorAll('.pane');
+      for (var m = 0; m < panes.length; m++) panes[m].classList.toggle('on', panes[m].id === 'pane-' + svc);
     };
   }
   SVC.forEach(bind);

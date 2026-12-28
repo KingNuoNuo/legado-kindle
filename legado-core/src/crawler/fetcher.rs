@@ -185,8 +185,13 @@ async fn fetch_inner(
     if let Some(response) = data_uri_response(&req)? { return Ok(response); }
     let mut last_err: Option<anyhow::Error> = None;
     let max_retries = req.retry;
-    for attempt in 0..=max_retries {
-        let req = req.clone();
+    let mut attempt: usize = 0;
+    let mut bonus_retry: usize = 0;
+    let mut url_override: Option<String> = None;
+    loop {
+        if attempt > max_retries + bonus_retry { break; }
+        let mut req = req.clone();
+        if let Some(u) = &url_override { req.url = u.clone(); }
         let mut builder = match req.method {
             HttpMethod::GET => request_client.get(&req.url),
             HttpMethod::POST => request_client.post(&req.url),
@@ -325,7 +330,25 @@ async fn fetch_inner(
                 // 时永远停在那条 403 上，界面症状就是「目录正文加载不出来」。
                 //
                 // 重试次数仍由书源的 `retry` 选项决定（默认 2），不额外放大。
-                if !is_successful && attempt < max_retries {
+                if is_successful {
+                    return Ok(FetchResponse {
+                        url,
+                        status,
+                        body,
+                        raw_body,
+                        content_type,
+                        headers,
+                        is_successful,
+                    });
+                }
+                // 自动切换：5xx 视为线路失败，换另一条线路并额外重试一次（4xx 不切换）
+                if status >= 500 && bonus_retry == 0 {
+                    if let Some(next) = crate::crawler::reverse_proxy::retry_url_on_failure(&req.url) {
+                        url_override = Some(next);
+                        bonus_retry = 1;
+                    }
+                }
+                if attempt < max_retries + bonus_retry {
                     last_err = Some(anyhow::anyhow!("request failed with status {}", status));
                 } else {
                     return Ok(FetchResponse {
@@ -341,11 +364,19 @@ async fn fetch_inner(
             }
             Err(e) => {
                 last_err = Some(e.into());
+                // 网络错误（超时 / 连接失败等）：自动切换线路并额外重试一次
+                if bonus_retry == 0 {
+                    if let Some(next) = crate::crawler::reverse_proxy::retry_url_on_failure(&req.url) {
+                        url_override = Some(next);
+                        bonus_retry = 1;
+                    }
+                }
             }
         }
 
-        if attempt < max_retries {
-            let backoff = 200u64 * (attempt as u64 + 1);
+        attempt += 1;
+        if attempt <= max_retries + bonus_retry {
+            let backoff = 200u64 * (attempt as u64);
             sleep(Duration::from_millis(backoff)).await;
         }
     }

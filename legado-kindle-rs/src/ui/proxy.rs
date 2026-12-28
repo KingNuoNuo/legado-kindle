@@ -1,11 +1,15 @@
 use super::*;
-use super::network::{reverse_proxy_mode, reverse_proxy_base_key, reverse_proxy_summary};
+use super::network::{
+    reverse_proxy_base_key, reverse_proxy_enabled, reverse_proxy_preferred,
+    reverse_proxy_configured, reverse_proxy_both_configured, reverse_proxy_auto,
+};
 
-const PX_ROW_X: i32 = 56;
-const PX_ROW_W: i32 = 1160;
+const PX_X: i32 = 56;
+const PX_W: i32 = 1160;
+const PX_RIGHT: i32 = PX_X + PX_W; // 1216
 
-fn px_mode_name(m: u8) -> &'static str {
-    match m { 1 => "自建服务器", 2 => "Cloudflare Worker", _ => "关闭" }
+fn px_line_name(kind: u8) -> &'static str {
+    if kind == 2 { "Cloudflare Worker" } else { "自建服务器" }
 }
 
 impl App {
@@ -16,20 +20,81 @@ impl App {
         self.flash = true;
     }
 
-    fn draw_proxy_card_row(&mut self, canvas: &mut Canvas, y: i32, h: i32, label: &str, value: &str, sub: &str) {
-        draw_ui_card(canvas, PX_ROW_X, y, PX_ROW_W, h, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, PX_ROW_X + 28, y + 16, label, 27, G_INK);
-        let val = self.ui_fit_text(value, 25, 620);
-        let vw = self.ui_text_width(&val, 25) as i32;
-        self.ui_draw_text(canvas, PX_ROW_X + PX_ROW_W - 28 - vw, y + 18, &val, 25, G_INK2);
-        if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, 20, PX_ROW_W - 56);
-            self.ui_draw_text(canvas, PX_ROW_X + 28, y + 56, &s, 20, G_MUTED_SOFT);
-        }
+    fn draw_proxy_section(&mut self, canvas: &mut Canvas, y: i32, title: &str) {
+        self.ui_draw_text(canvas, PX_X, y, title, 22, G_MUTED);
     }
 
-    fn draw_proxy_section(&mut self, canvas: &mut Canvas, y: i32, title: &str) {
-        self.ui_draw_text(canvas, 56, y, title, 22, G_MUTED);
+    fn draw_proxy_line_card(
+        &mut self,
+        canvas: &mut Canvas,
+        y0: i32,
+        kind: u8,
+        selected: bool,
+        auto_on: bool,
+        configured: bool,
+        addr_label: &str,
+        addr_val: &str,
+        key_val: &str,
+    ) {
+        draw_ui_card(canvas, PX_X, y0, PX_W, 236, if selected { G_INK } else { G_BORDER }, if selected { 3.0 } else { 2.0 });
+        // 左侧单选圆点
+        let cx = (PX_X + 28 + 20) as f32;
+        let cy = (y0 + 26 + 20) as f32;
+        if selected {
+            canvas.stroke_circle(cx, cy, 20.0, 2.0, G_INK);
+            canvas.fill_circle(cx, cy, 10.0, G_INK);
+        } else {
+            canvas.stroke_circle(cx, cy, 20.0, 2.0, G_BORDER);
+        }
+        self.ui_draw_text(canvas, PX_X + 86, y0 + 26, px_line_name(kind), 29, G_INK);
+
+        // 右上角状态 chip
+        let (chip, solid, muted) = if selected {
+            ("首选", true, false)
+        } else if !configured {
+            ("未配置", false, true)
+        } else if auto_on {
+            ("备用", false, false)
+        } else {
+            ("未使用", false, true)
+        };
+        let tw = self.ui_text_width(chip, 20) as i32;
+        let cw = tw + 32;
+        let ch = 32;
+        let chip_x = PX_RIGHT - 28 - cw;
+        let chip_y = y0 + 22;
+        if solid {
+            canvas.fill_round_rect(chip_x, chip_y, cw, ch, 16, G_INK);
+            self.draw_centered_text(canvas, chip_x, chip_y, cw, ch, chip, 20, 255);
+        } else if muted {
+            canvas.fill_round_rect(chip_x, chip_y, cw, ch, 16, 255);
+            canvas.stroke_round_rect(chip_x, chip_y, cw, ch, 16, 2.0, G_BORDER_SOFT);
+            self.draw_centered_text(canvas, chip_x, chip_y, cw, ch, chip, 20, G_MUTED);
+        } else {
+            canvas.fill_round_rect(chip_x, chip_y, cw, ch, 16, G_SURFACE_ALT);
+            canvas.stroke_round_rect(chip_x, chip_y, cw, ch, 16, 2.0, G_INK);
+            self.draw_centered_text(canvas, chip_x, chip_y, cw, ch, chip, 20, G_INK);
+        }
+
+        // 卡内分隔线
+        canvas.fill_rect(PX_X + 24, y0 + 82, PX_W - 48, 1, G_SUNK);
+        canvas.fill_rect(PX_X + 24, y0 + 148, PX_W - 48, 1, G_SUNK);
+
+        // 两行：地址 / 访问 Key（右侧 › 提示可点击编辑）
+        let chev_w = self.ui_text_width("›", 32) as i32;
+        let chev_x = PX_RIGHT - 28 - chev_w;
+        let val_right = chev_x - 12;
+        let rows: [(i32, &str, &str); 2] = [(y0 + 100, addr_label, addr_val), (y0 + 166, "访问 Key", key_val)];
+        for (ry, label, val) in rows {
+            self.ui_draw_text(canvas, PX_X + 32, ry, label, 23, G_MUTED);
+            let lw = self.ui_text_width(label, 23) as i32;
+            let maxw = (val_right - (PX_X + 32 + lw + 24)).max(60);
+            let v = self.ui_fit_text(val, 24, maxw);
+            let vw = self.ui_text_width(&v, 24) as i32;
+            let vc = if val == "未设置" { G_MUTED } else { G_INK };
+            self.ui_draw_text(canvas, val_right - vw, ry - 1, &v, 24, vc);
+            self.ui_draw_text(canvas, chev_x, ry - 6, "›", 32, G_MUTED);
+        }
     }
 
     pub(super) fn render_proxy_settings(&mut self, canvas: &mut Canvas) {
@@ -37,96 +102,155 @@ impl App {
         let meta = "网络加速 · 反代";
         let mw = self.ui_font.text_width(meta, FS_META) as i32;
         self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
-        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+        canvas.fill_rect(56, 94, 1160, 2, G_SUNK);
 
-        let mode = reverse_proxy_mode(&self.config);
-        self.draw_proxy_section(canvas, 108, "模式");
-        let cards = [("关闭", "不用反代", 0u8), ("自建服务器", "自己的 VPS / 云服务器", 1u8), ("Cloudflare Worker", "免服务器 · 边缘节点", 2u8)];
-        for (i, (title, sub, m)) in cards.iter().enumerate() {
-            let x = 56 + i as i32 * 392;
-            if *m == mode {
-                canvas.fill_rect(x, 142, 376, 132, 0);
-                self.draw_centered_text(canvas, x, 142 + 36, 376, 40, title, 28, 255);
-                self.draw_centered_text(canvas, x, 142 + 86, 376, 26, sub, 20, 205);
-            } else {
-                canvas.fill_rect(x, 142, 376, 132, G_SURFACE_ALT);
-                canvas.frame_rect(x, 142, 376, 132, 2, G_BORDER);
-                self.draw_centered_text(canvas, x, 142 + 36, 376, 40, title, 28, G_INK);
-                self.draw_centered_text(canvas, x, 142 + 86, 376, 26, sub, 20, G_MUTED);
-            }
-        }
+        let enabled = reverse_proxy_enabled(&self.config);
+        // 总开关卡
+        draw_ui_card(canvas, PX_X, 116, PX_W, 108, G_BORDER, 2.0);
+        self.ui_draw_text(canvas, PX_X + 32, 132, "启用反代", 32, G_INK);
+        self.ui_draw_text(canvas, PX_X + 32, 178, "关闭后所有书源请求直连，不改写请求", 20, G_MUTED_SOFT);
+        self.draw_toggle_switch(canvas, 1096, 140, enabled);
 
-        if mode == 0 {
-            self.draw_proxy_section(canvas, 304, "当前状态");
-            draw_ui_card(canvas, PX_ROW_X, 338, PX_ROW_W, 264, G_BORDER, 2.0);
-            self.ui_draw_text(canvas, PX_ROW_X + 28, 364, "未启用反代", 30, G_INK);
-            self.ui_draw_text(canvas, PX_ROW_X + 28, 420, "所有书源请求仍由本机网络直接发出。", 23, G_INK2);
-            self.ui_draw_text(canvas, PX_ROW_X + 28, 458, "遇到打不开的站点时，在顶部切换到下面任一模式：", 23, G_INK2);
-            self.ui_draw_text(canvas, PX_ROW_X + 28, 500, "· 自建服务器 —— 有 VPS / 云服务器，部署前缀反代程序", 23, G_INK2);
-            self.ui_draw_text(canvas, PX_ROW_X + 28, 538, "· Cloudflare Worker —— 免服务器，部署一个 Worker 脚本", 23, G_INK2);
+        if !enabled {
+            draw_ui_card(canvas, PX_X, 252, PX_W, 176, G_BORDER, 2.0);
+            self.ui_draw_text(canvas, PX_X + 32, 276, "反代已关闭", 30, G_INK);
+            self.ui_draw_text(canvas, PX_X + 32, 328, "所有书源请求直连，不改写请求。", 22, G_INK2);
+            self.ui_draw_text(canvas, PX_X + 32, 366, "打开上方「启用反代」后可继续配置线路与自动切换。", 22, G_INK2);
 
-            self.draw_proxy_section(canvas, 638, "书源端");
-            self.draw_proxy_card_row(canvas, 672, 104, "书源开关", "沿用书源编辑页第一行", "启用任一种反代模式后，仍需在具体书源打开「反代」开关，该源才会走反代");
-
-            self.draw_proxy_section(canvas, 806, "说明");
+            self.draw_proxy_section(canvas, 458, "说明");
             let hints = [
-                "· 关闭状态不会改动任何请求，原有代理 / 直连设置保持原样。",
-                "· 重新打开「自建服务器」或「Cloudflare Worker」时，会保留上次填写的地址与 Key。",
-                "· 测试反代只在选中后两种模式时出现；关闭状态不显示测试项。",
+                "· 关闭反代不会清空线路配置，再次开启后恢复原来的首选线路与地址 / Key。",
+                "· 关闭时点击「启用反代」开关会先弹出确认弹窗。",
+                "· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。",
             ];
             for (i, line) in hints.iter().enumerate() {
-                let t = self.ui_fit_text(line, 21, PX_ROW_W);
-                self.ui_draw_text(canvas, 56, 840 + i as i32 * 34, &t, 21, G_MUTED_SOFT);
+                let t = self.ui_fit_text(line, 21, PX_W);
+                self.ui_draw_text(canvas, PX_X, 492 + i as i32 * 34, &t, 21, G_MUTED_SOFT);
             }
         } else {
-            let is_self = mode == 1;
-            self.draw_proxy_section(canvas, 304, if is_self { "自建服务器配置" } else { "Cloudflare Worker 配置" });
-            let (base, key) = if is_self {
-                (self.config.network_reverse_proxy.trim(), self.config.network_reverse_proxy_key.trim())
+            let pref = reverse_proxy_preferred(&self.config);
+            let self_ok = reverse_proxy_configured(&self.config, 1);
+            let cf_ok = reverse_proxy_configured(&self.config, 2);
+            let both = self_ok && cf_ok;
+            let auto_on = reverse_proxy_auto(&self.config);
+
+            let self_addr = if self.config.network_reverse_proxy.trim().is_empty() { "未设置".to_string() } else { self.config.network_reverse_proxy.trim().to_string() };
+            let self_key = if self.config.network_reverse_proxy_key.trim().is_empty() { "未设置".to_string() } else { format!("已设置（{} 位）", self.config.network_reverse_proxy_key.trim().chars().count()) };
+            let cf_addr = if self.config.network_cf_proxy.trim().is_empty() { "未设置".to_string() } else { self.config.network_cf_proxy.trim().to_string() };
+            let cf_key = if self.config.network_cf_proxy_key.trim().is_empty() { "未设置".to_string() } else { format!("已设置（{} 位）", self.config.network_cf_proxy_key.trim().chars().count()) };
+
+            self.draw_proxy_section(canvas, 252, "线路");
+            self.draw_proxy_line_card(canvas, 286, 1, pref == 1, auto_on, self_ok, "服务器地址", &self_addr, &self_key);
+            self.draw_proxy_line_card(canvas, 540, 2, pref == 2, auto_on, cf_ok, "Worker 地址", &cf_addr, &cf_key);
+
+            // 容错：自动切换
+            self.draw_proxy_section(canvas, 802, "容错");
+            draw_ui_card(canvas, PX_X, 836, PX_W, 96, G_BORDER, 2.0);
+            let (lcol, scol) = if both { (G_INK, G_MUTED_SOFT) } else { (G_MUTED, G_BORDER) };
+            self.ui_draw_text(canvas, PX_X + 32, 850, "自动切换", 28, lcol);
+            let auto_sub = if !both {
+                "需两条线路都填好地址与 Key 后才能开启"
+            } else if auto_on {
+                "首选失败（超时 / 连接失败 / 5xx）时自动换到备用线路并重试一次"
             } else {
-                (self.config.network_cf_proxy.trim(), self.config.network_cf_proxy_key.trim())
+                "关闭：只使用首选线路，请求失败也不切换"
             };
-            let base_val = if base.is_empty() { "未设置".to_string() } else { base.to_string() };
-            let key_val = if key.is_empty() { "未设置".to_string() } else { format!("已设置（{} 位）", key.chars().count()) };
-            let (base_sub, key_sub) = if is_self {
-                ("gh-proxy 风格前缀，如 http://proxy.example.com:18080（点击编辑，留空清除）", "与服务端访问 Key 一致；点击编辑，留空清除")
+            let auto_sub = self.ui_fit_text(auto_sub, 20, 900);
+            self.ui_draw_text(canvas, PX_X + 32, 888, &auto_sub, 20, scol);
+            if both {
+                self.draw_toggle_switch(canvas, 1096, 860, auto_on);
             } else {
-                ("如 https://biqu-proxy.example.workers.dev，也支持绑定的自定义域名（点击编辑，留空清除）", "与 Worker 环境变量 AUTH_KEY 一致；点击编辑，留空清除")
+                self.draw_toggle_disabled(canvas, 1096, 860);
+            }
+
+            // 诊断：测试反代
+            self.draw_proxy_section(canvas, 958, "诊断");
+            draw_ui_card(canvas, PX_X, 992, PX_W, 96, G_BORDER, 2.0);
+            self.ui_draw_text(canvas, PX_X + 32, 1006, "测试反代", 28, G_INK);
+            let test_val = if self.px_test_result.is_empty() {
+                "点击测试（经反代请求 www.350zw.com）".to_string()
+            } else {
+                self.px_test_result.clone()
             };
-            self.draw_proxy_card_row(canvas, 338, 104, if is_self { "服务器地址" } else { "Worker 地址" }, &base_val, base_sub);
-            self.draw_proxy_card_row(canvas, 454, 104, "访问 Key", &key_val, key_sub);
+            let tv = self.ui_fit_text(&test_val, 24, 620);
+            let tvw = self.ui_text_width(&tv, 24) as i32;
+            self.ui_draw_text(canvas, PX_RIGHT - 28 - tvw, 1008, &tv, 24, G_INK2);
+            let test_sub = if auto_on {
+                "测试当前首选线路；失败时按自动切换换到备用并重试一次"
+            } else {
+                "测试当前首选线路；自动切换关闭时不换线"
+            };
+            let test_sub = self.ui_fit_text(test_sub, 20, PX_W - 56);
+            self.ui_draw_text(canvas, PX_X + 32, 1046, &test_sub, 20, G_MUTED_SOFT);
 
-            self.draw_proxy_section(canvas, 586, "连接测试");
-            let test_val = if self.px_test_result.is_empty() { "点击测试（经反代请求 www.350zw.com）".to_string() } else { self.px_test_result.clone() };
-            self.draw_proxy_card_row(canvas, 620, 104, "测试反代", &test_val, "验证当前模式的地址与 Key 是否可用；失败时显示原因");
-
-            self.draw_proxy_section(canvas, 752, "地址改写示例");
-            draw_ui_card(canvas, PX_ROW_X, 786, PX_ROW_W, 196, G_BORDER, 2.0);
-            let ex_base = if is_self { "http://proxy.example.com:18080" } else { "https://biqu-proxy.example.workers.dev" };
-            self.ui_draw_text(canvas, PX_ROW_X + 28, 800, "目标　https://www.350zw.com/sort/1/1/", 21, G_MUTED);
-            let ex = format!("改写　{}/p/k1a2b3c4/https/www.350zw.com/sort/1/1/", ex_base);
-            let ex = self.ui_fit_text(&ex, 21, PX_ROW_W - 56);
-            self.ui_draw_text(canvas, PX_ROW_X + 28, 840, &ex, 21, G_INK);
-            self.ui_draw_text(canvas, PX_ROW_X + 28, 900, "书源未打开「反代」开关时仍走原地址直连", 21, G_MUTED);
-
-            self.draw_proxy_section(canvas, 1010, "说明");
+            // 说明
+            self.draw_proxy_section(canvas, 1114, "说明");
             let hints = [
-                "· 只对书源编辑页第一行打开了「反代」开关的书源生效，其他书源保持直连。".to_string(),
-                "· 自建服务器：在服务器部署支持 /p/ 前缀的反代程序（可复用现有端口）。".to_string(),
-                "· Cloudflare Worker：在 Cloudflare 创建 Worker 并填入反代脚本与 AUTH_KEY。".to_string(),
-                "· 修改立即生效并写入 network.json；应用重启后自动恢复。".to_string(),
+                if auto_on { "· 点线路卡左侧圆点切换「首选」；自动切换开启时首选失败会在两条线路间自动换线。" } else { "· 点线路卡左侧圆点切换「首选」；自动切换关闭时只使用首选线路，不会换线。" },
+                "· 自动切换开启需要两条线路都填好地址与 Key；只配一条时开关置灰并提示。",
+                "· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。",
             ];
             for (i, line) in hints.iter().enumerate() {
-                let t = self.ui_fit_text(line, 21, PX_ROW_W);
-                self.ui_draw_text(canvas, 56, 1044 + i as i32 * 34, &t, 21, G_MUTED_SOFT);
+                let t = self.ui_fit_text(line, 21, PX_W);
+                self.ui_draw_text(canvas, PX_X, 1148 + i as i32 * 34, &t, 21, G_MUTED_SOFT);
             }
         }
+
         if !self.message.is_empty() {
             let m = truncate(&self.message, 54);
             self.ui_draw_text_centered(canvas, 56, 1540, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         self.ui_font.draw_text_ink_left_center_y(canvas, 336, 1632, "修改立即生效 · 保存在本机", 24, G_MUTED);
+    }
+
+    pub(super) fn set_reverse_proxy_enabled(&mut self, enabled: bool) {
+        self.config.network_reverse_proxy_enabled = Some(enabled);
+        if enabled {
+            if self.config.network_reverse_proxy_mode != Some(1) && self.config.network_reverse_proxy_mode != Some(2) {
+                let pref = if reverse_proxy_configured(&self.config, 1) {
+                    1
+                } else if reverse_proxy_configured(&self.config, 2) {
+                    2
+                } else {
+                    1
+                };
+                self.config.network_reverse_proxy_mode = Some(pref);
+            }
+        }
+        self.px_test_result.clear();
+        self.px_test_ok = false;
+        self.apply_network_config();
+        self.message = if enabled { "反代已开启".to_string() } else { "反代已关闭".to_string() };
+        self.flash = true;
+    }
+
+    fn toggle_proxy_auto(&mut self) {
+        if !reverse_proxy_both_configured(&self.config) {
+            let self_ok = reverse_proxy_configured(&self.config, 1);
+            let cf_ok = reverse_proxy_configured(&self.config, 2);
+            let missing = if !self_ok && !cf_ok {
+                "请先完善「自建服务器」与「Cloudflare Worker」的地址与 Key。"
+            } else if !self_ok {
+                "请先完善「自建服务器」的地址与 Key。"
+            } else {
+                "请先完善「Cloudflare Worker」的地址与 Key。"
+            };
+            self.dialog = Some(Dialog {
+                text: "无法开启自动切换".to_string(),
+                detail: format!("自动切换需要两条线路都配置完整，首选失败时才会换到另一条重试。\n{}", missing),
+                action: DialogAction::ProxyAutoUnavailable,
+            });
+            self.flash = true;
+            return;
+        }
+        let next = !reverse_proxy_auto(&self.config);
+        self.config.network_reverse_proxy_strategy = Some(if next { 1 } else { 0 });
+        self.px_test_result.clear();
+        self.px_test_ok = false;
+        self.apply_network_config();
+        self.message = if next { "自动切换已开启".to_string() } else { "自动切换已关闭".to_string() };
+        self.flash = true;
     }
 
     pub(super) fn tap_proxy_settings(&mut self, x: i32, y: i32) {
@@ -136,23 +260,50 @@ impl App {
             self.flash = true;
             return;
         }
-        let mode = reverse_proxy_mode(&self.config);
-        if y >= 142 && y < 274 {
-            let picked = if x >= 840 && x < 1216 { 2u8 } else if x >= 448 && x < 824 { 1u8 } else if x >= 56 && x < 432 { 0u8 } else { mode };
-            if picked != mode || self.config.network_reverse_proxy_mode != Some(picked) {
-                self.config.network_reverse_proxy_mode = Some(picked);
-                self.px_test_result.clear();
-                self.px_test_ok = false;
-                self.apply_network_config();
-                self.message = format!("反代模式：{}", px_mode_name(picked));
+        if x < PX_X || x >= PX_RIGHT { return; }
+        // 总开关卡
+        if y >= 116 && y < 224 {
+            if reverse_proxy_enabled(&self.config) {
+                self.dialog = Some(Dialog {
+                    text: "关闭反代？".to_string(),
+                    detail: "关闭后所有书源请求将直接直连，不再改写为反代地址。\n线路地址与 Key 会保留，重新开启后恢复。".to_string(),
+                    action: DialogAction::DisableProxy,
+                });
                 self.flash = true;
+            } else {
+                self.set_reverse_proxy_enabled(true);
             }
             return;
         }
-        if mode == 0 || x < PX_ROW_X || x >= PX_ROW_X + PX_ROW_W { return; }
-        let field = if y >= 338 && y < 442 { Some(0u8) } else if y >= 454 && y < 558 { Some(1u8) } else { None };
-        if let Some(f) = field {
-            let idx = if mode == 1 { f } else { f + 2 };
+        if !reverse_proxy_enabled(&self.config) { return; }
+
+        // 两条线路卡
+        let line = if y >= 286 && y < 522 {
+            Some((1u8, 286i32))
+        } else if y >= 540 && y < 776 {
+            Some((2u8, 540i32))
+        } else {
+            None
+        };
+        if let Some((kind, top)) = line {
+            if y < top + 88 {
+                if reverse_proxy_preferred(&self.config) != kind {
+                    self.config.network_reverse_proxy_mode = Some(kind);
+                    self.px_test_result.clear();
+                    self.px_test_ok = false;
+                    self.apply_network_config();
+                    self.message = format!("首选线路：{}", px_line_name(kind));
+                    self.flash = true;
+                }
+                return;
+            }
+            let is_key = y >= top + 148;
+            let idx: u8 = match (kind, is_key) {
+                (1, false) => 0,
+                (1, true) => 1,
+                (2, false) => 2,
+                _ => 3,
+            };
             self.px_input_field = idx;
             self.ime.clear();
             let text = match idx {
@@ -166,7 +317,15 @@ impl App {
             self.open_keyboard(KeyboardTarget::ProxyInput);
             return;
         }
-        if y >= 620 && y < 724 {
+
+        // 自动切换行
+        if y >= 836 && y < 932 {
+            self.toggle_proxy_auto();
+            return;
+        }
+
+        // 测试行
+        if y >= 992 && y < 1088 {
             self.start_proxy_test();
         }
     }
@@ -178,6 +337,8 @@ impl App {
             return;
         }
         let (base, key) = reverse_proxy_base_key(&self.config);
+        let base = base.to_string();
+        let key = key.to_string();
         if base.is_empty() || key.is_empty() {
             self.px_test_result = "请先填写地址和 Key".to_string();
             self.px_test_ok = false;
@@ -222,6 +383,8 @@ impl App {
         }
         let val = self.ime.keyword();
         let field = self.px_input_field;
+        let was_auto = self.config.network_reverse_proxy_strategy.unwrap_or(0) != 0;
+        let saved_msg;
         if field == 0 || field == 2 {
             let p = val.trim().trim_end_matches('/').to_string();
             if !p.is_empty() && !(p.starts_with("http://") || p.starts_with("https://")) {
@@ -230,14 +393,15 @@ impl App {
                 return;
             }
             if field == 0 { self.config.network_reverse_proxy = p; } else { self.config.network_cf_proxy = p; }
-            self.apply_network_config();
-            self.message = if field == 0 { "服务器地址已保存".to_string() } else { "Worker 地址已保存".to_string() };
+            saved_msg = if field == 0 { "服务器地址已保存" } else { "Worker 地址已保存" };
         } else {
             let k = val.trim().to_string();
             if field == 1 { self.config.network_reverse_proxy_key = k; } else { self.config.network_cf_proxy_key = k; }
-            self.apply_network_config();
-            self.message = "访问 Key 已保存".to_string();
+            saved_msg = "访问 Key 已保存";
         }
+        self.apply_network_config();
+        let auto_off = was_auto && self.config.network_reverse_proxy_strategy.unwrap_or(0) == 0;
+        self.message = if auto_off { format!("{}，自动切换已关闭", saved_msg) } else { saved_msg.to_string() };
         self.px_test_result.clear();
         self.px_test_ok = false;
         self.ime.clear();

@@ -1,0 +1,84 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>方案 A · 四档直选（模式卡增加「自动」）</title><style>* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 40px; width:1440px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
+.sub { font-size:16px; line-height:1.55; color:#444; margin:0 0 22px; width:1350px; }
+.grid { display:flex; flex-wrap:wrap; gap:26px 24px; width:1352px; }
+figure { margin:0; }
+figcaption { font-size:15px; font-weight:600; color:#333; margin:0 0 8px 2px; }
+.panel-wrap { width:662px; height:882px; overflow:hidden; border-radius:10px; background:#fff; box-shadow:0 0 0 2px #d0d0d0; position:relative; }
+.screen { width:1272px; height:1696px; transform:scale(0.52); transform-origin:0 0; position:relative; background:#fff; overflow:hidden; }
+.title { position:absolute; left:56px; top:22px; font-size:44px; line-height:44px; font-weight:700; color:#000; white-space:nowrap; }
+.meta { position:absolute; right:56px; top:32px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.divider { position:absolute; left:56px; top:94px; width:1160px; height:2px; background:#ddd; }
+.sec { position:absolute; left:56px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.choice { position:absolute; border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; border:2px solid #999; background:#fff; color:#111; }
+.choice.sel { background:#111; border-color:#111; color:#fff; }
+.choice .ct { font-size:28px; line-height:32px; font-weight:600; white-space:nowrap; }
+.choice .cs { font-size:20px; line-height:22px; color:#666; white-space:nowrap; }
+.choice.sel .cs { color:#cfcfcf; }
+.card { position:absolute; left:56px; width:1160px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; }
+.card .rl { position:absolute; left:28px; top:16px; font-size:27px; line-height:30px; font-weight:500; color:#000; white-space:nowrap; }
+.card .rv { position:absolute; right:28px; top:18px; font-size:25px; line-height:28px; color:#222; white-space:nowrap; }
+.card .rs { position:absolute; left:28px; top:56px; width:1000px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.card .mono { position:absolute; left:28px; font-size:21px; line-height:36px; color:#111; font-family:Consolas,"Courier New",monospace; white-space:nowrap; }
+.row { position:absolute; left:56px; width:1160px; height:92px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; }
+.row .rl2 { position:absolute; left:28px; top:14px; font-size:27px; line-height:30px; font-weight:500; color:#000; white-space:nowrap; }
+.row .rv2 { position:absolute; right:28px; top:16px; font-size:25px; line-height:28px; color:#222; white-space:nowrap; }
+.row .rs2 { position:absolute; left:28px; top:52px; width:1096px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.subrow { position:absolute; left:28px; right:28px; top:82px; display:flex; justify-content:space-between; font-size:23px; line-height:28px; color:#111; white-space:nowrap; }
+.subrow .sl { color:#000; }
+.subrow .sr { color:#333; }
+.divline { position:absolute; left:28px; right:28px; height:1px; background:#e2e2e2; }
+.tag { position:absolute; right:28px; top:18px; font-size:20px; line-height:24px; padding:5px 16px; border-radius:999px; border:2px solid #111; background:#f1f1f1; color:#000; white-space:nowrap; }
+.tag.solid { background:#111; color:#fff; border-color:#111; }
+.toggle { position:absolute; right:28px; top:24px; width:92px; height:48px; border-radius:24px; background:#111; }
+.toggle.off { background:#fff; border:2px solid #999; }
+.toggle .knob { position:absolute; top:6px; right:6px; width:36px; height:36px; border-radius:50%; background:#fff; }
+.toggle.off .knob { right:auto; left:4px; top:4px; width:36px; height:36px; background:#999; }
+.back { position:absolute; left:56px; top:1592px; width:180px; height:80px; border:2px solid #999; border-radius:12px; background:#eee; display:flex; align-items:center; justify-content:center; font-size:26px; color:#000; }
+.foot { position:absolute; right:56px; top:1616px; font-size:24px; line-height:28px; color:#666; white-space:nowrap; }
+.hint { position:absolute; left:56px; width:1160px; font-size:21px; line-height:34px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.notes { margin-top:22px; background:#fff; border:1px solid #d4d4d4; border-radius:10px; padding:14px 18px; font-size:14px; line-height:1.75; color:#333; width:1352px; }
+.notes b { color:#111; }
+.notes ul { margin:4px 0 0; padding-left:20px; }</style></head><body><h1>方案 A · 四档直选（模式卡增加「自动」）</h1><div class="sub">不额外加「选择方式」一行：把「自动」直接并入顶部四张模式卡（关闭 / 自建服务器 / Cloudflare Worker / 自动）。选「自动」时下方出现「首选」两卡与两套线路配置；固定模式只显示所选那一套，层级最少。</div><div class="grid"><figure><figcaption>① 自动（首选自建服务器）</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="sec" style="top:108px;">模式</div>
+  <div class="choice" style="left:56px;top:142px;width:278px;height:112px;"><div class="ct" style="font-size:24px;">关闭</div><div class="cs" style="font-size:18px;">不用反代</div></div>
+  <div class="choice" style="left:350px;top:142px;width:278px;height:112px;"><div class="ct" style="font-size:24px;">自建服务器</div><div class="cs" style="font-size:18px;">自己的 VPS</div></div>
+  <div class="choice" style="left:644px;top:142px;width:278px;height:112px;"><div class="ct" style="font-size:21px;">Cloudflare Worker</div><div class="cs" style="font-size:18px;">免服务器</div></div>
+  <div class="choice sel" style="left:938px;top:142px;width:278px;height:112px;"><div class="ct" style="font-size:24px;">自动</div><div class="cs" style="font-size:18px;">失败自动切换</div></div>
+  <div class="sec" style="top:282px;">首选</div>
+  <div class="choice sel" style="left:56px;top:314px;width:572px;height:80px;"><div class="ct" style="font-size:26px;line-height:30px;">自建服务器</div><div class="cs" style="font-size:18px;">自己的 VPS / 云服务器</div></div>
+  <div class="choice" style="left:644px;top:314px;width:572px;height:80px;"><div class="ct" style="font-size:26px;line-height:30px;">Cloudflare Worker</div><div class="cs" style="font-size:18px;">免服务器 · 边缘节点</div></div>
+  <div class="sec" style="top:420px;">线路配置</div>
+  <div class="row" style="top:454px;"><div class="rl2">自建 · 服务器地址</div><div class="rv2">http://proxy.example.com:18080</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:554px;"><div class="rl2">自建 · 访问 Key</div><div class="rv2">已设置（20 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:654px;"><div class="rl2">Worker · 地址</div><div class="rv2">https://biqu-proxy.example.workers.dev</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:754px;"><div class="rl2">Worker · 访问 Key</div><div class="rv2">已设置（32 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="sec" style="top:870px;">连接测试</div>
+  <div class="row" style="top:904px;"><div class="rl2">测试反代</div><div class="rv2">点击测试（经反代请求 www.350zw.com）</div><div class="rs2">验证当前首选；失败时按自动选择切换并重试一次</div></div>
+  <div class="sec" style="top:1020px;">说明</div>
+  <div class="hint" style="top:1054px;">· 自动：两套都配置时优先「首选」，首选请求失败自动切到另一套并重试一次。</div>
+  <div class="hint" style="top:1088px;">· 固定：只使用选中的模式，不切换；选「关闭」时所有书源直接直连。</div>
+  <div class="hint" style="top:1122px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div></div></div></figure><figure><figcaption>② 固定（自建服务器）</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="sec" style="top:108px;">模式</div>
+  <div class="choice" style="left:56px;top:142px;width:278px;height:112px;"><div class="ct" style="font-size:24px;">关闭</div><div class="cs" style="font-size:18px;">不用反代</div></div>
+  <div class="choice sel" style="left:350px;top:142px;width:278px;height:112px;"><div class="ct" style="font-size:24px;">自建服务器</div><div class="cs" style="font-size:18px;">自己的 VPS</div></div>
+  <div class="choice" style="left:644px;top:142px;width:278px;height:112px;"><div class="ct" style="font-size:21px;">Cloudflare Worker</div><div class="cs" style="font-size:18px;">免服务器</div></div>
+  <div class="choice" style="left:938px;top:142px;width:278px;height:112px;"><div class="ct" style="font-size:24px;">自动</div><div class="cs" style="font-size:18px;">失败自动切换</div></div>
+  <div class="sec" style="top:282px;">自建服务器配置</div>
+  <div class="row" style="top:314px;"><div class="rl2">服务器地址</div><div class="rv2">http://proxy.example.com:18080</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:414px;"><div class="rl2">访问 Key</div><div class="rv2">已设置（20 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="sec" style="top:530px;">连接测试</div>
+  <div class="row" style="top:564px;"><div class="rl2">测试反代</div><div class="rv2">✓ 成功 · 412 ms · 23.7 KB</div><div class="rs2">通过当前反代请求 www.350zw.com 首页</div></div>
+  <div class="sec" style="top:680px;">地址改写示例</div>
+  <div class="card" style="top:714px;height:180px;">
+    <div class="mono" style="top:14px;color:#666;">目标　https://www.350zw.com/sort/1/1/</div>
+    <div class="mono" style="top:52px;">改写　http://proxy.example.com:18080/p/k1a2b3c4/https/www.350zw.com/sort/1/1/</div>
+    <div class="mono" style="top:104px;color:#666;">书源未打开「反代」开关时仍走原地址直连</div>
+  </div>
+  <div class="sec" style="top:920px;">说明</div>
+  <div class="hint" style="top:954px;">· 固定选择时只使用选中的模式，不显示另一套配置也不做自动切换。</div>
+  <div class="hint" style="top:988px;">· 地址与 Key 都填写后自动启用；清空任意一项回到「关闭」。</div>
+  <div class="hint" style="top:1022px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div></div></div></figure></div><div class="notes"><b>方案说明</b><ul><li>优点：没有额外设置层，四个选项一眼看全；固定模式与现在几乎一致。</li><li>注意：4 张卡中「Cloudflare Worker」文字需缩小；自动模式仍有首选两卡 + 4 行配置。</li><li>字段：config.json 增加 network_reverse_proxy_mode=3 表示自动（或独立 strategy 字段），network.json 增加 reverse_proxy_strategy=auto。</li></ul></div></body></html>

@@ -1,0 +1,155 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>方案 C2 · 层级精修（开关 + 下拉选择器 + 弹窗）</title><style>* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 40px; width:1440px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
+.sub { font-size:16px; line-height:1.55; color:#444; margin:0 0 22px; width:1350px; }
+.grid { display:flex; flex-wrap:wrap; gap:26px 24px; width:1352px; }
+figure { margin:0; }
+figcaption { font-size:15px; font-weight:600; color:#333; margin:0 0 8px 2px; }
+.panel-wrap { width:662px; height:882px; overflow:hidden; border-radius:10px; background:#fff; box-shadow:0 0 0 2px #d0d0d0; position:relative; }
+.screen { width:1272px; height:1696px; transform:scale(0.52); transform-origin:0 0; position:relative; background:#fff; overflow:hidden; }
+.title { position:absolute; left:56px; top:22px; font-size:44px; line-height:44px; font-weight:700; color:#000; white-space:nowrap; }
+.meta { position:absolute; right:56px; top:32px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.divider { position:absolute; left:56px; top:94px; width:1160px; height:2px; background:#ddd; }
+.sec { position:absolute; left:56px; font-size:22px; line-height:24px; color:#666; white-space:nowrap; }
+.glabel { position:absolute; left:56px; font-size:21px; line-height:24px; color:#666; white-space:nowrap; }
+.row { position:absolute; left:56px; width:1160px; height:96px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; }
+.row .rl2 { position:absolute; left:28px; top:14px; font-size:28px; line-height:32px; font-weight:600; color:#000; white-space:nowrap; }
+.row .rv2 { position:absolute; right:28px; top:22px; font-size:25px; line-height:30px; color:#222; white-space:nowrap; }
+.row .rs2 { position:absolute; left:28px; top:52px; width:760px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tsw { position:absolute; right:28px; top:24px; width:92px; height:48px; border-radius:24px; background:#111; }
+.tsw .knob { position:absolute; top:4px; right:4px; width:40px; height:40px; border-radius:50%; background:#fff; }
+.tsw.off { background:#fff; border:2px solid #999; }
+.tsw.off .knob { right:auto; left:4px; top:3px; width:38px; height:38px; background:#666; }
+.selchip { position:absolute; right:28px; top:20px; width:300px; height:56px; border-radius:12px; border:2px solid #999; background:#fff; padding-left:24px; font-size:26px; line-height:52px; color:#111; white-space:nowrap; overflow:hidden; }
+.selchip .caret { position:absolute; right:22px; top:22px; width:0; height:0; border-left:10px solid transparent; border-right:10px solid transparent; border-top:12px solid #111; }
+.dialog { position:absolute; left:120px; top:470px; width:1032px; height:700px; background:#fff; border:4px solid #444; border-radius:18px; }
+.dialog .inner { position:absolute; left:10px; top:10px; right:10px; bottom:10px; border:2px solid #d0d0d0; border-radius:12px; }
+.dtitle { position:absolute; left:0; right:0; top:42px; text-align:center; font-size:40px; line-height:46px; font-weight:700; color:#000; }
+.opt { position:absolute; left:64px; width:904px; height:108px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; }
+.opt.sel { border:3px solid #111; }
+.opt .radio { position:absolute; left:28px; top:34px; width:40px; height:40px; border-radius:50%; border:2px solid #999; background:#fff; }
+.opt.sel .radio { border-color:#111; }
+.opt.sel .radio:after { content:""; position:absolute; left:8px; top:8px; width:20px; height:20px; border-radius:50%; background:#111; }
+.opt .ot { position:absolute; left:92px; top:16px; font-size:28px; line-height:34px; font-weight:600; color:#000; white-space:nowrap; }
+.opt .os { position:absolute; left:92px; top:58px; width:780px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dbtn { position:absolute; top:512px; width:380px; height:120px; border-radius:14px; border:2px solid #999; background:#eee; display:flex; align-items:center; justify-content:center; font-size:28px; font-weight:600; color:#000; }
+.dbtn.primary { background:#111; color:#fff; border-color:#111; }
+.hint { position:absolute; left:56px; width:1160px; font-size:21px; line-height:34px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.back { position:absolute; left:56px; top:1592px; width:180px; height:80px; border:2px solid #999; border-radius:12px; background:#eee; display:flex; align-items:center; justify-content:center; font-size:26px; color:#000; }
+.foot { position:absolute; right:56px; top:1616px; font-size:24px; line-height:28px; color:#666; white-space:nowrap; }
+.notes { margin-top:22px; background:#fff; border:1px solid #d4d4d4; border-radius:10px; padding:14px 18px; font-size:14px; line-height:1.75; color:#333; width:1352px; }
+.notes b { color:#111; }
+.notes ul { margin:4px 0 0; padding-left:20px; }</style></head><body>
+<h1>方案 C2 · 层级精修：总开关 + 下拉选择器 + 选项弹窗</h1>
+<div class="sub">按列表式（方案 C）细化：① 页面标题 → ② 唯一主开关「启用反代」（92×48 现有开关样式，字号最大）→ ③ 分组标题（选择 / 线路配置 / 诊断 / 说明）→ ④ 行（左标签 + 小字说明，右侧控件）。控件分两种：<b>下拉选择器</b>用右侧圆角胶囊 + 倒三角（选择方式 / 首选线路），点击弹选择弹窗；<b>输入行</b>是无框文本值（地址 / Key）。线路配置用「自建服务器 · 已配置」「Cloudflare Worker · 已配置」小标题分组。</div>
+<div class="grid">
+<figure><figcaption>① 自动选择 · 主页面</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="row" style="top:118px;height:112px;">
+    <div class="rl2" style="left:32px;top:16px;font-size:32px;font-weight:700;">启用反代</div>
+    <div class="rs2" style="left:32px;top:64px;width:900px;">开启后按下方方式走反代；关闭后所有书源请求直连</div><div class="tsw" style="top:32px;"><div class="knob"></div></div>
+  </div>
+  <div class="sec" style="top:258px;">选择</div>
+  <div class="row" style="top:292px;"><div class="rl2">选择方式</div><div class="rs2">自动：首选线路失败时自动换另一套并重试一次</div><div class="selchip">自动选择<span class="caret"></span></div></div>
+  <div class="row" style="top:398px;"><div class="rl2">首选线路</div><div class="rs2">点击切换：自建服务器 / Cloudflare Worker</div><div class="selchip">自建服务器<span class="caret"></span></div></div>
+  <div class="sec" style="top:520px;">线路配置</div>
+  <div class="glabel" style="top:552px;">自建服务器 · 已配置</div>
+  <div class="row" style="top:580px;"><div class="rl2">服务器地址</div><div class="rv2">http://proxy.example.com:18080</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:682px;"><div class="rl2">访问 Key</div><div class="rv2">已设置（20 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="glabel" style="top:800px;">Cloudflare Worker · 已配置</div>
+  <div class="row" style="top:828px;"><div class="rl2">Worker 地址</div><div class="rv2">https://biqu-proxy.example.workers.dev</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:930px;"><div class="rl2">Worker 访问 Key</div><div class="rv2">已设置（32 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="sec" style="top:1052px;">诊断</div>
+  <div class="row" style="top:1086px;"><div class="rl2">测试反代</div><div class="rv2">点击测试（经反代请求 www.350zw.com）</div><div class="rs2">验证当前首选线路；失败时按自动选择切换并重试一次</div></div>
+  <div class="sec" style="top:1208px;">说明</div>
+  <div class="hint" style="top:1242px;">· 自动选择：首选线路失败（超时 / 连接失败 / 5xx）自动切到另一套并重试一次。</div>
+  <div class="hint" style="top:1276px;">· 关闭反代后隐藏下方分组，只保留顶部总开关与一行提示。</div>
+  <div class="hint" style="top:1310px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div></div></div></figure>
+<figure><figcaption>② 固定选择 · 主页面</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="row" style="top:118px;height:112px;">
+    <div class="rl2" style="left:32px;top:16px;font-size:32px;font-weight:700;">启用反代</div>
+    <div class="rs2" style="left:32px;top:64px;width:900px;">开启后按下方方式走反代；关闭后所有书源请求直连</div><div class="tsw" style="top:32px;"><div class="knob"></div></div>
+  </div>
+  <div class="sec" style="top:258px;">选择</div>
+  <div class="row" style="top:292px;"><div class="rl2">选择方式</div><div class="rs2">固定：只使用「当前线路」一套，失败不切换</div><div class="selchip">固定选择<span class="caret"></span></div></div>
+  <div class="row" style="top:398px;"><div class="rl2">当前线路</div><div class="rs2">点击切换：自建服务器 / Cloudflare Worker / 关闭</div><div class="selchip">自建服务器<span class="caret"></span></div></div>
+  <div class="sec" style="top:520px;">线路配置</div>
+  <div class="glabel" style="top:552px;">自建服务器 · 已配置</div>
+  <div class="row" style="top:580px;"><div class="rl2">服务器地址</div><div class="rv2">http://proxy.example.com:18080</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:682px;"><div class="rl2">访问 Key</div><div class="rv2">已设置（20 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="sec" style="top:804px;">诊断</div>
+  <div class="row" style="top:838px;"><div class="rl2">测试反代</div><div class="rv2">✓ 成功 · 412 ms · 23.7 KB</div><div class="rs2">通过当前反代请求 www.350zw.com 首页</div></div>
+  <div class="sec" style="top:960px;">说明</div>
+  <div class="hint" style="top:994px;">· 固定选择：只使用当前线路，不显示另一套配置也不自动切换。</div>
+  <div class="hint" style="top:1028px;">· 地址与 Key 都填写后自动启用；清空任意一项或选「关闭」回到直连。</div>
+  <div class="hint" style="top:1062px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div></div></div></figure>
+<figure><figcaption>③ 弹窗 · 选择方式（固定选择 / 自动选择）</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="row" style="top:118px;height:112px;">
+    <div class="rl2" style="left:32px;top:16px;font-size:32px;font-weight:700;">启用反代</div>
+    <div class="rs2" style="left:32px;top:64px;width:900px;">开启后按下方方式走反代；关闭后所有书源请求直连</div><div class="tsw" style="top:32px;"><div class="knob"></div></div>
+  </div>
+  <div class="sec" style="top:258px;">选择</div>
+  <div class="row" style="top:292px;"><div class="rl2">选择方式</div><div class="rs2">自动：首选线路失败时自动换另一套并重试一次</div><div class="selchip">自动选择<span class="caret"></span></div></div>
+  <div class="row" style="top:398px;"><div class="rl2">首选线路</div><div class="rs2">点击切换：自建服务器 / Cloudflare Worker</div><div class="selchip">自建服务器<span class="caret"></span></div></div>
+  <div class="sec" style="top:520px;">线路配置</div>
+  <div class="glabel" style="top:552px;">自建服务器 · 已配置</div>
+  <div class="row" style="top:580px;"><div class="rl2">服务器地址</div><div class="rv2">http://proxy.example.com:18080</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:682px;"><div class="rl2">访问 Key</div><div class="rv2">已设置（20 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="glabel" style="top:800px;">Cloudflare Worker · 已配置</div>
+  <div class="row" style="top:828px;"><div class="rl2">Worker 地址</div><div class="rv2">https://biqu-proxy.example.workers.dev</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:930px;"><div class="rl2">Worker 访问 Key</div><div class="rv2">已设置（32 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="sec" style="top:1052px;">诊断</div>
+  <div class="row" style="top:1086px;"><div class="rl2">测试反代</div><div class="rv2">点击测试（经反代请求 www.350zw.com）</div><div class="rs2">验证当前首选线路；失败时按自动选择切换并重试一次</div></div>
+  <div class="sec" style="top:1208px;">说明</div>
+  <div class="hint" style="top:1242px;">· 自动选择：首选线路失败（超时 / 连接失败 / 5xx）自动切到另一套并重试一次。</div>
+  <div class="hint" style="top:1276px;">· 关闭反代后隐藏下方分组，只保留顶部总开关与一行提示。</div>
+  <div class="hint" style="top:1310px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div>
+  <div class="dialog">
+    <div class="inner"></div>
+    <div class="dtitle">选择方式</div>
+    <div class="opt " style="top:140px;"><div class="radio"></div><div class="ot">固定选择</div><div class="os">只使用「首选线路」一套，失败不切换</div></div>
+    <div class="opt sel" style="top:262px;"><div class="radio"></div><div class="ot">自动选择</div><div class="os">首选线路失败时自动切到另一套并重试一次</div></div>
+    <div class="dbtn" style="left:60px;">取消</div>
+    <div class="dbtn primary" style="left:592px;">确定</div>
+  </div></div></div></figure>
+<figure><figcaption>④ 弹窗 · 首选线路（自建 / Cloudflare Worker）</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="row" style="top:118px;height:112px;">
+    <div class="rl2" style="left:32px;top:16px;font-size:32px;font-weight:700;">启用反代</div>
+    <div class="rs2" style="left:32px;top:64px;width:900px;">开启后按下方方式走反代；关闭后所有书源请求直连</div><div class="tsw" style="top:32px;"><div class="knob"></div></div>
+  </div>
+  <div class="sec" style="top:258px;">选择</div>
+  <div class="row" style="top:292px;"><div class="rl2">选择方式</div><div class="rs2">自动：首选线路失败时自动换另一套并重试一次</div><div class="selchip">自动选择<span class="caret"></span></div></div>
+  <div class="row" style="top:398px;"><div class="rl2">首选线路</div><div class="rs2">点击切换：自建服务器 / Cloudflare Worker</div><div class="selchip">自建服务器<span class="caret"></span></div></div>
+  <div class="sec" style="top:520px;">线路配置</div>
+  <div class="glabel" style="top:552px;">自建服务器 · 已配置</div>
+  <div class="row" style="top:580px;"><div class="rl2">服务器地址</div><div class="rv2">http://proxy.example.com:18080</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:682px;"><div class="rl2">访问 Key</div><div class="rv2">已设置（20 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="glabel" style="top:800px;">Cloudflare Worker · 已配置</div>
+  <div class="row" style="top:828px;"><div class="rl2">Worker 地址</div><div class="rv2">https://biqu-proxy.example.workers.dev</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:930px;"><div class="rl2">Worker 访问 Key</div><div class="rv2">已设置（32 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="sec" style="top:1052px;">诊断</div>
+  <div class="row" style="top:1086px;"><div class="rl2">测试反代</div><div class="rv2">点击测试（经反代请求 www.350zw.com）</div><div class="rs2">验证当前首选线路；失败时按自动选择切换并重试一次</div></div>
+  <div class="sec" style="top:1208px;">说明</div>
+  <div class="hint" style="top:1242px;">· 自动选择：首选线路失败（超时 / 连接失败 / 5xx）自动切到另一套并重试一次。</div>
+  <div class="hint" style="top:1276px;">· 关闭反代后隐藏下方分组，只保留顶部总开关与一行提示。</div>
+  <div class="hint" style="top:1310px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div>
+  <div class="dialog">
+    <div class="inner"></div>
+    <div class="dtitle">首选线路</div>
+    <div class="opt sel" style="top:140px;"><div class="radio"></div><div class="ot">自建服务器</div><div class="os">已配置 · http://proxy.example.com:18080</div></div>
+    <div class="opt " style="top:262px;"><div class="radio"></div><div class="ot">Cloudflare Worker</div><div class="os">已配置 · https://biqu-proxy.example.workers.dev</div></div>
+    <div class="dbtn" style="left:60px;">取消</div>
+    <div class="dbtn primary" style="left:592px;">确定</div>
+  </div></div></div></figure>
+</div>
+<div class="notes"><b>层级与交互约定</b><ul>
+<li><b>层级</b>：总开关（唯一主开关，32px 加粗 + 右侧 toggle）→ 分组标题（22px 灰字：选择 / 线路配置 / 诊断 / 说明）→ 行（28px 标签 + 20px 灰字说明 + 右侧控件）。同一层只有一种控件样式。</li>
+<li><b>开关</b>：沿用现有 draw_toggle_switch 92×48 圆角开关（开黑底白点在右、关白底描边灰点在左）。关闭后隐藏「选择 / 线路配置 / 诊断」，只留总开关与一行提示「反代已关闭 · 所有书源直连」。</li>
+<li><b>选择器</b>：右侧圆角胶囊（宽 300 × 高 56，描边 + 倒三角）显示当前值；与纯输入行的右对齐文本值明确区分。点整行打开选项弹窗。</li>
+<li><b>弹窗</b>：沿用现有 App 双线框确认弹窗尺寸（1032×700、外框 4px、内线 1.5px、底部「取消 / 确定」380×120 按钮）；选项行 904×108，左侧单选圆点（40px）+ 28px 标题 + 20px 说明；选中行加粗边框。选择后立即生效（无需再点确定，或点确定提交）。</li>
+<li><b>分组</b>：自动选择时「线路配置」分两组并带小标题与配置状态（已配置 / 未配置）；固定选择时只显示当前线路那一组。</li>
+</ul></div>
+</body></html>

@@ -22,7 +22,7 @@ mod reader_more;
 mod render;
 mod settings;
 mod sources;
-mod network;
+pub(crate) mod network;
 mod proxy;
 mod stats;
 mod feedback;
@@ -543,6 +543,10 @@ pub enum DialogAction {
     DeleteSourceSelected,
     DeleteSourceGroup(String),
     ResetNetworkSettings,
+    /// 反代设置：确认关闭反代总开关
+    DisableProxy,
+    /// 反代设置：无法开启自动切换的提示（单按钮「知道了」）
+    ProxyAutoUnavailable,
     DeleteReplace(usize),
     DeleteHighlight(usize),
     DeleteDictRule(usize),
@@ -3203,7 +3207,8 @@ impl App {
         let Some(w) = self.web.as_ref() else { return; };
         let dirty = w.take_dirty();
         let resources_changed = w.take_resources_dirty();
-        if !dirty && !resources_changed { return; }
+        let network_changed = w.take_network_dirty();
+        if !dirty && !resources_changed && !network_changed { return; }
         self.books = self.store.load_library();
         self.sources = self.store.load_sources();
         self.replace_rules = self.store.load_replace_rules();
@@ -3216,12 +3221,16 @@ impl App {
         self.scaled_images.clear();
         self.chapter_image_lru.clear();
         self.scaled_image_lru.clear();
-        // Web 端「在线资源」保存了 WebDAV / OPDS / 飞牛书库 / BookOrbit 配置：同步重载内存状态
-        if resources_changed {
+        // Web 端「在线资源」保存了 WebDAV / OPDS / 飞牛书库 / BookOrbit 或网络设置：同步重载内存状态
+        if resources_changed || network_changed {
             self.config = self.store.load_config();
             self.load_opds_config();
             self.load_fnreader_config();
             self.load_bookorbit_config();
+        }
+        if network_changed {
+            // 代理 / 反代 / User-Agent 变更：下发后台引擎并重写 network.json
+            self.apply_network_config();
         }
         if self.screen != Screen::Reader {
             self.flash = true;

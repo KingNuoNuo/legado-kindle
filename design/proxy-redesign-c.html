@@ -1,0 +1,73 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>方案 C · 列表式（与网络设置页同款行）</title><style>* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 40px; width:1440px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
+.sub { font-size:16px; line-height:1.55; color:#444; margin:0 0 22px; width:1350px; }
+.grid { display:flex; flex-wrap:wrap; gap:26px 24px; width:1352px; }
+figure { margin:0; }
+figcaption { font-size:15px; font-weight:600; color:#333; margin:0 0 8px 2px; }
+.panel-wrap { width:662px; height:882px; overflow:hidden; border-radius:10px; background:#fff; box-shadow:0 0 0 2px #d0d0d0; position:relative; }
+.screen { width:1272px; height:1696px; transform:scale(0.52); transform-origin:0 0; position:relative; background:#fff; overflow:hidden; }
+.title { position:absolute; left:56px; top:22px; font-size:44px; line-height:44px; font-weight:700; color:#000; white-space:nowrap; }
+.meta { position:absolute; right:56px; top:32px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.divider { position:absolute; left:56px; top:94px; width:1160px; height:2px; background:#ddd; }
+.sec { position:absolute; left:56px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.choice { position:absolute; border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; border:2px solid #999; background:#fff; color:#111; }
+.choice.sel { background:#111; border-color:#111; color:#fff; }
+.choice .ct { font-size:28px; line-height:32px; font-weight:600; white-space:nowrap; }
+.choice .cs { font-size:20px; line-height:22px; color:#666; white-space:nowrap; }
+.choice.sel .cs { color:#cfcfcf; }
+.card { position:absolute; left:56px; width:1160px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; }
+.card .rl { position:absolute; left:28px; top:16px; font-size:27px; line-height:30px; font-weight:500; color:#000; white-space:nowrap; }
+.card .rv { position:absolute; right:28px; top:18px; font-size:25px; line-height:28px; color:#222; white-space:nowrap; }
+.card .rs { position:absolute; left:28px; top:56px; width:1000px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.card .mono { position:absolute; left:28px; font-size:21px; line-height:36px; color:#111; font-family:Consolas,"Courier New",monospace; white-space:nowrap; }
+.row { position:absolute; left:56px; width:1160px; height:92px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; }
+.row .rl2 { position:absolute; left:28px; top:14px; font-size:27px; line-height:30px; font-weight:500; color:#000; white-space:nowrap; }
+.row .rv2 { position:absolute; right:28px; top:16px; font-size:25px; line-height:28px; color:#222; white-space:nowrap; }
+.row .rs2 { position:absolute; left:28px; top:52px; width:1096px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.subrow { position:absolute; left:28px; right:28px; top:82px; display:flex; justify-content:space-between; font-size:23px; line-height:28px; color:#111; white-space:nowrap; }
+.subrow .sl { color:#000; }
+.subrow .sr { color:#333; }
+.divline { position:absolute; left:28px; right:28px; height:1px; background:#e2e2e2; }
+.tag { position:absolute; right:28px; top:18px; font-size:20px; line-height:24px; padding:5px 16px; border-radius:999px; border:2px solid #111; background:#f1f1f1; color:#000; white-space:nowrap; }
+.tag.solid { background:#111; color:#fff; border-color:#111; }
+.toggle { position:absolute; right:28px; top:24px; width:92px; height:48px; border-radius:24px; background:#111; }
+.toggle.off { background:#fff; border:2px solid #999; }
+.toggle .knob { position:absolute; top:6px; right:6px; width:36px; height:36px; border-radius:50%; background:#fff; }
+.toggle.off .knob { right:auto; left:4px; top:4px; width:36px; height:36px; background:#999; }
+.back { position:absolute; left:56px; top:1592px; width:180px; height:80px; border:2px solid #999; border-radius:12px; background:#eee; display:flex; align-items:center; justify-content:center; font-size:26px; color:#000; }
+.foot { position:absolute; right:56px; top:1616px; font-size:24px; line-height:28px; color:#666; white-space:nowrap; }
+.hint { position:absolute; left:56px; width:1160px; font-size:21px; line-height:34px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.notes { margin-top:22px; background:#fff; border:1px solid #d4d4d4; border-radius:10px; padding:14px 18px; font-size:14px; line-height:1.75; color:#333; width:1352px; }
+.notes b { color:#111; }
+.notes ul { margin:4px 0 0; padding-left:20px; }</style></head><body><h1>方案 C · 列表式（与网络设置页同款行）</h1><div class="sub">去掉大卡片分区，全部使用与网络设置页一致的行样式：启用反代 / 选择方式 / 首选线路（或当前线路）/ 线路配置（自动时 4 行，固定时 2 行）/ 测试 / 说明。最克制、最统一，也最省纵向空间。</div><div class="grid"><figure><figcaption>① 自动选择（首选自建，两套配置都显示）</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="sec" style="top:108px;">连接</div>
+  <div class="row" style="top:142px;"><div class="rl2">启用反代</div><div class="rv2">已开启</div><div class="rs2">点击切换：开启 / 关闭</div></div>
+  <div class="row" style="top:242px;"><div class="rl2">选择方式</div><div class="rv2">自动选择</div><div class="rs2">点击切换：固定选择 / 自动选择</div></div>
+  <div class="row" style="top:342px;"><div class="rl2">首选线路</div><div class="rv2">自建服务器</div><div class="rs2">点击切换：自建服务器 / Cloudflare Worker（失败时按自动选择切换）</div></div>
+  <div class="sec" style="top:462px;">线路配置</div>
+  <div class="row" style="top:496px;"><div class="rl2">自建服务器地址</div><div class="rv2">http://proxy.example.com:18080</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:596px;"><div class="rl2">自建访问 Key</div><div class="rv2">已设置（20 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:696px;"><div class="rl2">Worker 地址</div><div class="rv2">https://biqu-proxy.example.workers.dev</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:796px;"><div class="rl2">Worker 访问 Key</div><div class="rv2">已设置（32 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="sec" style="top:916px;">诊断</div>
+  <div class="row" style="top:950px;"><div class="rl2">测试反代</div><div class="rv2">点击测试（经反代请求 www.350zw.com）</div><div class="rs2">验证当前首选候选；失败时按自动选择切换并重试一次</div></div>
+  <div class="sec" style="top:1068px;">说明</div>
+  <div class="hint" style="top:1102px;">· 自动选择：两套线路按「首选」优先；失败（超时 / 连接失败 / 5xx）自动换另一套重试一次。</div>
+  <div class="hint" style="top:1136px;">· 固定选择：只显示当前线路的配置，不切换；关闭反代时只保留顶部两行。</div>
+  <div class="hint" style="top:1170px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div></div></div></figure><figure><figcaption>② 固定选择（只显示当前线路两行）</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="sec" style="top:108px;">连接</div>
+  <div class="row" style="top:142px;"><div class="rl2">启用反代</div><div class="rv2">已开启</div><div class="rs2">点击切换：开启 / 关闭</div></div>
+  <div class="row" style="top:242px;"><div class="rl2">选择方式</div><div class="rv2">固定选择</div><div class="rs2">点击切换：固定选择 / 自动选择</div></div>
+  <div class="row" style="top:342px;"><div class="rl2">当前线路</div><div class="rv2">自建服务器</div><div class="rs2">点击切换：自建服务器 / Cloudflare Worker / 关闭</div></div>
+  <div class="sec" style="top:462px;">线路配置</div>
+  <div class="row" style="top:496px;"><div class="rl2">服务器地址</div><div class="rv2">http://proxy.example.com:18080</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="row" style="top:596px;"><div class="rl2">访问 Key</div><div class="rv2">已设置（20 位）</div><div class="rs2">点击编辑，留空清除</div></div>
+  <div class="sec" style="top:716px;">诊断</div>
+  <div class="row" style="top:750px;"><div class="rl2">测试反代</div><div class="rv2">✓ 成功 · 412 ms · 23.7 KB</div><div class="rs2">通过当前反代请求 www.350zw.com 首页</div></div>
+  <div class="sec" style="top:868px;">说明</div>
+  <div class="hint" style="top:902px;">· 固定选择：只使用当前线路，不显示 Worker 两行也不做自动切换。</div>
+  <div class="hint" style="top:936px;">· 地址与 Key 都填写后自动启用；清空任意一项或选「关闭」回到直连。</div>
+  <div class="hint" style="top:970px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div></div></div></figure></div><div class="notes"><b>方案说明</b><ul><li>优点：与现有网络设置页视觉完全一致，热区统一；改动最小，没有新的大卡片组件。</li><li>注意：自动时一页 8 行，信息量靠行值展示；没有地址改写示例。</li><li>字段：新增 network_reverse_proxy_enabled（bool）与 network_reverse_proxy_strategy（0/1），mode 表示首选/当前线路。</li></ul></div></body></html>

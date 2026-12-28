@@ -944,6 +944,14 @@ impl App {
     }
 
     pub(super) fn handle_dialog_tap(&mut self, x: i32, y: i32) {
+        let single = matches!(self.dialog.as_ref().map(|d| &d.action), Some(DialogAction::ProxyAutoUnavailable));
+        if single {
+            if y >= 980 && y <= 1100 && x >= 446 && x <= 826 {
+                self.dialog = None;
+                self.flash = true;
+            }
+            return;
+        }
         if y >= 980 && y <= 1100 {
             if x >= 180 && x <= 560 {
                 self.dialog = None;
@@ -998,6 +1006,8 @@ impl App {
             DialogAction::DeleteSourceSelected => { self.delete_selected_sources(); }
             DialogAction::DeleteSourceGroup(g) => { self.delete_source_group(&g); }
             DialogAction::ResetNetworkSettings => { self.reset_network_settings(); }
+            DialogAction::DisableProxy => { self.set_reverse_proxy_enabled(false); }
+            DialogAction::ProxyAutoUnavailable => {}
             DialogAction::DeleteHighlight(idx) => {
                 if idx < self.highlight_rules.len() {
                     let name = self.highlight_rules[idx].display_name();

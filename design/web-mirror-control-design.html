@@ -1,0 +1,414 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Web 投屏 · 触控回传 · 外部文本注入 —— 接口与线程通信设计</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 44px; width:1440px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
+.sub { font-size:16px; line-height:1.6; color:#444; margin:0 0 22px; width:1350px; }
+h2 { font-size:20px; line-height:1.3; margin:26px 0 10px; font-weight:700; padding-left:10px; border-left:5px solid #111; }
+h3 { font-size:16px; margin:14px 0 8px; font-weight:700; color:#222; }
+p, li { font-size:14px; line-height:1.75; color:#333; }
+ul { margin:6px 0 0; padding-left:20px; }
+.card { background:#fff; border:1px solid #d4d4d4; border-radius:10px; padding:16px 20px; margin:0 0 16px; width:1352px; }
+.card.tight { padding:12px 16px; }
+.grid2 { display:flex; gap:16px; width:1352px; margin:0 0 16px; }
+.grid2 > .card { flex:1; margin:0; width:auto; }
+table { border-collapse:collapse; width:100%; background:#fff; font-size:13px; line-height:1.6; }
+th, td { border:1px solid #d6d6d6; padding:8px 10px; text-align:left; vertical-align:top; }
+th { background:#f3f3f3; font-weight:700; color:#111; white-space:nowrap; }
+td code, p code, li code, .kv code { background:#f2f2f2; border:1px solid #e0e0e0; border-radius:4px; padding:1px 5px; font-family:"Cascadia Mono","Consolas","SFMono-Regular",monospace; font-size:12px; }
+pre { background:#f6f6f6; border:1px solid #dedede; border-radius:8px; padding:12px 14px; margin:8px 0 0; font-family:"Cascadia Mono","Consolas",monospace; font-size:12px; line-height:1.65; color:#222; overflow:hidden; white-space:pre-wrap; }
+.tag { display:inline-block; font-size:12px; line-height:1; padding:4px 8px; border-radius:999px; border:1px solid #111; background:#fff; color:#111; margin-right:6px; }
+.tag.solid { background:#111; color:#fff; }
+.tag.gray { border-color:#b5b5b5; color:#666; }
+.note { font-size:13px; color:#555; line-height:1.7; }
+.warn { border-left:4px solid #111; padding:8px 12px; background:#f7f7f7; border-radius:0 6px 6px 0; font-size:13px; line-height:1.7; color:#333; margin:10px 0 0; }
+svg { display:block; width:100%; height:auto; }
+.lifeline { stroke:#bbb; stroke-width:1.2; stroke-dasharray:5 5; }
+.msg { stroke:#222; stroke-width:1.6; fill:none; }
+.msg.dash { stroke-dasharray:6 4; }
+.msg-label { font-size:12px; fill:#222; font-family:"Microsoft YaHei","Noto Sans SC",sans-serif; }
+.box-title { font-size:13px; font-weight:700; fill:#111; font-family:"Microsoft YaHei","Noto Sans SC",sans-serif; }
+.box-sub { font-size:11.5px; fill:#444; font-family:"Microsoft YaHei","Noto Sans SC",sans-serif; }
+.box-sub.small { font-size:11px; fill:#666; }
+.box { fill:#fff; stroke:#333; stroke-width:1.6; rx:8; }
+.box.gray { fill:#f4f4f4; }
+.box.black { fill:#111; stroke:#111; }
+.box.black .box-title { fill:#fff; }
+.box.black .box-sub { fill:#ddd; }
+.wire { border:2px solid #333; border-radius:10px; background:#fff; overflow:hidden; font-size:12px; }
+.wire .bar { background:#111; color:#fff; padding:6px 10px; font-size:12px; display:flex; justify-content:space-between; }
+.wire .screen { height:190px; background:linear-gradient(#fff,#f7f7f7); border-bottom:1px dashed #bbb; display:flex; align-items:center; justify-content:center; color:#888; font-size:13px; }
+.wire .inputbar { padding:8px 10px; display:flex; gap:6px; align-items:center; background:#f4f4f4; }
+.wire .inputbar .field { flex:1; border:1px solid #999; border-radius:4px; padding:5px 8px; color:#777; background:#fff; }
+.wire .inputbar .btn { border:1px solid #111; background:#111; color:#fff; border-radius:4px; padding:5px 10px; }
+.wire .inputbar .btn.alt { background:#fff; color:#111; border-color:#999; }
+.kv { font-size:13px; line-height:1.8; color:#333; }
+.mono { font-family:"Cascadia Mono","Consolas",monospace; font-size:12px; }
+.footnote { font-size:12px; color:#777; margin-top:14px; }
+</style></head><body>
+<h1>Web 投屏 · 触控回传 · 外部文本注入</h1>
+<div class="sub">接口与线程通信设计稿（v1，同进程线程方案） · 2026-12-28 · 目标：在本地 Web 服务（1122 端口）中新增实时画面、远程点按/滑动/长按与电脑输入法文本注入；<b>不拆独立进程</b>，保持现有「主 UI 线程 + legado-web 线程 + legado-engine 进程」结构，新增 1 个编码线程与共享 <code>MirrorHub</code>。</div>
+
+<div class="card tight">
+  <span class="tag solid">设计结论</span>
+  <span class="note">主 UI 线程只做 <b>Canvas 快照 memcpy</b> 与 <b>事件分发</b>，不做编码、不碰 socket；Web 请求线程不触碰 <code>App</code>/<code>Canvas</code>，所有交互都经 <code>MirrorHub</code> 的队列与长轮询；无观看者时零采集、零编码；帧格式采用自研 <code>RLE8</code>（纯 Rust 编码 + 网页 JS 解码），不引入新 crate、不改 <code>Cargo.lock</code>。</span>
+</div>
+
+<h2>1. 线程模型与共享状态</h2>
+<div class="card">
+<svg viewBox="0 0 1320 600" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#222"/></marker>
+    <marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#777"/></marker>
+  </defs>
+
+  <!-- main UI -->
+  <rect class="box" x="36" y="42" width="360" height="236"/>
+  <text class="box-title" x="54" y="68">主 UI 线程（legado-kindle）</text>
+  <text class="box-sub" x="54" y="94">持有 App / Canvas / Framebuffer / IME</text>
+  <text class="box-sub" x="54" y="118">poll() 集合：input · power · worker · web_fd</text>
+  <text class="box-sub" x="54" y="140">+ 新增 mirror_fd · hall · keys</text>
+  <text class="box-sub" x="54" y="168">① drain 事件队列 → dispatch UiEvent / Text</text>
+  <text class="box-sub" x="54" y="190">② 复用现有 render + present（e-ink 刷新不变）</text>
+  <text class="box-sub" x="54" y="212">③ 活跃时把 canvas.buf memcpy 到 raw 槽</text>
+  <text class="box-sub small" x="54" y="242">单帧拷贝 ≈ 2.16MB（约 1ms），不做编码</text>
+  <text class="box-sub small" x="54" y="260">无观看者：不拷贝、不渲染额外内容</text>
+
+  <!-- web accept -->
+  <rect class="box gray" x="36" y="330" width="300" height="104"/>
+  <text class="box-title" x="54" y="356">legado-web（accept 线程）</text>
+  <text class="box-sub" x="54" y="380">监听 0.0.0.0:1122 · 每连接 spawn</text>
+  <text class="box-sub" x="54" y="402">空闲 10 分钟自动关闭（现有逻辑）</text>
+  <text class="box-sub small" x="54" y="422">Web 关闭时 stop 标志 → 唤醒长轮询</text>
+
+  <!-- MirrorHub center -->
+  <rect class="box" x="470" y="150" width="380" height="330" stroke-width="2.2"/>
+  <text class="box-title" x="490" y="178">MirrorHub（Arc，同进程共享）</text>
+  <text class="box-sub" x="490" y="204">Mutex&lt;HubState&gt; + 2×Condvar</text>
+  <text class="box-sub" x="490" y="228">• 帧状态：seq / latest: Arc&lt;Frame&gt;</text>
+  <text class="box-sub" x="490" y="250">• 长轮询等待：waiters / last_req_ms</text>
+  <text class="box-sub" x="490" y="272">• 上行队列：events: VecDeque&lt;Inbound&gt;</text>
+  <text class="box-sub" x="490" y="294">• 下行原始帧：raw: Option&lt;RawFrame&gt;</text>
+  <text class="box-sub" x="490" y="316">• 缓冲池：2 × 2.16MB Vec&lt;u8&gt;（懒分配）</text>
+  <text class="box-sub" x="490" y="338">• 自管道 wake_tx / wake_rx（非阻塞写）</text>
+  <text class="box-sub small" x="490" y="366">锁内只做入队/取指针/序号更新，不持有锁做 IO</text>
+  <text class="box-sub small" x="490" y="386">长轮询等 cv_frame(≤1500ms)，编码线程等 cv_enc</text>
+  <text class="box-sub small" x="490" y="406">每次请求刷新 last_req_ms；3s 无请求即判空闲</text>
+  <text class="box-sub small" x="490" y="426">所有共享数据都在同进程内存，无跨进程序列化</text>
+  <text class="box-sub small" x="490" y="446">stop=true + notify_all → 长轮询返回 204/503，编码线程退出</text>
+
+  <!-- encoder -->
+  <rect class="box" x="930" y="42" width="354" height="196"/>
+  <text class="box-title" x="950" y="68">legado-mirror-enc（1 线程，新增）</text>
+  <text class="box-sub" x="950" y="94">等 cv_enc → take raw（latest wins）</text>
+  <text class="box-sub" x="950" y="118">降采样 scale=2 → 636×848（可调 1..4）</text>
+  <text class="box-sub" x="950" y="142">RLE8 编码（纯字节扫描，无新依赖）</text>
+  <text class="box-sub" x="950" y="166">写 latest / seq+=1 → cv_frame.notify_all</text>
+  <text class="box-sub small" x="950" y="196">合并策略：raw 槽只保留最新一帧；编码中</text>
+  <text class="box-sub small" x="950" y="214">新帧到达直接覆盖，不排队、不积压</text>
+
+  <!-- web req -->
+  <rect class="box gray" x="930" y="300" width="354" height="240"/>
+  <text class="box-title" x="950" y="326">legado-web-req（每连接线程，现有）</text>
+  <text class="box-sub" x="950" y="352">GET /api/screen/frame → 长轮询 cv_frame</text>
+  <text class="box-sub" x="950" y="376">POST /api/control/event → 校验+入队</text>
+  <text class="box-sub" x="950" y="400">GET /api/input/state → 读键盘快照</text>
+  <text class="box-sub" x="950" y="424">POST /api/input/text|action → 入队</text>
+  <text class="box-sub small" x="950" y="454">只读/写 MirrorHub，绝不直接触碰 App/Canvas</text>
+  <text class="box-sub small" x="950" y="474">鉴权沿用现有 auth_allowed；POST 控制/输入</text>
+  <text class="box-sub small" x="950" y="494">额外要求 X-Legado-Control: 1（防跨站表单）</text>
+  <text class="box-sub small" x="950" y="514">限流：控制 ≤30 次/秒，文本 ≤10 次/秒</text>
+
+  <!-- existing engine -->
+  <rect class="box gray" x="36" y="480" width="300" height="86"/>
+  <text class="box-title" x="54" y="506">legado-engine worker 池（不变）</text>
+  <text class="box-sub" x="54" y="530">继续负责网络/书源/备份/PNG</text>
+  <text class="box-sub small" x="54" y="550">投屏链路不经过引擎，避免抢占抓取</text>
+
+  <!-- arrows -->
+  <!-- accept -> req -->
+  <path class="msg dash" d="M336,410 C440,410 440,552 560,552 L760,552 C860,552 900,520 926,505" marker-end="url(#arg)"/>
+  <text class="msg-label" x="560" y="580">spawn 连接线程</text>
+
+  <!-- req -> hub (enqueue / long-poll) -->
+  <path class="msg" d="M930,350 C860,350 850,330 848,300" marker-end="url(#ar)"/>
+  <text class="msg-label" x="760" y="342">入队 / 等帧</text>
+  <!-- hub -> req (frame) -->
+  <path class="msg" d="M848,340 C850,380 870,440 926,470" marker-end="url(#ar)"/>
+  <text class="msg-label" x="760" y="416">200 帧 / 204 超时</text>
+
+  <!-- hub -> main (wake + events) -->
+  <path class="msg" d="M470,300 C430,300 430,280 400,262" marker-end="url(#ar)"/>
+  <text class="msg-label" x="352" y="316">wake_fd + 队列</text>
+  <!-- main -> hub (raw snapshot) -->
+  <path class="msg" d="M400,214 C432,214 432,240 470,250" marker-end="url(#ar)"/>
+  <text class="msg-label" x="388" y="204">raw 快照</text>
+
+  <!-- hub -> enc -->
+  <path class="msg" d="M850,210 C890,210 900,190 926,170" marker-end="url(#ar)"/>
+  <text class="msg-label" x="852" y="232">raw + cv_enc</text>
+  <!-- enc -> hub -->
+  <path class="msg" d="M926,138 C890,138 880,160 852,184" marker-end="url(#ar)"/>
+  <text class="msg-label" x="852" y="126">publish + cv_frame</text>
+</svg>
+</div>
+
+<table>
+<tr><th style="width:210px">线程</th><th style="width:130px">归属</th><th>职责</th><th style="width:230px">阻塞/唤醒</th></tr>
+<tr><td><code>主 UI 线程</code>（现有）</td><td>legado-kindle</td><td>独占 <code>App/Canvas/Framebuffer</code>；<code>poll()</code> 增加 <code>mirror_fd</code>；每轮先 drain <code>Inbound</code> 队列分发事件，再走现有 render/present；活跃时把 canvas 快照交给 raw 槽。</td><td>poll 阻塞；mirror 管道可读即唤醒</td></tr>
+<tr><td><code>legado-web</code></td><td>legado-kindle</td><td>accept 连接、spawn 请求线程；关闭时置 <code>stop</code> 并唤醒所有 Condvar。</td><td>accept 阻塞</td></tr>
+<tr><td><code>legado-web-req</code></td><td>legado-kindle</td><td>HTTP 解析/鉴权/路由；帧长轮询、控制事件入队、文本注入入队；只访问 <code>MirrorHub</code>。</td><td>等 <code>cv_frame</code>（≤1500ms）或 socket IO</td></tr>
+<tr><td><code>legado-mirror-enc</code>（新增 1 个）</td><td>legado-kindle</td><td>等待 raw 槽 → 降采样 + RLE8 编码 → 发布 <code>Arc&lt;Frame&gt;</code> 并唤醒长轮询；无任务时阻塞在 Condvar，CPU 0。</td><td>等 <code>cv_enc</code></td></tr>
+<tr><td><code>worker 池 / legado-engine</code></td><td>独立进程（现有）</td><td>网络抓取、书源、备份、封面 PNG；<b>不参与投屏</b>。</td><td>不变</td></tr>
+</table>
+
+<h2>2. 核心数据结构（MirrorHub）</h2>
+<div class="card">
+<pre>// legado-kindle-rs/src/mirror.rs（新增，不引入外部 crate）
+pub struct MirrorHub {
+    st: Mutex&lt;HubState&gt;,
+    cv_frame: Condvar,          // 长轮询等新帧
+    cv_enc: Condvar,            // 编码线程等 raw
+    wake_tx: RawFd, wake_rx: RawFd, // 自管道：主循环 poll 唤醒
+    buf_pool: Mutex&lt;Vec&lt;Vec&lt;u8&gt;&gt;&gt;, // 2 个 canvas 尺寸缓冲，懒分配/复用
+}
+
+struct HubState {
+    // 会话
+    last_req_ms: u64,           // 最近一次 /api/screen/frame 时间
+    waiters: usize,             // 当前长轮询等待数（上限 4）
+    want_capture: bool,         // 首次连接/参数变化时请求立即抓一帧
+    stop: bool,
+    // 帧（下行）
+    seq: u64,                   // 单调递增，每次编码成功 +1
+    latest: Option&lt;Arc&lt;Frame&gt;&gt;,
+    scale: u8,                  // 1..=4，默认 2
+    logical_w: u16, logical_h: u16, // UiEvent 逻辑坐标系（通常 1272×1696）
+    raw: Option&lt;RawFrame&gt;,      // 只保留最新一帧（覆盖式）
+    last_capture_ms: u32, last_encode_ms: u32,
+    // 事件（上行）
+    events: VecDeque&lt;Inbound&gt;,  // 容量 64
+    event_seq: u64,
+}
+
+pub enum Inbound {
+    Ui(UiEvent),                        // Tap/LongPress/DragStart/DragMove/DragEnd/SwipeLeft/SwipeRight/PagePrev/PageNext
+    TextSet { text: String, submit: bool },
+    InputAction { action: InputAction }, // Submit | Close
+}
+
+struct RawFrame { w: u16, h: u16, px: Vec&lt;u8&gt;, logical_w: u16, logical_h: u16, captured_at_ms: u64, capture_ms: u32 }
+pub struct Frame { pub seq: u64, pub w: u16, pub h: u16, pub logical_w: u16, pub logical_h: u16, pub codec: Codec, pub bytes: Arc&lt;Vec&lt;u8&gt;&gt;, pub encode_ms: u32 }</pre>
+<div class="note" style="margin-top:8px">锁规则：<code>HubState</code> 锁内只做内存入队/取指针/序号更新；编码、降采样、socket 写入都在锁外。主线程取缓冲用 <code>buf_pool</code> 双缓冲，避免每帧分配 2MB；<code>raw</code> 槽覆盖式（latest wins），任何时刻最多积压 1 帧。</div>
+</div>
+
+<h2>3. HTTP 接口定义</h2>
+<table>
+<tr><th style="width:90px">方法</th><th style="width:250px">路径</th><th>用途 / 参数 / 返回</th></tr>
+<tr><td><span class="tag">GET</span></td><td><code>/mirror</code> · <code>/mirror/</code></td><td>投屏页面静态资源（新增 <code>assets/web/mirror/index.html</code>，内联 JS/CSS；首页导航新增「远程操控」入口）。</td></tr>
+<tr><td><span class="tag">GET</span></td><td><code>/api/screen/frame</code></td><td>取最新帧 / 长轮询。Query：<code>after=&lt;seq&gt;</code>（默认 0）、<code>wait=&lt;ms&gt;</code>（0..2000，默认 1500）、<code>scale=&lt;1..4&gt;</code>（默认 2，全局生效）。<br>有新帧：<b>200</b>，<code>Content-Type: application/octet-stream</code>，头 <code>X-Frame-Seq / X-Frame-W / X-Frame-H / X-Logical-W / X-Logical-H / X-Codec: rle8 / X-Encode-Ms / X-Capture-Ms</code>，body 为 RLE8 帧。<br>等待超时仍无新帧：<b>204 No Content</b> + <code>X-Frame-Seq: &lt;当前&gt;</code>。<br>错误：400 参数非法；401 未认证；429 长轮询并发 &gt;4；503 Web 停止中。</td></tr>
+<tr><td><span class="tag">GET</span></td><td><code>/api/screen/state</code></td><td>握手/调试：<code>{isSuccess:true,data:{logical_w,logical_h,frame_w,frame_h,seq,codec:"rle8",scale,waiters,encode_ms,capture_ms,last_frame_at,keyboard_open}}</code>。</td></tr>
+<tr><td><span class="tag solid">POST</span></td><td><code>/api/control/event</code></td><td>控制事件入队（需 <code>X-Legado-Control: 1</code>，<code>Content-Type: application/json</code>）。<br>请求体：<code>{"type":"tap","x":636,"y":920}</code> / <code>{"type":"longpress","x":..,"y":..}</code> / <code>{"type":"drag_start"|"drag_move"|"drag_end","x":..,"y":..}</code> / <code>{"type":"swipe","dir":"left"|"right"}</code> / <code>{"type":"key","key":"prev"|"next"}</code>。<br>坐标：当前逻辑 UI 像素（0..logical_w-1 / 0..logical_h-1），前端按画布显示比例换算。<br>返回：<b>202</b> <code>{isSuccess:true,data:{queued:true,event_seq:123}}</code>；409 <code>SCREEN_OFF</code>（休眠/屏保）；429 <code>RATE_LIMITED</code>/<code>QUEUE_FULL</code>；400 坐标/类型非法。</td></tr>
+<tr><td><span class="tag">GET</span></td><td><code>/api/input/state</code></td><td>当前键盘输入状态：<code>{isSuccess:true,data:{open:true,target:"ProxyInput",title:"自建服务器地址",hint:"如 http://proxy.example.com:18080；留空清除",placeholder:"http://proxy.example.com:18080",text:"http://proxy.example.com:18080",cursor:28,ascii:true,masked:false,submit_label:"保存"}}</code>。<br>未打开键盘：<code>{isSuccess:true,data:{open:false}}</code>。<br>敏感字段（Key/密码/Cookie/Token）：<code>masked:true,text:"",length:8</code>，不回传明文。</td></tr>
+<tr><td><span class="tag solid">POST</span></td><td><code>/api/input/text</code></td><td>外部文本注入（电脑输入法）。请求体：<code>{"text":"中文内容","submit":false}</code>。<br>行为：替换当前输入缓冲（清空未上屏拼音，光标置尾）→ <code>flash=true</code> 唤醒主线程重绘；<code>submit:true</code> 时继续调用现有 <code>submit_keyboard()</code>（等价点「保存」）。<br>约束：键盘未打开 → <b>409</b> <code>KEYBOARD_NOT_OPEN</code>；文本 ≤2048 字符；<b>不写日志</b>。<br>返回：<b>200</b> <code>{isSuccess:true,data:{open:true,submitted:false}}</code>。</td></tr>
+<tr><td><span class="tag solid">POST</span></td><td><code>/api/input/action</code></td><td>键盘动作：<code>{"action":"submit"}</code> 或 <code>{"action":"close"}</code>；复用 <code>submit_keyboard()</code> / <code>close_keyboard()</code>。键盘未打开返回 409。</td></tr>
+</table>
+
+<div class="grid2">
+  <div class="card">
+    <h3 style="margin-top:0">帧格式 RLE8（v1，纯字节扫描）</h3>
+<pre>magic  "MRL8"       4B
+width  u16 LE       2B   缩放后宽（如 636）
+height u16 LE       2B   缩放后高（如 848）
+logical_w u16 LE    2B   UiEvent 逻辑宽（如 1272）
+logical_h u16 LE    2B   UiEvent 逻辑高（如 1696）
+runs[]              ...  [value:u8][count:u16 LE]
+                         count≥1，行优先；跨行连续同色可合并
+                         总像素 = width × height</pre>
+    <div class="note" style="margin-top:8px">网页 JS 解码：按 run 填充 <code>Uint8ClampedArray</code>（r=g=b=value, a=255）→ <code>putImageData</code>；典型 e-ink 页面约 30–150KB。若 run 数异常导致体积超过 2MB，编码线程自动把 scale 提到 3/4 再编。</div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">坐标与手势约定</h3>
+    <div class="kv">
+      · 帧头 <code>X-Logical-W/H</code> 给出逻辑 UI 坐标（与 <code>--script</code> / <code>UiEvent</code> 一致，横屏阅读时随当前逻辑方向）。<br>
+      · 前端：<code>x = round(px / clientWidth * logical_w)</code>，<code>y = round(py / clientHeight * logical_h)</code>。<br>
+      · 指针：按下未移动 &lt;12px 且 &lt;500ms → <code>tap</code>；按住 ≥500ms 未移动 → <code>longpress</code>；移动 ≥12px → <code>drag_start/move/end</code>（move 16ms 节流）；快速横滑 → <code>swipe left/right</code>。<br>
+      · 队列背压：<code>drag_move</code> 只保留最新一个（覆盖），其余满 64 条返回 429；主循环每轮最多处理 16 条，避免单轮卡顿。
+    </div>
+  </div>
+</div>
+
+<h2>4. 线程通信时序</h2>
+<div class="card">
+<h3 style="margin-top:0">4.1 取帧：长轮询 + 按需抓帧（无观看者零开销）</h3>
+<svg viewBox="0 0 1320 430" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#222"/></marker></defs>
+  <!-- lifelines -->
+  <g>
+    <rect class="box gray" x="30" y="14" width="150" height="38" rx="8"/><text class="box-title" x="46" y="39">网页前端</text>
+    <rect class="box gray" x="300" y="14" width="180" height="38" rx="8"/><text class="box-title" x="316" y="39">legado-web-req</text>
+    <rect class="box" x="590" y="14" width="160" height="38" rx="8"/><text class="box-title" x="610" y="39">MirrorHub</text>
+    <rect class="box" x="860" y="14" width="190" height="38" rx="8"/><text class="box-title" x="876" y="39">主 UI 线程</text>
+    <rect class="box" x="1120" y="14" width="170" height="38" rx="8"/><text class="box-title" x="1136" y="39">legado-mirror-enc</text>
+    <line class="lifeline" x1="105" y1="52" x2="105" y2="416"/>
+    <line class="lifeline" x1="390" y1="52" x2="390" y2="416"/>
+    <line class="lifeline" x1="670" y1="52" x2="670" y2="416"/>
+    <line class="lifeline" x1="955" y1="52" x2="955" y2="416"/>
+    <line class="lifeline" x1="1205" y1="52" x2="1205" y2="416"/>
+  </g>
+  <!-- messages -->
+  <line class="msg" x1="105" y1="84" x2="385" y2="84" marker-end="url(#a2)"/>
+  <text class="msg-label" x="112" y="77">GET /api/screen/frame?after=42&amp;wait=1500</text>
+  <line class="msg" x1="390" y1="116" x2="665" y2="116" marker-end="url(#a2)"/>
+  <text class="msg-label" x="398" y="109">lock：seq==after → 记 last_req、waiters+1、want_capture=true</text>
+  <line class="msg" x1="670" y1="148" x2="950" y2="148" marker-end="url(#a2)"/>
+  <text class="msg-label" x="678" y="141">写 wake_fd → poll 立即唤醒</text>
+  <line class="msg dash" x1="390" y1="180" x2="385" y2="180"/>
+  <text class="msg-label" x="300" y="176">等 cv_frame（≤1500ms）</text>
+  <line class="msg" x1="955" y1="208" x2="670" y2="208" marker-end="url(#a2)"/>
+  <text class="msg-label" x="690" y="201">取 canvas 当前帧 memcpy → raw 槽（首次/画面变化时）</text>
+  <line class="msg" x1="670" y1="240" x2="1200" y2="240" marker-end="url(#a2)"/>
+  <text class="msg-label" x="690" y="233">raw 槽 + cv_enc.notify_one()</text>
+  <line class="msg" x1="1205" y1="274" x2="670" y2="274" marker-end="url(#a2)"/>
+  <text class="msg-label" x="700" y="267">降采样 + RLE8 → seq=43 → latest=Arc&lt;Frame&gt; → cv_frame.notify_all()</text>
+  <line class="msg" x1="665" y1="310" x2="395" y2="310" marker-end="url(#a2)"/>
+  <text class="msg-label" x="405" y="303">seq&gt;after → 取 Arc&lt;Frame&gt;（释放锁）</text>
+  <line class="msg" x1="385" y1="342" x2="110" y2="342" marker-end="url(#a2)"/>
+  <text class="msg-label" x="118" y="335">200 OK · MRL8 body · X-Frame-Seq:43</text>
+  <line class="msg dash" x1="390" y1="374" x2="385" y2="374"/>
+  <text class="msg-label" x="196" y="370">超时无新帧：204 No Content + X-Frame-Seq:42</text>
+  <line class="msg dash" x1="105" y1="402" x2="385" y2="402" marker-end="url(#a2)"/>
+  <text class="msg-label" x="112" y="395">前端立即发起下一次长轮询（循环）</text>
+</svg>
+<div class="note">首帧：若 <code>latest=None</code>，长轮询置 <code>want_capture=true</code> 并唤醒主线程，主线程直接对当前 canvas 抓一帧（不重绘）。画面变化：主循环在每次 present 成功后把 <code>screen_dirty=true</code>，循环末尾若 <code>is_watching()</code> 则提交新 raw；编码线程只处理最新 raw，旧帧被覆盖丢弃。</div>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">4.2 触控回传：网页 → 队列 → 主循环分发</h3>
+<svg viewBox="0 0 1320 300" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#222"/></marker></defs>
+  <rect class="box gray" x="30" y="14" width="170" height="38" rx="8"/><text class="box-title" x="46" y="39">网页前端（指针）</text>
+  <rect class="box gray" x="340" y="14" width="190" height="38" rx="8"/><text class="box-title" x="356" y="39">legado-web-req</text>
+  <rect class="box" x="650" y="14" width="170" height="38" rx="8"/><text class="box-title" x="670" y="39">MirrorHub 队列</text>
+  <rect class="box" x="960" y="14" width="250" height="38" rx="8"/><text class="box-title" x="976" y="39">主 UI 线程（现有 UiEvent 路径）</text>
+  <line class="lifeline" x1="115" y1="52" x2="115" y2="288"/>
+  <line class="lifeline" x1="435" y1="52" x2="435" y2="288"/>
+  <line class="lifeline" x1="735" y1="52" x2="735" y2="288"/>
+  <line class="lifeline" x1="1085" y1="52" x2="1085" y2="288"/>
+  <line class="msg" x1="115" y1="86" x2="430" y2="86" marker-end="url(#a3)"/>
+  <text class="msg-label" x="122" y="79">POST /api/control/event {type:"tap",x,y} + X-Legado-Control:1</text>
+  <line class="msg" x1="435" y1="118" x2="730" y2="118" marker-end="url(#a3)"/>
+  <text class="msg-label" x="442" y="111">鉴权/校验坐标/限流 → events.push(Ui(Tap)) → event_seq++</text>
+  <line class="msg" x1="735" y1="150" x2="1080" y2="150" marker-end="url(#a3)"/>
+  <text class="msg-label" x="742" y="143">写 wake_fd（非阻塞，忽略 EAGAIN）</text>
+  <line class="msg" x1="435" y1="182" x2="110" y2="182" marker-end="url(#a3)"/>
+  <text class="msg-label" x="120" y="175">202 Accepted {queued:true,event_seq}</text>
+  <line class="msg dash" x1="1080" y1="212" x2="1075" y2="212"/>
+  <text class="msg-label" x="880" y="208">poll 唤醒 → drain ≤16 条 → dispatch(UiEvent)</text>
+  <line class="msg" x1="1080" y1="246" x2="1075" y2="246"/>
+  <text class="msg-label" x="850" y="242">render + present（e-ink 刷新，与实体触摸一致）</text>
+  <line class="msg dash" x1="1085" y1="276" x2="735" y2="276" marker-end="url(#a3)"/>
+  <text class="msg-label" x="760" y="269">画面变化 → raw → 下一帧 seq+1</text>
+</svg>
+<div class="note">主循环分发复用现有 <code>UiEvent</code> 处理路径（与 <code>--script</code> 的 <code>script_step</code> 抽出同一函数），不新写页面逻辑；<code>drag_move</code> 入队前若队尾同类型则覆盖，避免慢网络下积压；主循环一轮最多消费 16 条，余下下轮继续。</div>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">4.3 外部文本注入：电脑输入法 → 设备当前输入框</h3>
+<svg viewBox="0 0 1320 360" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#222"/></marker></defs>
+  <rect class="box gray" x="30" y="14" width="210" height="38" rx="8"/><text class="box-title" x="46" y="39">网页输入面板（电脑 IME）</text>
+  <rect class="box gray" x="360" y="14" width="190" height="38" rx="8"/><text class="box-title" x="376" y="39">legado-web-req</text>
+  <rect class="box" x="670" y="14" width="160" height="38" rx="8"/><text class="box-title" x="690" y="39">MirrorHub</text>
+  <rect class="box" x="950" y="14" width="290" height="38" rx="8"/><text class="box-title" x="966" y="39">主 UI 线程（App/IME/键盘）</text>
+  <line class="lifeline" x1="135" y1="52" x2="135" y2="348"/>
+  <line class="lifeline" x1="455" y1="52" x2="455" y2="348"/>
+  <line class="lifeline" x1="750" y1="52" x2="750" y2="348"/>
+  <line class="lifeline" x1="1095" y1="52" x2="1095" y2="348"/>
+  <line class="msg" x1="135" y1="84" x2="450" y2="84" marker-end="url(#a4)"/>
+  <text class="msg-label" x="142" y="77">GET /api/input/state（镜像页每 500ms 轮询；键盘打开时显示输入栏）</text>
+  <line class="msg" x1="450" y1="116" x2="130" y2="116" marker-end="url(#a4)"/>
+  <text class="msg-label" x="140" y="109">{open:true,target:"ProxyInput",title:"自建服务器地址",text:"...",masked:false}</text>
+  <line class="msg" x1="135" y1="150" x2="450" y2="150" marker-end="url(#a4)"/>
+  <text class="msg-label" x="142" y="143">用户用电脑输入法输入中文 → 120ms 防抖 POST /api/input/text {text, submit:false}</text>
+  <line class="msg" x1="455" y1="182" x2="745" y2="182" marker-end="url(#a4)"/>
+  <text class="msg-label" x="462" y="175">校验（键盘打开/长度）→ events.push(TextSet{text,false})</text>
+  <line class="msg" x1="750" y1="214" x2="1090" y2="214" marker-end="url(#a4)"/>
+  <text class="msg-label" x="757" y="207">wake_fd → 主线程 drain：active_ime.set_text(text)（清拼音/光标置尾）</text>
+  <line class="msg dash" x1="1090" y1="246" x2="1085" y2="246"/>
+  <text class="msg-label" x="890" y="242">flash=true → render + present（镜像画面同步显示文字）</text>
+  <line class="msg" x1="135" y1="282" x2="450" y2="282" marker-end="url(#a4)"/>
+  <text class="msg-label" x="142" y="275">按 Enter / 保存 → POST /api/input/text {text, submit:true}</text>
+  <line class="msg" x1="750" y1="314" x2="1090" y2="314" marker-end="url(#a4)"/>
+  <text class="msg-label" x="757" y="307">主线程 set_text → submit_keyboard()（复用现有校验/保存/关闭键盘）→ open=false</text>
+</svg>
+<div class="note">支持全部 <code>KeyboardTarget</code>：新增 <code>App::active_ime()/active_ime_mut()</code> 按目标返回 <code>self.ime</code> / <code>reader_edit_ime</code> / <code>cache_ime</code>；提交统一走现有 <code>submit_keyboard()</code>。敏感字段只返回 <code>masked:true,length</code>，网页用密码框输入并整段覆盖，不回传明文、不打印请求体。</div>
+</div>
+
+<h2>5. 主循环接入点（改动最小化）</h2>
+<table>
+<tr><th style="width:250px">位置</th><th>改动</th></tr>
+<tr><td><code>main.rs</code> poll 集合</td><td>增加 <code>mirror_fd</code>（<code>HubState.wake_rx</code>），放在 web_fd 之后；无 Web 服务时为 -1（与现有 fd 处理一致）。</td></tr>
+<tr><td><code>main.rs</code> poll 返回分支</td><td><code>mirror_fd</code> 可读：先 drain 管道字节，再 <code>hub.take_events(≤16)</code> 逐条分发：<code>Inbound::Ui(ev)</code> → 现有 UiEvent 处理 + 需要时 render/present；<code>TextSet/InputAction</code> → <code>app.apply_external_input(...)</code>；最后若 <code>hub.take_want_capture()</code> → 立即把当前 canvas 快照提交 raw 槽。</td></tr>
+<tr><td><code>main.rs</code> render/present 收口</td><td>把现有分散的 present 调用收口到本地 helper（或置 <code>screen_dirty</code> 标志）；每次 present 成功后若 <code>hub.is_watching(now)</code> 则提交快照。3 秒无 <code>/api/screen/frame</code> 请求 → <code>is_watching=false</code>，循环末尾零拷贝。</td></tr>
+<tr><td><code>ui.rs / interact.rs</code></td><td>新增 <code>keyboard_info()</code>、<code>active_ime()/active_ime_mut()</code>、<code>apply_external_text(text, submit)</code>、<code>apply_input_action(action)</code>；键盘元数据（title/hint/placeholder/masked）从 <code>render.rs</code> 现有 match 抽成共用函数，避免渲染与接口各写一份。</td></tr>
+<tr><td><code>web.rs</code></td><td><code>start()</code> 创建 <code>MirrorHub</code> 与编码线程并存入 <code>WebHandle</code>；<code>handle_api</code> 新增上述路由；<code>handle_connection</code> 对 POST 控制/输入校验 <code>X-Legado-Control: 1</code>；Web 停止时置 stop 并 <code>notify_all</code>，释放缓冲池。</td></tr>
+<tr><td><code>mirror.rs</code>（新增）</td><td><code>MirrorHub</code>、<code>Frame</code>、<code>RLE8</code> 编码/降采样、编码线程、事件队列与唤醒管道；单测覆盖 RLE 边界与队列覆盖逻辑。</td></tr>
+<tr><td><code>assets/web/mirror/index.html</code></td><td>新增投屏页：<code>&lt;canvas&gt;</code> 显示帧、指针手势识别、底部电脑输入栏（键盘打开时出现）、状态栏（seq/耗时/连接）；首页菜单加「远程操控」入口。静态资源用 <code>include_bytes!</code> 加入 <code>web.rs</code> 的 <code>ASSETS</code>。</td></tr>
+<tr><td>不改动</td><td><code>legado-engine</code> / <code>legado-core</code> / <code>legado-ipc</code> / <code>Cargo.toml</code> / <code>Cargo.lock</code>；反馈页截图接口保持现状（后续可复用 hub）。</td></tr>
+</table>
+
+<h2>6. 网页端最小界面（/mirror）</h2>
+<div class="grid2">
+  <div class="card" style="max-width:662px">
+    <h3 style="margin-top:0">桌面浏览器（键盘打开时）</h3>
+    <div class="wire">
+      <div class="bar"><span>一隅阅读 · 远程操控</span><span>seq 43 · 编码 6ms · 已连接</span></div>
+      <div class="screen">Kindle 屏幕镜像（canvas，按比例缩放）<br><span style="font-size:11px">点击/长按/拖动 = 触控回传</span></div>
+      <div class="inputbar"><span style="color:#666">电脑输入法</span><div class="field">正在输入：http://proxy.example.com:18080</div><div class="btn">保存</div><div class="btn alt">关闭</div></div>
+    </div>
+    <div class="note" style="margin-top:8px">键盘未打开时隐藏输入栏；检测到设备键盘打开（<code>/api/input/state</code> open=true）后出现并自动聚焦输入框，输入中文经防抖直接显示在 Kindle 屏幕上。</div>
+  </div>
+  <div class="card" style="max-width:662px">
+    <h3 style="margin-top:0">会话状态机与开销</h3>
+    <div class="kv">
+      <b>空闲 Idle</b>：无长轮询 / 3s 无帧请求 → 不抓帧、不编码、编码线程 Condvar 睡眠。<br>
+      ↓ 首个 <code>/api/screen/frame</code><br>
+      <b>观看 Watching</b>：长轮询挂起（≤4）；画面变化 → 主线程 memcpy → raw 槽覆盖。<br>
+      ↓ <code>cv_enc</code><br>
+      <b>编码 Encoding</b>：降采样 + RLE8（约 3–8ms @ scale2），发布 seq+1 → 唤醒全部等待者。<br>
+      ↓ 3s 无请求 / Web 关闭<br>
+      <b>停止 Stop</b>：<code>stop=true</code> + notify_all，长轮询返回 204/503，编码线程退出，缓冲池释放。<br><br>
+      <span class="tag">主线程增量</span>每帧 memcpy ≈ 1ms，仅观看且画面变化时发生<br>
+      <span class="tag">内存增量</span>缓冲池 2×2.16MB（懒分配）+ 最新帧（约 30–150KB）
+    </div>
+  </div>
+</div>
+
+<h2>7. 性能、安全与验收</h2>
+<div class="grid2">
+  <div class="card">
+    <h3 style="margin-top:0">限额与保护</h3>
+    <div class="kv">
+      · 长轮询：最多 4 个并发，<code>wait</code> ≤2000ms（默认 1500ms）；<br>
+      · 帧：全局 <code>scale</code> 1..4（默认 2），编码线程合并最新 raw，必要时自动降分辨率；<br>
+      · 控制：≤30 事件/秒，队列 64，<code>drag_move</code> 覆盖合并；每轮主循环最多 16 条；<br>
+      · 输入：文本 ≤2048 字符，≤10 次/秒，正文不落日志；<br>
+      · 鉴权：沿用 <code>auth_allowed</code>（Basic/Bearer/X-Web-Auth/?auth=）；控制/输入 POST 必须带 <code>X-Legado-Control: 1</code>；<br>
+      · 休眠/屏保：返回 409 <code>SCREEN_OFF</code>，不自动唤醒；<br>
+      · Web 关闭/空闲自动停：stop 标志唤醒所有等待，编码线程退出，零残留线程。
+    </div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">验收清单</h3>
+    <div class="kv">
+      1. 单测：RLE8 编解码往返（跨行同色、1×1、最大 run）、坐标越界拒绝、队列覆盖合并、<code>keyboard_info</code> masked 字段不回传明文。<br>
+      2. 模拟器/真机：打开 <code>/mirror</code> 出画面；点击「设置 → 网络设置 → 反代」逐级点进；滑动/长按生效；断网/关闭页面后 3s 停止抓帧（日志计数为 0）。<br>
+      3. 输入：镜像页点输入框打开设备键盘 → 网页输入栏出现 → 用电脑输入法输入中文 → Kindle 屏幕同步显示 → 保存后 config.json 正确写入。<br>
+      4. 性能：scale=2 单帧编码 ≤15ms、典型帧 ≤200KB；观看时主线程无额外卡顿；无观看者时 CPU 增量 0；Web 关闭后缓冲释放。
+    </div>
+  </div>
+</div>
+
+<div class="footnote">设计稿 · 同进程线程方案 v1 · 所有接口与坐标约定以实现前评审为准；渲染预览图：web-mirror-control-design.png</div>
+</body></html>

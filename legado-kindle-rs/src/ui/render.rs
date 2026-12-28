@@ -2467,6 +2467,14 @@ impl App {
         }
     }
 
+    /// 禁用态开关：浅灰描边 + 灰圆点（B2 自动切换未满足条件时）
+    pub(crate) fn draw_toggle_disabled(&self, canvas: &mut Canvas, x: i32, y: i32) {
+        let w = 92i32; let h = 48i32; let r = 24i32;
+        canvas.fill_round_rect(x, y, w, h, r, 255);
+        canvas.stroke_round_rect(x, y, w, h, r, 2.0, G_BORDER_SOFT);
+        canvas.fill_round_rect(x + 4, y + 4, 40, 40, 20, 198);
+    }
+
     fn draw_settings_row(&mut self, canvas: &mut Canvas, rx: i32, rw: i32, y: i32, h: i32, icon: Icon, label: &str, value: &str, kind: u8, on: bool) {
         draw_ui_card(canvas, rx, y, rw, h, G_BORDER, 2.0);
         draw_icon(canvas, icon, rx + 30, y + (h - 44) / 2, 44, G_INK);
@@ -4603,7 +4611,10 @@ impl App {
     }
 
     fn render_dialog(&mut self, canvas: &mut Canvas) {
-        let (text, detail) = match &self.dialog { Some(d) => (d.text.clone(), d.detail.clone()), None => return };
+        let (text, detail, single) = match &self.dialog {
+            Some(d) => (d.text.clone(), d.detail.clone(), matches!(&d.action, DialogAction::ProxyAutoUnavailable)),
+            None => return,
+        };
         let x = 120; let y = 470; let w = 1032; let h = 700;
         draw_ui_card(canvas, x, y, w, h, 68, 4.0);
         canvas.stroke_round_rect(x + 12, y + 12, w - 24, h - 24, Canvas::ui_radius(w - 24, h - 24), 1.5, G_BORDER_SOFT);
@@ -4623,8 +4634,12 @@ impl App {
                 dy += 38;
             }
         }
-        self.draw_button(canvas, 180, 980, 380, 120, "取消", FS_BUTTON, false);
-        self.draw_button(canvas, 712, 980, 380, 120, "确定", FS_BUTTON, true);
+        if single {
+            self.draw_button(canvas, 446, 980, 380, 120, "知道了", FS_BUTTON, true);
+        } else {
+            self.draw_button(canvas, 180, 980, 380, 120, "取消", FS_BUTTON, false);
+            self.draw_button(canvas, 712, 980, 380, 120, "确定", FS_BUTTON, true);
+        }
     }
 
     /// 远程书籍加载弹窗：书名 + 阶段 + 进度条（已知总大小按百分比填充，否则往返不定进度）+ 已用时。

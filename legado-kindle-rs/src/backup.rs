@@ -135,7 +135,9 @@ fn merge_config(cur: &ReadConfig, mut bak: ReadConfig, ignore: &RestoreIgnore) -
     bak.webdav_keep_count = cur.webdav_keep_count;
     bak.network_proxy_mode = cur.network_proxy_mode; bak.network_proxy = cur.network_proxy.clone();
     bak.network_user_agent = cur.network_user_agent.clone(); bak.source_check_timeout_secs = cur.source_check_timeout_secs;
-    bak.network_reverse_proxy_mode = cur.network_reverse_proxy_mode; bak.network_reverse_proxy = cur.network_reverse_proxy.clone(); bak.network_reverse_proxy_key = cur.network_reverse_proxy_key.clone();
+    bak.network_reverse_proxy_enabled = cur.network_reverse_proxy_enabled;
+    bak.network_reverse_proxy_mode = cur.network_reverse_proxy_mode; bak.network_reverse_proxy_strategy = cur.network_reverse_proxy_strategy;
+    bak.network_reverse_proxy = cur.network_reverse_proxy.clone(); bak.network_reverse_proxy_key = cur.network_reverse_proxy_key.clone();
     bak.network_cf_proxy = cur.network_cf_proxy.clone(); bak.network_cf_proxy_key = cur.network_cf_proxy_key.clone();
     bak
 }

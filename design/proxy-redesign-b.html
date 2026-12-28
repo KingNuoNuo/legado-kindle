@@ -1,0 +1,103 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>方案 B · 总开关 + 两张线路卡（自动切换开关）</title><style>* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 40px; width:1440px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
+.sub { font-size:16px; line-height:1.55; color:#444; margin:0 0 22px; width:1350px; }
+.grid { display:flex; flex-wrap:wrap; gap:26px 24px; width:1352px; }
+figure { margin:0; }
+figcaption { font-size:15px; font-weight:600; color:#333; margin:0 0 8px 2px; }
+.panel-wrap { width:662px; height:882px; overflow:hidden; border-radius:10px; background:#fff; box-shadow:0 0 0 2px #d0d0d0; position:relative; }
+.screen { width:1272px; height:1696px; transform:scale(0.52); transform-origin:0 0; position:relative; background:#fff; overflow:hidden; }
+.title { position:absolute; left:56px; top:22px; font-size:44px; line-height:44px; font-weight:700; color:#000; white-space:nowrap; }
+.meta { position:absolute; right:56px; top:32px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.divider { position:absolute; left:56px; top:94px; width:1160px; height:2px; background:#ddd; }
+.sec { position:absolute; left:56px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.choice { position:absolute; border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; border:2px solid #999; background:#fff; color:#111; }
+.choice.sel { background:#111; border-color:#111; color:#fff; }
+.choice .ct { font-size:28px; line-height:32px; font-weight:600; white-space:nowrap; }
+.choice .cs { font-size:20px; line-height:22px; color:#666; white-space:nowrap; }
+.choice.sel .cs { color:#cfcfcf; }
+.card { position:absolute; left:56px; width:1160px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; }
+.card .rl { position:absolute; left:28px; top:16px; font-size:27px; line-height:30px; font-weight:500; color:#000; white-space:nowrap; }
+.card .rv { position:absolute; right:28px; top:18px; font-size:25px; line-height:28px; color:#222; white-space:nowrap; }
+.card .rs { position:absolute; left:28px; top:56px; width:1000px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.card .mono { position:absolute; left:28px; font-size:21px; line-height:36px; color:#111; font-family:Consolas,"Courier New",monospace; white-space:nowrap; }
+.row { position:absolute; left:56px; width:1160px; height:92px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; }
+.row .rl2 { position:absolute; left:28px; top:14px; font-size:27px; line-height:30px; font-weight:500; color:#000; white-space:nowrap; }
+.row .rv2 { position:absolute; right:28px; top:16px; font-size:25px; line-height:28px; color:#222; white-space:nowrap; }
+.row .rs2 { position:absolute; left:28px; top:52px; width:1096px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.subrow { position:absolute; left:28px; right:28px; top:82px; display:flex; justify-content:space-between; font-size:23px; line-height:28px; color:#111; white-space:nowrap; }
+.subrow .sl { color:#000; }
+.subrow .sr { color:#333; }
+.divline { position:absolute; left:28px; right:28px; height:1px; background:#e2e2e2; }
+.tag { position:absolute; right:28px; top:18px; font-size:20px; line-height:24px; padding:5px 16px; border-radius:999px; border:2px solid #111; background:#f1f1f1; color:#000; white-space:nowrap; }
+.tag.solid { background:#111; color:#fff; border-color:#111; }
+.toggle { position:absolute; right:28px; top:24px; width:92px; height:48px; border-radius:24px; background:#111; }
+.toggle.off { background:#fff; border:2px solid #999; }
+.toggle .knob { position:absolute; top:6px; right:6px; width:36px; height:36px; border-radius:50%; background:#fff; }
+.toggle.off .knob { right:auto; left:4px; top:4px; width:36px; height:36px; background:#999; }
+.back { position:absolute; left:56px; top:1592px; width:180px; height:80px; border:2px solid #999; border-radius:12px; background:#eee; display:flex; align-items:center; justify-content:center; font-size:26px; color:#000; }
+.foot { position:absolute; right:56px; top:1616px; font-size:24px; line-height:28px; color:#666; white-space:nowrap; }
+.hint { position:absolute; left:56px; width:1160px; font-size:21px; line-height:34px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.notes { margin-top:22px; background:#fff; border:1px solid #d4d4d4; border-radius:10px; padding:14px 18px; font-size:14px; line-height:1.75; color:#333; width:1352px; }
+.notes b { color:#111; }
+.notes ul { margin:4px 0 0; padding-left:20px; }</style></head><body><h1>方案 B · 总开关 + 两张线路卡（自动切换开关）</h1><div class="sub">以「线路」为主：顶部「启用反代」总开关与「自动切换」开关，下面两张线路卡（自建服务器 / Cloudflare Worker）各自带地址与 Key，点卡片标题切换「首选」。开启自动切换时首选失败自动换另一张并重试；关闭时只用首选线路。</div><div class="grid"><figure><figcaption>① 自动切换 开（首选自建服务器）</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="card" style="top:110px;height:96px;">
+    <div class="rl" style="top:18px;font-size:28px;font-weight:600;">启用反代</div>
+    <div class="rs" style="top:56px;width:980px;">关闭后所有书源请求都直接直连，不做反代改写</div><div class="toggle"><div class="knob"></div></div>
+  </div>
+  <div class="card" style="top:222px;height:96px;">
+    <div class="rl" style="top:18px;font-size:28px;font-weight:600;">自动切换</div>
+    <div class="rs" style="top:56px;width:980px;">首选线路失败（超时 / 连接失败 / 5xx）时换另一套并重试一次</div><div class="toggle"><div class="knob"></div></div>
+  </div>
+  <div class="sec" style="top:342px;">线路</div>
+  <div class="card" style="top:376px;height:210px;border-color:#111;border-width:3px;">
+    <div class="rl" style="top:20px;font-size:29px;font-weight:600;">自建服务器</div>
+    <div class="tag solid">首选</div>
+    <div class="subrow"><span class="sl">服务器地址</span><span class="sr">http://proxy.example.com:18080</span></div>
+    <div class="divline" style="top:124px;"></div>
+    <div class="subrow" style="top:142px;"><span class="sl">访问 Key</span><span class="sr">已设置（20 位）</span></div>
+  </div>
+  <div class="card" style="top:600px;height:210px;">
+    <div class="rl" style="top:20px;font-size:29px;font-weight:600;">Cloudflare Worker</div>
+    <div class="tag">备用</div>
+    <div class="subrow"><span class="sl">Worker 地址</span><span class="sr">https://biqu-proxy.example.workers.dev</span></div>
+    <div class="divline" style="top:124px;"></div>
+    <div class="subrow" style="top:142px;"><span class="sl">访问 Key</span><span class="sr">已设置（32 位）</span></div>
+  </div>
+  <div class="sec" style="top:838px;">连接测试</div>
+  <div class="row" style="top:872px;"><div class="rl2">测试反代</div><div class="rv2">✓ 成功 · 238 ms · 23.7 KB</div><div class="rs2">测试当前首选候选；失败时自动切换另一套并重试一次</div></div>
+  <div class="sec" style="top:988px;">说明</div>
+  <div class="hint" style="top:1022px;">· 点线路卡标题切换「首选」；自动切换关闭时只使用首选线路，不做切换。</div>
+  <div class="hint" style="top:1056px;">· 两套线路各自保留地址与 Key，切换首选不会清空另一套。</div>
+  <div class="hint" style="top:1090px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div></div></div></figure><figure><figcaption>② 自动切换 关（只用首选线路）</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="card" style="top:110px;height:96px;">
+    <div class="rl" style="top:18px;font-size:28px;font-weight:600;">启用反代</div>
+    <div class="rs" style="top:56px;width:980px;">关闭后所有书源请求都直接直连，不做反代改写</div><div class="toggle"><div class="knob"></div></div>
+  </div>
+  <div class="card" style="top:222px;height:96px;">
+    <div class="rl" style="top:18px;font-size:28px;font-weight:600;">自动切换</div>
+    <div class="rs" style="top:56px;width:980px;">关闭：只使用首选线路，即使请求失败也不切换（等同固定线路）</div><div class="toggle off"><div class="knob"></div></div>
+  </div>
+  <div class="sec" style="top:342px;">线路</div>
+  <div class="card" style="top:376px;height:210px;border-color:#111;border-width:3px;">
+    <div class="rl" style="top:20px;font-size:29px;font-weight:600;">自建服务器</div>
+    <div class="tag solid">使用中</div>
+    <div class="subrow"><span class="sl">服务器地址</span><span class="sr">http://proxy.example.com:18080</span></div>
+    <div class="divline" style="top:124px;"></div>
+    <div class="subrow" style="top:142px;"><span class="sl">访问 Key</span><span class="sr">已设置（20 位）</span></div>
+  </div>
+  <div class="card" style="top:600px;height:210px;">
+    <div class="rl" style="top:20px;font-size:29px;font-weight:600;">Cloudflare Worker</div>
+    <div class="tag">备用</div>
+    <div class="subrow"><span class="sl">Worker 地址</span><span class="sr">https://biqu-proxy.example.workers.dev</span></div>
+    <div class="divline" style="top:124px;"></div>
+    <div class="subrow" style="top:142px;"><span class="sl">访问 Key</span><span class="sr">已设置（32 位）</span></div>
+  </div>
+  <div class="sec" style="top:838px;">连接测试</div>
+  <div class="row" style="top:872px;"><div class="rl2">测试反代</div><div class="rv2">✓ 成功 · 412 ms · 23.7 KB</div><div class="rs2">测试当前首选线路；自动切换关闭时不换线</div></div>
+  <div class="sec" style="top:988px;">说明</div>
+  <div class="hint" style="top:1022px;">· 自动切换关闭：请求始终走首选线路，不切换到另一套。</div>
+  <div class="hint" style="top:1056px;">· 两套线路各自保留地址与 Key，切换首选不会清空另一套。</div>
+  <div class="hint" style="top:1090px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div></div></div></figure></div><div class="notes"><b>方案说明</b><ul><li>优点：以线路为单位最直观；两个开关（启用反代 / 自动切换）语义清晰，不出现「模式卡 + 首选」两组选择。</li><li>注意：线路卡更高（两张卡占 420px）；级联开关比列表式多一些操作。</li><li>字段：network_reverse_proxy_enabled（bool）+ network_reverse_proxy_strategy（0/1）+ network_reverse_proxy_mode 作为首选。</li></ul></div></body></html>

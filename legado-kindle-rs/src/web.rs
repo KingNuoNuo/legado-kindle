@@ -1,6 +1,6 @@
 //! 内置 Web 传书/管理服务：移植 legado-eink 的静态页面与 HTTP 接口（不包含 MCP）。
 //! 运行在独立线程，通过自管道通知主循环刷新书架/书源变化。
-use crate::model::{Book, Chapter, HighlightRule, ReadingProgress, ReplaceRule};
+use crate::model::{Book, Chapter, HighlightRule, ReadConfig, ReadingProgress, ReplaceRule};
 use crate::storage::{now_ts, Store};
 use legado_ipc::WorkerRequest;
 use base64::Engine as _;
@@ -72,6 +72,8 @@ pub struct WebHandle {
     active: Arc<AtomicUsize>,
     /// 在线资源配置被 Web 端修改（主循环据此重载对应配置）
     resource_dirty: Arc<AtomicBool>,
+    /// 网络设置（代理 / 反代 / User-Agent）被 Web 端修改（主循环据此下发后台引擎）
+    network_dirty: Arc<AtomicBool>,
 }
 
 impl WebHandle {
@@ -87,6 +89,9 @@ impl WebHandle {
 
     /// 在线资源配置是否被 Web 端修改过（读取并清零）。
     pub fn take_resources_dirty(&self) -> bool { self.resource_dirty.swap(false, Ordering::SeqCst) }
+
+    /// 网络设置是否被 Web 端修改过（读取并清零）。
+    pub fn take_network_dirty(&self) -> bool { self.network_dirty.swap(false, Ordering::SeqCst) }
 
     /// 停止 Web 服务：唤醒阻塞的 accept 并等待监听线程退出，释放端口后可再次开启。
     pub fn stop(&mut self) {
@@ -131,6 +136,8 @@ pub fn start(store: &Store, port: u16) -> Option<WebHandle> {
     let dirty = Arc::new(AtomicBool::new(false));
     let resource_dirty = Arc::new(AtomicBool::new(false));
     let resource_dirty_clone = resource_dirty.clone();
+    let network_dirty = Arc::new(AtomicBool::new(false));
+    let network_dirty_clone = network_dirty.clone();
     let data_dir = store.root.clone();
     let write_fd = fds[1];
     let dirty_clone = dirty.clone();
@@ -156,6 +163,7 @@ pub fn start(store: &Store, port: u16) -> Option<WebHandle> {
                     let dir = data_dir.clone();
                     let d = dirty_clone.clone();
                     let rd = resource_dirty_clone.clone();
+                    let nd = network_dirty_clone.clone();
                     let act = active_clone.clone();
                     let last = last_clone.clone();
                     let spawned = thread::Builder::new().name("legado-web-req".to_string()).spawn(move || {
@@ -168,7 +176,7 @@ pub fn start(store: &Store, port: u16) -> Option<WebHandle> {
                         }
                         let _guard = ReqGuard { active: act, last };
                         let st = Store::new(dir);
-                        handle_connection(stream, &st, write_fd, &d, &rd);
+                        handle_connection(stream, &st, write_fd, &d, &rd, &nd);
                     });
                     if spawned.is_err() { active_clone.fetch_sub(1, Ordering::Relaxed); }
                 }
@@ -189,7 +197,7 @@ pub fn start(store: &Store, port: u16) -> Option<WebHandle> {
         }
     };
     eprintln!("web: listening on http://0.0.0.0:{}", port);
-    Some(WebHandle { read_fd: fds[0], write_fd: fds[1], dirty, port, stop, join: Some(join), last_req_ms, active, resource_dirty })
+    Some(WebHandle { read_fd: fds[0], write_fd: fds[1], dirty, port, stop, join: Some(join), last_req_ms, active, resource_dirty, network_dirty })
 }
 
 fn notify(write_fd: RawFd, dirty: &Arc<AtomicBool>) {
@@ -198,7 +206,7 @@ fn notify(write_fd: RawFd, dirty: &Arc<AtomicBool>) {
     let _ = unsafe { libc::write(write_fd, byte.as_ptr() as *const libc::c_void, 1) };
 }
 
-fn handle_connection(mut stream: TcpStream, store: &Store, write_fd: RawFd, dirty: &Arc<AtomicBool>, res_dirty: &Arc<AtomicBool>) {
+fn handle_connection(mut stream: TcpStream, store: &Store, write_fd: RawFd, dirty: &Arc<AtomicBool>, res_dirty: &Arc<AtomicBool>, net_dirty: &Arc<AtomicBool>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(20)));
     let req = match read_request(&mut stream) {
@@ -243,7 +251,7 @@ fn handle_connection(mut stream: TcpStream, store: &Store, write_fd: RawFd, dirt
             return;
         }
     }
-    let (status, ctype, body_out, changed) = if let Some(ans) = handle_api(store, &method, &path, &query, &headers, &body, write_fd, dirty, res_dirty) {
+    let (status, ctype, body_out, changed) = if let Some(ans) = handle_api(store, &method, &path, &query, &headers, &body, write_fd, dirty, res_dirty, net_dirty) {
         ans
     } else if method == "GET" || method == "HEAD" {
         let mut p = path.as_str();
@@ -1033,9 +1041,68 @@ fn load_saved_resources(store: &Store) -> SavedResources {
     }
 }
 
+/// 网络设置页状态：代理模式 / 代理地址 / 反代整组 / 默认 UA；Key 只返回是否已保存。
+fn network_state_json(cfg: &ReadConfig) -> Value {
+    json!({
+        "proxyMode": cfg.network_proxy_mode.min(2),
+        "proxy": cfg.network_proxy.trim(),
+        "userAgent": cfg.network_user_agent.trim(),
+        "reverseProxyEnabled": crate::ui::network::reverse_proxy_enabled(cfg),
+        "reverseProxyPreferred": crate::ui::network::reverse_proxy_preferred(cfg),
+        "reverseProxyAuto": crate::ui::network::reverse_proxy_auto(cfg),
+        "reverseProxy": cfg.network_reverse_proxy.trim(),
+        "hasReverseProxyKey": !cfg.network_reverse_proxy_key.trim().is_empty(),
+        "cfProxy": cfg.network_cf_proxy.trim(),
+        "hasCfProxyKey": !cfg.network_cf_proxy_key.trim().is_empty(),
+    })
+}
+
+/// 写入与 APP 端一致结构的 network.json，供引擎读取。
+fn write_network_json(store: &Store, cfg: &ReadConfig) {
+    let mode = match cfg.network_proxy_mode { 1 => "manual", 2 => "direct", _ => "system" };
+    let v = json!({
+        "proxy_mode": mode,
+        "proxy": cfg.network_proxy.trim(),
+        "user_agent": cfg.network_user_agent.trim(),
+        "reverse_proxy_enabled": crate::ui::network::reverse_proxy_enabled(cfg),
+        "reverse_proxy_mode": crate::ui::network::reverse_proxy_mode_str(cfg),
+        "reverse_proxy_strategy": crate::ui::network::reverse_proxy_strategy_str(cfg),
+        "reverse_proxy": cfg.network_reverse_proxy.trim(),
+        "reverse_proxy_key": cfg.network_reverse_proxy_key.trim(),
+        "cf_proxy": cfg.network_cf_proxy.trim(),
+        "cf_proxy_key": cfg.network_cf_proxy_key.trim(),
+    });
+    let _ = fs::create_dir_all(&store.dir);
+    let _ = fs::write(store.dir.join("network.json"), serde_json::to_string_pretty(&v).unwrap_or_default());
+}
+
+/// 把网络设置同步给常驻请求池引擎（后台线程执行，避免占用 Web 请求）。
+fn push_network_config(store: &Store, cfg: &ReadConfig) {
+    let dir = store.root.clone();
+    let cfg = cfg.clone();
+    let _ = thread::Builder::new().name("legado-net-cfg".to_string()).spawn(move || {
+        let st = Store::new(dir);
+        let mode = match cfg.network_proxy_mode { 1 => "manual", 2 => "direct", _ => "system" };
+        let req = WorkerRequest::Configure {
+            proxy_mode: mode.to_string(),
+            proxy: cfg.network_proxy.trim().to_string(),
+            user_agent: cfg.network_user_agent.trim().to_string(),
+            reverse_proxy_mode: crate::ui::network::reverse_proxy_mode_str(&cfg).to_string(),
+            reverse_proxy_enabled: Some(crate::ui::network::reverse_proxy_enabled(&cfg)),
+            reverse_proxy: cfg.network_reverse_proxy.trim().to_string(),
+            reverse_proxy_key: cfg.network_reverse_proxy_key.trim().to_string(),
+            cf_proxy: cfg.network_cf_proxy.trim().to_string(),
+            cf_proxy_key: cfg.network_cf_proxy_key.trim().to_string(),
+            reverse_proxy_strategy: crate::ui::network::reverse_proxy_strategy_str(&cfg).to_string(),
+        };
+        let _ = worker_sync(&st, req, Duration::from_secs(15));
+    });
+}
+
 /// 在线资源页首屏状态：不返回密码/令牌等敏感字段，只返回是否已保存。
 fn resources_state(store: &Store) -> Value {
     let s = load_saved_resources(store);
+    let cfg = store.load_config();
     json!({
         "webdav": {
             "url": s.webdav_url, "account": s.webdav_account, "hasPassword": !s.webdav_password.is_empty(),
@@ -1052,11 +1119,12 @@ fn resources_state(store: &Store) -> Value {
             "baseUrl": s.bo_base, "hasApiKey": !s.bo_key.is_empty(), "koreaderUser": s.bo_user,
             "hasKoreaderKey": !s.bo_pass.is_empty(), "enabled": s.bo_enabled, "reportProgress": s.bo_progress,
         },
+        "network": network_state_json(&cfg),
     })
 }
 
 /// 保存单个服务的配置；密码/令牌/API Key 留空表示保持原值。
-fn resource_save(store: &Store, body: &[u8]) -> Result<(), String> {
+fn resource_save(store: &Store, body: &[u8], net_dirty: &Arc<AtomicBool>) -> Result<(), String> {
     let v = json_body(body).ok_or("格式不对")?;
     let svc = res_str(&v, "service");
     match svc {
@@ -1129,6 +1197,90 @@ fn resource_save(store: &Store, body: &[u8]) -> Result<(), String> {
             m.entry("report_progress".to_string()).or_insert(json!(true));
             m.entry("device_id".to_string()).or_insert(json!(""));
             res_write_obj(&path, &m).map_err(|e| format!("保存失败：{}", e))
+        }
+        "network" => {
+            let mut cfg = store.load_config();
+            if let Some(m) = v.get("proxyMode").and_then(Value::as_u64) {
+                if m > 2 { return Err("代理模式参数无效".to_string()); }
+                cfg.network_proxy_mode = m as u8;
+            }
+            if let Some(x) = v.get("proxy").and_then(Value::as_str) {
+                let p = x.trim().to_string();
+                if !p.is_empty() && !(p.starts_with("http://") || p.starts_with("https://") || p.starts_with("socks5://") || p.starts_with("socks5h://")) {
+                    return Err("代理地址需以 http:// 或 socks5:// 开头".to_string());
+                }
+                cfg.network_proxy = p;
+            }
+            if let Some(x) = v.get("userAgent").and_then(Value::as_str) {
+                cfg.network_user_agent = x.trim().to_string();
+            }
+            if let Some(b) = res_bool(&v, "reverseProxyEnabled") {
+                cfg.network_reverse_proxy_enabled = Some(b);
+            }
+            if let Some(p) = v.get("reverseProxyPreferred").and_then(Value::as_u64) {
+                if p != 1 && p != 2 { return Err("首选线路参数无效".to_string()); }
+                cfg.network_reverse_proxy_mode = Some(p as u8);
+            }
+            if let Some(x) = v.get("reverseProxy").and_then(Value::as_str) {
+                let p = x.trim().trim_end_matches('/').to_string();
+                if !p.is_empty() && !res_valid_http_url(&p) {
+                    return Err("自建服务器地址需以 http:// 或 https:// 开头".to_string());
+                }
+                cfg.network_reverse_proxy = p;
+            }
+            if let Some(x) = v.get("cfProxy").and_then(Value::as_str) {
+                let p = x.trim().trim_end_matches('/').to_string();
+                if !p.is_empty() && !res_valid_http_url(&p) {
+                    return Err("Cloudflare Worker 地址需以 http:// 或 https:// 开头".to_string());
+                }
+                cfg.network_cf_proxy = p;
+            }
+            if let Some(k) = v.get("reverseProxyKey").and_then(Value::as_str) {
+                let k = k.trim();
+                if !k.is_empty() { cfg.network_reverse_proxy_key = k.to_string(); }
+            }
+            if let Some(k) = v.get("cfProxyKey").and_then(Value::as_str) {
+                let k = k.trim();
+                if !k.is_empty() { cfg.network_cf_proxy_key = k.to_string(); }
+            }
+            // 启用反代但首选线路仍是旧值 0/空时，按已配置的线路补全
+            if crate::ui::network::reverse_proxy_enabled(&cfg)
+                && cfg.network_reverse_proxy_mode != Some(1)
+                && cfg.network_reverse_proxy_mode != Some(2)
+            {
+                let pref = if crate::ui::network::reverse_proxy_configured(&cfg, 1) { 1 }
+                    else if crate::ui::network::reverse_proxy_configured(&cfg, 2) { 2 }
+                    else { 1 };
+                cfg.network_reverse_proxy_mode = Some(pref);
+            }
+            // 自动切换：开启需要两条线路都完整；线路不完整时自动关闭
+            let both = crate::ui::network::reverse_proxy_both_configured(&cfg);
+            match res_bool(&v, "reverseProxyAuto") {
+                Some(true) => {
+                    if !both {
+                        let missing = {
+                            let self_ok = crate::ui::network::reverse_proxy_configured(&cfg, 1);
+                            let cf_ok = crate::ui::network::reverse_proxy_configured(&cfg, 2);
+                            if !self_ok && !cf_ok { "「自建服务器」与「Cloudflare Worker」" }
+                            else if !self_ok { "「自建服务器」" }
+                            else { "「Cloudflare Worker」" }
+                        };
+                        return Err(format!("开启自动切换需要两条线路都填好地址与访问 Key，请先完善{}", missing));
+                    }
+                    cfg.network_reverse_proxy_strategy = Some(1);
+                }
+                Some(false) => cfg.network_reverse_proxy_strategy = Some(0),
+                None => {
+                    if !both && cfg.network_reverse_proxy_strategy.unwrap_or(0) != 0 {
+                        cfg.network_reverse_proxy_strategy = Some(0);
+                    }
+                }
+            }
+            store.save_config_now(&cfg);
+            write_network_json(store, &cfg);
+            push_network_config(store, &cfg);
+            net_dirty.store(true, Ordering::SeqCst);
+            Ok(())
         }
         _ => Err("未知服务".to_string()),
     }
@@ -1216,7 +1368,7 @@ fn resource_test(store: &Store, body: &[u8]) -> Result<String, String> {
 }
 
 fn handle_api(store: &Store, method: &str, path: &str, query: &HashMap<String, String>,
-              headers: &HashMap<String, String>, body: &[u8], write_fd: RawFd, dirty: &Arc<AtomicBool>, res_dirty: &Arc<AtomicBool>) -> Option<(u16, &'static str, Vec<u8>, bool)> {
+              headers: &HashMap<String, String>, body: &[u8], write_fd: RawFd, dirty: &Arc<AtomicBool>, res_dirty: &Arc<AtomicBool>, net_dirty: &Arc<AtomicBool>) -> Option<(u16, &'static str, Vec<u8>, bool)> {
     if let Some(ans) = crate::feedback::handle_api(store, method, path, query, headers, body, write_fd, dirty) {
         return Some(ans);
     }
@@ -1734,7 +1886,7 @@ fn handle_api(store: &Store, method: &str, path: &str, query: &HashMap<String, S
         }
         // ---------- 在线资源（WebDAV / OPDS / 飞牛书库 / BookOrbit） ----------
         ("GET", "/resources/get") => Some(api_ok(resources_state(store))),
-        ("POST", "/resources/save") => match resource_save(store, body) {
+        ("POST", "/resources/save") => match resource_save(store, body, net_dirty) {
             Ok(()) => { res_dirty.store(true, Ordering::SeqCst); let mut r = api_ok(json!("已保存")); r.3 = true; Some(r) }
             Err(e) => Some(api_err(&e)),
         },

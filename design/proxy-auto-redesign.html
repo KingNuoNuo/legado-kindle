@@ -1,0 +1,228 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>反代设置改版：固定选择 / 自动选择</title><style>
+* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 40px; width:1440px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
+.sub { font-size:16px; line-height:1.55; color:#444; margin:0 0 22px; width:1350px; }
+.grid { display:flex; flex-wrap:wrap; gap:26px 24px; width:1352px; }
+figure { margin:0; }
+figcaption { font-size:15px; font-weight:600; color:#333; margin:0 0 8px 2px; }
+.panel-wrap { width:662px; height:882px; overflow:hidden; border-radius:10px; background:#fff; box-shadow:0 0 0 2px #d0d0d0; position:relative; }
+.screen { width:1272px; height:1696px; transform:scale(0.52); transform-origin:0 0; position:relative; background:#fff; overflow:hidden; }
+.title { position:absolute; left:56px; top:22px; font-size:44px; line-height:44px; font-weight:700; color:#000; white-space:nowrap; }
+.meta { position:absolute; right:56px; top:32px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.divider { position:absolute; left:56px; top:94px; width:1160px; height:2px; background:#ddd; }
+.sec { position:absolute; left:56px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.choice { position:absolute; border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; border:2px solid #999; background:#fff; color:#111; }
+.choice.sel { background:#111; border-color:#111; color:#fff; }
+.choice .ct { font-size:28px; line-height:32px; font-weight:600; white-space:nowrap; }
+.choice .cs { font-size:20px; line-height:22px; color:#666; white-space:nowrap; }
+.choice.sel .cs { color:#cfcfcf; }
+.card { position:absolute; left:56px; width:1160px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; overflow:hidden; }
+.card.hl { border-color:#111; border-width:3px; }
+.card .rl { position:absolute; left:28px; top:16px; font-size:27px; line-height:30px; font-weight:500; color:#000; white-space:nowrap; }
+.card .rv { position:absolute; right:28px; top:18px; font-size:25px; line-height:28px; color:#222; white-space:nowrap; }
+.card .rs { position:absolute; left:28px; top:56px; width:1096px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.card .big { position:absolute; left:28px; top:22px; font-size:30px; line-height:32px; font-weight:700; color:#000; }
+.card .p { position:absolute; left:28px; font-size:23px; line-height:34px; color:#333; white-space:nowrap; }
+.card .mono { position:absolute; left:28px; font-size:21px; line-height:36px; color:#111; font-family:Consolas,"Courier New",monospace; white-space:nowrap; }
+.ok { font-weight:600; color:#000; }
+.back { position:absolute; left:56px; top:1592px; width:180px; height:80px; border:2px solid #999; border-radius:12px; background:#eee; display:flex; align-items:center; justify-content:center; font-size:26px; color:#000; }
+.foot { position:absolute; right:56px; top:1616px; font-size:24px; line-height:28px; color:#666; white-space:nowrap; }
+.hint { position:absolute; left:56px; width:1160px; font-size:21px; line-height:34px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.notes { margin-top:22px; background:#fff; border:1px solid #d4d4d4; border-radius:10px; padding:14px 18px; font-size:14px; line-height:1.75; color:#333; width:1352px; }
+.notes b { color:#111; }
+.notes ul { margin:4px 0 0; padding-left:20px; }
+</style></head><body>
+<h1>反代设置改版 · 新增「选择方式」：固定选择 / 自动选择</h1>
+<div class="sub">顶部新增 <b>选择方式</b> 双选：固定选择（按模式卡固定走一套，行为同现在）与自动选择（在自建服务器 / Cloudflare Worker 两套候选之间按请求成功与否自动切换）。自动选择时显示「首选」两卡与两套地址、Key 配置；请求失败（超时 / 连接失败 / 5xx）时自动切到另一套并重试一次。选择方式保存在 config.json 的 network_reverse_proxy_strategy，并写入 network.json 的 reverse_proxy_strategy（fixed / auto）。</div>
+<div class="grid">
+
+<figure>
+  <figcaption>① 固定选择 · 自建服务器（已配置）</figcaption>
+  <div class="panel-wrap"><div class="screen">
+    <div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+    <div class="sec" style="top:108px;">选择方式</div>
+    <div class="choice sel" style="left:56px;top:140px;width:572px;height:96px;"><div class="ct">固定选择</div><div class="cs">按模式卡固定走一套</div></div>
+    <div class="choice" style="left:644px;top:140px;width:572px;height:96px;"><div class="ct">自动选择</div><div class="cs">请求失败自动切换到另一套</div></div>
+
+    <div class="sec" style="top:262px;">模式</div>
+    <div class="choice" style="left:56px;top:296px;width:376px;height:132px;"><div class="ct">关闭</div><div class="cs">不用反代</div></div>
+    <div class="choice sel" style="left:448px;top:296px;width:376px;height:132px;"><div class="ct">自建服务器</div><div class="cs">自己的 VPS / 云服务器</div></div>
+    <div class="choice" style="left:840px;top:296px;width:376px;height:132px;"><div class="ct">Cloudflare Worker</div><div class="cs">免服务器 · 边缘节点</div></div>
+
+    <div class="sec" style="top:458px;">自建服务器配置</div>
+    <div class="card" style="top:492px;height:104px;">
+      <div class="rl">服务器地址</div><div class="rv">http://proxy.example.com:18080</div>
+      <div class="rs">gh-proxy 风格前缀，如 http://proxy.example.com:18080（点击编辑，留空清除）</div>
+    </div>
+    <div class="card" style="top:608px;height:104px;">
+      <div class="rl">访问 Key</div><div class="rv">已设置（20 位）</div>
+      <div class="rs">与服务端访问 Key 一致；点击编辑，留空清除</div>
+    </div>
+
+    <div class="sec" style="top:740px;">连接测试</div>
+    <div class="card" style="top:774px;height:104px;">
+      <div class="rl">测试反代</div><div class="rv ok">✓ 成功 · 412 ms · 23.7 KB</div>
+      <div class="rs">验证当前模式的地址与 Key 是否可用；失败时显示原因</div>
+    </div>
+
+    <div class="sec" style="top:906px;">地址改写示例</div>
+    <div class="card" style="top:940px;height:196px;">
+      <div class="mono" style="top:14px;color:#666;">目标　https://www.350zw.com/sort/1/1/</div>
+      <div class="mono" style="top:54px;">改写　http://proxy.example.com:18080/p/k1a2b3c4/https/www.350zw.com/sort/1/1/</div>
+      <div class="mono" style="top:114px;color:#666;">书源未打开「反代」开关时仍走原地址直连</div>
+    </div>
+
+    <div class="sec" style="top:1164px;">说明</div>
+    <div class="hint" style="top:1198px;">· 只对书源编辑页第一行打开了「反代」开关的书源生效，其他书源保持直连。</div>
+    <div class="hint" style="top:1232px;">· 自建服务器：在服务器部署支持 /p/ 前缀的反代程序（可复用现有端口）。</div>
+    <div class="hint" style="top:1266px;">· Cloudflare Worker：在 Cloudflare 创建 Worker 并填入反代脚本与 AUTH_KEY。</div>
+    <div class="hint" style="top:1300px;">· 修改立即生效并写入 network.json；应用重启后自动恢复。</div>
+
+    <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div>
+  </div></div>
+</figure>
+
+<figure>
+  <figcaption>② 固定选择 · 关闭（说明面板）</figcaption>
+  <div class="panel-wrap"><div class="screen">
+    <div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+    <div class="sec" style="top:108px;">选择方式</div>
+    <div class="choice sel" style="left:56px;top:140px;width:572px;height:96px;"><div class="ct">固定选择</div><div class="cs">按模式卡固定走一套</div></div>
+    <div class="choice" style="left:644px;top:140px;width:572px;height:96px;"><div class="ct">自动选择</div><div class="cs">请求失败自动切换到另一套</div></div>
+
+    <div class="sec" style="top:262px;">模式</div>
+    <div class="choice sel" style="left:56px;top:296px;width:376px;height:132px;"><div class="ct">关闭</div><div class="cs">不用反代</div></div>
+    <div class="choice" style="left:448px;top:296px;width:376px;height:132px;"><div class="ct">自建服务器</div><div class="cs">自己的 VPS / 云服务器</div></div>
+    <div class="choice" style="left:840px;top:296px;width:376px;height:132px;"><div class="ct">Cloudflare Worker</div><div class="cs">免服务器 · 边缘节点</div></div>
+
+    <div class="sec" style="top:458px;">当前状态</div>
+    <div class="card" style="top:492px;height:264px;">
+      <div class="big" style="top:26px;">未启用反代</div>
+      <div class="p" style="top:82px;">所有书源请求仍由本机网络直接发出。</div>
+      <div class="p" style="top:120px;">遇到打不开的站点时，在顶部切换到下面任一模式：</div>
+      <div class="p" style="top:162px;">· 自建服务器 —— 有 VPS / 云服务器，部署前缀反代程序</div>
+      <div class="p" style="top:200px;">· Cloudflare Worker —— 免服务器，部署一个 Worker 脚本</div>
+    </div>
+
+    <div class="sec" style="top:786px;">书源端</div>
+    <div class="card" style="top:820px;height:104px;">
+      <div class="rl">书源开关</div><div class="rv">沿用书源编辑页第一行</div>
+      <div class="rs">启用任一种反代模式后，仍需在具体书源打开「反代」开关，该源才会走反代</div>
+    </div>
+
+    <div class="sec" style="top:952px;">说明</div>
+    <div class="hint" style="top:986px;">· 关闭状态不会改动任何请求，原有代理 / 直连设置保持原样。</div>
+    <div class="hint" style="top:1020px;">· 重新打开「自建服务器」或「Cloudflare Worker」时，会保留上次填写的地址与 Key。</div>
+    <div class="hint" style="top:1054px;">· 需要两套之间自动容错时，把顶部「选择方式」切到「自动选择」。</div>
+
+    <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div>
+  </div></div>
+</figure>
+
+<figure>
+  <figcaption>③ 自动选择 · 首选自建服务器（两套配置都显示）</figcaption>
+  <div class="panel-wrap"><div class="screen">
+    <div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+    <div class="sec" style="top:108px;">选择方式</div>
+    <div class="choice" style="left:56px;top:140px;width:572px;height:96px;"><div class="ct">固定选择</div><div class="cs">按模式卡固定走一套</div></div>
+    <div class="choice sel" style="left:644px;top:140px;width:572px;height:96px;"><div class="ct">自动选择</div><div class="cs">请求失败自动切换到另一套</div></div>
+
+    <div class="sec" style="top:262px;">首选</div>
+    <div class="choice sel" style="left:56px;top:296px;width:572px;height:132px;"><div class="ct">自建服务器</div><div class="cs">自己的 VPS / 云服务器</div></div>
+    <div class="choice" style="left:644px;top:296px;width:572px;height:132px;"><div class="ct">Cloudflare Worker</div><div class="cs">免服务器 · 边缘节点</div></div>
+
+    <div class="sec" style="top:458px;">自建服务器配置</div>
+    <div class="card" style="top:492px;height:104px;">
+      <div class="rl">服务器地址</div><div class="rv">http://proxy.example.com:18080</div>
+      <div class="rs">gh-proxy 风格前缀，如 http://proxy.example.com:18080（点击编辑，留空清除）</div>
+    </div>
+    <div class="card" style="top:608px;height:104px;">
+      <div class="rl">访问 Key</div><div class="rv">已设置（20 位）</div>
+      <div class="rs">与服务端访问 Key 一致；点击编辑，留空清除</div>
+    </div>
+
+    <div class="sec" style="top:740px;">Cloudflare Worker 配置</div>
+    <div class="card" style="top:774px;height:104px;">
+      <div class="rl">Worker 地址</div><div class="rv">https://biqu-proxy.example.workers.dev</div>
+      <div class="rs">如 https://biqu-proxy.example.workers.dev，也支持绑定的自定义域名（点击编辑，留空清除）</div>
+    </div>
+    <div class="card" style="top:890px;height:104px;">
+      <div class="rl">访问 Key</div><div class="rv">已设置（32 位）</div>
+      <div class="rs">与 Worker 环境变量 AUTH_KEY 一致；点击编辑，留空清除</div>
+    </div>
+
+    <div class="sec" style="top:1022px;">连接测试</div>
+    <div class="card" style="top:1056px;height:104px;">
+      <div class="rl">测试反代</div><div class="rv ok">✓ 成功 · 238 ms · 23.7 KB</div>
+      <div class="rs">测试当前首选候选；失败时按自动选择切换到另一套并重试一次</div>
+    </div>
+
+    <div class="sec" style="top:1188px;">说明</div>
+    <div class="hint" style="top:1222px;">· 自动选择：两套都配置时优先使用上面的首选；请求失败（超时 / 连接失败 / 5xx）自动切到另一套并重试。</div>
+    <div class="hint" style="top:1256px;">· 两套配置各自保留；都不配置时不启用反代；要彻底关闭可切回「固定选择 → 关闭」。</div>
+    <div class="hint" style="top:1290px;">· 仍只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+
+    <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div>
+  </div></div>
+</figure>
+
+<figure>
+  <figcaption>④ 自动选择 · 首选 Cloudflare Worker</figcaption>
+  <div class="panel-wrap"><div class="screen">
+    <div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+    <div class="sec" style="top:108px;">选择方式</div>
+    <div class="choice" style="left:56px;top:140px;width:572px;height:96px;"><div class="ct">固定选择</div><div class="cs">按模式卡固定走一套</div></div>
+    <div class="choice sel" style="left:644px;top:140px;width:572px;height:96px;"><div class="ct">自动选择</div><div class="cs">请求失败自动切换到另一套</div></div>
+
+    <div class="sec" style="top:262px;">首选</div>
+    <div class="choice" style="left:56px;top:296px;width:572px;height:132px;"><div class="ct">自建服务器</div><div class="cs">自己的 VPS / 云服务器</div></div>
+    <div class="choice sel" style="left:644px;top:296px;width:572px;height:132px;"><div class="ct">Cloudflare Worker</div><div class="cs">免服务器 · 边缘节点</div></div>
+
+    <div class="sec" style="top:458px;">自建服务器配置</div>
+    <div class="card" style="top:492px;height:104px;">
+      <div class="rl">服务器地址</div><div class="rv">http://proxy.example.com:18080</div>
+      <div class="rs">gh-proxy 风格前缀，如 http://proxy.example.com:18080（点击编辑，留空清除）</div>
+    </div>
+    <div class="card" style="top:608px;height:104px;">
+      <div class="rl">访问 Key</div><div class="rv">已设置（20 位）</div>
+      <div class="rs">与服务端访问 Key 一致；点击编辑，留空清除</div>
+    </div>
+
+    <div class="sec" style="top:740px;">Cloudflare Worker 配置</div>
+    <div class="card" style="top:774px;height:104px;">
+      <div class="rl">Worker 地址</div><div class="rv">https://biqu-proxy.example.workers.dev</div>
+      <div class="rs">如 https://biqu-proxy.example.workers.dev，也支持绑定的自定义域名（点击编辑，留空清除）</div>
+    </div>
+    <div class="card" style="top:890px;height:104px;">
+      <div class="rl">访问 Key</div><div class="rv">已设置（32 位）</div>
+      <div class="rs">与 Worker 环境变量 AUTH_KEY 一致；点击编辑，留空清除</div>
+    </div>
+
+    <div class="sec" style="top:1022px;">连接测试</div>
+    <div class="card" style="top:1056px;height:104px;">
+      <div class="rl">测试反代</div><div class="rv ok">✓ 成功 · 176 ms · 23.7 KB</div>
+      <div class="rs">测试当前首选候选；失败时按自动选择切换到另一套并重试一次</div>
+    </div>
+
+    <div class="sec" style="top:1188px;">说明</div>
+    <div class="hint" style="top:1222px;">· 自动选择：两套都配置时优先使用上面的首选；请求失败（超时 / 连接失败 / 5xx）自动切到另一套并重试。</div>
+    <div class="hint" style="top:1256px;">· 两套配置各自保留；都不配置时不启用反代；要彻底关闭可切回「固定选择 → 关闭」。</div>
+    <div class="hint" style="top:1290px;">· 仍只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+
+    <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div>
+  </div></div>
+</figure>
+
+</div>
+<div class="notes">
+  <b>交互与规则</b>
+  <ul>
+    <li>顶部 <b>选择方式</b> 两个大按钮：固定选择 / 自动选择，点选后立即生效并写入 config.json 与 network.json（<b>reverse_proxy_strategy</b>: fixed / auto）。</li>
+    <li>固定选择：即原有三档模式卡（关闭 / 自建服务器 / Cloudflare Worker），只显示所选模式的配置与测试。</li>
+    <li>自动选择：候选为已配置完整的自建服务器与 Cloudflare Worker 两套；「首选」两卡决定初始优先哪套；两套地址与 Key 同时可见、均可编辑，各自保留。</li>
+    <li>自动切换：当前候选请求失败（超时 / 连接失败 / 5xx）时自动切到另一套并重试一次，之后的请求继续使用切换后的候选；固定选择不做切换。</li>
+    <li>网络设置页第 3 行摘要同步显示「自动选择 · 自建/Worker」「自动选择 · 仅自建」「自动选择 · 仅 Worker」「自动选择 · 未配置」。</li>
+  </ul>
+</div>
+</body></html>

@@ -1,0 +1,75 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>方案 B2 · 弹窗设计（提示 + 确认）</title><style>* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 40px; width:1440px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 6px; font-weight:700; }
+.sub { font-size:16px; line-height:1.55; color:#444; margin:0 0 22px; width:1350px; }
+.grid { display:flex; flex-wrap:wrap; gap:26px 24px; width:1352px; }
+figure { margin:0; }
+figcaption { font-size:15px; font-weight:600; color:#333; margin:0 0 8px 2px; }
+.panel-wrap { width:662px; height:882px; overflow:hidden; border-radius:10px; background:#fff; box-shadow:0 0 0 2px #d0d0d0; position:relative; }
+.screen { width:1272px; height:1696px; transform:scale(0.52); transform-origin:0 0; position:relative; background:#fff; overflow:hidden; }
+.title { position:absolute; left:56px; top:22px; font-size:44px; line-height:44px; font-weight:700; color:#000; white-space:nowrap; }
+.meta { position:absolute; right:56px; top:32px; font-size:22px; line-height:22px; color:#666; white-space:nowrap; }
+.divider { position:absolute; left:56px; top:94px; width:1160px; height:2px; background:#ddd; }
+.sec { position:absolute; left:56px; font-size:22px; line-height:24px; color:#666; white-space:nowrap; }
+.row { position:absolute; left:56px; width:1160px; height:96px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; }
+.row .rl2 { position:absolute; left:28px; top:14px; font-size:28px; line-height:32px; font-weight:600; color:#000; white-space:nowrap; }
+.row .rv2 { position:absolute; right:28px; top:22px; font-size:25px; line-height:30px; color:#222; white-space:nowrap; }
+.row .rs2 { position:absolute; left:28px; top:52px; width:840px; font-size:20px; line-height:24px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tsw { position:absolute; right:28px; top:24px; width:92px; height:48px; border-radius:24px; background:#111; }
+.tsw .knob { position:absolute; top:4px; right:4px; width:40px; height:40px; border-radius:50%; background:#fff; }
+.tsw.off { background:#fff; border:2px solid #999; }
+.tsw.off .knob { right:auto; left:4px; top:3px; width:38px; height:38px; background:#666; }
+.tsw.dis { background:#fff; border:2px solid #bbb; }
+.tsw.dis .knob { right:auto; left:4px; top:3px; width:38px; height:38px; background:#c6c6c6; }
+.lcard { position:absolute; left:56px; width:1160px; height:236px; border:2px solid #cfcfcf; border-radius:14px; background:#fff; }
+.lcard.sel { border:3px solid #111; }
+.lcard .radio { position:absolute; left:28px; top:26px; width:40px; height:40px; border-radius:50%; border:2px solid #999; background:#fff; }
+.lcard.sel .radio { border-color:#111; }
+.lcard.sel .radio:after { content:""; position:absolute; left:8px; top:8px; width:20px; height:20px; border-radius:50%; background:#111; }
+.lname { position:absolute; left:86px; top:26px; font-size:29px; line-height:34px; font-weight:600; color:#000; white-space:nowrap; }
+.chip { position:absolute; right:28px; top:22px; font-size:20px; line-height:24px; padding:4px 16px; border-radius:999px; border:2px solid #111; background:#f1f1f1; color:#000; white-space:nowrap; }
+.chip.solid { background:#111; color:#fff; border-color:#111; }
+.chip.muted { border-color:#b5b5b5; color:#777; background:#fff; }
+.ldiv { position:absolute; left:24px; right:24px; height:1px; background:#e2e2e2; }
+.lrow { position:absolute; left:32px; right:68px; display:flex; justify-content:space-between; white-space:nowrap; }
+.lrow .ll { font-size:23px; line-height:28px; color:#767676; }
+.lrow .lv { font-size:24px; line-height:28px; color:#111; }
+.lchev { position:absolute; right:28px; font-size:32px; line-height:32px; color:#888; }
+.dialog { position:absolute; left:120px; top:470px; width:1032px; height:700px; background:#fff; border:4px solid #444; border-radius:18px; }
+.dialog .inner { position:absolute; left:10px; top:10px; right:10px; bottom:10px; border:2px solid #d0d0d0; border-radius:12px; }
+.dtitle { position:absolute; left:0; right:0; top:56px; text-align:center; font-size:40px; line-height:46px; font-weight:700; color:#000; }
+.ddetail { position:absolute; left:80px; right:80px; text-align:center; font-size:23px; line-height:36px; color:#555; }
+.dbtn { position:absolute; top:512px; width:380px; height:120px; border-radius:14px; border:2px solid #999; background:#eee; display:flex; align-items:center; justify-content:center; font-size:28px; font-weight:600; color:#000; }
+.dbtn.primary { background:#111; color:#fff; border-color:#111; }
+.hint { position:absolute; left:56px; width:1160px; font-size:21px; line-height:34px; color:#767676; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.back { position:absolute; left:56px; top:1592px; width:180px; height:80px; border:2px solid #999; border-radius:12px; background:#eee; display:flex; align-items:center; justify-content:center; font-size:26px; color:#000; }
+.foot { position:absolute; right:56px; top:1616px; font-size:24px; line-height:28px; color:#666; white-space:nowrap; }
+.notes { margin-top:22px; background:#fff; border:1px solid #d4d4d4; border-radius:10px; padding:14px 18px; font-size:14px; line-height:1.75; color:#333; width:1352px; }
+.notes b { color:#111; }
+.notes ul { margin:4px 0 0; padding-left:20px; }</style></head><body><h1>方案 B2 · 弹窗设计（提示 + 确认）</h1><div class="sub">B2 新增/用到的两个弹窗，沿用 App 现有确认弹窗样式（1032×700 双线框、居中标题、底部 380×120 按钮）。编辑地址与 Key 沿用现有键盘输入弹窗，不新增样式。</div><div class="grid"><figure><figcaption>① 提示弹窗：无法开启自动切换（只有一条线路配置）</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="row" style="top:116px;height:108px;"><div class="rl2" style="left:32px;top:16px;font-size:32px;font-weight:700;">启用反代</div><div class="rs2" style="left:32px;top:62px;width:900px;">关闭后所有书源请求直连，不改写请求</div><div class="tsw "><div class="knob"></div></div></div>
+  <div class="sec" style="top:252px;">线路</div>
+  <div class="lcard sel" style="top:286px;"><div class="radio"></div><div class="lname">自建服务器</div><div class="chip solid">首选</div><div class="lrow" style="top:100px;"><span class="ll">服务器地址</span><span class="lv">http://proxy.example.com:18080</span></div><div class="lchev" style="top:94px;">›</div><div class="lrow" style="top:166px;"><span class="ll">访问 Key</span><span class="lv">已设置（20 位）</span></div><div class="lchev" style="top:160px;">›</div><div class="ldiv" style="top:82px;"></div><div class="ldiv" style="top:148px;"></div></div>
+  <div class="lcard " style="top:540px;"><div class="radio"></div><div class="lname">Cloudflare Worker</div><div class="chip muted">未配置</div><div class="lrow" style="top:100px;"><span class="ll">Worker 地址</span><span class="lv">未设置</span></div><div class="lchev" style="top:94px;">›</div><div class="lrow" style="top:166px;"><span class="ll">访问 Key</span><span class="lv">未设置</span></div><div class="lchev" style="top:160px;">›</div><div class="ldiv" style="top:82px;"></div><div class="ldiv" style="top:148px;"></div></div>
+  <div class="sec" style="top:802px;">容错</div>
+  <div class="row" style="top:836px;"><div class="rl2" style="left:32px;color:#777;">自动切换</div><div class="rs2" style="left:32px;width:900px;color:#999;">需两条线路都填好地址与 Key 后才能开启</div><div class="tsw dis"><div class="knob"></div></div></div>
+  <div class="sec" style="top:958px;">诊断</div>
+  <div class="row" style="top:992px;"><div class="rl2">测试反代</div><div class="rv2">✓ 成功 · 412 ms · 23.7 KB</div><div class="rs2" style="width:900px;">测试当前首选线路；自动切换未开启时不换线</div></div>
+  <div class="sec" style="top:1114px;">说明</div>
+  <div class="hint" style="top:1148px;">· 只有一条线路配置完整时，「自动切换」处于禁用态（灰色开关 + 灰字说明）。</div>
+  <div class="hint" style="top:1182px;">· 点禁用的「自动切换」会弹出提示，告知需要先完善哪条线路。</div>
+  <div class="hint" style="top:1216px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div><div class="dialog"><div class="inner"></div><div class="dtitle">无法开启自动切换</div><div class="ddetail" style="top:190px;">自动切换需要在两条线路之间容错：首选线路失败时</div><div class="ddetail" style="top:232px;">自动换到另一条并重试一次。</div><div class="ddetail" style="top:300px;font-size:21px;color:#888;">当前只有「自建服务器」配置完整，请先完善 Cloudflare Worker 的地址与 Key。</div><div class="dbtn primary" style="left:326px;">知道了</div></div></div></div></figure><figure><figcaption>② 确认弹窗：关闭反代</figcaption><div class="panel-wrap"><div class="screen"><div class="title">反代设置</div><div class="meta">网络加速 · 反代</div><div class="divider"></div>
+  <div class="row" style="top:116px;height:108px;"><div class="rl2" style="left:32px;top:16px;font-size:32px;font-weight:700;">启用反代</div><div class="rs2" style="left:32px;top:62px;width:900px;">关闭后所有书源请求直连，不改写请求</div><div class="tsw "><div class="knob"></div></div></div>
+  <div class="sec" style="top:252px;">线路</div>
+  <div class="lcard sel" style="top:286px;"><div class="radio"></div><div class="lname">自建服务器</div><div class="chip solid">首选</div><div class="lrow" style="top:100px;"><span class="ll">服务器地址</span><span class="lv">http://proxy.example.com:18080</span></div><div class="lchev" style="top:94px;">›</div><div class="lrow" style="top:166px;"><span class="ll">访问 Key</span><span class="lv">已设置（20 位）</span></div><div class="lchev" style="top:160px;">›</div><div class="ldiv" style="top:82px;"></div><div class="ldiv" style="top:148px;"></div></div>
+  <div class="lcard " style="top:540px;"><div class="radio"></div><div class="lname">Cloudflare Worker</div><div class="chip ">备用</div><div class="lrow" style="top:100px;"><span class="ll">Worker 地址</span><span class="lv">https://biqu-proxy.example.workers.dev</span></div><div class="lchev" style="top:94px;">›</div><div class="lrow" style="top:166px;"><span class="ll">访问 Key</span><span class="lv">已设置（32 位）</span></div><div class="lchev" style="top:160px;">›</div><div class="ldiv" style="top:82px;"></div><div class="ldiv" style="top:148px;"></div></div>
+  <div class="sec" style="top:802px;">容错</div>
+  <div class="row" style="top:836px;"><div class="rl2" style="left:32px;">自动切换</div><div class="rs2" style="left:32px;width:900px;">首选失败（超时 / 连接失败 / 5xx）时自动换到备用线路并重试一次</div><div class="tsw "><div class="knob"></div></div></div>
+  <div class="sec" style="top:958px;">诊断</div>
+  <div class="row" style="top:992px;"><div class="rl2">测试反代</div><div class="rv2">点击测试（经反代请求 www.350zw.com）</div><div class="rs2" style="width:900px;">测试当前首选线路；失败时按自动切换换到备用并重试一次</div></div>
+  <div class="sec" style="top:1114px;">说明</div>
+  <div class="hint" style="top:1148px;">· 点线路卡左侧圆点切换「首选」；自动切换关闭时只使用首选线路，不会换线。</div>
+  <div class="hint" style="top:1182px;">· 自动切换开启需要两条线路都填好地址与 Key；只配一条时开关置灰并提示。</div>
+  <div class="hint" style="top:1216px;">· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。</div>
+  <div class="back">返回</div><div class="foot">修改立即生效 · 保存在本机</div><div class="dialog"><div class="inner"></div><div class="dtitle">关闭反代？</div><div class="ddetail" style="top:210px;">关闭后所有书源请求将直接直连，不再改写为反代地址。</div><div class="ddetail" style="top:256px;">线路地址与 Key 会保留，重新开启后恢复。</div><div class="dbtn" style="left:60px;">取消</div><div class="dbtn primary" style="left:592px;">确定</div></div></div></div></figure></div><div class="notes"><b>方案说明</b><ul><li>提示弹窗：自动切换开关为禁用态时点击它触发；单按钮「知道了」。</li><li>确认弹窗：点「启用反代」开关准备关闭时触发；「取消 / 确定」，确定后执行关闭并写 config.json/network.json。</li></ul></div></body></html>

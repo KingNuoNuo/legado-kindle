@@ -42,11 +42,14 @@ impl LegadoClient {
                 let proxy = v.get("proxy").and_then(|x| x.as_str()).unwrap_or("");
                 let ua = v.get("user_agent").and_then(|x| x.as_str()).map(|s| s.to_string());
                 let rp_mode = v.get("reverse_proxy_mode").and_then(|x| x.as_str()).unwrap_or("");
+                let rp_strategy = v.get("reverse_proxy_strategy").and_then(|x| x.as_str()).unwrap_or("fixed");
                 let rp = v.get("reverse_proxy").and_then(|x| x.as_str()).unwrap_or("");
                 let rpk = v.get("reverse_proxy_key").and_then(|x| x.as_str()).unwrap_or("");
                 let cfp = v.get("cf_proxy").and_then(|x| x.as_str()).unwrap_or("");
                 let cfk = v.get("cf_proxy_key").and_then(|x| x.as_str()).unwrap_or("");
-                crate::crawler::reverse_proxy::set_from_mode(rp_mode, rp, rpk, cfp, cfk);
+                // 旧 network.json 没有 enabled 字段：mode 非 off 视为启用
+                let rp_enabled = v.get("reverse_proxy_enabled").and_then(|x| x.as_bool()).unwrap_or(rp_mode != "off");
+                crate::crawler::reverse_proxy::set_from_mode(rp_enabled, rp_strategy == "auto", rp_mode, rp, rpk, cfp, cfk);
                 if http.configure_network(mode, if proxy.trim().is_empty() { None } else { Some(proxy) }, ua.clone()).is_err() {
                     let _ = http.configure_network(ProxyMode::System, None, ua);
                 }
@@ -70,10 +73,12 @@ impl LegadoClient {
         proxy: &str,
         user_agent: Option<String>,
         reverse_proxy_mode: &str,
+        reverse_proxy_enabled: bool,
         reverse_proxy: &str,
         reverse_proxy_key: &str,
         cf_proxy: &str,
         cf_proxy_key: &str,
+        reverse_proxy_strategy: &str,
     ) -> anyhow::Result<serde_json::Value> {
         let mode = match proxy_mode {
             "manual" => ProxyMode::Manual,
@@ -83,6 +88,8 @@ impl LegadoClient {
         let proxy_opt = if proxy.trim().is_empty() { None } else { Some(proxy) };
         let status = self.http.configure_network(mode, proxy_opt, user_agent)?;
         crate::crawler::reverse_proxy::set_from_mode(
+            reverse_proxy_enabled,
+            reverse_proxy_strategy == "auto",
             reverse_proxy_mode,
             reverse_proxy,
             reverse_proxy_key,
@@ -94,6 +101,9 @@ impl LegadoClient {
             "proxy_address": status.address,
             "user_agent": crate::crawler::http_client::current_user_agent(),
             "reverse_proxy_active": crate::crawler::reverse_proxy::reverse_proxy_config().is_some(),
+            "reverse_proxy_enabled": reverse_proxy_enabled,
+            "reverse_proxy_auto": reverse_proxy_strategy == "auto",
+            "reverse_proxy_kind": crate::crawler::reverse_proxy::active_kind(),
         }))
     }
 
@@ -139,7 +149,13 @@ impl LegadoClient {
         } else {
             request_ctx.client_no_redirect.clone()
         };
-        self.rt.block_on(fetch_with_client(&client, spec))
+        let mut res = self.rt.block_on(fetch_with_client(&client, spec))?;
+        let target_url = crate::crawler::reverse_proxy::unwrap_url_str(&res.url);
+        if target_url != res.url {
+            res.url = target_url;
+            res.body = crate::crawler::reverse_proxy::normalize_proxied_html(&res.body);
+        }
+        Ok(res)
     }
 
     fn drain_logs(&self) -> Vec<String> {
@@ -288,24 +304,41 @@ impl LegadoClient {
         Ok(all)
     }
     /// 通用 HTTP GET 原始字节（Web 端封面/正文图片与书源 JSON 导入用）。
+    /// 已带反代前缀且开启自动切换时，失败后换另一条线路重试一次。
     pub fn fetch_bytes(&self, url: &str, referer: Option<&str>, timeout_secs: u64) -> anyhow::Result<Vec<u8>> {
         let client = self.http.client();
-        let mut req = client.get(url).timeout(Duration::from_secs(timeout_secs.clamp(1, 60)));
-        if let Some(r) = referer.filter(|s| !s.trim().is_empty()) {
-            req = req.header("Referer", r);
+        let mut current = url.to_string();
+        let mut switched = false;
+        loop {
+            let mut req = client.get(&current).timeout(Duration::from_secs(timeout_secs.clamp(1, 60)));
+            if let Some(r) = referer.filter(|s| !s.trim().is_empty()) {
+                req = req.header("Referer", r);
+            }
+            let result = self.rt.block_on(async move {
+                let resp = req.send().await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("HTTP {}", resp.status());
+                }
+                let b = resp.bytes().await?;
+                if b.len() > 16 * 1024 * 1024 {
+                    anyhow::bail!("响应过大（{} 字节）", b.len());
+                }
+                Ok::<Vec<u8>, anyhow::Error>(b.to_vec())
+            });
+            match result {
+                Ok(bytes) => return Ok(bytes),
+                Err(e) => {
+                    if !switched {
+                        if let Some(next) = crate::crawler::reverse_proxy::retry_url_on_failure(&current) {
+                            current = next;
+                            switched = true;
+                            continue;
+                        }
+                    }
+                    return Err(e);
+                }
+            }
         }
-        let bytes = self.rt.block_on(async move {
-            let resp = req.send().await?;
-            if !resp.status().is_success() {
-                anyhow::bail!("HTTP {}", resp.status());
-            }
-            let b = resp.bytes().await?;
-            if b.len() > 16 * 1024 * 1024 {
-                anyhow::bail!("响应过大（{} 字节）", b.len());
-            }
-            Ok::<Vec<u8>, anyhow::Error>(b.to_vec())
-        })?;
-        Ok(bytes)
     }
 
     pub fn fetch_text(&self, url: &str, referer: Option<&str>, timeout_secs: u64) -> anyhow::Result<String> {

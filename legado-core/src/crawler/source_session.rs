@@ -1,6 +1,8 @@
 use cookie_store::CookieStore;
 use reqwest::{cookie::CookieStore as ReqwestCookieStore, header::HeaderValue};
+use std::borrow::Cow;
 use std::{collections::HashMap, fs, path::{Path, PathBuf}, sync::{Arc, Mutex}};
+use crate::crawler::reverse_proxy::unwrap_proxy_url;
 use url::Url;
 
 /// One source owns one cookie store, including requests made by its scripts.
@@ -29,8 +31,9 @@ impl SourceCookieJar {
     }
 
     pub fn get(&self, url: &Url) -> String {
+        let url = cookie_url(url);
         let store = self.store.lock().unwrap_or_else(|e| e.into_inner());
-        let mut cookies = store.matches(url);
+        let mut cookies = store.matches(&url);
         // 与手机端 CookieStore 的单域名 Map 一致：同名 Cookie 只保留一个，更具体的作用域优先。
         cookies.sort_by(|a, b| {
             let a_suffix = matches!(a.domain, cookie_store::CookieDomain::Suffix(_));
@@ -144,10 +147,11 @@ impl SourceCookieJar {
             builder = builder.http_only(true);
         }
         let cookie = builder.build();
+        let request_url = cookie_url(request_url);
         let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
         let mut next = store.clone();
-        remove_same_name_site_cookies(&mut next, request_url, name);
-        next.insert_raw(&cookie, request_url)
+        remove_same_name_site_cookies(&mut next, &request_url, name);
+        next.insert_raw(&cookie, &request_url)
             .map_err(|e| anyhow::anyhow!("写入 Cookie 失败: {e}"))?;
         self.persist(&next)?;
         *store = next;
@@ -163,10 +167,11 @@ impl SourceCookieJar {
     /// 面板页用 `document.cookie = 'x=; expires=<过去时间>'` 删除 cookie(退出登录),
     /// 这类写入必须把条目从 jar 去掉, 否则空值会被当成有效值发给上游。
     pub fn remove(&self, url: &Url, name: &str) -> anyhow::Result<()> {
+        let url = cookie_url(url);
         let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
         let mut next = store.clone();
         let keys = next.iter_any()
-            .filter(|cookie| cookie.domain.matches(url) && cookie.name() == name)
+            .filter(|cookie| cookie.domain.matches(&url) && cookie.name() == name)
             .filter_map(|cookie| Some((
                 cookie.domain.as_cow()?.into_owned(),
                 cookie.path.as_ref().to_string(),
@@ -181,16 +186,17 @@ impl SourceCookieJar {
 
     fn update(&self, url: &Url, header: &str, replace: bool) -> anyhow::Result<()> {
         HeaderValue::from_str(header).map_err(|_| anyhow::anyhow!("Cookie 格式无效"))?;
+        let url = cookie_url(url);
         let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
         let mut next = store.clone();
-        if replace { remove_url_cookies(&mut next, url); }
+        if replace { remove_url_cookies(&mut next, &url); }
         for pair in header.split(';').map(str::trim).filter(|pair| !pair.is_empty()) {
             let Some((name, _)) = pair.split_once('=') else { anyhow::bail!("Cookie 格式无效"); };
             anyhow::ensure!(!name.trim().is_empty(), "Cookie 格式无效");
             if !replace {
-                remove_same_name_site_cookies(&mut next, url, name.trim());
+                remove_same_name_site_cookies(&mut next, &url, name.trim());
             }
-            next.parse(&format!("{pair}; Path=/"), url)
+            next.parse(&format!("{pair}; Path=/"), &url)
                 .map_err(|_| anyhow::anyhow!("Cookie 格式无效"))?;
         }
         self.persist(&next)?;
@@ -208,6 +214,16 @@ impl SourceCookieJar {
         self.persist(&empty)?;
         *store = empty;
         Ok(())
+    }
+}
+
+/// 反代改写的 URL 还原成目标站点 URL 后再存取 Cookie，这样自建反代与
+/// Cloudflare Worker 两条线路（甚至不同 key）共享同一份作用域，且
+/// Domain / Path 按目标站点而不是代理地址匹配。
+fn cookie_url(url: &Url) -> Cow<'_, Url> {
+    match unwrap_proxy_url(url) {
+        Some(target) => Cow::Owned(target),
+        None => Cow::Borrowed(url),
     }
 }
 
@@ -245,13 +261,14 @@ fn remove_same_name_site_cookies(store: &mut CookieStore, url: &Url, name: &str)
 
 impl ReqwestCookieStore for SourceCookieJar {
     fn set_cookies(&self, headers: &mut dyn Iterator<Item = &HeaderValue>, url: &Url) {
+        let url = cookie_url(url);
         let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
         for header in headers {
             if let Ok(value) = header.to_str() {
                 if let Some(name) = value.split('=').next().map(str::trim).filter(|name| !name.is_empty()) {
-                    remove_same_name_site_cookies(&mut store, url, name);
+                    remove_same_name_site_cookies(&mut store, &url, name);
                 }
-                let _ = store.parse(value, url);
+                let _ = store.parse(value, &url);
             }
         }
         if let Err(err) = self.persist(&store) { tracing::warn!("保存书源会话失败: {err}"); }
@@ -389,4 +406,66 @@ pub(crate) fn write_private_state(path: &Path, bytes: &[u8]) -> anyhow::Result<(
     drop(file);
     fs::rename(tmp, path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store_cookie(jar: &SourceCookieJar, url: &Url, header: &str) {
+        let value = HeaderValue::from_str(header).unwrap();
+        let mut headers = std::iter::once(&value);
+        ReqwestCookieStore::set_cookies(jar, &mut headers, url);
+    }
+
+    #[test]
+    fn proxy_url_unwraps_to_target_url() {
+        let direct = Url::parse("https://www.example.com:8443/search?q=a%20b&page=2").unwrap();
+        let proxied = Url::parse(
+            "https://cf.example.workers.dev/p/secret/https/www.example.com:8443/search?q=a%20b&page=2",
+        ).unwrap();
+        assert_eq!(unwrap_proxy_url(&proxied).as_ref(), Some(&direct));
+        let prefixed = Url::parse(
+            "http://proxy.example/base/p/secret/http/www.example.com/",
+        ).unwrap();
+        assert_eq!(
+            unwrap_proxy_url(&prefixed).unwrap().as_str(),
+            "http://www.example.com/"
+        );
+        assert!(unwrap_proxy_url(&Url::parse("https://www.example.com/article/1").unwrap()).is_none());
+        assert!(unwrap_proxy_url(&Url::parse("https://proxy.example/p//https/a.com/").unwrap()).is_none());
+        assert!(unwrap_proxy_url(&Url::parse("https://proxy.example/p/secret/ftp/a.com/").unwrap()).is_none());
+    }
+
+    #[test]
+    fn cookies_shared_between_self_hosted_and_worker_lines() {
+        let jar = SourceCookieJar::new(None);
+        let self_url = Url::parse("http://proxy.example:18080/p/k1/https/www.example.com/article/1").unwrap();
+        let cf_url = Url::parse("https://cf.example.workers.dev/p/k2/https/www.example.com/list").unwrap();
+        store_cookie(&jar, &self_url, "sid=abc; Path=/; HttpOnly");
+        store_cookie(&jar, &self_url, "theme=dark; Domain=.example.com; Path=/");
+        let from_cf = jar.get(&cf_url);
+        assert!(from_cf.contains("sid=abc") && from_cf.contains("theme=dark"));
+        let from_direct = jar.get(&Url::parse("https://www.example.com/").unwrap());
+        assert!(from_direct.contains("sid=abc") && from_direct.contains("theme=dark"));
+        // 经 Worker 线路写入的 Cookie 自建线路同样可见
+        store_cookie(&jar, &cf_url, "lang=zh; Path=/");
+        let from_self = jar.get(&self_url);
+        assert!(from_self.contains("sid=abc"));
+        assert!(from_self.contains("theme=dark"));
+        assert!(from_self.contains("lang=zh"));
+        // 代理地址自身的 Cookie 不会被误发
+        assert_eq!(jar.get(&Url::parse("http://proxy.example:18080/").unwrap()), "");
+        assert_eq!(jar.get(&Url::parse("https://cf.example.workers.dev/").unwrap()), "");
+    }
+
+    #[test]
+    fn proxy_cookie_path_matches_target_path() {
+        let jar = SourceCookieJar::new(None);
+        let login = Url::parse("https://cf.example.workers.dev/p/k2/https/www.example.com/admin/login").unwrap();
+        store_cookie(&jar, &login, "admin=1; Path=/admin");
+        let admin_list = Url::parse("http://proxy.example:18080/p/k1/https/www.example.com/admin/list").unwrap();
+        assert!(jar.get(&admin_list).contains("admin=1"));
+        assert_eq!(jar.get(&Url::parse("https://cf.example.workers.dev/p/k2/https/www.example.com/").unwrap()), "");
+    }
 }

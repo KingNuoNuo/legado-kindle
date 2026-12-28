@@ -47,38 +47,78 @@ fn proxy_mode_name(m: u8) -> &'static str {
     match m { 1 => "手动代理", 2 => "直连", _ => "跟随系统" }
 }
 
-/// 反代模式：0 关闭 1 自建服务器 2 Cloudflare Worker。
+/// 旧配置兼容：反代模式 0 关闭 1 自建服务器 2 Cloudflare Worker。
 /// 旧配置没有 mode 字段时：自建地址与 Key 都已填写则按自建服务器处理。
-pub(super) fn reverse_proxy_mode(c: &ReadConfig) -> u8 {
+pub(crate) fn reverse_proxy_mode(c: &ReadConfig) -> u8 {
     match c.network_reverse_proxy_mode {
         Some(m) => m.min(2),
-        None => if !c.network_reverse_proxy.trim().is_empty() && !c.network_reverse_proxy_key.trim().is_empty() { 1 } else { 0 },
+        None => if reverse_proxy_configured(c, 1) { 1 } else { 0 },
     }
 }
 
-pub(super) fn reverse_proxy_mode_str(c: &ReadConfig) -> &'static str {
-    match reverse_proxy_mode(c) { 1 => "self", 2 => "cf", _ => "off" }
+/// 某条线路是否配置完整（地址与 Key 都非空）。
+pub(crate) fn reverse_proxy_configured(c: &ReadConfig, line: u8) -> bool {
+    match line {
+        1 => !c.network_reverse_proxy.trim().is_empty() && !c.network_reverse_proxy_key.trim().is_empty(),
+        2 => !c.network_cf_proxy.trim().is_empty() && !c.network_cf_proxy_key.trim().is_empty(),
+        _ => false,
+    }
 }
 
+pub(crate) fn reverse_proxy_both_configured(c: &ReadConfig) -> bool {
+    reverse_proxy_configured(c, 1) && reverse_proxy_configured(c, 2)
+}
+
+/// 反代总开关；缺省（旧配置）时：旧 mode 非 0 视为启用。
+pub(crate) fn reverse_proxy_enabled(c: &ReadConfig) -> bool {
+    match c.network_reverse_proxy_enabled {
+        Some(v) => v,
+        None => reverse_proxy_mode(c) != 0,
+    }
+}
+
+/// 首选线路：1 自建服务器 2 Cloudflare Worker。
+pub(crate) fn reverse_proxy_preferred(c: &ReadConfig) -> u8 {
+    match c.network_reverse_proxy_mode {
+        Some(2) => 2,
+        _ => 1,
+    }
+}
+
+/// 首选线路名（写入 network.json / 发给引擎的 mode）。
+pub(crate) fn reverse_proxy_mode_str(c: &ReadConfig) -> &'static str {
+    if reverse_proxy_preferred(c) == 2 { "cf" } else { "self" }
+}
+
+/// 自动切换开关（策略为自动且两条线路都配置完整时生效）。
+pub(crate) fn reverse_proxy_auto(c: &ReadConfig) -> bool {
+    c.network_reverse_proxy_strategy.unwrap_or(0) != 0 && reverse_proxy_both_configured(c)
+}
+
+pub(crate) fn reverse_proxy_strategy_str(c: &ReadConfig) -> &'static str {
+    if reverse_proxy_auto(c) { "auto" } else { "fixed" }
+}
+
+/// 测试/摘要使用的地址与 Key：关闭时为空；启用时取首选线路。
 pub(super) fn reverse_proxy_base_key(c: &ReadConfig) -> (&str, &str) {
-    match reverse_proxy_mode(c) {
-        1 => (c.network_reverse_proxy.trim(), c.network_reverse_proxy_key.trim()),
+    if !reverse_proxy_enabled(c) { return ("", ""); }
+    match reverse_proxy_preferred(c) {
         2 => (c.network_cf_proxy.trim(), c.network_cf_proxy_key.trim()),
-        _ => ("", ""),
+        _ => (c.network_reverse_proxy.trim(), c.network_reverse_proxy_key.trim()),
     }
 }
 
 pub(super) fn reverse_proxy_summary(c: &ReadConfig) -> String {
-    match reverse_proxy_mode(c) {
-        1 => {
-            let ok = !c.network_reverse_proxy.trim().is_empty() && !c.network_reverse_proxy_key.trim().is_empty();
-            if ok { "自建服务器 · 已配置".to_string() } else { "自建服务器 · 未配置".to_string() }
-        }
-        2 => {
-            let ok = !c.network_cf_proxy.trim().is_empty() && !c.network_cf_proxy_key.trim().is_empty();
-            if ok { "Cloudflare Worker · 已配置".to_string() } else { "Cloudflare Worker · 未配置".to_string() }
-        }
-        _ => "已关闭".to_string(),
+    if !reverse_proxy_enabled(c) { return "已关闭".to_string(); }
+    let pref = reverse_proxy_preferred(c);
+    let name = if pref == 2 { "Cloudflare Worker" } else { "自建服务器" };
+    if !reverse_proxy_configured(c, pref) {
+        return format!("{} · 未配置", name);
+    }
+    if reverse_proxy_auto(c) {
+        format!("{} · 自动切换", name)
+    } else {
+        format!("{} · 已配置", name)
     }
 }
 
@@ -90,7 +130,9 @@ impl App {
             "proxy_mode": mode,
             "proxy": self.config.network_proxy.trim(),
             "user_agent": self.config.network_user_agent.trim(),
+            "reverse_proxy_enabled": reverse_proxy_enabled(&self.config),
             "reverse_proxy_mode": rp_mode,
+            "reverse_proxy_strategy": reverse_proxy_strategy_str(&self.config),
             "reverse_proxy": self.config.network_reverse_proxy.trim(),
             "reverse_proxy_key": self.config.network_reverse_proxy_key.trim(),
             "cf_proxy": self.config.network_cf_proxy.trim(),
@@ -101,21 +143,29 @@ impl App {
     }
 
     pub(super) fn apply_network_config(&mut self) {
+        // 任一条线路被清空后自动切换失效，回落固定选择
+        if self.config.network_reverse_proxy_strategy.unwrap_or(0) != 0 && !reverse_proxy_both_configured(&self.config) {
+            self.config.network_reverse_proxy_strategy = Some(0);
+        }
         self.store.save_config(&self.config);
         self.write_network_config();
         if let Some(c) = self.client.as_mut() {
             if c.is_running() {
                 let mode = match self.config.network_proxy_mode { 1 => "manual", 2 => "direct", _ => "system" };
                 let rp_mode = reverse_proxy_mode_str(&self.config);
+                let rp_enabled = reverse_proxy_enabled(&self.config);
+                let rp_strategy = reverse_proxy_strategy_str(&self.config);
                 let req = WorkerRequest::Configure {
                     proxy_mode: mode.to_string(),
                     proxy: self.config.network_proxy.trim().to_string(),
                     user_agent: self.config.network_user_agent.trim().to_string(),
                     reverse_proxy_mode: rp_mode.to_string(),
+                    reverse_proxy_enabled: Some(rp_enabled),
                     reverse_proxy: self.config.network_reverse_proxy.trim().to_string(),
                     reverse_proxy_key: self.config.network_reverse_proxy_key.trim().to_string(),
                     cf_proxy: self.config.network_cf_proxy.trim().to_string(),
                     cf_proxy_key: self.config.network_cf_proxy_key.trim().to_string(),
+                    reverse_proxy_strategy: rp_strategy.to_string(),
                 };
                 let _ = c.request_sync(req, Duration::from_secs(3));
             }
@@ -126,7 +176,9 @@ impl App {
         self.config.network_proxy_mode = 0;
         self.config.network_proxy.clear();
         self.config.network_user_agent.clear();
-        self.config.network_reverse_proxy_mode = Some(0);
+        self.config.network_reverse_proxy_enabled = Some(false);
+        self.config.network_reverse_proxy_mode = Some(1);
+        self.config.network_reverse_proxy_strategy = Some(0);
         self.config.network_reverse_proxy.clear();
         self.config.network_reverse_proxy_key.clear();
         self.config.network_cf_proxy.clear();
@@ -222,7 +274,7 @@ impl App {
         let rows: [(String, String, &str); 11] = [
             ("代理模式".to_string(), proxy_mode_name(mode).to_string(), "点击切换：跟随系统 / 手动代理 / 直连；书源与网络测试共用"),
             ("代理地址".to_string(), proxy_val, "手动代理地址，如 http://127.0.0.1:7890（点击编辑，留空清除）"),
-            ("反代".to_string(), rp_summary, "点击进入：模式切换（自建服务器 / Cloudflare Worker）/ 地址与 Key / 连接测试"),
+            ("反代".to_string(), rp_summary, "点击进入：启用开关、两条线路配置、自动切换与连接测试"),
             ("默认 User-Agent".to_string(), ua_val, "点击编辑；留空恢复内置默认 UA，对书源与 HTTP 请求生效"),
             ("校验超时".to_string(), timeout_val, "点击切换：10 / 15 / 20 / 25 / 30 / 45 / 60 秒"),
             ("搜索线程".to_string(), format!("{} 线程", self.config.search_threads.clamp(1, 8)), "点击切换：1 / 2 / 4 / 8 线程；书源搜索并发数（默认 2 线程）"),
