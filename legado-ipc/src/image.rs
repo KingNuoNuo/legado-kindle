@@ -3,6 +3,10 @@ use std::sync::OnceLock;
 
 pub const IMG_MARK_START: char = '\u{FFFC}';
 
+/// 正文图片缓存配额：每本 128MB，全库 512MB；超限按 mtime（访问时间）LRU 淘汰。
+pub const BOOK_IMAGE_CACHE_CAP_BYTES: u64 = 128 * 1024 * 1024;
+pub const GLOBAL_IMAGE_CACHE_CAP_BYTES: u64 = 512 * 1024 * 1024;
+
 /// sRGB 8 位值 → 线性光强度（0.0–1.0）查找表。灰度缩放与彩色转灰度都在线性光下计算，
 /// 避免直接在 sRGB 空间平均导致的暗部发闷、亮部发灰。
 pub fn srgb_linear_lut() -> &'static [f32; 256] {
@@ -68,10 +72,7 @@ impl GrayImage {
 
     pub fn resize_fit(&self, max_w: usize, max_h: usize) -> Self {
         if self.w <= max_w && self.h <= max_h { return self.clone(); }
-        let sw = self.w.max(1); let sh = self.h.max(1);
-        let scale = (max_w as f32 / sw as f32).min(max_h as f32 / sh as f32);
-        let nw = ((sw as f32 * scale).round() as usize).clamp(1, max_w);
-        let nh = ((sh as f32 * scale).round() as usize).clamp(1, max_h);
+        let (nw, nh) = fit_dims(self.w, self.h, max_w, max_h);
         self.resize_area(nw, nh)
     }
 
@@ -162,6 +163,14 @@ impl GrayImage {
         }
         GrayImage { w: nw, h: nh, px: out }
     }
+}
+
+/// 计算 resize_fit 后的目标尺寸（不分配像素）：懒加载时无需解码整张图即可生成同样的宽高标记。
+pub fn fit_dims(w: usize, h: usize, max_w: usize, max_h: usize) -> (usize, usize) {
+    if w <= max_w && h <= max_h { return (w.max(1), h.max(1)); }
+    let sw = w.max(1); let sh = h.max(1);
+    let scale = (max_w as f32 / sw as f32).min(max_h as f32 / sh as f32);
+    (((sw as f32 * scale).round() as usize).clamp(1, max_w), ((sh as f32 * scale).round() as usize).clamp(1, max_h))
 }
 
 /// 生成图片标记段落文本（整段只含标记）。

@@ -11,8 +11,51 @@ pub const DEFAULT_UPDATE_MANIFEST_URL: &str =
 
 /// 关于面板内「软件更新」区域的顶部位置（面板 top=548，区域在 top+286）。
 pub(super) const UPDATE_SECTION_TOP: i32 = 834;
-const UPDATE_BTN_W: i32 = 260;
-const UPDATE_BTN_H: i32 = 84;
+const UPDATE_BTN_W: i32 = 220;
+const UPDATE_BTN_H: i32 = 64;
+
+/// 更新加速服务（GitHub 代理）：id、显示名、前缀。
+pub const UPDATE_ACCEL_SERVICES: [(&str, &str, &str); 5] = [
+    ("direct", "直连", ""),
+    ("gh-proxy", "gh-proxy", "https://gh-proxy.com/"),
+    ("fastgit", "fastgit", "https://fastgit.cc/"),
+    ("tvv", "tvv", "https://tvv.tw/"),
+    ("imciel", "imciel", "https://ghproxy.imciel.com/"),
+];
+
+/// 解析加速服务 id；空值或未知 id 回落到直连。
+pub fn resolve_update_accel(id: &str) -> (&'static str, &'static str, &'static str) {
+    let key = id.trim();
+    *UPDATE_ACCEL_SERVICES
+        .iter()
+        .find(|(k, _, _)| *k == key)
+        .unwrap_or(&UPDATE_ACCEL_SERVICES[0])
+}
+
+fn is_github_update_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    const PREFIXES: [&str; 6] = [
+        "https://github.com/",
+        "https://www.github.com/",
+        "https://raw.githubusercontent.com/",
+        "https://objects.githubusercontent.com/",
+        "https://release-assets.githubusercontent.com/",
+        "https://codeload.github.com/",
+    ];
+    PREFIXES.iter().any(|p| lower.starts_with(p))
+}
+
+/// 按所选加速服务改写更新地址：仅 GitHub 相关域名拼接前缀，其余地址与直连保持原样。
+pub fn apply_update_accel(url: &str, accel_id: &str) -> String {
+    let (_, _, prefix) = resolve_update_accel(accel_id);
+    if prefix.is_empty() || url.trim().is_empty() {
+        return url.to_string();
+    }
+    if url.starts_with(prefix) || !is_github_update_url(url) {
+        return url.to_string();
+    }
+    format!("{}{}", prefix, url.trim())
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UpdateInfo {
@@ -175,11 +218,12 @@ impl App {
             self.flash = true;
             return;
         }
-        let url = self.update_manifest_url();
-        let req = WorkerRequest::HttpGet { url: url.clone(), timeout: 20 };
+        let manifest_url = self.update_manifest_url();
+        let request_url = apply_update_accel(&manifest_url, &self.config.update_accel);
+        let req = WorkerRequest::UpdateCheck { url: request_url, timeout: 20 };
         self.update_state = UpdateState::Checking;
         self.flash = true;
-        if !self.send_job(PendingJob::UpdateCheck { manifest_url: url }, req, Duration::from_secs(35)) {
+        if !self.send_job(PendingJob::UpdateCheck { manifest_url }, req, Duration::from_secs(35)) {
             self.update_state = UpdateState::Failed("无法启动更新检查".to_string());
             self.flash = true;
         }
@@ -214,7 +258,7 @@ impl App {
             return;
         }
         let req = WorkerRequest::UpdateInstall {
-            url: info.url.clone(),
+            url: apply_update_accel(&info.url, &self.config.update_accel),
             sha256: info.sha256.clone(),
             size: info.size,
             version: info.version_list.clone(),
@@ -283,7 +327,57 @@ impl App {
     }
 
     pub(super) fn update_button_rect() -> (i32, i32, i32, i32) {
-        (SCREEN_W as i32 - 56 - UPDATE_BTN_W, UPDATE_SECTION_TOP + 10, UPDATE_BTN_W, UPDATE_BTN_H)
+        // 标题行移到卡片外（占 40px），卡片内顶部留 20px
+        (sw() - 84 - UPDATE_BTN_W, UPDATE_SECTION_TOP + 60, UPDATE_BTN_W, UPDATE_BTN_H)
+    }
+
+    /// 更新卡片下半的分段选择器：6 条线路按文字宽度排布，整体右对齐到卡片内边距 84。
+    pub(super) fn update_accel_chip_rects(
+        &mut self,
+    ) -> Vec<(&'static str, &'static str, i32, i32, i32, i32)> {
+        const CHIP_H: i32 = 56;
+        const CHIP_GAP: i32 = 12;
+        const CHIP_PAD: i32 = 20;
+        let items: Vec<(&'static str, &'static str, i32)> = UPDATE_ACCEL_SERVICES
+            .iter()
+            .map(|(id, label, _)| {
+                let tw = self.ui_text_width(label, 22) as i32;
+                (*id, *label, tw + CHIP_PAD * 2 + 4)
+            })
+            .collect();
+        let total: i32 = items.iter().map(|(_, _, w)| *w).sum::<i32>()
+            + CHIP_GAP * items.len().saturating_sub(1) as i32;
+        let mut x = sw() - 84 - total;
+        let y = UPDATE_SECTION_TOP + 166;
+        items
+            .into_iter()
+            .map(|(id, label, w)| {
+                let r = (id, label, x, y, w, CHIP_H);
+                x += w + CHIP_GAP;
+                r
+            })
+            .collect()
+    }
+
+    /// 点选加速线路：检查/下载中忽略；已选中同一条时只提示；失败状态下切换后自动重新检查。
+    pub(super) fn select_update_accel(&mut self, id: &str, label: &str) {
+        if self.update_state.is_busy() {
+            self.message = "正在检查或下载更新，稍后再切换加速服务".to_string();
+            self.flash = true;
+            return;
+        }
+        if resolve_update_accel(&self.config.update_accel).0 == id {
+            self.message = format!("当前已使用加速服务：{}", label);
+            self.flash = true;
+            return;
+        }
+        self.config.update_accel = id.to_string();
+        self.store.save_config(&self.config);
+        self.message = format!("已切换加速服务：{}", label);
+        self.flash = true;
+        if matches!(self.update_state, UpdateState::Failed(_)) {
+            self.check_update();
+        }
     }
 
     pub(super) fn tap_update_button(&mut self) {
@@ -305,23 +399,37 @@ impl App {
 
     pub(super) fn render_update_section(&mut self, canvas: &mut Canvas) {
         let top = UPDATE_SECTION_TOP;
-        let full_w = SCREEN_W as i32;
-        canvas.fill_rect(56, top, full_w - 112, 2, G_SUNK);
-        self.ui_draw_text(canvas, 56, top + 14, "软件更新", 28, G_INK);
+        let full_w = sw();
+        let inner_x = 84;
+        // 标题行与「感谢名单」同级，放在卡片外；卡片占 200px
+        self.ui_draw_text(canvas, 56, top, "软件更新", 28, G_INK);
+
+        let card_top = top + 40;
+        let card_w = full_w - 112;
+        let card_h = 200;
+        let radius = Canvas::ui_radius(card_w, card_h);
+        canvas.fill_round_rect(56, card_top, card_w, card_h, radius, 255);
+        canvas.stroke_round_rect(56, card_top, card_w, card_h, radius, 2.0, G_BORDER);
+
+        let (bx, by, bw, bh) = Self::update_button_rect();
+        let line_w = (bx - 24 - inner_x).max(320);
         let state = self.update_state.clone();
+        let busy = matches!(state, UpdateState::Checking | UpdateState::Downloading { .. });
         let (status, lines, bar, btn_label, btn_active): (String, Vec<String>, Option<u8>, &'static str, bool) =
             match &state {
                 UpdateState::Idle => (
                     "检查是否有新版本".to_string(),
-                    vec![format!("当前版本 v{}", APP_VERSION)],
+                    vec!["点击「检查更新」获取最新版本".to_string()],
                     None, "检查更新", false,
                 ),
                 UpdateState::Checking => (
-                    "正在检查更新…".to_string(), Vec::new(), None, "检查中…", false,
+                    "正在检查更新…".to_string(),
+                    vec!["正在获取版本清单".to_string()],
+                    None, "检查中…", false,
                 ),
                 UpdateState::Latest => (
                     "已是最新版本".to_string(),
-                    vec![format!("当前版本 v{}", APP_VERSION)],
+                    Vec::new(),
                     None, "检查更新", false,
                 ),
                 UpdateState::Available(info) => {
@@ -333,7 +441,7 @@ impl App {
                     }
                     let note = info.notes.lines().map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
                     if !note.is_empty() {
-                        lines.push(self.ui_fit_text(&note, 22, full_w - 144));
+                        lines.push(self.ui_fit_text(&note, 20, line_w));
                     }
                     (format!("发现新版本 v{}", info.version), lines, None, "立即更新", true)
                 }
@@ -359,27 +467,68 @@ impl App {
                 ),
                 UpdateState::Failed(msg) => (
                     msg.clone(),
-                    vec![format!("当前版本 v{}", APP_VERSION)],
+                    vec!["点击「检查更新」重试，或切换加速线路".to_string()],
                     None, "重新检查", false,
                 ),
             };
-        let status_fit = self.ui_fit_text(&status, 26, full_w - 112);
-        self.ui_draw_text(canvas, 56, top + 106, &status_fit, 26, G_INK);
-        for (i, line) in lines.iter().enumerate().take(2) {
-            let fit = self.ui_fit_text(line, 22, full_w - 112);
-            self.ui_draw_text(canvas, 56, top + 142 + i as i32 * 30, &fit, 22, G_MUTED);
+
+        if busy {
+            canvas.fill_rect(bx, by, bw, bh, G_SURFACE_ALT);
+            canvas.frame_rect(bx, by, bw, bh, 2, G_BORDER_SOFT);
+            self.ui_draw_text_centered(canvas, bx, by, bw, bh, btn_label, 24, G_MUTED);
+        } else {
+            self.draw_button(canvas, bx, by, bw, bh, btn_label, 24, btn_active);
         }
+
+        let status_fit = self.ui_fit_text(&status, 26, line_w);
+        self.ui_draw_text(canvas, inner_x, card_top + 24, &status_fit, 26, G_INK);
         if let Some(percent) = bar {
-            let bx = 56;
-            let by = top + 206;
-            let bw = full_w - 112;
-            let bh = 16;
-            canvas.frame_rect(bx, by, bw, bh, 2, G_BORDER);
-            let inner = ((bw - 4) as f32 * (percent.min(100) as f32 / 100.0)) as i32;
-            if inner > 0 { canvas.fill_rect(bx + 2, by + 2, inner, bh - 4, G_INK); }
+            let px = inner_x;
+            let py = card_top + 60;
+            let pw = line_w;
+            let ph = 14;
+            canvas.fill_rect(px, py, pw, ph, 255);
+            canvas.frame_rect(px, py, pw, ph, 2, G_BORDER);
+            let inner = ((pw - 4) as f32 * (percent.min(100) as f32 / 100.0)) as i32;
+            if inner > 0 { canvas.fill_rect(px + 2, py + 2, inner, ph - 4, G_INK); }
         }
-        let (bx, by, bw, bh) = Self::update_button_rect();
-        self.draw_button(canvas, bx, by, bw, bh, btn_label, 26, btn_active);
+        let line_base = if bar.is_some() { card_top + 80 } else { card_top + 58 };
+        let max_lines = if bar.is_some() { 1 } else { 2 };
+        for (i, line) in lines.iter().enumerate().take(max_lines) {
+            let fit = self.ui_fit_text(line, 20, line_w);
+            self.ui_draw_text(canvas, inner_x, line_base + i as i32 * 22, &fit, 20, G_MUTED);
+        }
+
+        canvas.fill_rect(inner_x, card_top + 112, full_w - 168, 1, G_SUNK);
+
+        // 下半：网络加速分段选择（点一下直接选中，不再循环切换）
+        let chips = self.update_accel_chip_rects();
+        let chip_left = chips.first().map(|c| c.2).unwrap_or(full_w - 84);
+        self.ui_draw_text(canvas, inner_x, card_top + 126, "网络加速", 24, G_INK);
+        let hint = self.ui_fit_text("GitHub 线路 · 自定义源直连", 20, (chip_left - 24 - inner_x).max(120));
+        self.ui_draw_text(canvas, inner_x, card_top + 160, &hint, 20, G_MUTED);
+        let cur_id = resolve_update_accel(&self.config.update_accel).0;
+        for (id, label, x, y, w, h) in chips {
+            let selected = id == cur_id;
+            if busy {
+                if selected {
+                    canvas.fill_rect(x, y, w, h, G_MUTED);
+                    canvas.frame_rect(x, y, w, h, 2, G_MUTED);
+                    self.ui_draw_text_centered(canvas, x, y, w, h, label, 22, 255);
+                } else {
+                    canvas.fill_rect(x, y, w, h, G_SURFACE_ALT);
+                    canvas.frame_rect(x, y, w, h, 2, G_BORDER_SOFT);
+                    self.ui_draw_text_centered(canvas, x, y, w, h, label, 22, G_MUTED);
+                }
+            } else if selected {
+                canvas.fill_rect(x, y, w, h, G_INK);
+                self.ui_draw_text_centered(canvas, x, y, w, h, label, 22, 255);
+            } else {
+                canvas.fill_rect(x, y, w, h, 255);
+                canvas.frame_rect(x, y, w, h, 2, G_BORDER);
+                self.ui_draw_text_centered(canvas, x, y, w, h, label, 22, G_INK);
+            }
+        }
     }
 }
 
@@ -463,5 +612,45 @@ mod tests {
         assert_eq!(normalize_update_url(""), DEFAULT_UPDATE_MANIFEST_URL);
         assert_eq!(normalize_update_url("https://h/kpm-repo/"), "https://h/kpm-repo/manifest.json");
         assert_eq!(normalize_update_url("https://h/m.json"), "https://h/m.json");
+    }
+
+    #[test]
+    fn update_accel_resolves_and_rewrites_only_github_urls() {
+        assert_eq!(resolve_update_accel("").0, "direct");
+        assert_eq!(resolve_update_accel("unknown").0, "direct");
+        assert_eq!(resolve_update_accel("gh-proxy").0, "gh-proxy");
+        assert_eq!(resolve_update_accel("tvv").2, "https://tvv.tw/");
+
+        let raw = "https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json";
+        let pkg = "https://github.com/KingNuoNuo/legado-eink/releases/download/v0.4.2/app.kpkg";
+        let rel = "https://release-assets.githubusercontent.com/github-production-release-asset/1/2";
+
+        // 直连与未知 id 不改写
+        assert_eq!(apply_update_accel(raw, "direct"), raw);
+        assert_eq!(apply_update_accel(raw, "nope"), raw);
+        // GitHub 相关域名拼接前缀
+        assert_eq!(
+            apply_update_accel(raw, "gh-proxy"),
+            format!("https://gh-proxy.com/{}", raw)
+        );
+        assert_eq!(
+            apply_update_accel(pkg, "fastgit"),
+            format!("https://fastgit.cc/{}", pkg)
+        );
+        assert_eq!(
+            apply_update_accel(rel, "tvv"),
+            format!("https://tvv.tw/{}", rel)
+        );
+        // 已下线的线路（ednovas）按未知 id 回落到直连
+        assert_eq!(resolve_update_accel("ednovas").0, "direct");
+        assert_eq!(apply_update_accel(pkg, "ednovas"), pkg);
+        // 非 GitHub 地址（自定义源）保持原样
+        let custom = "https://example.com/kpm-repo/manifest.json";
+        assert_eq!(apply_update_accel(custom, "gh-proxy"), custom);
+        // 已带前缀不重复拼接
+        let prefixed = format!("https://gh-proxy.com/{}", raw);
+        assert_eq!(apply_update_accel(&prefixed, "gh-proxy"), prefixed);
+        // 空地址保持原样
+        assert_eq!(apply_update_accel("", "gh-proxy"), "");
     }
 }

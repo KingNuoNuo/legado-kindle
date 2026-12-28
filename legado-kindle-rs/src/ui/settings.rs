@@ -595,6 +595,8 @@ impl App {
                 self.cover_cache_clear();
                 self.chapter_images.clear();
                 self.scaled_images.clear();
+                self.chapter_image_lru.clear();
+                self.scaled_image_lru.clear();
                 self.message = format!("已从备份恢复（{} 项）", items.len());
             }
             Err(e) => { self.message = format!("恢复失败：{}", truncate(&e, 30)); }
@@ -612,6 +614,8 @@ impl App {
         self.cover_cache_clear();
         self.chapter_images.clear();
         self.scaled_images.clear();
+        self.chapter_image_lru.clear();
+        self.scaled_image_lru.clear();
         self.message = "缓存已清理".to_string();
         self.flash = true;
     }
@@ -644,7 +648,7 @@ impl App {
         self.ui_draw_text(canvas, 56, top + 544, "感谢名单", 28, G_INK);
         let note = "排名不分先后";
         let note_w = self.ui_text_width(note, 20) as i32;
-        self.ui_draw_text(canvas, sw() - 56 - note_w, top + 560, note, 20, G_MUTED_SOFT);
+        self.ui_draw_text(canvas, sw() - 56 - note_w, top + 552, note, 20, G_MUTED_SOFT);
         let entries: [(&str, &str); 5] = [
             ("开源阅读", "github.com/gedoor/legado"),
             ("OPDS 书库项目", "github.com/opds-community/specs"),
@@ -685,6 +689,14 @@ impl App {
         let (bx, by, bw, bh) = Self::update_button_rect();
         if x >= bx && x < bx + bw && y >= by && y < by + bh {
             self.tap_update_button();
+            return;
+        }
+        let chips = self.update_accel_chip_rects();
+        for (id, label, cx, cy, cw, ch) in chips {
+            if x >= cx && x < cx + cw && y >= cy && y < cy + ch {
+                self.select_update_accel(id, label);
+                return;
+            }
         }
     }
 

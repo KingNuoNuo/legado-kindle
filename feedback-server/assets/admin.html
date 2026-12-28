@@ -8,8 +8,8 @@ input[type=text],input[type=url],input[type=password],input[type=number],textare
 input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}textarea{min-height:76px;resize:vertical;line-height:1.55}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;transition:all .16s;user-select:none}
 .btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent);transform:translateY(-1px)}.btn:disabled{opacity:.45;cursor:not-allowed}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn.primary:hover:not(:disabled){background:var(--accent-d);border-color:var(--accent-d);color:#fff}.btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}.btn.danger{color:var(--danger)}.btn.danger:hover:not(:disabled){border-color:var(--danger);color:var(--danger)}
-.badge{display:inline-block;border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:700}.badge.blue{background:var(--accent-soft);color:var(--accent)}.badge.green{background:#e6f7ef;color:var(--ok)}.badge.gray{background:#f0f2f6;color:var(--ink2)}.badge.warn{background:#fff1e6;color:var(--warn)}.badge.red{background:#fdecec;color:var(--danger)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn.primary:hover:not(:disabled){background:var(--accent-d);border-color:var(--accent-d);color:#fff}.btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}.btn.danger{color:var(--danger)}.btn.danger:hover:not(:disabled){border-color:var(--danger);color:var(--danger)}.btn.gold{color:#b7791f}.btn.gold:hover:not(:disabled){border-color:#d69e2e;color:#b7791f}
+.badge{display:inline-block;border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:700}.badge.blue{background:var(--accent-soft);color:var(--accent)}.badge.green{background:#e6f7ef;color:var(--ok)}.badge.gray{background:#f0f2f6;color:var(--ink2)}.badge.warn{background:#fff1e6;color:var(--warn)}.badge.red{background:#fdecec;color:var(--danger)}.badge.gold{background:#fff4d6;color:#b7791f}
 .empty{color:var(--ink3);font-size:12.5px;padding:22px 12px;text-align:center}.foot{display:flex;gap:8px;align-items:center;justify-content:center;color:var(--ink3);font-size:12px;margin-top:18px;flex-wrap:wrap}.foot a{color:var(--ink2);text-decoration:none}.foot a:hover{color:var(--accent)}
 .tabs{display:flex;gap:6px;background:#eef1f8;padding:4px;border-radius:12px;margin-bottom:14px}.tab{flex:1;text-align:center;padding:8px;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--ink2);cursor:pointer;transition:all .16s}.tab.on{background:#fff;color:var(--accent);box-shadow:0 2px 8px rgba(24,39,75,.08)}
 .pane{display:none}.pane.on{display:block}
@@ -41,6 +41,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
 <div class="card"><h2><span class="dot"></span>筛选</h2>
 <div class="grid3">
 <div><label class="fl">删除标记</label><select id="fDeleted"><option value="">全部记录</option><option value="0">仅未删除</option><option value="1">仅已删除</option></select></div>
+<div><label class="fl">精华标记</label><select id="fFeatured"><option value="">全部记录</option><option value="1">仅精华</option><option value="0">非精华</option></select></div>
 <div><label class="fl">应用</label><select id="fApp"><option value="">全部应用</option></select></div>
 <div><label class="fl">状态</label><select id="fStatus"><option value="">全部状态</option><option value="new">待处理</option><option value="triaged">已分诊</option><option value="in_progress">处理中</option><option value="resolved">已解决</option><option value="closed">已关闭</option><option value="wontfix">不处理</option></select></div>
 <div><label class="fl">问题类型</label><select id="fCat"><option value="">全部类型</option><option value="crash">闪退 / 崩溃</option><option value="display">显示 / 排版</option><option value="source_search">书源 / 搜索</option><option value="transfer_file">传书 / 文件</option><option value="other">其他</option></select></div>
@@ -52,7 +53,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
 <div class="card" id="detailCard" style="display:none"><h2><span class="dot"></span>反馈详情 <span id="detailId" class="tiny"></span></h2><div id="detailBody"></div>
 <div class="sep"></div>
 <div class="grid2"><div><label class="fl">处理状态</label><select id="dStatus"><option value="new">待处理</option><option value="triaged">已分诊</option><option value="in_progress">处理中</option><option value="resolved">已解决</option><option value="closed">已关闭</option><option value="wontfix">不处理</option></select></div><div><label class="fl">管理员备注（最多 2000 字）</label><textarea id="dNote" maxlength="2000" placeholder="填写处理进展或结论（用户查询时可见）"></textarea></div></div>
-<div class="row" style="margin-top:10px"><button class="btn primary" id="saveFbBtn">保存修改</button><button class="btn danger" id="dDeletedBtn" type="button" style="display:none">标记为已删除</button><span class="tiny" id="saveHint"></span></div>
+<div class="row" style="margin-top:10px"><button class="btn primary" id="saveFbBtn">保存修改</button><button class="btn gold" id="dFeaturedBtn" type="button">加精华</button><button class="btn danger" id="dDeletedBtn" type="button">删除</button><span class="tiny" id="saveHint"></span></div>
 <div id="detailMsg" class="msg"></div>
 </div>
 </div>
@@ -122,7 +123,7 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
 }));
 
 // ---------- feedback ----------
-let appsCache=[],fbCache=[];
+let appsCache=[],fbCache=[],currentDetail=null;
 function fillAppFilter(apps){
   const sel=$('fApp');const cur=sel.value;sel.innerHTML='<option value="">全部应用</option>';
   apps.forEach(a=>{const o=el('option','',(a.name||a.id)+'（'+a.id+'）');o.value=a.id;sel.appendChild(o);});
@@ -133,6 +134,7 @@ async function loadFeedback(){
   if($('fApp').value)p.set('app_id',$('fApp').value);
   if($('fStatus').value)p.set('status',$('fStatus').value);
   if($('fDeleted').value)p.set('deleted',$('fDeleted').value);
+  if($('fFeatured').value)p.set('featured',$('fFeatured').value);
   if($('fCat').value)p.set('category',$('fCat').value);
   p.set('limit','100');
   setMsg('listMsg','查询中…');
@@ -150,6 +152,7 @@ function renderFeedbackList(){
     const it=el('div','item');
     const main=el('div','nm');
     const top=el('div','');top.appendChild(document.createTextNode(f.id+' '));top.appendChild(stBadge(f.status));
+    if(f.featured)top.appendChild(el('span','badge gold','精华'));
     if(f.deleted)top.appendChild(el('span','badge red','已删除'));
     top.appendChild(el('span','tiny','  '+(CAT_LABEL[f.category]||f.category)+' · '+(f.app_id||'')+' · '+fmt(f.created_at)));
     main.appendChild(top);main.appendChild(el('div','ds',f.description||''));
@@ -161,17 +164,25 @@ function renderFeedbackList(){
 $('searchBtn').addEventListener('click',loadFeedback);
 async function loadDetail(id){
   setMsg('detailMsg','加载详情中…');
+  currentDetail=null;
   const r=await api('/api/v1/admin/feedback/'+encodeURIComponent(id));
   if(!r.ok){setMsg('detailMsg',r.data.message||'加载失败','err');return;}
-  const f=r.data;
+  const f=r.data;currentDetail=f;
   $('detailCard').style.display='';$('detailId').textContent=f.id;
   const body=$('detailBody');body.innerHTML='';
   const kv=el('div','kv');
   const add=(k,v,pre)=>{kv.appendChild(el('div','k',k));const d=el('div','v');if(pre){const p=el('div','pre');p.textContent=(v===undefined||v===null||v==='')?'-':String(v);d.appendChild(p);}else d.textContent=(v===undefined||v===null||v==='')?'-':String(v);kv.appendChild(d);};
   add('应用',f.app_id);add('类型',CAT_LABEL[f.category]||f.category);add('状态',STATUS[f.status]||f.status);
+  add('精华标记',f.featured?('已加精华（'+fmt(f.featured_at)+'）'):'未加精华');
   add('删除标记',f.deleted?('已删除（'+fmt(f.deleted_at)+'）'):'未删除');
-  $('dDeletedBtn').style.display=f.deleted?'':'none';
-  $('dDeletedBtn').textContent='标记为已删除';add('版本 / 平台',(f.app_version||'-')+' / '+(PLAT[f.platform]||f.platform||'-'));
+  const fbBtn=$('dFeaturedBtn');
+  fbBtn.textContent=f.featured?'取消精华':'加精华';
+  fbBtn.classList.toggle('gold',!f.featured);
+  const delBtn=$('dDeletedBtn');
+  delBtn.style.display='';
+  delBtn.textContent=f.deleted?'恢复':'删除';
+  delBtn.classList.toggle('danger',!f.deleted);
+  add('版本 / 平台',(f.app_version||'-')+' / '+(PLAT[f.platform]||f.platform||'-'));
   add('设备 / 固件',(f.device_model||'-')+' / '+(f.firmware||'-'));add('屏幕 / 刷新',(f.screen||'-')+' / '+(f.refresh_mode||'-'));
   add('问题描述',f.description,true);add('复现步骤',f.steps,true);add('联系方式',f.contact);add('提交时间',fmt(f.created_at));add('最近更新',fmt(f.updated_at));
   if(f.include_book_info){add('书籍信息',[f.book_title,f.chapter_title,f.source_name].filter(Boolean).join(' / '));}
@@ -194,12 +205,22 @@ async function loadDetail(id){
   }
   setMsg('detailMsg','');$('detailCard').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
+$('dFeaturedBtn').addEventListener('click',async()=>{
+  const id=$('detailId').textContent;if(!id||!currentDetail)return;
+  const next=!currentDetail.featured;
+  setMsg('saveHint',next?'加精华中…':'取消精华中…');
+  const r=await api('/api/v1/admin/feedback/'+encodeURIComponent(id),{method:'PATCH',body:{featured:next}});
+  if(!r.ok){setMsg('detailMsg',r.data.message||'操作失败','err');setMsg('saveHint','');return;}
+  setMsg('detailMsg',next?'已加精华':'已取消精华','ok');setMsg('saveHint','');await loadFeedback();await loadDetail(id);
+});
 $('dDeletedBtn').addEventListener('click',async()=>{
-  const id=$('detailId').textContent;if(!id)return;
-  setMsg('saveHint','删除中…');
-  const r=await api('/api/v1/admin/feedback/'+encodeURIComponent(id),{method:'PATCH',body:{deleted:true}});
-  if(!r.ok){setMsg('detailMsg',r.data.message||'删除失败','err');setMsg('saveHint','');return;}
-  setMsg('detailMsg','已标记为已删除','ok');setMsg('saveHint','');await loadFeedback();await loadDetail(id);
+  const id=$('detailId').textContent;if(!id||!currentDetail)return;
+  const deleting=!currentDetail.deleted;
+  if(deleting&&!confirm('确定删除这条反馈吗？记录会被标记为已删除，可在「仅已删除」中恢复。'))return;
+  setMsg('saveHint',deleting?'删除中…':'恢复中…');
+  const r=await api('/api/v1/admin/feedback/'+encodeURIComponent(id),{method:'PATCH',body:{deleted:deleting}});
+  if(!r.ok){setMsg('detailMsg',r.data.message||(deleting?'删除失败':'恢复失败'),'err');setMsg('saveHint','');return;}
+  setMsg('detailMsg',deleting?'已标记为已删除':'已恢复','ok');setMsg('saveHint','');await loadFeedback();await loadDetail(id);
 });
 $('saveFbBtn').addEventListener('click',async()=>{
   const id=$('detailId').textContent;if(!id)return;

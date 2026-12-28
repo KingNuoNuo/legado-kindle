@@ -102,7 +102,7 @@ pub fn install_from_url(
     write_progress(&progress_path, "download", 0, if size > 0 { Some(size) } else { None });
     let mut last_emit = std::time::Instant::now();
     let mut last_bytes = 0u64;
-    let dl = client.download_to_file(url, &archive, MAX_PACKAGE_BYTES, timeout_secs, &mut |done, hint| {
+    let dl = client.download_to_file_update(url, &archive, MAX_PACKAGE_BYTES, timeout_secs, &mut |done, hint| {
         let now = std::time::Instant::now();
         let finished = done == 0 || done >= hint.unwrap_or(u64::MAX) || (size > 0 && done >= size);
         if finished || done.saturating_sub(last_bytes) >= 256 * 1024 || now.duration_since(last_emit).as_millis() >= 200 {

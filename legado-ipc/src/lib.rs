@@ -155,6 +155,8 @@ pub enum WorkerRequest {
         chapter_index: i32,
     },
     HttpGet { url: String, timeout: u32 },
+    /// 应用内更新检查（引擎侧 DNS 解析 IPv4 优先，IPv6 仅作回退）
+    UpdateCheck { url: String, timeout: u32 },
     /// 应用内自更新：下载更新包到安装目录，校验 SHA-256 与包内校验清单后原子替换程序文件。
     /// `version` 为更新清单声明的版本号，用于核对包内 manifest.json。
     UpdateInstall {
@@ -198,6 +200,16 @@ pub enum WorkerRequest {
         proxy: String,
         #[serde(default)]
         user_agent: String,
+        #[serde(default)]
+        reverse_proxy_mode: String,
+        #[serde(default)]
+        reverse_proxy: String,
+        #[serde(default)]
+        reverse_proxy_key: String,
+        #[serde(default)]
+        cf_proxy: String,
+        #[serde(default)]
+        cf_proxy_key: String,
     },
     /// 本地书籍导入/解析：worker 读取原文件并写入 chapters/toc/images/cover 缓存。
     ImportBook {
@@ -217,6 +229,17 @@ pub enum WorkerRequest {
     ExtractEpubCover {
         path: String,
         book_id: String,
+    },
+    /// 按需提取本地 EPUB 正文图片：按 images.idx 索引解码指定 hash 的图片写入
+    /// cache/books/<book_id>/images/<hash>.bin，返回实际写出的 hash 列表。
+    ExtractBookImages {
+        path: String,
+        book_id: String,
+        #[serde(default)]
+        hashes: Vec<String>,
+        /// 当前章节已引用的全部 hash：缓存淘汰时保护它们不被误删
+        #[serde(default)]
+        protect: Vec<String>,
     },
     /// 远程封面：下载并解码缩放后直接写入 cover.bin / cover.v2。
     CoverFromUrl {
@@ -354,6 +377,7 @@ impl WorkerRequest {
             WorkerRequest::BookBundle { .. } => "book_bundle",
             WorkerRequest::Content { .. } => "content",
             WorkerRequest::HttpGet { .. } => "http_get",
+            WorkerRequest::UpdateCheck { .. } => "update_check",
             WorkerRequest::UpdateInstall { .. } => "update_install",
             WorkerRequest::Search { .. } => "search",
             WorkerRequest::Explore { .. } => "explore",
@@ -366,6 +390,7 @@ impl WorkerRequest {
             WorkerRequest::ImportBook { .. } => "import_book",
             WorkerRequest::UpgradeLocalBook { .. } => "upgrade_local_book",
             WorkerRequest::ExtractEpubCover { .. } => "extract_epub_cover",
+            WorkerRequest::ExtractBookImages { .. } => "extract_book_images",
             WorkerRequest::CoverFromUrl { .. } => "cover_from_url",
             WorkerRequest::CoverFromFile { .. } => "cover_from_file",
             WorkerRequest::CoverOnline { .. } => "cover_online",

@@ -2,12 +2,17 @@ use super::*;
 
 const NET_ROW_X: i32 = 56;
 const NET_ROW_W: i32 = SCREEN_W as i32 - 112;
-const NET_ROW_H: i32 = 100;
+const NET_ROW_H: i32 = 88;
+const NET_ROW_STEP: i32 = 96;
 const NET_BOTTOM_Y: i32 = SCREEN_H as i32 - 24 - 80;
 const NET_CHECK_TIMEOUTS: [u64; 7] = [10, 15, 20, 25, 30, 45, 60];
 const NET_PREFETCH_OPTS: [u8; 4] = [0, 1, 3, 5];
-/// 10 行：连接(0-4) / 传送服务(5-6) / 预下载(7) / 诊断(8-9)
-const NET_ROW_Y: [i32; 10] = [142, 252, 362, 472, 582, 734, 844, 996, 1148, 1258];
+/// 11 行：连接(0-5) / 传送服务(6-7) / 预下载(8) / 诊断(9-10)
+const NET_ROW_Y: [i32; 11] = [142, 238, 334, 430, 526, 622, 778, 874, 1030, 1186, 1282];
+const NET_SEC_CONNECT_Y: i32 = 108;
+const NET_SEC_WEB_Y: i32 = 744;
+const NET_SEC_PREFETCH_Y: i32 = 996;
+const NET_SEC_DIAG_Y: i32 = 1152;
 
 pub(super) fn local_ipv4() -> Option<String> {
     unsafe {
@@ -42,13 +47,54 @@ fn proxy_mode_name(m: u8) -> &'static str {
     match m { 1 => "手动代理", 2 => "直连", _ => "跟随系统" }
 }
 
+/// 反代模式：0 关闭 1 自建服务器 2 Cloudflare Worker。
+/// 旧配置没有 mode 字段时：自建地址与 Key 都已填写则按自建服务器处理。
+pub(super) fn reverse_proxy_mode(c: &ReadConfig) -> u8 {
+    match c.network_reverse_proxy_mode {
+        Some(m) => m.min(2),
+        None => if !c.network_reverse_proxy.trim().is_empty() && !c.network_reverse_proxy_key.trim().is_empty() { 1 } else { 0 },
+    }
+}
+
+pub(super) fn reverse_proxy_mode_str(c: &ReadConfig) -> &'static str {
+    match reverse_proxy_mode(c) { 1 => "self", 2 => "cf", _ => "off" }
+}
+
+pub(super) fn reverse_proxy_base_key(c: &ReadConfig) -> (&str, &str) {
+    match reverse_proxy_mode(c) {
+        1 => (c.network_reverse_proxy.trim(), c.network_reverse_proxy_key.trim()),
+        2 => (c.network_cf_proxy.trim(), c.network_cf_proxy_key.trim()),
+        _ => ("", ""),
+    }
+}
+
+pub(super) fn reverse_proxy_summary(c: &ReadConfig) -> String {
+    match reverse_proxy_mode(c) {
+        1 => {
+            let ok = !c.network_reverse_proxy.trim().is_empty() && !c.network_reverse_proxy_key.trim().is_empty();
+            if ok { "自建服务器 · 已配置".to_string() } else { "自建服务器 · 未配置".to_string() }
+        }
+        2 => {
+            let ok = !c.network_cf_proxy.trim().is_empty() && !c.network_cf_proxy_key.trim().is_empty();
+            if ok { "Cloudflare Worker · 已配置".to_string() } else { "Cloudflare Worker · 未配置".to_string() }
+        }
+        _ => "已关闭".to_string(),
+    }
+}
+
 impl App {
     pub(super) fn write_network_config(&self) {
         let mode = match self.config.network_proxy_mode { 1 => "manual", 2 => "direct", _ => "system" };
+        let rp_mode = reverse_proxy_mode_str(&self.config);
         let v = serde_json::json!({
             "proxy_mode": mode,
             "proxy": self.config.network_proxy.trim(),
             "user_agent": self.config.network_user_agent.trim(),
+            "reverse_proxy_mode": rp_mode,
+            "reverse_proxy": self.config.network_reverse_proxy.trim(),
+            "reverse_proxy_key": self.config.network_reverse_proxy_key.trim(),
+            "cf_proxy": self.config.network_cf_proxy.trim(),
+            "cf_proxy_key": self.config.network_cf_proxy_key.trim(),
         });
         let _ = fs::create_dir_all(&self.store.dir);
         let _ = fs::write(self.store.dir.join("network.json"), serde_json::to_string_pretty(&v).unwrap_or_default());
@@ -60,10 +106,16 @@ impl App {
         if let Some(c) = self.client.as_mut() {
             if c.is_running() {
                 let mode = match self.config.network_proxy_mode { 1 => "manual", 2 => "direct", _ => "system" };
+                let rp_mode = reverse_proxy_mode_str(&self.config);
                 let req = WorkerRequest::Configure {
                     proxy_mode: mode.to_string(),
                     proxy: self.config.network_proxy.trim().to_string(),
                     user_agent: self.config.network_user_agent.trim().to_string(),
+                    reverse_proxy_mode: rp_mode.to_string(),
+                    reverse_proxy: self.config.network_reverse_proxy.trim().to_string(),
+                    reverse_proxy_key: self.config.network_reverse_proxy_key.trim().to_string(),
+                    cf_proxy: self.config.network_cf_proxy.trim().to_string(),
+                    cf_proxy_key: self.config.network_cf_proxy_key.trim().to_string(),
                 };
                 let _ = c.request_sync(req, Duration::from_secs(3));
             }
@@ -74,11 +126,18 @@ impl App {
         self.config.network_proxy_mode = 0;
         self.config.network_proxy.clear();
         self.config.network_user_agent.clear();
+        self.config.network_reverse_proxy_mode = Some(0);
+        self.config.network_reverse_proxy.clear();
+        self.config.network_reverse_proxy_key.clear();
+        self.config.network_cf_proxy.clear();
+        self.config.network_cf_proxy_key.clear();
         self.config.source_check_timeout_secs = 25;
         self.config.search_threads = 2;
         self.config.prefetch_chapters = 3;
         self.apply_network_config();
         self.net_test_result.clear();
+        self.px_test_result.clear();
+        self.px_test_ok = false;
         self.message = "网络设置已恢复默认".to_string();
         self.flash = true;
     }
@@ -121,13 +180,13 @@ impl App {
 
     fn draw_net_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str) {
         draw_ui_card(canvas, NET_ROW_X, y, NET_ROW_W, NET_ROW_H, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, NET_ROW_X + 28, y + 20, label, 27, G_INK);
+        self.ui_font.draw_text(canvas, NET_ROW_X + 28, y + 14, label, 27, G_INK);
         let val = self.ui_fit_text(value, 25, 620);
         let vw = self.ui_text_width(&val, 25) as i32;
-        self.ui_draw_text(canvas, NET_ROW_X + NET_ROW_W - 28 - vw, y + 22, &val, 25, G_INK2);
+        self.ui_draw_text(canvas, NET_ROW_X + NET_ROW_W - 28 - vw, y + 16, &val, 25, G_INK2);
         if !sub.is_empty() {
             let s = self.ui_fit_text(sub, 20, NET_ROW_W - 56);
-            self.ui_draw_text(canvas, NET_ROW_X + 28, y + 62, &s, 20, G_MUTED_SOFT);
+            self.ui_draw_text(canvas, NET_ROW_X + 28, y + 52, &s, 20, G_MUTED_SOFT);
         }
     }
 
@@ -138,14 +197,15 @@ impl App {
         self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
 
-        self.ui_draw_text(canvas, 56, 108, "连接", 22, G_MUTED);
-        self.ui_draw_text(canvas, 56, 702, "传送服务", 22, G_MUTED);
-        self.ui_draw_text(canvas, 56, 964, "预下载", 22, G_MUTED);
-        self.ui_draw_text(canvas, 56, 1116, "诊断", 22, G_MUTED);
+        self.ui_draw_text(canvas, 56, NET_SEC_CONNECT_Y, "连接", 22, G_MUTED);
+        self.ui_draw_text(canvas, 56, NET_SEC_WEB_Y, "传送服务", 22, G_MUTED);
+        self.ui_draw_text(canvas, 56, NET_SEC_PREFETCH_Y, "预下载", 22, G_MUTED);
+        self.ui_draw_text(canvas, 56, NET_SEC_DIAG_Y, "诊断", 22, G_MUTED);
 
         let mode = self.config.network_proxy_mode.min(2);
         let proxy_val = if self.config.network_proxy.trim().is_empty() { "未设置".to_string() } else { self.config.network_proxy.trim().to_string() };
         let ua_val = if self.config.network_user_agent.trim().is_empty() { "默认（Chrome 120）".to_string() } else { self.config.network_user_agent.trim().to_string() };
+        let rp_summary = reverse_proxy_summary(&self.config);
         let timeout_val = format!("{} 秒", self.config.source_check_timeout_secs);
         let ip = local_ipv4().unwrap_or_else(|| "无 IP".to_string());
         let port = std::env::var("LEGADO_WEB_PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(self.config.web_port);
@@ -159,9 +219,10 @@ impl App {
             0 => "关闭".to_string(),
             n => format!("前后 {} 章", n.clamp(1, 10)),
         };
-        let rows: [(String, String, &str); 10] = [
-            (format!("代理模式"), proxy_mode_name(mode).to_string(), "点击切换：跟随系统 / 手动代理 / 直连；书源与网络测试共用"),
+        let rows: [(String, String, &str); 11] = [
+            ("代理模式".to_string(), proxy_mode_name(mode).to_string(), "点击切换：跟随系统 / 手动代理 / 直连；书源与网络测试共用"),
             ("代理地址".to_string(), proxy_val, "手动代理地址，如 http://127.0.0.1:7890（点击编辑，留空清除）"),
+            ("反代".to_string(), rp_summary, "点击进入：模式切换（自建服务器 / Cloudflare Worker）/ 地址与 Key / 连接测试"),
             ("默认 User-Agent".to_string(), ua_val, "点击编辑；留空恢复内置默认 UA，对书源与 HTTP 请求生效"),
             ("校验超时".to_string(), timeout_val, "点击切换：10 / 15 / 20 / 25 / 30 / 45 / 60 秒"),
             ("搜索线程".to_string(), format!("{} 线程", self.config.search_threads.clamp(1, 8)), "点击切换：1 / 2 / 4 / 8 线程；书源搜索并发数（默认 2 线程）"),
@@ -169,16 +230,16 @@ impl App {
             ("Web 访问密码".to_string(), pwd_val, "点击设置 / 修改；留空清除密码并关闭 Web 认证"),
             ("章节预下载".to_string(), prefetch_val, "点击切换：关闭 / 前后 1 / 3 / 5 章；默认前后 3 章"),
             ("测试网络连接".to_string(), test_val, "通过后台引擎请求 https://www.baidu.com/，验证代理与网络是否可用"),
-            ("重置网络设置".to_string(), "恢复默认代理 / UA / 超时 / 线程 / 预下载".to_string(), "点击确认重置"),
+            ("重置网络设置".to_string(), "恢复默认代理 / 反代 / UA / 超时 / 线程 / 预下载".to_string(), "点击确认重置"),
         ];
         for (i, (label, value, sub)) in rows.iter().enumerate() {
             let y = NET_ROW_Y[i];
-            let value = if i == 8 && !self.net_test_result.is_empty() && self.net_test_result.starts_with("连接失败") { truncate(value, 34) } else { value.clone() };
+            let value = if i == 9 && !self.net_test_result.is_empty() && self.net_test_result.starts_with("连接失败") { truncate(value, 34) } else { value.clone() };
             self.draw_net_row(canvas, y, label, &value, sub);
         }
-        let hint = "说明：代理 / User-Agent 由后台引擎应用，保存后立即生效并写入 network.json；校验超时用于书源校验；章节预下载在阅读在线章节时后台预取当前章前后章节。Android 专属项在 Kindle 上不可用，未加入本页。";
+        let hint = "说明：代理 / User-Agent / 反代由后台引擎应用，保存后立即生效并写入 network.json；反代入口已合并为本页一行，书源端开关在书源编辑页第一行。";
         let lines = self.ui_wrap_text(hint, 21, (SCREEN_W as i32 - 112) as usize);
-        let mut hy = 1380;
+        let mut hy = 1400;
         for line in lines.iter().take(3) {
             let t = truncate(line, 70);
             self.ui_draw_text(canvas, 56, hy, &t, 21, G_MUTED_SOFT);
@@ -186,7 +247,7 @@ impl App {
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.ui_draw_text_centered(canvas, 56, 1530, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1512, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         self.ui_font.draw_text_ink_left_center_y(canvas, 336, NET_BOTTOM_Y + 40, "修改立即生效 · 配置保存在本机", 24, G_MUTED);
@@ -219,14 +280,15 @@ impl App {
                 self.ime.ascii = true;
                 self.open_keyboard(KeyboardTarget::NetworkInput);
             }
-            2 => {
+            2 => { self.open_proxy_settings(); }
+            3 => {
                 self.net_input_field = 1;
                 self.ime.clear();
                 self.ime.set_text(self.config.network_user_agent.clone());
                 self.ime.ascii = true;
                 self.open_keyboard(KeyboardTarget::NetworkInput);
             }
-            3 => {
+            4 => {
                 let cur = self.config.source_check_timeout_secs;
                 let pos = NET_CHECK_TIMEOUTS.iter().position(|&v| v == cur).unwrap_or(3);
                 self.config.source_check_timeout_secs = NET_CHECK_TIMEOUTS[(pos + 1) % NET_CHECK_TIMEOUTS.len()];
@@ -234,7 +296,7 @@ impl App {
                 self.message = format!("校验超时：{} 秒", self.config.source_check_timeout_secs);
                 self.flash = true;
             }
-            4 => {
+            5 => {
                 let cur = self.config.search_threads.clamp(1, 8);
                 let next = match cur { 1 => 2, 2 => 4, 4 => 8, _ => 1 };
                 self.config.search_threads = next;
@@ -242,18 +304,18 @@ impl App {
                 self.message = format!("搜索线程：{} 线程", next);
                 self.flash = true;
             }
-            5 => {
+            6 => {
                 self.toggle_web_service();
                 self.flash = true;
             }
-            6 => {
+            7 => {
                 self.net_input_field = 2;
                 self.ime.clear();
                 self.ime.set_text(self.config.web_password.clone());
                 self.ime.ascii = true;
                 self.open_keyboard(KeyboardTarget::NetworkInput);
             }
-            7 => {
+            8 => {
                 let cur = self.config.prefetch_chapters;
                 let pos = NET_PREFETCH_OPTS.iter().position(|&v| v == cur).unwrap_or(2);
                 let next = NET_PREFETCH_OPTS[(pos + 1) % NET_PREFETCH_OPTS.len()];
@@ -262,11 +324,11 @@ impl App {
                 self.message = if next == 0 { "章节预下载：关闭".to_string() } else { format!("章节预下载：前后 {} 章", next) };
                 self.flash = true;
             }
-            8 => { self.start_net_test(); }
-            9 => {
+            9 => { self.start_net_test(); }
+            10 => {
                 self.dialog = Some(Dialog {
                     text: "重置网络设置？".to_string(),
-                    detail: "代理恢复跟随系统、清空自定义 User-Agent、校验超时恢复 25 秒、搜索线程恢复 2、章节预下载恢复前后 3 章".to_string(),
+                    detail: "代理恢复跟随系统、关闭反代并清空自建与 Cloudflare Worker 配置、清空自定义 User-Agent、校验超时恢复 25 秒、搜索线程恢复 2、章节预下载恢复前后 3 章".to_string(),
                     action: DialogAction::ResetNetworkSettings,
                 });
                 self.flash = true;
@@ -296,11 +358,12 @@ impl App {
                 self.apply_network_config();
                 self.message = if self.config.network_user_agent.is_empty() { "已恢复默认 User-Agent".to_string() } else { "User-Agent 已保存".to_string() };
             }
-            _ => {
+            2 => {
                 self.config.web_password = val.trim().to_string();
                 self.store.save_config(&self.config);
                 self.message = if self.config.web_password.is_empty() { "Web 访问密码已清除（关闭认证）".to_string() } else { "Web 访问密码已保存（开启认证）".to_string() };
             }
+            _ => {}
         }
         self.ime.clear();
         self.keyboard.close();

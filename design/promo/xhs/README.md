@@ -1,5 +1,7 @@
 # 小红书宣传海报 · 墨叶 INKLEAF
 
+> **已废弃（存档）**：APP 已定名「一隅阅读」，正式海报用 [`design/yiyu-reading/poster/poster-xiaohongshu.png`](../../yiyu-reading/poster/poster-xiaohongshu.png)。本目录是定名前的「墨叶」版本，仅留作版式参考，不要再对外发。
+
 沿用 `design/brand` 的品牌体系：白底 / 墨 #111111 / 印泥红 #A8382A / 思源宋体；标志沿用「墨叶」字牌。
 
 | 文件 | 用途 | 规格 |

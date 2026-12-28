@@ -7,11 +7,11 @@ ASSETS = os.path.join(HERE, "assets")
 OUT_HTML = os.path.join(HERE, "guide.html")
 OUT_DOCX = os.path.join(HERE, "yiyu-reading-install-guide.docx")
 
-VERSION = "0.3.140"
-PKG = "yiyu-reader_0.3.140_kindlehf-kindlepw2.kpkg"
+VERSION = "0.3.143"
+PKG = "yiyu-reader_0.3.143_kindlehf-kindlepw2.kpkg"
 TITLE = "一隅阅读 安装教程"
 SUBTITLE = "Kindle 原生阅读器 · 安装器安装 / 手动安装"
-LEAD = "两种方式任选其一：有 Windows 电脑推荐用安装器，一键写入并自动校验；能在电脑上看到 Kindle 盘符的旧款，也可以手动复制文件安装。"
+LEAD = "两种方式任选其一：有 Windows 电脑推荐用安装器，在线获取最新安装包并一键写入校验；能在电脑上看到 Kindle 盘符的旧款，也可以手动复制文件安装。"
 
 LAUNCHER = '''#!/bin/sh
 # Name: 一隅阅读
@@ -160,10 +160,10 @@ body { font-family:var(--sans); color:var(--ink); font-size:9.4pt; line-height:1
 .deploy b .pill { margin-left:auto; }
 .deploy p { font-size:7.35pt; color:var(--ink2); line-height:1.56; }
 .deploy code { font-family:var(--mono); font-size:6.5pt; background:var(--soft); padding:0 .6mm; border-radius:.7mm; }
-.download { background:var(--card); border:1px solid var(--line); border-radius:2.6mm; padding:1.9mm 2.8mm 1.7mm; margin-bottom:3.2mm; }
+.download { background:var(--card); border:1px solid var(--line); border-radius:2.6mm; padding:1.9mm 2.8mm 1.7mm; margin-bottom:2.6mm; }
 .download .dl-head { display:flex; align-items:baseline; gap:2.2mm; font-size:8.5pt; font-weight:800; margin-bottom:.8mm; }
 .download .dl-head small { font-size:7pt; font-weight:400; color:var(--muted); }
-.dl-row { display:flex; align-items:center; gap:2mm; padding:.65mm 0; border-top:1px dashed var(--line); }
+.dl-row { display:flex; align-items:center; gap:2mm; padding:.55mm 0; border-top:1px dashed var(--line); }
 .dl-badge { flex:none; width:15.5mm; font-size:7.5pt; font-weight:700; color:var(--ink); }
 .dl-row a { flex:1; min-width:0; font-family:var(--mono); font-size:6.55pt; color:var(--red); text-decoration:none; word-break:break-all; }
 .dl-code { flex:none; font-size:6.6pt; font-weight:700; color:var(--ink2); background:var(--soft); border-radius:999px; padding:.2mm 1.8mm; white-space:nowrap; }
@@ -224,11 +224,12 @@ def build_html():
 <div class="prep">
   <div class="it"><b>已越狱的 Kindle</b><span>Véra / WinterBreak / AdBreak / LanguageBreak 等</span></div>
   <div class="it"><b>USB 数据线</b><span>支持数据传输；连接后解锁屏幕</span></div>
-  <div class="it"><b>最新安装包</b><span><code>yiyu-reader_0.3.140_<br>kindlehf-kindlepw2.kpkg</code></span></div>
+  <div class="it"><b>获取安装包</b><span>安装器「官方最新版」一键在线获取；也可从网盘下载 .kpkg</span></div>
   <div class="it"><b>电脑</b><span>安装器需 Windows 10/11；手动安装需解压工具</span></div>
 </div>
 <div class="download">
-  <div class="dl-head">软件下载 <small>123 云盘用户分享 / 夸克网盘「YiYu Reader」· 两个网盘任选其一</small></div>
+  <div class="dl-head">软件下载 <small>GitHub Release 官方最新 · 123 云盘 / 夸克网盘「YiYu Reader」备用，任选其一</small></div>
+  <div class="dl-row"><span class="dl-badge">GitHub</span><a href="https://github.com/KingNuoNuo/legado-kindle/releases/latest">https://github.com/KingNuoNuo/legado-kindle/releases/latest</a><span class="dl-code">Release</span></div>
   <div class="dl-row"><span class="dl-badge">123 云盘</span><a href="https://1814996408.share.123pan.cn/123pan/DXWeVv-6fj6H?pwd=6gHL#">https://1814996408.share.123pan.cn/123pan/DXWeVv-6fj6H?pwd=6gHL#</a><span class="dl-code">提取码 6gHL</span></div>
   <div class="dl-row"><span class="dl-badge">夸克网盘</span><a href="https://pan.quark.cn/s/187ad36bf40a?pwd=veMT">https://pan.quark.cn/s/187ad36bf40a?pwd=veMT</a><span class="dl-code">提取码 veMT</span></div>
 </div>
@@ -246,10 +247,10 @@ def build_html():
 <p class="intro">安装器为绿色软件：双击 exe 即用，不装系统服务、不写注册表。通过 USB 直接写入 <code>/mnt/us</code>，完成后重新打开设备通道回读校验。</p>
 <div class="steps2">
   <div class="step">
-    <div class="hd"><span class="num">1</span><div class="ttl">打开安装器，选好安装包</div></div>
-    <div class="txt">双击 <code>yiyu-reader-installer.exe</code>（窗口标题为 YIYU READER 安装器）。启动弹窗「你的 Kindle 是否已经越狱？」选 <b>「是，继续安装」</b>。在「安装包」页点「本地文件」，选择 <code>{esc(PKG)}</code>，确认卡片显示「一隅阅读 0.3.140」。</div>
-    <img class="shot" src="assets/installer-01-package.png" alt="选择安装包">
-    <div class="cap">① 选择本地 .kpkg，校验通过后显示名称、版本与文件清单</div>
+    <div class="hd"><span class="num">1</span><div class="ttl">在线获取最新安装包</div></div>
+    <div class="txt">双击 <code>yiyu-reader-installer.exe</code>（YIYU READER 安装器），启动弹窗选 <b>「是，继续安装」</b>。在「安装包」页保持默认 <b>「官方最新版」</b>，确认地址为 <code>releases/latest/download/manifest.json</code>，点 <b>「获取最新版」</b> 在线拉取并校验最新安装包（当前 0.3.143）；也可切「本地文件」选已下载的 .kpkg，或用「仓库地址」换源。</div>
+    <img class="shot" src="assets/installer-01-package.png" alt="在线获取最新安装包">
+    <div class="cap">①「官方最新版」一键在线获取并校验，显示名称、版本与文件清单</div>
   </div>
   <div class="step">
     <div class="hd"><span class="num">2</span><div class="ttl">用 USB 连接 Kindle</div></div>
@@ -537,12 +538,13 @@ def build_docx():
         set_font(dp.add_run(nm), 8.0, False, INK)
     para(doc, "不在列表中的机型请先不要安装：彩色墨水屏 Colorsoft 系列、167 / 212 ppi 老款（Basic 4 及更早）均不支持。", 8.2, False, INK2, space_before=3, space_after=2)
     para(doc, "开始前准备", 10, True, INK, space_before=2, space_after=2)
-    para(doc, "已越狱的 Kindle（Véra / WinterBreak / AdBreak / LanguageBreak 等）  ·  USB 数据线  ·  最新安装包 " + PKG + "  ·  Windows 10/11（安装器）或解压工具（手动安装）", 8.8, False, INK2, space_after=5)
+    para(doc, "已越狱的 Kindle（Véra / WinterBreak / AdBreak / LanguageBreak 等）  ·  USB 数据线  ·  最新安装包（安装器内在线获取，或使用 " + PKG + "）  ·  Windows 10/11（安装器）或解压工具（手动安装）", 8.8, False, INK2, space_after=5)
 
     # Download
     para(doc, "软件下载", 10, True, INK, space_before=2, space_after=1)
-    para(doc, "123 云盘用户分享 / 夸克网盘「YiYu Reader」，两个网盘任选其一：", 8.4, False, INK2, space_after=2)
+    para(doc, "GitHub Release 官方最新，123 云盘用户分享 / 夸克网盘「YiYu Reader」备用，任选其一：", 8.4, False, INK2, space_after=2)
     for label, url, code_txt in [
+        ("GitHub Release  ", "https://github.com/KingNuoNuo/legado-kindle/releases/latest", "官方最新"),
         ("123 云盘  ", "https://1814996408.share.123pan.cn/123pan/DXWeVv-6fj6H?pwd=6gHL#", "提取码 6gHL"),
         ("夸克网盘  ", "https://pan.quark.cn/s/187ad36bf40a?pwd=veMT", "提取码 veMT"),
     ]:
@@ -568,10 +570,10 @@ def build_docx():
     # Section 1
     sec_head(doc, "一", "安装器安装")
     para(doc, "安装器为绿色软件：双击 exe 即用，不装系统服务、不写注册表。通过 USB 直接写入 /mnt/us，完成后重新打开设备通道回读校验。", 9, False, INK2, space_after=3)
-    step(doc, 1, "打开安装器，选好安装包", "双击 " + "yiyu-reader-installer.exe" + "（窗口标题为 YIYU READER 安装器）。启动弹窗「你的 Kindle 是否已经越狱？」选「是，继续安装」。在「安装包」页点「本地文件」，选择 " + PKG + "，确认卡片显示「一隅阅读 0.3.140」。")
+    step(doc, 1, "在线获取最新安装包", "双击 yiyu-reader-installer.exe（YIYU READER 安装器），启动弹窗选「是，继续安装」。在「安装包」页保持默认「官方最新版」，确认地址为 releases/latest/download/manifest.json，点「获取最新版」在线拉取并校验最新安装包（当前 0.3.143）；也可切「本地文件」选已下载的 .kpkg（如 " + PKG + "），或用「仓库地址」换源。")
     step(doc, 2, "用 USB 连接 Kindle", "连接数据线并解锁屏幕，安装器自动识别设备与已装版本；识别不到或盘符不对时，在下方选择 Kindle 盘符再点「使用此盘符」。2024 款（含 PW6）以 MTP 连接，没有盘符属于正常现象。")
     add_figure_row(doc, [
-        ("installer-01-package.png", 82, "① 选择本地 .kpkg，校验通过后显示名称、版本与文件清单"),
+        ("installer-01-package.png", 82, "①「官方最新版」一键在线获取并校验，显示名称、版本与文件清单"),
         ("installer-02-device.png", 82, "② 自动识别设备；旧款可手动选择 Kindle 盘符"),
     ])
     step(doc, 3, "选择实际使用的越狱方式", "按这台 Kindle 的真实越狱方式手动选择（安装器不检测、不自动推荐）：")

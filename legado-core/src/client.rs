@@ -41,6 +41,12 @@ impl LegadoClient {
                 };
                 let proxy = v.get("proxy").and_then(|x| x.as_str()).unwrap_or("");
                 let ua = v.get("user_agent").and_then(|x| x.as_str()).map(|s| s.to_string());
+                let rp_mode = v.get("reverse_proxy_mode").and_then(|x| x.as_str()).unwrap_or("");
+                let rp = v.get("reverse_proxy").and_then(|x| x.as_str()).unwrap_or("");
+                let rpk = v.get("reverse_proxy_key").and_then(|x| x.as_str()).unwrap_or("");
+                let cfp = v.get("cf_proxy").and_then(|x| x.as_str()).unwrap_or("");
+                let cfk = v.get("cf_proxy_key").and_then(|x| x.as_str()).unwrap_or("");
+                crate::crawler::reverse_proxy::set_from_mode(rp_mode, rp, rpk, cfp, cfk);
                 if http.configure_network(mode, if proxy.trim().is_empty() { None } else { Some(proxy) }, ua.clone()).is_err() {
                     let _ = http.configure_network(ProxyMode::System, None, ua);
                 }
@@ -57,8 +63,18 @@ impl LegadoClient {
         Ok(Self { http, parser: RuleEngine::new()?, rt, user_ns: "local".to_string() })
     }
 
-    /// 应用网络设置（代理模式/地址、默认 User-Agent）。
-    pub fn configure_network(&self, proxy_mode: &str, proxy: &str, user_agent: Option<String>) -> anyhow::Result<serde_json::Value> {
+    /// 应用网络设置（代理模式/地址、默认 User-Agent、通用反代服务器与 key）。
+    pub fn configure_network(
+        &self,
+        proxy_mode: &str,
+        proxy: &str,
+        user_agent: Option<String>,
+        reverse_proxy_mode: &str,
+        reverse_proxy: &str,
+        reverse_proxy_key: &str,
+        cf_proxy: &str,
+        cf_proxy_key: &str,
+    ) -> anyhow::Result<serde_json::Value> {
         let mode = match proxy_mode {
             "manual" => ProxyMode::Manual,
             "direct" => ProxyMode::Direct,
@@ -66,10 +82,18 @@ impl LegadoClient {
         };
         let proxy_opt = if proxy.trim().is_empty() { None } else { Some(proxy) };
         let status = self.http.configure_network(mode, proxy_opt, user_agent)?;
+        crate::crawler::reverse_proxy::set_from_mode(
+            reverse_proxy_mode,
+            reverse_proxy,
+            reverse_proxy_key,
+            cf_proxy,
+            cf_proxy_key,
+        );
         Ok(json!({
             "proxy_active": status.active,
             "proxy_address": status.address,
             "user_agent": crate::crawler::http_client::current_user_agent(),
+            "reverse_proxy_active": crate::crawler::reverse_proxy::reverse_proxy_config().is_some(),
         }))
     }
 
@@ -80,11 +104,14 @@ impl LegadoClient {
     fn fetch_rule(&self, source: &BookSource, rule: &str, key: &str, page: i32, base: &str) -> anyhow::Result<FetchResponse> {
         let ctx = self.source_ctx(source)?;
         let request_ctx = ctx.clone();
-        let spec = js::with_http_context(ctx, || {
+        let mut spec = js::with_http_context(ctx, || {
             js::with_source(source, || {
                 js::with_search_context(key, page, || analyze_url(rule, key, page, base, source))
             })
         })?;
+        if source.reverse_proxy.unwrap_or(false) {
+            spec.url = crate::crawler::reverse_proxy::rewrite_url(&spec.url);
+        }
         // 正常书源请求也必须走源级客户端：与 JS fetch/XHR 共用同一个 cookie jar，
         // 否则脚本里 `document.cookie`/fetch 建立的会话在下一次规则请求时丢失。
         let custom_proxy = spec
@@ -286,6 +313,24 @@ impl LegadoClient {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
+    /// 应用内更新清单请求：DNS 解析 IPv4 优先（IPv6 仅作回退）。
+    pub fn fetch_text_update(&self, url: &str, timeout_secs: u64) -> anyhow::Result<String> {
+        let client = self.http.update_client(timeout_secs).map_err(|e| anyhow::anyhow!("创建更新连接失败: {}", e))?;
+        let req = client.get(url).timeout(Duration::from_secs(timeout_secs.clamp(1, 60)));
+        let bytes = self.rt.block_on(async move {
+            let resp = req.send().await?;
+            if !resp.status().is_success() {
+                anyhow::bail!("HTTP {}", resp.status());
+            }
+            let b = resp.bytes().await?;
+            if b.len() > 16 * 1024 * 1024 {
+                anyhow::bail!("响应过大（{} 字节）", b.len());
+            }
+            Ok::<Vec<u8>, anyhow::Error>(b.to_vec())
+        })?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
     /// 流式下载到本地文件（应用内自更新用）：返回 (字节数, SHA-256 十六进制小写)。
     /// 超过 `max_bytes` 立即中止；`progress(已下载, 总长度提示)` 在每个分块后回调。
     /// 显式发送 `Accept-Encoding: identity`，避免压缩包被 HTTP 层透明解压。
@@ -297,9 +342,34 @@ impl LegadoClient {
         timeout_secs: u64,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> anyhow::Result<(u64, String)> {
+        let client = self.http.client();
+        self.download_with_client(client, url, dest, max_bytes, timeout_secs, progress)
+    }
+
+    /// 应用内更新包下载：与 download_to_file 相同，但 DNS 解析 IPv4 优先（IPv6 仅作回退）。
+    pub fn download_to_file_update(
+        &self,
+        url: &str,
+        dest: &Path,
+        max_bytes: u64,
+        timeout_secs: u64,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> anyhow::Result<(u64, String)> {
+        let client = self.http.update_client(timeout_secs).map_err(|e| anyhow::anyhow!("创建更新连接失败: {}", e))?;
+        self.download_with_client(client, url, dest, max_bytes, timeout_secs, progress)
+    }
+
+    fn download_with_client(
+        &self,
+        client: reqwest::Client,
+        url: &str,
+        dest: &Path,
+        max_bytes: u64,
+        timeout_secs: u64,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> anyhow::Result<(u64, String)> {
         use sha2::{Digest as _, Sha256};
         use std::io::Write as _;
-        let client = self.http.client();
         let req = client
             .get(url)
             .timeout(Duration::from_secs(timeout_secs.clamp(10, 600)))

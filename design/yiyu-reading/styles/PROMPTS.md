@@ -39,3 +39,49 @@
 ### 二次编辑 · 缩小比例（`sn-image-edit`，基于上一版继续改）
 
 > Edit this mid-century flat illustration: the sleeping silver-shaded cat on the floor is far too large compared with the armchair. Shrink the cat to about 40% of its current size — a small compact curled-up silver shaded kitten, only about one third the width of the armchair and about the size of a small cushion, sleeping peacefully on the warm sunlit floor in front of the armchair. Keep the cat's silver-white plush fur with soft grey shading on ears, back and tail, round face and closed eyes, same sleeping pose and flat mid-century style. Keep the floor, its soft shadow, lighting, colors, the armchair, blanket, plants, side table, books, coffee cup, lamp, arch window, curtains, hills, birds and the entire composition exactly the same. Do not add or remove anything else. No text.
+
+
+---
+
+## 三次编辑 · 扶手椅上加一个侧身看书的小女孩（`sn-image-edit`，U1.6 Lite /images/edits）
+
+> Edit this mid-century flat illustration: the mustard lounge armchair is empty. Seat a small girl in the armchair, shown in profile (side view), reading an open book held in her lap. Draw her in the same clean flat mid-century illustration style with the same limited palette (cream, deep forest green, terracotta, mustard yellow, dusty blue), the same bold geometric shapes and the same subtle risograph grain texture as the rest of the picture. Keep her small and proportionate — about half the height of the armchair back. Keep everything else exactly the same: the sleeping silver-shaded cat on the floor, the arc floor lamp, the monstera plant, the side table with books and coffee, the arch window, curtains, sunset hills and birds, the floor and its shadows. Do not move, remove or add anything else, and do not add any text.
+
+- 2026-12-26 执行，一遍过（`sn_agent_runner.py sn-image-edit`，28.8s，2048×2048 PNG）。
+- 结果：小女孩侧身坐在姜黄扶手椅上看书；银渐层猫、弧线落地灯、龟背竹、边几书与咖啡、拱窗落日与飞鸟全部保留，风格与配色未变。
+- 落地：新图覆盖 `raw/s4-midcentury.png` → `python design/yiyu-reading/styles/build_styles.py` 重拼版 → `python design/landing/install_brand_assets.py` 装进 KPM（`assets/icon.png` 600×900 灰阶 + `assets/icon.bin` 200×300 YDR1）。
+- 备注：本次先试了 MCode 自带的 `connector__matrix__generate_image` 编辑通道，账户图像额度不足（`err_code 402`）没出图；最终走本项目原有的 SenseNova 管线（密钥在 `~/.hermes/.env`，模型 `sensenova-u1.6-lite`）。
+
+---
+
+## 四次编辑 · 窗外改成黑夜（`sn-image-edit`，U1.6 Lite /images/edits）
+
+> Edit this mid-century flat illustration: change only the view outside the arch window. Replace the warm sunset sky and the golden sunlit hills with night — a deep navy blue night sky with a few small stars and a slim pale crescent moon, and dark blue silhouetted hills along the horizon. Keep the warm interior exactly as it is: the glowing arc floor lamp, the cream curtains, the little girl reading in the mustard armchair, the sleeping silver-shaded cat on the floor, the monstera plant, the side table with books and coffee, the floor and all the shadows. Draw the night view in the same clean flat mid-century illustration style, the same limited palette, bold geometric shapes and subtle risograph grain texture as the rest of the picture. Do not change or move anything else, and do not add any text.
+
+- 2026-12-26 执行，一遍过（28.0s）。
+
+## 五次编辑 · 女孩改成马尾辫（`sn-image-edit`，基于夜景版继续改）
+
+> Edit this mid-century flat illustration: change only the little girl's hair. Replace her short dark bob haircut with a ponytail — her dark hair pulled back off her face and gathered into a ponytail that falls down behind her shoulder, tied with a small hair tie, keeping a few soft bangs at her forehead. Keep her face, her profile pose, her hands, the open blue book she is reading, her orange dress and blue skirt exactly the same. Keep everything else in the picture exactly the same: the deep navy night sky with the crescent moon and stars outside the arch window, the dark blue hills, the glowing arc floor lamp, the cream curtains, the mustard armchair, the sleeping silver-shaded cat on the floor, the monstera plant, the side table with books and coffee, the floor and all the shadows. Draw the ponytail in the same clean flat mid-century illustration style, the same limited palette, bold geometric shapes and subtle risograph grain texture. Do not change or move anything else, and do not add any text.
+
+- 2026-12-26 执行，一遍过（25.4s）。结果：女孩高扎马尾、垂在肩后，夜景与屋内陈设未动。
+- 现行资产：`raw/s4-midcentury.png` 即此版（夜色 + 马尾辫），设备端 `assets/icon.png` / `assets/icon.bin` 由 `design/landing/install_brand_assets.py` 从它派生。
+
+---
+
+## 六次编辑 · 女孩改可爱（`sn-image-edit`，基于夜色+马尾辫版继续改）
+
+> Edit this mid-century flat illustration: change only the little girl so she reads as a cute little girl. Give her a round soft face with chubby cheeks, big round eyes with bright highlights, a tiny button nose, rosy round cheeks and a small sweet smile, drawn with the same simple flat shapes as the rest of the picture instead of realistic shading. Make her head slightly larger relative to her body and her arms and legs short and rounded, the way a six-year-old is drawn in a friendly picture book. Keep her ponytail but make it soft and bouncy, with a small round hair tie and a tiny curl by her ear. Keep her profile pose looking down at the open blue book, keep her orange dress and blue skirt, and keep everything else in the picture exactly the same: the mustard armchair, the sleeping silver-shaded cat on the floor, the monstera plant, the side table with books and coffee, the glowing arc floor lamp, the night sky with the crescent moon and stars outside the arch window, the dark blue hills, the cream curtains, the floor and all the shadows. Draw her in the same clean flat mid-century illustration style, the same limited palette, bold geometric shapes and subtle risograph grain texture. Do not change or move anything else, and do not add any text.
+
+- 2026-12-26 执行，一遍过（31.9s）。结果：圆脸大眼带高光、腮红、小鼻与微笑、头身比偏儿童，马尾辫保留；夜景、落地灯、猫与陈设未动。
+- 现行资产：`raw/s4-midcentury.png` 即此版（夜色 + 马尾辫 + 可爱脸），设备端 `assets/icon.png` / `assets/icon.bin` 由 `design/landing/install_brand_assets.py` 从它派生。
+
+---
+
+## 七次编辑 · 女孩改成绘本侧脸（**现行版本**，`sn-image-edit`）
+
+> Edit this mid-century flat illustration: redraw the little girl as a simple storybook character in the same flat style as the rest of the poster. Her profile is drawn with one clean smooth outline for the forehead, nose and chin, one closed eye drawn as a single curved line, one small round cheek circle and a tiny curved mouth — no large anime-style eyes, no glossy highlights, no realistic skin shading, no gradient. Her hair is a simple flat dark shape with a soft ponytail and a couple of plain strands; her head is slightly tilted down toward the book. She stays in profile, seated in the mustard armchair with the open blue book in her lap, barefoot, in the same gentle posture and the same scale in the picture. Keep everything else exactly the same: the sleeping silver-shaded cat, the monstera plant, the side table with books and coffee, the glowing arc floor lamp, the night sky with the crescent moon and stars outside the arch window, the dark blue hills, the cream curtains, the floor and all the shadows. Draw her in the same clean flat mid-century illustration style, the same limited palette, bold geometric shapes and subtle risograph grain texture. Do not change or move anything else, and do not add any text.
+
+- 2026-12-26 执行（26.3s）。为什么换这一版：第六版做成「圆脸大眼＋腮红＋小鼻」后像 pig 脸，且与画面其余部分的平面几何语言不搭；这一版只留一条脸部轮廓线＋一只闭着的眼睛，不画鼻子，像绘本里的孩子。
+- 四个备选方向的成图在 `design/landing/girl-variants/`：A 符号脸 / B 绘本侧脸（现行）/ C 只留侧脸轮廓 / D 不加人（夜空＋猫）。
+- 现行资产：`raw/s4-midcentury.png` 即 B 版，设备端 `assets/icon.png` / `assets/icon.bin` 由 `design/landing/install_brand_assets.py` 从它派生。

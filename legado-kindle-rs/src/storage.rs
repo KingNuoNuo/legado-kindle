@@ -367,7 +367,20 @@ impl Store {
 
     pub fn load_chapter_image(&self, id: &str, hash: &str) -> Option<crate::image::GrayImage> {
         if hash.is_empty() || hash.contains('/') || hash.contains('\\') { return None; }
-        crate::image::read_raw_file(&self.image_path(id, hash))
+        let path = self.image_path(id, hash);
+        let img = crate::image::read_raw_file(&path)?;
+        // 刷新 mtime 作为访问时间供按本 LRU 淘汰；1 小时内不重复写，减少闪存元数据写
+        let stale = fs::metadata(&path).ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| SystemTime::now().duration_since(t).ok())
+            .map(|d| d.as_secs() >= 3600)
+            .unwrap_or(true);
+        if stale {
+            if let Ok(f) = fs::OpenOptions::new().write(true).open(&path) {
+                let _ = f.set_modified(SystemTime::now());
+            }
+        }
+        Some(img)
     }
 
     pub fn save_chapters(&self, id: &str, chapters: &[Chapter]) -> Result<(), String> {
@@ -563,6 +576,7 @@ impl Store {
         let mut removed = 0;
         let mut pages = Vec::new();
         let mut prefetch = Vec::new();
+        let mut images = Vec::new();
         if let Ok(rd) = fs::read_dir(self.cache_dir.join("books")) {
             for ent in rd.flatten() {
                 let base = ent.path();
@@ -570,10 +584,24 @@ impl Store {
                 if p.is_dir() { collect_cache_files(&p, &mut pages); }
                 let pf = base.join("prefetch");
                 if pf.is_dir() { collect_cache_files(&pf, &mut prefetch); }
+                // 正文图片按全库 512MB 上限做跨书 LRU（只收集 <hash>.bin，不动 .v2 标记）
+                if let Ok(ir) = fs::read_dir(base.join("images")) {
+                    for e in ir.flatten() {
+                        let im = e.path();
+                        if im.extension().map(|x| x == "bin").unwrap_or(false) {
+                            if let Ok(meta) = e.metadata() {
+                                if meta.is_file() {
+                                    images.push((meta.modified().unwrap_or(UNIX_EPOCH), meta.len(), im));
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         removed += prune_cache_files(&mut pages, 32 * 1024 * 1024, 2500);
         removed += prune_cache_files(&mut prefetch, 16 * 1024 * 1024, 500);
+        removed += prune_cache_files(&mut images, legado_ipc::image::GLOBAL_IMAGE_CACHE_CAP_BYTES, usize::MAX);
         let mut covers = Vec::new();
         collect_cache_files(&self.cache_dir.join("explore-covers"), &mut covers);
         removed += prune_cache_files(&mut covers, 24 * 1024 * 1024, 400);

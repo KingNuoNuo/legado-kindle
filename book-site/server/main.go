@@ -183,6 +183,8 @@ func registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/books/", apiAdminDeleteBook)
 	mux.HandleFunc("/api/admin/covers/refresh", apiAdminCoversRefresh)
 	mux.HandleFunc("/api/stats", apiStats)
+
+	registerProxyRoutes(mux)
 }
 
 func render(w http.ResponseWriter, r *http.Request, page string, data map[string]any) {

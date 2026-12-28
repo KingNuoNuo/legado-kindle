@@ -236,6 +236,9 @@ pub struct ReadConfig {
     /// 应用内更新清单地址；为空时使用内置默认地址（与 PC 安装器默认 KPM 软件源同源）
     #[serde(default)]
     pub update_url: String,
+    /// 应用内更新加速服务 id（direct / gh-proxy / fastgit / tvv / imciel），空或未知按 direct
+    #[serde(default)]
+    pub update_accel: String,
     /// 书架样式：0 网格封面，1 列表
     #[serde(default)]
     pub shelf_style: u8,
@@ -302,6 +305,21 @@ pub struct ReadConfig {
     /// 默认 User-Agent；为空使用内置 Chrome UA
     #[serde(default)]
     pub network_user_agent: String,
+    /// 反代模式：0 关闭 1 自建服务器 2 Cloudflare Worker；缺省时按旧配置（地址+Key 已填）按自建服务器处理
+    #[serde(default)]
+    pub network_reverse_proxy_mode: Option<u8>,
+    /// 自建反代服务器地址（gh-proxy 风格前缀，如 http://<主机>:18080）
+    #[serde(default)]
+    pub network_reverse_proxy: String,
+    /// 自建反代访问 Key
+    #[serde(default)]
+    pub network_reverse_proxy_key: String,
+    /// Cloudflare Worker 反代地址（如 https://biqu-proxy.example.workers.dev）
+    #[serde(default)]
+    pub network_cf_proxy: String,
+    /// Cloudflare Worker 访问 Key
+    #[serde(default)]
+    pub network_cf_proxy_key: String,
     /// 书源校验超时（秒）
     #[serde(default = "default_source_check_timeout")]
     pub source_check_timeout_secs: u64,
@@ -785,6 +803,7 @@ impl Default for ReadConfig {
             web_password: String::new(),
             feedback_server_url: default_feedback_server_url(),
             update_url: String::new(),
+            update_accel: "direct".to_string(),
             shelf_style: 0,
             cache_interval_ms: 1500,
             lib_categories: Vec::new(),
@@ -809,6 +828,11 @@ impl Default for ReadConfig {
             network_proxy_mode: 0,
             network_proxy: String::new(),
             network_user_agent: String::new(),
+            network_reverse_proxy_mode: Some(0),
+            network_reverse_proxy: String::new(),
+            network_reverse_proxy_key: String::new(),
+            network_cf_proxy: String::new(),
+            network_cf_proxy_key: String::new(),
             source_check_timeout_secs: 25,
             search_threads: 2,
             prefetch_chapters: 3,

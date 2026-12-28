@@ -87,6 +87,16 @@ fn save_chapter_images(data_dir: &Path, id: &str, images: &[(String, Vec<u8>)]) 
     Ok(())
 }
 
+/// 写 EPUB 正文图片索引：JSON 对象 { hash: zip 内路径 }，供打开章节时按需解码。
+fn save_image_index(data_dir: &Path, id: &str, index: &[(String, String)]) -> anyhow::Result<()> {
+    let d = books_dir(data_dir).join(id);
+    fs::create_dir_all(&d).with_context(|| format!("创建书籍目录失败: {}", d.display()))?;
+    let map: std::collections::HashMap<&str, &str> = index.iter().map(|(h, p)| (h.as_str(), p.as_str())).collect();
+    let json = serde_json::to_string(&map)?;
+    write_atomic(&d.join("images.idx"), json.as_bytes())?;
+    Ok(())
+}
+
 fn mark_images_current(data_dir: &Path, id: &str) -> anyhow::Result<()> {
     if !valid_book_id(id) { anyhow::bail!("invalid book_id"); }
     let dir = books_dir(data_dir).join(id).join("images");
@@ -129,7 +139,7 @@ pub fn import_book(data_dir: &Path, path: &Path, txt_rules: &[String]) -> anyhow
 /// 同 import_book，但可指定本地 TXT 的文本编码（"" = 自动识别）。
 pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[String], charset: &str) -> anyhow::Result<ImportedBook> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-    let mut ep_images: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut ep_image_index: Vec<(String, String)> = Vec::new();
     let mut ep_cover: Option<Vec<u8>> = None;
     let (title, author, chapters, format) = match ext.as_str() {
         "txt" => {
@@ -139,11 +149,14 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
             (t, a, chapters, "txt")
         }
         "epub" => {
-            let parsed = legado_parse::epub::parse_epub(path).map_err(|e| anyhow::anyhow!(e))?;
+            // 懒加载：只解析目录/正文并读图片头建索引（hash -> zip 路径），不整张解码正文图片。
+            // 真正解码推迟到打开章节时由 extract_book_images 按需完成：导入快、缓存只增长看过的图，
+            // 也避免多插图合集在 worker 里撑爆内存。
+            let parsed = legado_parse::epub::parse_epub_lazy(path).map_err(|e| anyhow::anyhow!(e))?;
             let mut a = parsed.author;
             if a.trim().is_empty() { a = analyze_name_author(path).1; }
-            ep_images = parsed.images;
             ep_cover = parsed.cover;
+            ep_image_index = parsed.image_index;
             (parsed.title, a, parsed.chapters, "epub")
         }
         "html" | "htm" | "xhtml" => {
@@ -158,11 +171,13 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
             (t, a, chapters, "html")
         }
         "mobi" | "azw" | "prc" | "azw3" => {
-            let parsed = legado_parse::mobi::parse_mobi(path).map_err(|e| anyhow::anyhow!(e))?;
+            // 同 EPUB：只读图片头建索引，打开章节时再按记录号按需解码
+            let parsed = legado_parse::mobi::parse_mobi_lazy(path).map_err(|e| anyhow::anyhow!(e))?;
             let (mut t, mut a) = analyze_name_author(path);
             if !parsed.title.trim().is_empty() { t = parsed.title; }
             if !parsed.author.trim().is_empty() { a = parsed.author; }
             ep_cover = parsed.cover;
+            ep_image_index = parsed.image_index;
             let fmt = if ext == "azw3" { "azw3" } else { "mobi" };
             (t, a, parsed.chapters, fmt)
         }
@@ -171,8 +186,10 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
     let title = clean_book_title(&title);
     let id = format!("{:016x}", fnv1a(&format!("{}|{}|{}", path.display(), title, format)));
     save_chapters(data_dir, &id, &chapters)?;
-    if format == "epub" {
-        save_chapter_images(data_dir, &id, &ep_images)?;
+    if format == "epub" || format == "mobi" || format == "azw3" {
+        save_image_index(data_dir, &id, &ep_image_index)?;
+        // 图片目录先建空目录并写 .v2 标记：懒提取随后按 images.idx 往里写 <hash>.bin
+        save_chapter_images(data_dir, &id, &[])?;
     }
     let cover_bytes = ep_cover.or_else(|| sidecar_cover(path));
     let cover_saved = cover_bytes.map(|bytes| save_cover_bytes(data_dir, &id, &bytes)).unwrap_or(false);
@@ -191,6 +208,114 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
         added_at: now,
         last_read: now,
     })
+}
+
+/// 每本书正文图片缓存上限（字节）：超限时按最久未访问（mtime）淘汰旧图，当前章图片受保护。
+pub const IMAGE_CACHE_CAP_BYTES: u64 = legado_ipc::image::BOOK_IMAGE_CACHE_CAP_BYTES;
+
+fn collect_image_bins(dir: &Path, out: &mut Vec<(std::time::SystemTime, u64, PathBuf)>) -> u64 {
+    let mut total: u64 = 0;
+    if let Ok(rd) = fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let name = e.file_name();
+            if !name.to_string_lossy().ends_with(".bin") { continue; }
+            let Ok(meta) = e.metadata() else { continue; };
+            if !meta.is_file() { continue; }
+            total = total.saturating_add(meta.len());
+            out.push((meta.modified().unwrap_or(UNIX_EPOCH), meta.len(), e.path()));
+        }
+    }
+    total
+}
+
+fn enforce_image_cache_cap(images_dir: &Path, cap: u64, protect: &[String]) {
+    let mut entries: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    let mut total = collect_image_bins(images_dir, &mut entries);
+    if total <= cap { return; }
+    let protect: std::collections::HashSet<&str> = protect.iter().map(|s| s.as_str()).collect();
+    entries.sort_by_key(|(t, _, _)| *t);
+    for (_, len, p) in entries {
+        if total <= cap { break; }
+        let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else { continue; };
+        if protect.contains(stem) { continue; }
+        if fs::remove_file(&p).is_ok() { total = total.saturating_sub(len); }
+    }
+}
+
+fn prune_global_image_cache(data_dir: &Path, cap: u64, protect_book: &str, protect: &[String]) {
+    let books = books_dir(data_dir);
+    let mut entries: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    let mut total: u64 = 0;
+    if let Ok(rd) = fs::read_dir(&books) {
+        for ent in rd.flatten() {
+            let img_dir = ent.path().join("images");
+            if !img_dir.is_dir() { continue; }
+            total = total.saturating_add(collect_image_bins(&img_dir, &mut entries));
+        }
+    }
+    if total <= cap { return; }
+    let protected: std::collections::HashSet<PathBuf> = protect.iter()
+        .map(|h| books.join(protect_book).join("images").join(format!("{}.bin", h)))
+        .collect();
+    entries.sort_by_key(|(t, _, _)| *t);
+    for (_, len, p) in entries {
+        if total <= cap { break; }
+        if protected.contains(&p) { continue; }
+        if fs::remove_file(&p).is_ok() { total = total.saturating_sub(len); }
+    }
+}
+
+/// 全库正文图片缓存上限（512MB）：跨书按 mtime 淘汰最久未访问的图片，当前章受保护。
+/// 5 秒内最多巡检一次，避免分批提取时反复扫描全库。
+fn enforce_global_image_cache_cap(data_dir: &Path, protect_book: &str, protect: &[String]) {
+    static LAST_PRUNE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let last = LAST_PRUNE_MS.load(std::sync::atomic::Ordering::Relaxed);
+    if now_ms.saturating_sub(last) < 5000 { return; }
+    LAST_PRUNE_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+    prune_global_image_cache(data_dir, legado_ipc::image::GLOBAL_IMAGE_CACHE_CAP_BYTES, protect_book, protect);
+}
+
+/// 按 images.idx 索引从源 EPUB / MOBI / AZW3 解码指定正文图片，写入 books/<id>/images/<hash>.bin。
+/// 已存在的跳过；源文件缺失/被替换导致 hash 不符的跳过，由主程序继续显示占位。
+/// 每本缓存总量控制在 IMAGE_CACHE_CAP_BYTES 内，超限淘汰最久未访问且不在 protect 中的图片。
+pub fn extract_book_images(data_dir: &Path, path: &Path, book_id: &str, hashes: &[String], protect: &[String]) -> anyhow::Result<Value> {
+    if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
+    if hashes.is_empty() { return Ok(json!({ "extracted": [] })); }
+    // 源文件已被删除/移走时无法再提取，静默返回空让正文继续显示占位
+    if !path.is_file() { return Ok(json!({ "extracted": [] })); }
+    let book_dir = books_dir(data_dir).join(book_id);
+    let Ok(idx_text) = fs::read_to_string(book_dir.join("images.idx")) else {
+        return Ok(json!({ "extracted": [] }));
+    };
+    let index: std::collections::HashMap<String, String> = serde_json::from_str(&idx_text).unwrap_or_default();
+    let images_dir = book_dir.join("images");
+    fs::create_dir_all(&images_dir)?;
+    let mut targets: Vec<(String, String)> = Vec::new();
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for h in hashes {
+        // hash 只允许字母数字，禁止路径分隔符和 ..
+        if h.is_empty() || h.len() > 64 || !h.bytes().all(|b| b.is_ascii_alphanumeric()) { continue; }
+        if !seen.insert(h.as_str()) { continue; }
+        if images_dir.join(format!("{}.bin", h)).is_file() { continue; }
+        if let Some(zp) = index.get(h) { targets.push((h.clone(), zp.clone())); }
+    }
+    if targets.is_empty() { return Ok(json!({ "extracted": [] })); }
+    let mut sink = |hash: &str, raw: &[u8]| -> Result<(), String> {
+        write_atomic(&images_dir.join(format!("{}.bin", hash)), raw).map_err(|e| e.to_string())
+    };
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let done = match ext.as_str() {
+        "epub" => legado_parse::epub::extract_epub_images(path, &targets, &mut sink),
+        "mobi" | "azw" | "prc" | "azw3" => legado_parse::mobi::extract_mobi_images(path, &targets, &mut sink),
+        _ => Ok(Vec::new()),
+    }.map_err(|e| anyhow::anyhow!(e))?;
+    // 本次新提取的与当前章引用的图片都视为热数据，优先淘汰其它最久未访问的旧图
+    let mut keep: Vec<String> = protect.to_vec();
+    keep.extend(done.iter().cloned());
+    enforce_image_cache_cap(&images_dir, IMAGE_CACHE_CAP_BYTES, &keep);
+    enforce_global_image_cache_cap(data_dir, book_id, &keep);
+    Ok(json!({ "extracted": done }))
 }
 
 /// 旧 EPUB 懒升级：有正文图片则重新导入；否则只写 images/.v2 标记完成升级。
@@ -299,6 +424,101 @@ mod tests {
         fs::write(&path, "x").unwrap();
         assert!(extract_epub_cover(&root.join("data"), &path, "../evil").is_err());
         assert!(upgrade_local_book(&root.join("data"), &path, "").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn epub_lazy_import_then_extract_images_on_demand() {
+        use std::io::Write as _;
+        let root = temp_dir("epub-lazy");
+        let data_dir = root.join("data");
+        let book_path = root.join("插图.epub");
+        let png = legado_parse::image::encode_png(&legado_parse::image::GrayImage::new(4, 4, vec![100; 16])).unwrap();
+        let container = r#"<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>插图集</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="p" href="images/pic.png" media-type="image/png"/></manifest><spine><itemref idref="a"/></spine></package>"#;
+        let a = r#"<html><body><h1>第一章 甲</h1><p><img src="images/pic.png"/></p><p>一。</p></body></html>"#;
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let opts = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in [
+            ("META-INF/container.xml", container.as_bytes().to_vec()),
+            ("OEBPS/content.opf", opf.as_bytes().to_vec()),
+            ("OEBPS/a.xhtml", a.as_bytes().to_vec()),
+            ("OEBPS/images/pic.png", png),
+        ] {
+            z.start_file(name, opts).unwrap();
+            z.write_all(&data).unwrap();
+        }
+        fs::write(&book_path, z.finish().unwrap().into_inner()).unwrap();
+        let book = import_book(&data_dir, &book_path, &[]).unwrap();
+        let book_dir = data_dir.join("books").join(&book.id);
+        assert!(book_dir.join("images").join(".v2").is_file());
+        let idx: std::collections::HashMap<String, String> =
+            serde_json::from_str(&fs::read_to_string(book_dir.join("images.idx")).unwrap()).unwrap();
+        assert_eq!(idx.len(), 1, "idx={:?}", idx);
+        let hash = idx.keys().next().unwrap().clone();
+        // 导入时不解码正文图片：images 目录里只有 .v2 标记
+        assert!(!book_dir.join("images").join(format!("{}.bin", hash)).is_file());
+        let out = extract_book_images(&data_dir, &book_path, &book.id, &[hash.clone()], &[]).unwrap();
+        assert_eq!(out["extracted"].as_array().unwrap().len(), 1, "out={}", out);
+        let raw = fs::read(book_dir.join("images").join(format!("{}.bin", hash))).unwrap();
+        let img = GrayImage::decode_raw(&raw).unwrap();
+        assert_eq!((img.w, img.h), (4, 4));
+        // 已存在则跳过
+        let out2 = extract_book_images(&data_dir, &book_path, &book.id, &[hash.clone()], &[]).unwrap();
+        assert!(out2["extracted"].as_array().unwrap().is_empty());
+        // 源文件不在时静默返回空
+        fs::remove_file(book_dir.join("images").join(format!("{}.bin", hash))).unwrap();
+        fs::remove_file(&book_path).unwrap();
+        let out3 = extract_book_images(&data_dir, &book_path, &book.id, &[hash], &[]).unwrap();
+        assert!(out3["extracted"].as_array().unwrap().is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn image_cache_evicts_oldest_over_cap_and_skips_protected() {
+        let root = temp_dir("imgcap");
+        let dir = root.join("images");
+        fs::create_dir_all(&dir).unwrap();
+        let now = SystemTime::now();
+        let make = |name: &str, size: usize, age_secs: u64| {
+            let p = dir.join(name);
+            fs::write(&p, vec![1u8; size]).unwrap();
+            let t = now - std::time::Duration::from_secs(age_secs);
+            if let Ok(f) = fs::OpenOptions::new().write(true).open(&p) { let _ = f.set_modified(t); }
+            p
+        };
+        let old = make("old.bin", 60, 300);
+        let mid = make("mid.bin", 60, 200);
+        let new = make("new.bin", 60, 100);
+        // 总量 180 > 100：先淘汰最旧 old；mid 受保护跳过；再淘汰 new，最终剩 60
+        enforce_image_cache_cap(&dir, 100, &["mid".to_string()]);
+        assert!(!old.exists(), "最旧且未受保护的 old 应被淘汰");
+        assert!(mid.exists(), "当前章图片 mid 受保护应保留");
+        assert!(!new.exists(), "mid 跳过后应继续淘汰 new 直到不超上限");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn global_image_cache_evicts_oldest_across_books() {
+        let root = temp_dir("imgcap-global");
+        let data_dir = root.join("data");
+        let now = SystemTime::now();
+        let make = |book: &str, hash: &str, size: usize, age_secs: u64| {
+            let dir = data_dir.join("books").join(book).join("images");
+            fs::create_dir_all(&dir).unwrap();
+            let p = dir.join(format!("{}.bin", hash));
+            fs::write(&p, vec![1u8; size]).unwrap();
+            let t = now - std::time::Duration::from_secs(age_secs);
+            if let Ok(f) = fs::OpenOptions::new().write(true).open(&p) { let _ = f.set_modified(t); }
+            p
+        };
+        let a = make("book-a", "aaaa", 60, 300);
+        let b = make("book-b", "bbbb", 60, 200);
+        let c = make("book-b", "cccc", 60, 100);
+        prune_global_image_cache(&data_dir, 100, "book-b", &["bbbb".to_string()]);
+        assert!(!a.exists(), "最旧的其他书图片应被跨书淘汰");
+        assert!(b.exists(), "当前书受保护的图片应保留");
+        assert!(!c.exists(), "继续淘汰直到不超全库上限");
         let _ = fs::remove_dir_all(&root);
     }
 }

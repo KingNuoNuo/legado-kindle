@@ -132,6 +132,7 @@ struct JsSourceInfo {
     header_script: Option<String>,
     http: Option<SourceHttpContext>,
     concurrent_rate: Option<String>,
+    reverse_proxy: bool,
 }
 
 #[derive(Default, Clone, serde::Serialize)]
@@ -287,6 +288,7 @@ pub fn with_source<T>(source: &BookSource, f: impl FnOnce() -> T) -> T {
         header_script,
         http,
         concurrent_rate: source.concurrent_rate.clone(),
+        reverse_proxy: source.reverse_proxy.unwrap_or(false),
     };
     with_thread_local(&ACTIVE_SOURCE, Some(info), || {
         with_js_lib(source.js_lib.as_deref(), f)
@@ -5866,6 +5868,11 @@ fn js_request_with_bytes(
     let concurrent_rate = js_concurrent_rate(panel_request, source.concurrent_rate.clone());
     let http = source.http.map(Ok).unwrap_or_else(|| source_http_context(&source.url));
     let request_url = crate::crawler::url_analyzer::absolute_url(&source.url, &url);
+    let request_url = if source.reverse_proxy {
+        crate::crawler::reverse_proxy::rewrite_url(&request_url)
+    } else {
+        request_url
+    };
     let proxy = merged.iter().find(|(key, _)| key.eq_ignore_ascii_case("proxy")).map(|(_, value)| value.clone());
     merged.retain(|(key, _)| !key.eq_ignore_ascii_case("proxy"));
     // 默认跟随重定向; `java.get/head/post` 显式关掉(legado

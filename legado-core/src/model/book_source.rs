@@ -16,6 +16,8 @@ pub struct BookSource {
     pub enabled: Option<bool>,
     pub enabled_explore: Option<bool>,
     pub enabled_cookie_jar: Option<bool>,
+    /// 该书的请求是否走 APP 网络设置里的通用反代服务器（非 legado 标准字段，默认关）
+    pub reverse_proxy: Option<bool>,
     pub js_lib: Option<String>,
     pub concurrent_rate: Option<String>,
     pub header: Option<String>,

@@ -23,6 +23,7 @@ mod render;
 mod settings;
 mod sources;
 mod network;
+mod proxy;
 mod stats;
 mod feedback;
 mod filemanage;
@@ -363,7 +364,7 @@ const CACHE_ACT_GAP: i32 = 16;
 const CACHE_FAIL_SHOW: usize = 8;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, RuleEdit, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings, Stats, FilePicker, FileManage, Notes, Records, RecordsExport, RecordsBackup, FeedbackHint, CategoryManage, FnReaderSettings, OpdsSettings, BookOrbitSettings, BackupRestore, ReaderEdit, ReaderCharset, ReaderEffectiveReplace, ReaderLog }
+pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, RuleEdit, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings, ProxySettings, Stats, FilePicker, FileManage, Notes, Records, RecordsExport, RecordsBackup, FeedbackHint, CategoryManage, FnReaderSettings, OpdsSettings, BookOrbitSettings, BackupRestore, ReaderEdit, ReaderCharset, ReaderEffectiveReplace, ReaderLog }
 
 #[derive(Clone, Debug)]
 pub struct SelState {
@@ -438,7 +439,7 @@ pub enum ExploreView { Kinds, Books }
 
 /// 弹出键盘当前服务的输入目标；新增输入框时在这里加变体并接入 open/submit 分支
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum KeyboardTarget { Search, ReaderSearch, CacheStart, CacheEnd, ShelfSearch, ShelfNewCat, WebDav, SourceSearch, SourceField, SourceGroup, SourceUrl, SourceDebug, SourceCookie, SourceCheckKey, NetworkInput, FileRename, FileNewFolder, NoteText, RuleField, FnReaderBase, FnReaderToken, OpdsUrl, OpdsUser, OpdsPass, BookOrbitUrl, BookOrbitApiKey, BookOrbitUser, BookOrbitPass, BookTitle, BookAuthor, ReaderEdit, RecordsSearch, DictWord }
+pub enum KeyboardTarget { Search, ReaderSearch, CacheStart, CacheEnd, ShelfSearch, ShelfNewCat, WebDav, SourceSearch, SourceField, SourceGroup, SourceUrl, SourceDebug, SourceCookie, SourceCheckKey, NetworkInput, ProxyInput, FileRename, FileNewFolder, NoteText, RuleField, FnReaderBase, FnReaderToken, OpdsUrl, OpdsUser, OpdsPass, BookOrbitUrl, BookOrbitApiKey, BookOrbitUser, BookOrbitPass, BookTitle, BookAuthor, ReaderEdit, RecordsSearch, DictWord }
 
 /// 规则自定义编辑草稿：替换净化 / 高亮 / 字典 / TXT 目录
 #[derive(Clone)]
@@ -719,6 +720,8 @@ enum PendingJob {
     SourceCheck { keyword: String, queue: Vec<String>, idx: usize, ok: usize, fail: usize },
     /// 网络设置：测试连接
     NetTest { started: std::time::Instant },
+    /// 反代设置：连接测试
+    ProxyTest { started: std::time::Instant },
     /// 飞牛书库：拉取书架（/api/m/shelf）
     FnReaderShelf { started: std::time::Instant },
     /// 飞牛书库：测试连接（/api/m/info）
@@ -790,6 +793,21 @@ struct OpenJob {
     book_id: String,
 }
 
+/// 后台按章提取/预取 EPUB/MOBI/AZW3 正文图片（worker 解码写入 images/<hash>.bin）
+struct ImageJob {
+    rx: Receiver<Result<Vec<String>, String>>,
+    book_id: String,
+    /// 本任务对应的章节索引（普通任务=当前章，预取任务=目标章）
+    chapter: usize,
+    /// true 表示后台预取下一章，不主动打断当前阅读
+    prefetch: bool,
+}
+
+/// 单次 worker 图片提取批大小：小批量先显示首屏，剩余在后台继续分批补齐
+const IMAGE_EXTRACT_BATCH: usize = 4;
+/// 当前章保护列表上限，避免异常大章把 IPC 消息撑大
+const IMAGE_PROTECT_MAX: usize = 512;
+
 pub struct App {
     pub store: Store,
     pub config: ReadConfig,
@@ -839,6 +857,9 @@ pub struct App {
     pub net_input_field: u8,
     pub net_test_result: String,
     pub net_test_ok: bool,
+    pub px_input_field: u8,
+    pub px_test_result: String,
+    pub px_test_ok: bool,
     /// 飞牛书库（FnReader）：配置与运行状态
     pub fnreader: FnReaderState,
     /// OPDS 书库：配置与运行状态
@@ -902,6 +923,7 @@ pub struct App {
     pub file_manage_back: Screen,
     import_job: Option<ImportJob>,
     open_job: Option<OpenJob>,
+    image_job: Option<ImageJob>,
     /// 最近预取请求时间表：避免同一章节失败/排队期间重复请求
     prefetch_recent: HashMap<(String, usize), std::time::Instant>,
     pub message: String,
@@ -1127,6 +1149,10 @@ pub struct App {
     chapter_images: HashMap<String, Option<GrayImage>>,
     /// 正文图片缩放缓存：book_id/hash/宽x高 -> 已缩放到页面尺寸的灰度图
     scaled_images: HashMap<String, GrayImage>,
+    /// 正文图片缓存 LRU 顺序（最久未用在前）
+    chapter_image_lru: VecDeque<String>,
+    /// 正文图片缩放缓存 LRU 顺序
+    scaled_image_lru: VecDeque<String>,
     /// 内置 Web 服务句柄（主循环通过自管道接收数据变更通知）
     pub web: Option<crate::web::WebHandle>,
     /// SSH 空闲计时起点（无连接且超过阈值后自动关闭 Dropbear）
@@ -1781,10 +1807,10 @@ impl App {
         let mut app = App {
             store, config, font, ui_font, cover_font: None, cover_font_path, books, sources,
             screen: Screen::Shelf, reader: None, shelf_page: 0, library_back: Screen::Shelf, shelf_filter: 1, shelf_menu: false, source_page: 0,
-            src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false, fnreader: FnReaderState::default(), opds: OpdsState::default(), bookorbit: BookOrbitState::default(),
+            src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false, px_input_field: 0, px_test_result: String::new(), px_test_ok: false, fnreader: FnReaderState::default(), opds: OpdsState::default(), bookorbit: BookOrbitState::default(),
             lib_status: 0, lib_format: 0, lib_page: 0, lib_manage: false, lib_selected: HashSet::new(), lib_files: None,
             shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, settings_panel: None, update_state: update::UpdateState::Idle, backup_view: 1, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
-            import_job: None, open_job: None, prefetch_recent: HashMap::new(),
+            import_job: None, open_job: None, image_job: None, prefetch_recent: HashMap::new(),
             message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None, load_modal: None,
             client,
             pending: None,
@@ -1908,6 +1934,8 @@ impl App {
             cover_blit_order: VecDeque::new(),
             chapter_images: HashMap::new(),
             scaled_images: HashMap::new(),
+            chapter_image_lru: VecDeque::new(),
+            scaled_image_lru: VecDeque::new(),
             web,
             ssh_idle_since: None,
         };
@@ -2456,7 +2484,10 @@ impl App {
         self.flash = true;
     }
 
-    pub fn import_active(&self) -> bool { self.import_job.is_some() || self.open_job.is_some() }
+    pub fn import_active(&self) -> bool { self.import_job.is_some() || self.open_job.is_some() || self.image_job.is_some() }
+
+    /// 后台图片提取/预取进行中：主循环需要短间隔唤醒及时处理结果
+    pub fn image_job_active(&self) -> bool { self.image_job.is_some() }
 
     pub fn import_label(&self) -> Option<String> {
         let j = self.import_job.as_ref()?;
@@ -2525,6 +2556,7 @@ impl App {
     /// 主循环轮询后台导入消息；返回 true 表示界面数据有更新需要重绘。
     pub fn poll_import(&mut self) -> bool {
         if self.poll_open_job() { return true; }
+        let img_changed = self.poll_image_job();
         let mut msgs: Vec<ImportMsg> = Vec::new();
         let mut disconnected = false;
         if let Some(job) = self.import_job.as_ref() {
@@ -2536,9 +2568,9 @@ impl App {
                 }
             }
         } else {
-            return false;
+            return img_changed;
         }
-        if msgs.is_empty() && !disconnected { return false; }
+        if msgs.is_empty() && !disconnected { return img_changed; }
         let mut changed = false;
         let mut finished = false;
         for msg in msgs {
@@ -2585,7 +2617,7 @@ impl App {
             if self.lib_page >= pages { self.lib_page = pages.saturating_sub(1); }
             changed = true;
         }
-        changed
+        changed || img_changed
     }
 
     /// 对已扫描到的书库文件应用格式/状态筛选，避免同一次渲染重复扫目录。
@@ -2725,6 +2757,9 @@ impl App {
         let offset = book.progress.char_offset;
         self.reader = Some(ReaderState { book_id: book.id.clone(), title: book.title.clone(), chapters, chapter, pages: Vec::new(), page: 0, menu: false, toc_page: 0, bookmark_page: 0, alt_pages: None });
         self.scaled_images.clear();
+        self.chapter_image_lru.clear();
+        self.scaled_image_lru.clear();
+        self.image_job = None;
         self.layout_panel = false;
         self.bright_toolbar = false;
         self.reader_chrome = false;
@@ -2754,6 +2789,8 @@ impl App {
                     self.cover_cache_clear();
                     self.chapter_images.clear();
                     self.scaled_images.clear();
+                    self.chapter_image_lru.clear();
+                    self.scaled_image_lru.clear();
                     eprintln!("epub lazy upgrade (bg): {} ({})", nb.title, nb.chapter_count);
                     nb
                 } else {
@@ -3177,6 +3214,8 @@ impl App {
         self.cover_cache_clear();
         self.chapter_images.clear();
         self.scaled_images.clear();
+        self.chapter_image_lru.clear();
+        self.scaled_image_lru.clear();
         // Web 端「在线资源」保存了 WebDAV / OPDS / 飞牛书库 / BookOrbit 配置：同步重载内存状态
         if resources_changed {
             self.config = self.store.load_config();
@@ -3610,7 +3649,173 @@ impl App {
             if matches!(target, ChapterLoad::At { .. }) { r.toc_page = 0; r.bookmark_page = 0; }
         }
         if !matches!(target, ChapterLoad::Open { .. }) { self.save_progress(); }
+        // 本地 EPUB 正文图片按需提取：先显示占位，worker 写完后自动重绘补齐
+        let bid = self.reader.as_ref().map(|r| r.book_id.clone()).unwrap_or_default();
+        self.ensure_chapter_images(&bid, text);
         self.flash = true;
+    }
+
+    /// 扫描章节文本里的图片标记：返回（本轮待提取的缺失 hash，最多 IMAGE_EXTRACT_BATCH 个；本章全部 hash 用于缓存保护）。
+    fn chapter_image_hashes(&self, book_id: &str, text: &str) -> (Vec<String>, Vec<String>) {
+        let mut hashes: Vec<String> = Vec::new();
+        let mut protect: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut seen_all: HashSet<String> = HashSet::new();
+        for line in text.lines() {
+            let Some(mi) = image::parse_marker(line) else { continue; };
+            if seen_all.len() < IMAGE_PROTECT_MAX && seen_all.insert(mi.hash.to_string()) {
+                protect.push(mi.hash.to_string());
+            }
+            if hashes.len() >= IMAGE_EXTRACT_BATCH { continue; }
+            if !seen.insert(mi.hash.to_string()) { continue; }
+            if self.store.image_path(book_id, mi.hash).is_file() { continue; }
+            hashes.push(mi.hash.to_string());
+        }
+        (hashes, protect)
+    }
+
+    fn next_missing_batch(&self, book_id: &str, text: &str) -> Option<(Vec<String>, Vec<String>)> {
+        let (hashes, protect) = self.chapter_image_hashes(book_id, text);
+        if hashes.is_empty() { None } else { Some((hashes, protect)) }
+    }
+
+    fn is_lazy_image_book(book: &Book) -> bool {
+        !book.is_online && !book.source_path.is_empty()
+            && (book.format.eq_ignore_ascii_case("epub")
+                || book.format.eq_ignore_ascii_case("mobi")
+                || book.format.eq_ignore_ascii_case("azw3"))
+    }
+
+    fn start_image_job(&mut self, book_id: &str, book: &Book, hashes: Vec<String>, protect: Vec<String>, chapter: usize, prefetch: bool) {
+        let (tx, rx) = mpsc::channel::<Result<Vec<String>, String>>();
+        let store = Store::new(self.store.root.clone());
+        let path = book.source_path.clone();
+        let id = book_id.to_string();
+        thread::spawn(move || {
+            let req = WorkerRequest::ExtractBookImages { path, book_id: id, hashes, protect };
+            let res = match crate::worker::pooled_request(&store.root, req, Duration::from_secs(120)) {
+                Ok(v) => Ok(v.get("extracted").and_then(|x| x.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default()),
+                Err(e) => Err(format!("图片提取失败: {}", e)),
+            };
+            let _ = tx.send(res);
+        });
+        self.image_job = Some(ImageJob { rx, book_id: book_id.to_string(), chapter, prefetch });
+    }
+
+    /// 后台预取下一章（最多向后找 3 个有缺图的章节）的正文图片，读到该章时首屏无需等待。
+    fn prefetch_next_chapter_images(&mut self, book_id: &str, book: &Book) {
+        let Some(r) = self.reader.as_ref() else { return; };
+        if r.book_id != book_id { return; }
+        let start = r.chapter + 1;
+        let end = (start + 3).min(r.chapters.len());
+        for idx in start..end {
+            let Some(text) = self.store.load_chapter_text(book_id, idx) else { continue; };
+            if let Some((hashes, protect)) = self.next_missing_batch(book_id, &text) {
+                self.start_image_job(book_id, book, hashes, protect, idx, true);
+                return;
+            }
+        }
+    }
+
+    /// 当前章缺失的正文图片交给 worker 按需解码写入 images/<hash>.bin；
+    /// 每次只取一小批先画出来，剩下的在后台继续补，当前章齐了再预取下一章。
+    fn ensure_chapter_images(&mut self, book_id: &str, text: &str) {
+        if self.image_job.is_some() || book_id.is_empty() { return; }
+        let book = match self.books.iter().find(|b| b.id == book_id) { Some(b) => b.clone(), None => return };
+        if !Self::is_lazy_image_book(&book) { return; }
+        if !std::path::Path::new(&book.source_path).is_file() { return; }
+        if let Some((hashes, protect)) = self.next_missing_batch(book_id, text) {
+            let ch = self.reader.as_ref().filter(|r| r.book_id == book_id).map(|r| r.chapter).unwrap_or(0);
+            self.start_image_job(book_id, &book, hashes, protect, ch, false);
+            return;
+        }
+        self.prefetch_next_chapter_images(book_id, &book);
+    }
+
+    /// 当前页是否画到了本批新提取的图片。
+    fn current_page_uses_hashes(&self, book_id: &str, done: &[String]) -> bool {
+        let Some(r) = self.reader.as_ref() else { return false; };
+        if r.book_id != book_id { return false; }
+        r.pages.get(r.page).map(|p| p.lines.iter().any(|l| {
+            image::parse_marker(l).map(|m| done.iter().any(|h| h.as_str() == m.hash)).unwrap_or(false)
+        })).unwrap_or(false)
+    }
+
+    /// 轮询后台正文图片提取结果：有新图写入时清图片缓存，当前页用到时触发重绘；
+    /// 当前章继续补齐剩余批次，预取任务则在后台把目标章补完。
+    fn poll_image_job(&mut self) -> bool {
+        let res = match self.image_job.as_ref() {
+            Some(j) => match j.rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some(Err("图片提取中断".to_string())),
+            },
+            None => return false,
+        };
+        let Some(res) = res else { return false; };
+        let job = self.image_job.take().unwrap();
+        match res {
+            Ok(done) => {
+                let mut redraw = false;
+                if !done.is_empty() {
+                    self.chapter_images.clear();
+                    self.scaled_images.clear();
+                    self.chapter_image_lru.clear();
+                    self.scaled_image_lru.clear();
+                    if self.current_page_uses_hashes(&job.book_id, &done) {
+                        self.reader_body_cache = None;
+                        self.flash = true;
+                        redraw = true;
+                    }
+                }
+                let cur = self.reader.as_ref().map(|r| (r.book_id.clone(), r.chapter, r.chapters.get(r.chapter).map(|c| c.text.clone()).unwrap_or_default()));
+                let Some((cur_book, cur_ch, cur_text)) = cur else { return redraw; };
+                if cur_book != job.book_id {
+                    // 期间切到别的书：丢弃旧任务，为当前章补发
+                    self.ensure_chapter_images(&cur_book, &cur_text);
+                    return redraw;
+                }
+                let Some(book) = self.books.iter().find(|b| b.id == job.book_id).cloned() else { return redraw; };
+                if job.prefetch {
+                    if cur_ch == job.chapter {
+                        if !done.is_empty() {
+                            if let Some((hashes, protect)) = self.next_missing_batch(&job.book_id, &cur_text) {
+                                self.start_image_job(&job.book_id, &book, hashes, protect, cur_ch, false);
+                            } else {
+                                self.prefetch_next_chapter_images(&job.book_id, &book);
+                            }
+                        }
+                    } else if let Some((hashes, protect)) = self.next_missing_batch(&job.book_id, &cur_text) {
+                        // 用户已跳到别的缺图章节：优先补齐当前章
+                        self.start_image_job(&job.book_id, &book, hashes, protect, cur_ch, false);
+                    } else if !done.is_empty() && job.chapter > cur_ch && job.chapter < self.reader.as_ref().map(|r| r.chapters.len()).unwrap_or(0) {
+                        if let Some(text) = self.store.load_chapter_text(&job.book_id, job.chapter) {
+                            if let Some((hashes, protect)) = self.next_missing_batch(&job.book_id, &text) {
+                                self.start_image_job(&job.book_id, &book, hashes, protect, job.chapter, true);
+                            }
+                        }
+                    }
+                } else if cur_ch == job.chapter {
+                    if !done.is_empty() {
+                        if let Some((hashes, protect)) = self.next_missing_batch(&job.book_id, &cur_text) {
+                            self.start_image_job(&job.book_id, &book, hashes, protect, cur_ch, false);
+                        } else {
+                            self.prefetch_next_chapter_images(&job.book_id, &book);
+                        }
+                    }
+                } else {
+                    // 期间切了章：为新章补发
+                    self.ensure_chapter_images(&cur_book, &cur_text);
+                }
+                redraw
+            }
+            Err(e) => {
+                eprintln!("extract book images failed {}: {}", job.book_id, e);
+                false
+            }
+        }
     }
 
 

@@ -121,6 +121,7 @@ impl App {
             KeyboardTarget::SourceCookie => self.submit_source_cookie(),
             KeyboardTarget::SourceCheckKey => self.submit_source_check_key(),
             KeyboardTarget::NetworkInput => self.submit_network_input(),
+            KeyboardTarget::ProxyInput => self.submit_proxy_input(),
             KeyboardTarget::FnReaderBase | KeyboardTarget::FnReaderToken => self.submit_fnreader_input(),
             KeyboardTarget::OpdsUrl | KeyboardTarget::OpdsUser | KeyboardTarget::OpdsPass => self.submit_opds_input(),
             KeyboardTarget::BookOrbitUrl | KeyboardTarget::BookOrbitApiKey | KeyboardTarget::BookOrbitUser | KeyboardTarget::BookOrbitPass => self.submit_bookorbit_input(),
@@ -160,6 +161,7 @@ impl App {
             | KeyboardTarget::WebDav
             | KeyboardTarget::SourceField | KeyboardTarget::SourceGroup | KeyboardTarget::SourceUrl
             | KeyboardTarget::SourceCookie | KeyboardTarget::SourceCheckKey | KeyboardTarget::NetworkInput
+            | KeyboardTarget::ProxyInput
             | KeyboardTarget::FnReaderBase | KeyboardTarget::FnReaderToken
             | KeyboardTarget::OpdsUrl | KeyboardTarget::OpdsUser | KeyboardTarget::OpdsPass
             | KeyboardTarget::BookOrbitUrl | KeyboardTarget::BookOrbitApiKey | KeyboardTarget::BookOrbitUser | KeyboardTarget::BookOrbitPass
@@ -186,6 +188,7 @@ impl App {
             KeyboardTarget::Search | KeyboardTarget::ReaderSearch | KeyboardTarget::ShelfSearch | KeyboardTarget::ShelfNewCat
             | KeyboardTarget::SourceSearch | KeyboardTarget::SourceField | KeyboardTarget::SourceGroup | KeyboardTarget::SourceUrl
             | KeyboardTarget::SourceDebug | KeyboardTarget::SourceCookie | KeyboardTarget::SourceCheckKey | KeyboardTarget::NetworkInput
+            | KeyboardTarget::ProxyInput
             | KeyboardTarget::FnReaderBase | KeyboardTarget::FnReaderToken
             | KeyboardTarget::OpdsUrl | KeyboardTarget::OpdsUser | KeyboardTarget::OpdsPass
             | KeyboardTarget::BookOrbitUrl | KeyboardTarget::BookOrbitApiKey | KeyboardTarget::BookOrbitUser | KeyboardTarget::BookOrbitPass
@@ -759,6 +762,7 @@ impl App {
             Screen::SourceDebug => self.tap_source_debug(x, y),
             Screen::SourceLogin => self.tap_source_login(x, y),
             Screen::NetworkSettings => self.tap_network_settings(x, y),
+            Screen::ProxySettings => self.tap_proxy_settings(x, y),
             Screen::FnReaderSettings => self.tap_fnreader_settings(x, y),
             Screen::OpdsSettings => self.tap_opds_settings(x, y),
             Screen::BookOrbitSettings => self.tap_bookorbit_settings(x, y),

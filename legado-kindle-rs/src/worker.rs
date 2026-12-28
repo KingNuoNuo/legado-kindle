@@ -323,9 +323,13 @@ impl Drop for WorkerClient {
     }
 }
 
-const WORKER_POOL_THREADS: usize = 2;
-/// worker 子进程空闲回收时间（秒）：无请求超过该时长即停止引擎进程，释放内存并减少常驻唤醒。
+/// 常驻请求池只需一个线程：导入、打开升级、图片提取等一次性请求串行执行，
+/// 避免同时在 980MB 内存的设备上常驻多个引擎进程。
+const WORKER_POOL_THREADS: usize = 1;
+/// 主界面在线请求 client 的空闲回收时间（秒）
 pub const WORKER_IDLE_SECS: u64 = 60;
+/// 请求池引擎的空闲回收时间（秒）：本地阅读时图片分批提取较频繁，保留久一点减少重复拉起进程。
+const POOL_WORKER_IDLE_SECS: u64 = 300;
 
 struct PoolJob {
     dir: PathBuf,
@@ -343,7 +347,7 @@ static WORKER_POOL: OnceLock<WorkerPool> = OnceLock::new();
 
 /// 常驻 worker 线程池：每个线程独占一个 WorkerClient，worker 子进程的
 /// PR_SET_PDEATHSIG 绑定在常驻线程上，因此不会随一次性的请求线程退出。
-/// 空闲超过 120 秒停止 worker 进程释放内存，下次请求在同一线程重新拉起。
+/// 空闲超过 POOL_WORKER_IDLE_SECS 秒停止 worker 进程释放内存，下次请求在同一线程重新拉起。
 fn worker_pool() -> &'static WorkerPool {
     WORKER_POOL.get_or_init(|| {
         let mut senders = Vec::new();
@@ -355,11 +359,11 @@ fn worker_pool() -> &'static WorkerPool {
                 loop {
                     // 没有常驻 worker 时直接阻塞等任务（零周期唤醒）；有 worker 时按回收截止时间等待
                     let job = if client.is_some() {
-                        match rx.recv_timeout(Duration::from_secs(WORKER_IDLE_SECS)) {
+                        match rx.recv_timeout(Duration::from_secs(POOL_WORKER_IDLE_SECS)) {
                             Ok(job) => job,
                             Err(mpsc::RecvTimeoutError::Timeout) => {
                                 let stopped = client.as_mut()
-                                    .map(|(_, c)| c.maybe_stop_idle(Duration::from_secs(WORKER_IDLE_SECS)))
+                                    .map(|(_, c)| c.maybe_stop_idle(Duration::from_secs(POOL_WORKER_IDLE_SECS)))
                                     .unwrap_or(false);
                                 if stopped {
                                     eprintln!("worker idle, stopping to free memory");

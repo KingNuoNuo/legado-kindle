@@ -1370,6 +1370,7 @@ impl App {
         let enabled = sb(&st.value, "enabled", true);
         let explore = sb(&st.value, "enabledExplore", false);
         let cookie = sb(&st.value, "enabledCookieJar", false);
+        let reverse_proxy = sb(&st.value, "reverseProxy", false);
         let typ = si(&st.value, "bookSourceType", 0);
         let type_names = ["文本", "音频", "图片", "文件"];
         let type_label = format!("类型：{}", type_names[(typ.clamp(0, 3)) as usize]);
@@ -1378,9 +1379,10 @@ impl App {
             (format!("发现 · {}", if explore { "开" } else { "关" }), explore),
             (format!("Cookie · {}", if cookie { "开" } else { "关" }), cookie),
             (type_label, false),
+            (format!("反代 · {}", if reverse_proxy { "开" } else { "关" }), reverse_proxy),
         ];
         for (i, (label, on)) in toggles.iter().enumerate() {
-            self.draw_button(canvas, 56 + i as i32 * 294, 112, 278, 78, label, 26, *on);
+            self.draw_button(canvas, 56 + i as i32 * 234, 112, 222, 78, label, 26, *on);
         }
         for (i, tab) in SR_TABS.iter().enumerate() {
             let x = 56 + i as i32 * (TAB_BTN_W + 6);
@@ -1432,14 +1434,16 @@ impl App {
             }
         }
         if y >= 112 && y < 190 {
-            let idx = if x >= 938 { 3 } else if x >= 644 { 2 } else if x >= 350 { 1 } else if x >= 56 { 0 } else { 99 };
-            if idx == 99 { return; }
+            if x < 56 { return; }
+            let idx = ((x - 56) / 234) as usize;
+            if idx > 4 { return; }
             if let Some(st) = self.src_edit.as_mut() {
                 match idx {
                     0 => { let v = sb(&st.value, "enabled", true); set_bool(&mut st.value, "enabled", !v); }
                     1 => { let v = sb(&st.value, "enabledExplore", false); set_bool(&mut st.value, "enabledExplore", !v); }
                     2 => { let v = sb(&st.value, "enabledCookieJar", false); set_bool(&mut st.value, "enabledCookieJar", !v); }
-                    _ => { let v = si(&st.value, "bookSourceType", 0); if let Some(o) = st.value.as_object_mut() { o.insert("bookSourceType".to_string(), serde_json::Value::from((v + 1) % 4)); } }
+                    3 => { let v = si(&st.value, "bookSourceType", 0); if let Some(o) = st.value.as_object_mut() { o.insert("bookSourceType".to_string(), serde_json::Value::from((v + 1) % 4)); } }
+                    _ => { let v = sb(&st.value, "reverseProxy", false); set_bool(&mut st.value, "reverseProxy", !v); }
                 }
             }
             self.message.clear();

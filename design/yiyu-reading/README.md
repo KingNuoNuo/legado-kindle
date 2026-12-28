@@ -1,6 +1,8 @@
 # 一隅阅读 · 品牌标志
 
 > **带图画版**：另有版画插图 + 字标的 600×900 方案，见 [`illustrated/`](illustrated/)（`illustrated/logo.png`、`illustrated/icon.png`）；以及 **四种插画风格**（暖橘绘本 / 奶油线描 / 东方淡彩 / 中古色块），见 [`styles/`](styles/)，总览 [`styles/overview.png`](styles/overview.png)。本页为纯字标版。
+>
+> **现役打包图标取 D 中古色块**（`styles/logo-midcentury-eink.png`：墨绿拱窗 + 姜黄扶手椅 + 脚边银渐层猫），已装进设备启动器；落地脚本见 [`design/landing/`](../landing/)。
 
 2026-12，APP 定名 **一隅阅读**（YIYU READING）。标志承接 `design/brand/` 方案 C「一隅 · CORNER · 静守一隅，沉浸阅读」，以 **竖版 600×900** 呈现：上行「一隅」、下行「阅读」，右侧一枚朱砂落款印。
 
@@ -45,5 +47,5 @@
 ## 尚未落地
 
 - KPM `manifest.json` 显示名、应用内文案、书库入口名、Web 端标题、PC 安装器标题/图标仍为 `legado-kindle`，待确认后统一替换。
-- 打包图标（`legado-kindle-rs/kpm/legado-kindle/assets/icon.png`，现为 600×900 旧版）是否同步改版待定。
+- 设备启动器图标走的是**插画版**：`legado-kindle-rs/kpm/legado-kindle/assets/icon.png` = `styles/logo-midcentury-eink.png`（600×900 灰阶，墨绿拱窗 + 姜黄扶手椅 + 脚边银渐层猫 + 字标），`icon.bin`（200×300 YDR1）是它的 1/3 灰度孪生；`icon-book.bin`（352×220 YDR1）是「我的」页书页标，保留仓库原有的摊开书本图，没有设计源、不要重生成。PC 安装器四个图标目前仍是旧书本标，尚未品牌化。落地脚本：`design/landing/install_brand_assets.py`。
 - 未做真机与 16 级灰阶实际观感验收；未做商标检索。

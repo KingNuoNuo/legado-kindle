@@ -1,6 +1,26 @@
 use super::*;
 use crate::model::LayoutTemplate;
 
+/// 阅读页图片内存缓存容量：按条数做 LRU，避免整表清空导致多图章节反复重读和缩放
+const CHAPTER_IMAGE_CACHE_CAP: usize = 20;
+const SCALED_IMAGE_CACHE_CAP: usize = 12;
+
+fn lru_touch(order: &mut VecDeque<String>, key: &str) {
+    if let Some(pos) = order.iter().position(|k| k == key) {
+        order.remove(pos);
+    }
+    order.push_back(key.to_string());
+}
+
+fn lru_insert<T>(map: &mut HashMap<String, T>, order: &mut VecDeque<String>, key: String, val: T, cap: usize) {
+    while map.len() >= cap {
+        let Some(old) = order.pop_front() else { break; };
+        map.remove(&old);
+    }
+    map.insert(key.clone(), val);
+    order.push_back(key);
+}
+
 /// 绘制自动翻页底部细进度条：浅灰轨道 + 按进度从左向右填充的黑色段。
 pub(super) fn draw_auto_turn_bar(canvas: &mut Canvas, x: i32, y: i32, w: i32, frac: f32) {
     let w = w.max(1);
@@ -90,6 +110,7 @@ impl App {
             Screen::SourceDebug => self.render_source_debug(canvas),
             Screen::SourceLogin => self.render_source_login(canvas),
             Screen::NetworkSettings => self.render_network_settings(canvas),
+            Screen::ProxySettings => self.render_proxy_settings(canvas),
             Screen::FnReaderSettings => self.render_fnreader_settings(canvas),
             Screen::OpdsSettings => self.render_opds_settings(canvas),
             Screen::BookOrbitSettings => self.render_bookorbit_settings(canvas),
@@ -548,16 +569,18 @@ impl App {
         if dw <= 0 || dh <= 0 { return false; }
         let key = format!("{}/{}", book_id, hash);
         let skey = format!("{}/{}/{}x{}", book_id, hash, dw, dh);
-        if !self.scaled_images.contains_key(&skey) {
-            if !self.chapter_images.contains_key(&key) {
-                if self.chapter_images.len() >= 16 { self.chapter_images.clear(); }
+        if self.scaled_images.contains_key(&skey) {
+            lru_touch(&mut self.scaled_image_lru, &skey);
+        } else {
+            if self.chapter_images.contains_key(&key) {
+                lru_touch(&mut self.chapter_image_lru, &key);
+            } else {
                 let img = self.store.load_chapter_image(book_id, hash);
-                self.chapter_images.insert(key.clone(), img);
+                lru_insert(&mut self.chapter_images, &mut self.chapter_image_lru, key.clone(), img, CHAPTER_IMAGE_CACHE_CAP);
             }
             let scaled = self.chapter_images.get(&key).and_then(|o| o.as_ref()).map(|img| img.resize_bilinear(dw as usize, dh as usize));
             if let Some(s) = scaled {
-                if self.scaled_images.len() >= 8 { self.scaled_images.clear(); }
-                self.scaled_images.insert(skey.clone(), s);
+                lru_insert(&mut self.scaled_images, &mut self.scaled_image_lru, skey.clone(), s, SCALED_IMAGE_CACHE_CAP);
             }
         }
         let invert = self.config.dark_mode;
@@ -3785,6 +3808,17 @@ impl App {
                 };
                 let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 let placeholder = if self.net_input_field == 2 { "留空清除密码并关闭 Web 认证" } else { "输入后点保存" };
+                keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, placeholder, hint);
+                keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, placeholder);
+            }
+            KeyboardTarget::ProxyInput => {
+                let (title, hint, placeholder) = match self.px_input_field {
+                    0 => ("自建服务器地址", "如 http://proxy.example.com:18080；留空清除", "http://proxy.example.com:18080"),
+                    1 => ("自建服务器 Key", "与服务端访问 Key 一致；留空清除", "输入访问 Key"),
+                    2 => ("Cloudflare Worker 地址", "如 https://biqu-proxy.example.workers.dev；留空清除", "https://biqu-proxy.example.workers.dev"),
+                    _ => ("Cloudflare Worker Key", "与 Worker 环境变量 AUTH_KEY 一致；留空清除", "输入访问 Key"),
+                };
+                let status = if self.message.is_empty() { String::new() } else { truncate(&self.message, 26) };
                 keyboard::render_input_dialog(canvas, &mut self.ui_font, &mut self.font, title, &self.ime, placeholder, hint);
                 keyboard::render(canvas, &mut self.ui_font, &mut self.font, &self.keyboard, &self.ime, "", "保存", &status, hint, placeholder);
             }

@@ -340,6 +340,12 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             let text = client.fetch_text(&url, referer, timeout)?;
             Ok(Value::String(text))
         }
+        "update_check" => {
+            let url = need_str(req, "url")?;
+            let timeout = need_i32(req, "timeout", 20).clamp(1, 60) as u64;
+            let text = client.fetch_text_update(&url, timeout)?;
+            Ok(Value::String(text))
+        }
         "update_install" => {
             let url = need_str(req, "url")?;
             let sha256 = req.get("sha256").and_then(|v| v.as_str()).unwrap_or("");
@@ -495,7 +501,12 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             let mode = req.get("proxy_mode").and_then(|v| v.as_str()).unwrap_or("system");
             let proxy = req.get("proxy").and_then(|v| v.as_str()).unwrap_or("");
             let ua = req.get("user_agent").and_then(|v| v.as_str()).map(|s| s.to_string());
-            client.configure_network(mode, proxy, ua)
+            let rp_mode = req.get("reverse_proxy_mode").and_then(|v| v.as_str()).unwrap_or("");
+            let rp = req.get("reverse_proxy").and_then(|v| v.as_str()).unwrap_or("");
+            let rpk = req.get("reverse_proxy_key").and_then(|v| v.as_str()).unwrap_or("");
+            let cfp = req.get("cf_proxy").and_then(|v| v.as_str()).unwrap_or("");
+            let cfk = req.get("cf_proxy_key").and_then(|v| v.as_str()).unwrap_or("");
+            client.configure_network(mode, proxy, ua, rp_mode, rp, rpk, cfp, cfk)
         }
         "apply_replace_js" => {
             let text = need_str(req, "text")?;
@@ -524,6 +535,18 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             let path = need_str(req, "path")?;
             let book_id = need_str(req, "book_id")?;
             Ok(json!(legado_core::local_book::extract_epub_cover(&cache_dir, Path::new(&path), &book_id)?))
+        }
+        "extract_book_images" => {
+            let path = need_str(req, "path")?;
+            let book_id = need_str(req, "book_id")?;
+            let list = |key: &str| -> Vec<String> {
+                req.get(key).and_then(|v| v.as_array())
+                    .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default()
+            };
+            let hashes = list("hashes");
+            let protect = list("protect");
+            legado_core::local_book::extract_book_images(&cache_dir, Path::new(&path), &book_id, &hashes, &protect)
         }
         "cover_from_file" => {
             let book_id = need_str(req, "book_id")?;
