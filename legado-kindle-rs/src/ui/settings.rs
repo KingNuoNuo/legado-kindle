@@ -294,6 +294,7 @@ impl App {
     }
 
     pub(super) fn open_font_picker(&mut self) {
+        self.font_previews.clear();
         self.font_items = self.scan_font_items();
         self.font_page = 0;
         if let Some(pos) = self.font_items.iter().position(|it| it.path == self.config.font_path) {
@@ -317,6 +318,7 @@ impl App {
                 let name = self.current_font_name();
                 self.message = format!("字体：{}", truncate(&name, 18));
                 self.font_picker = false;
+                self.font_previews.clear();
                 self.flash = false;
             }
             Err(e) => {
@@ -330,12 +332,14 @@ impl App {
     pub(super) fn tap_font_picker(&mut self, x: i32, y: i32) {
         if x < FONT_PICKER_X || x > FONT_PICKER_X + FONT_PICKER_W || y < FONT_PICKER_Y || y > FONT_PICKER_Y + FONT_PICKER_H {
             self.font_picker = false;
+            self.font_previews.clear();
             self.flash = false;
             return;
         }
         // 顶部：刷新 / 关闭
         if y >= FONT_PICKER_Y + 40 && y < FONT_PICKER_Y + 104 {
             if x >= 760 && x < 940 {
+                self.font_previews.clear();
                 self.font_items = self.scan_font_items();
                 self.font_page = 0;
                 self.message.clear();
@@ -344,6 +348,7 @@ impl App {
             }
             if x >= 956 && x < 1136 {
                 self.font_picker = false;
+                self.font_previews.clear();
                 self.flash = false;
                 return;
             }
@@ -364,14 +369,23 @@ impl App {
         if y >= FONT_PAGER_Y && y < FONT_PAGER_Y + 88 {
             let pages = ((self.font_items.len() + FONT_ROWS - 1) / FONT_ROWS).max(1);
             if x >= 524 && x < 824 {
-                if self.font_page > 0 { self.font_page -= 1; self.flash = false; }
+                if self.font_page > 0 { self.font_page -= 1; self.font_previews.clear(); self.flash = false; }
                 return;
             }
             if x >= 844 && x < 1144 {
-                if self.font_page + 1 < pages { self.font_page += 1; self.flash = false; }
+                if self.font_page + 1 < pages { self.font_page += 1; self.font_previews.clear(); self.flash = false; }
                 return;
             }
         }
+    }
+
+    fn ensure_font_preview(&mut self, path: &str, scale: f32) {
+        if self.font_previews.contains_key(path) { return; }
+        let loaded = FontCtx::load(path).ok().map(|mut f| {
+            f.scale = scale;
+            f
+        });
+        self.font_previews.insert(path.to_string(), loaded);
     }
 
     pub(super) fn render_font_picker(&mut self, canvas: &mut Canvas) {
@@ -399,8 +413,21 @@ impl App {
                 canvas.fill_round_rect(128, y, 1016, FONT_ROW_H, r, G_SURFACE_ALT);
                 canvas.stroke_round_rect(128, y, 1016, FONT_ROW_H, r, 2.0, G_BORDER_SOFT);
             }
-            let shown = self.ui_fit_text(&item.name, 32, 700);
-            self.ui_draw_text(canvas, 160, y + 34, &shown, 32, if current { 255 } else { 0 });
+            let name_color = if current { 255 } else { 0 };
+            let ui_scale = self.ui_font.scale;
+            self.ensure_font_preview(&item.path, ui_scale);
+            let mut drew = false;
+            if let Some(Some(f)) = self.font_previews.get_mut(&item.path) {
+                let shown = fit_text(f, &item.name, 32, 700);
+                if !shown.is_empty() && f.supports_all(&shown) {
+                    f.draw_text(canvas, 160, y + 34, &shown, 32, name_color);
+                    drew = true;
+                }
+            }
+            if !drew {
+                let shown = self.ui_fit_text(&item.name, 32, 700);
+                self.ui_draw_text(canvas, 160, y + 34, &shown, 32, name_color);
+            }
             let tag = if current { "当前使用" } else if item.builtin { "内置字体" } else { "字体目录" };
             let tw = self.ui_font.text_width(tag, FS_META) as i32;
             self.ui_font.draw_text(canvas, 1144 - 28 - tw, y + 38, tag, FS_META, if current { 255 } else { G_MUTED });

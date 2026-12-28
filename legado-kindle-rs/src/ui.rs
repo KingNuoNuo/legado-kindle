@@ -946,6 +946,8 @@ pub struct App {
     /// 正文字体选择弹窗
     font_picker: bool,
     font_items: Vec<FontItem>,
+    /// 字体选择器预览字体缓存：路径 -> 已加载字体（None 表示加载失败，回退 UI 字体）
+    font_previews: HashMap<String, Option<FontCtx>>,
     font_page: usize,
     /// 蓝牙状态短时缓存（LIPC 查询较慢，避免每帧 fork）
     bt_on: Option<bool>,
@@ -1829,7 +1831,7 @@ impl App {
             lib_status: 0, lib_format: 0, lib_page: 0, lib_manage: false, lib_selected: HashSet::new(), lib_files: None,
             shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, settings_panel: None, update_state: update::UpdateState::Idle, backup_view: 1, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
             import_job: None, open_job: None, image_job: None, prefetch_recent: HashMap::new(),
-            message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, auto_turn_panel: false, auto_reminder_since: None, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None, load_modal: None,
+            message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_previews: HashMap::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, auto_turn_panel: false, auto_reminder_since: None, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None, load_modal: None,
             client,
             pending: None,
             cache: None,
