@@ -15,12 +15,11 @@ const UPDATE_BTN_W: i32 = 220;
 const UPDATE_BTN_H: i32 = 72;
 
 /// 更新加速服务（GitHub 代理）：id、显示名、前缀。
-pub const UPDATE_ACCEL_SERVICES: [(&str, &str, &str); 6] = [
+pub const UPDATE_ACCEL_SERVICES: [(&str, &str, &str); 5] = [
     ("direct", "直连", ""),
     ("gh-proxy", "gh-proxy", "https://gh-proxy.com/"),
     ("fastgit", "fastgit", "https://fastgit.cc/"),
     ("tvv", "tvv", "https://tvv.tw/"),
-    ("ednovas", "ednovas", "https://github.ednovas.xyz/"),
     ("imciel", "imciel", "https://ghproxy.imciel.com/"),
 ];
 
@@ -642,10 +641,9 @@ mod tests {
             apply_update_accel(rel, "tvv"),
             format!("https://tvv.tw/{}", rel)
         );
-        assert_eq!(
-            apply_update_accel(pkg, "ednovas"),
-            format!("https://github.ednovas.xyz/{}", pkg)
-        );
+        // 已下线的线路（ednovas）按未知 id 回落到直连
+        assert_eq!(resolve_update_accel("ednovas").0, "direct");
+        assert_eq!(apply_update_accel(pkg, "ednovas"), pkg);
         // 非 GitHub 地址（自定义源）保持原样
         let custom = "https://example.com/kpm-repo/manifest.json";
         assert_eq!(apply_update_accel(custom, "gh-proxy"), custom);
