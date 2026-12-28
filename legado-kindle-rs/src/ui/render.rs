@@ -1517,7 +1517,7 @@ impl App {
         }
         if books.is_empty() {
             let (t1, t2, t3) = if self.books.is_empty() {
-                ("书架为空", "把 TXT / EPUB / HTML / MOBI / AZW3 放到 /mnt/us/books，", "或点击下方「导入书籍」开始。")
+                ("书架为空", "把 TXT / EPUB / HTML / MOBI / AZW3 / PDF 放到 /mnt/us/books，", "或点击下方「导入书籍」开始。")
             } else {
                 ("这个分类下没有书", "切换上方『在读 / 书库』查看其他书籍。", "或点击下方快捷入口导入 / 使用 Web 传书。")
             };
@@ -1857,7 +1857,7 @@ impl App {
         if entries.is_empty() {
             let area_h = (LIB_PAGER_Y - 290 - 20).max(120);
             if all_files.is_empty() {
-                self.draw_empty_state(canvas, 56, 290, sw() - 112, area_h, "未找到 TXT / EPUB / HTML / MOBI / AZW3 文件", "请把文件放到 /mnt/us/books/ 后点击「导入全部」", 85, 85);
+                self.draw_empty_state(canvas, 56, 290, sw() - 112, area_h, "未找到 TXT / EPUB / HTML / MOBI / AZW3 / PDF 文件", "请把文件放到 /mnt/us/books/ 后点击「导入全部」", 85, 85);
             } else {
                 self.draw_empty_state(canvas, 56, 290, sw() - 112, area_h, "这个筛选下没有文件", "切换上方状态或格式筛选查看其他文件", 85, 85);
             }

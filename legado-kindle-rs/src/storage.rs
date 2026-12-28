@@ -752,7 +752,7 @@ impl Store {
                     let p = ent.path();
                     if p.is_file() {
                         let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-                        if !matches!(ext.as_str(), "txt" | "epub" | "html" | "htm" | "xhtml" | "mobi" | "azw" | "azw3" | "prc") { continue; }
+                        if !matches!(ext.as_str(), "txt" | "epub" | "html" | "htm" | "xhtml" | "mobi" | "azw" | "azw3" | "prc" | "pdf") { continue; }
                         let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
                         // 跳过 Kindle 系统文本（My Clippings / JAILBROKEN 等）
                         if name == "My Clippings.txt" || name.starts_with("JAILBROKEN") { continue; }

@@ -3760,7 +3760,8 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
         !book.is_online && !book.source_path.is_empty()
             && (book.format.eq_ignore_ascii_case("epub")
                 || book.format.eq_ignore_ascii_case("mobi")
-                || book.format.eq_ignore_ascii_case("azw3"))
+                || book.format.eq_ignore_ascii_case("azw3")
+                || book.format.eq_ignore_ascii_case("pdf"))
     }
 
     fn start_image_job(&mut self, book_id: &str, book: &Book, hashes: Vec<String>, protect: Vec<String>, chapter: usize, prefetch: bool) {

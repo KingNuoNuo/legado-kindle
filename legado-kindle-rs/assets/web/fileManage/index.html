@@ -55,7 +55,7 @@ body[data-eink="on"] .dropzone .dz-ico { background:#fff; border:2px solid #000;
     </div>
     <div class="upload-target" id="upTarget"></div>
     <label class="dropzone" id="pickLabel" for="file">
-      <input type="file" id="file" multiple accept=".txt,.epub,.html,.htm,.xhtml,.mobi,.azw,.azw3,.prc" style="display:none;"/>
+      <input type="file" id="file" multiple accept=".txt,.epub,.html,.htm,.xhtml,.mobi,.azw,.azw3,.prc,.pdf" style="display:none;"/>
       <span class="dz-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V5"/><polyline points="7 9 12 4 17 9"/><line x1="5" y1="19" x2="19" y2="19"/></svg></span>
       <span class="dz-t" id="dzTitle">点击选择图书文件（可多选）</span>
       <span class="dz-s" id="dzSub">或把文件拖到这里</span>
@@ -168,11 +168,11 @@ body[data-eink="on"] .dropzone .dz-ico { background:#fff; border:2px solid #000;
   var upMode = 'books';
   var picked = [];
   var UP = {
-    books: { path: '/mnt/us/books', accept: '.txt,.epub,.html,.htm,.xhtml,.mobi,.azw,.azw3,.prc', title: '点击选择图书文件（可多选）', sub: '或把文件拖到这里', toShelf: 'true',
-             targetHtml: '上传到 <code>/mnt/us/books</code> <span class="tiny">· EPUB / TXT / MOBI / AZW3，上传后自动加入书架</span>' },
+    books: { path: '/mnt/us/books', accept: '.txt,.epub,.html,.htm,.xhtml,.mobi,.azw,.azw3,.prc,.pdf', title: '点击选择图书文件（可多选）', sub: '或把文件拖到这里', toShelf: 'true',
+             targetHtml: '上传到 <code>/mnt/us/books</code> <span class="tiny">· EPUB / TXT / MOBI / AZW3 / PDF，上传后自动加入书架</span>' },
     fonts: { path: '/mnt/us/fonts', accept: '.ttf,.otf', title: '点击选择字体文件（可多选）', sub: 'TTF / OTF；上传后可在「我的 → 阅读与显示」排版里选用', toShelf: 'false',
              targetHtml: '上传到 <code>/mnt/us/fonts</code> <span class="tiny">· TTF / OTF</span>' },
-    dir: { path: '', accept: '.txt,.epub,.html,.htm,.xhtml,.mobi,.azw,.azw3,.prc,.ttf,.otf', title: '点击选择文件（可多选）', sub: '上传到当前浏览的目录，不自动加入书架', toShelf: 'false', targetHtml: '' }
+    dir: { path: '', accept: '.txt,.epub,.html,.htm,.xhtml,.mobi,.azw,.azw3,.prc,.pdf,.ttf,.otf', title: '点击选择文件（可多选）', sub: '上传到当前浏览的目录，不自动加入书架', toShelf: 'false', targetHtml: '' }
   };
   function upTargetPath() { return upMode === 'dir' ? curPath : UP[upMode].path; }
   function updateUpTarget() {
@@ -191,7 +191,7 @@ body[data-eink="on"] .dropzone .dz-ico { background:#fff; border:2px solid #000;
     picked.forEach(function (f, i) {
       var low = (f.name || '').toLowerCase();
       var isFont = /\.(ttf|otf)$/.test(low);
-      var isBook = /\.(txt|epub|html|htm|xhtml|mobi|azw|azw3|prc)$/.test(low);
+      var isBook = /\.(txt|epub|html|htm|xhtml|mobi|azw|azw3|prc|pdf)$/.test(low);
       var chip = document.createElement('div');
       chip.className = 'filechip';
       var b = document.createElement('span');

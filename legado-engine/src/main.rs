@@ -13,6 +13,8 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod pdf;
+
 const MAX_SEARCH_HITS: usize = 120;
 const SEARCH_BATCH_DEADLINE_SECS: u64 = 30;
 
@@ -729,6 +731,32 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             let (restored, config) = legado_core::backup::restore_backup(&data_dir, Path::new(&zip_path), &files)?;
             Ok(json!({ "restored": restored, "config": config }))
         }
+        "pdf_open" => {
+            let path = need_str(req, "path")?;
+            let font = req.get("font").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let info = pdf::session_open(Path::new(&path), root_dir, font.as_deref().map(Path::new))?;
+            Ok(json!({
+                "pages": info.pages,
+                "open_ms": info.open_ms,
+                "bytes": info.bytes,
+                "page_sizes": info.page_sizes,
+            }))
+        }
+        "pdf_render" => {
+            let path = need_str(req, "path")?;
+            let page = need_i32(req, "page", 0).max(0) as usize;
+            let max_w = need_i32(req, "width", 1072).max(16) as u32;
+            let max_h = need_i32(req, "height", 1448).max(16) as u32;
+            let out = need_str(req, "out")?;
+            let r = pdf::session_render(Path::new(&path), page, max_w, max_h, Path::new(&out))?;
+            Ok(json!({
+                "page": page,
+                "width": r.width,
+                "height": r.height,
+                "render_ms": r.render_ms,
+                "png_bytes": r.png_bytes,
+            }))
+        }
         other => Err(anyhow::anyhow!("unknown op: {}", other)),
     }
 }
@@ -736,12 +764,31 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut root_dir = PathBuf::from("/mnt/us/legado-kindle");
+    let mut bench_pdf: Option<String> = None;
+    let mut bench_out = "/tmp/pdf-out".to_string();
+    let mut bench_w: u32 = 1072;
+    let mut bench_h: u32 = 1448;
+    let mut bench_pages: Option<usize> = None;
+    let mut bench_font: Option<String> = None;
     let mut i = 1usize;
     while i < args.len() {
         match args[i].as_str() {
             "--data" if i + 1 < args.len() => { root_dir = PathBuf::from(&args[i + 1]); i += 2; }
+            "--pdf-bench" if i + 1 < args.len() => { bench_pdf = Some(args[i + 1].clone()); i += 2; }
+            "--out" if i + 1 < args.len() => { bench_out = args[i + 1].clone(); i += 2; }
+            "--max-w" if i + 1 < args.len() => { bench_w = args[i + 1].parse().unwrap_or(1072); i += 2; }
+            "--max-h" if i + 1 < args.len() => { bench_h = args[i + 1].parse().unwrap_or(1448); i += 2; }
+            "--pages" if i + 1 < args.len() => { bench_pages = args[i + 1].parse().ok(); i += 2; }
+            "--font" if i + 1 < args.len() => { bench_font = Some(args[i + 1].clone()); i += 2; }
             _ => { i += 1; }
         }
+    }
+    if let Some(p) = bench_pdf {
+        if let Err(e) = pdf::bench(&root_dir, &p, &bench_out, bench_w, bench_h, bench_pages, bench_font.as_deref()) {
+            eprintln!("pdf bench failed: {:#}", e);
+            std::process::exit(1);
+        }
+        return;
     }
     let client = match LegadoClient::new(&root_dir) {
         Ok(c) => c,

@@ -252,7 +252,7 @@ impl App {
         let line1 = format!("扫描目录 /mnt/us/books{}", scan);
         let line1_fit = self.ui_fit_text(&line1, 21, 728);
         self.ui_draw_text(canvas, hx + 36, LIB_HERO_Y + 164, &line1_fit, 21, G_MUTED);
-        let line2 = "TXT / EPUB / HTML / MOBI / AZW3 · 自动跳过已导入";
+        let line2 = "TXT / EPUB / HTML / MOBI / AZW3 / PDF · 自动跳过已导入";
         let line2_fit = self.ui_fit_text(line2, 20, 728);
         self.ui_draw_text(canvas, hx + 36, LIB_HERO_Y + 208, &line2_fit, 20, G_MUTED_SOFT);
         let bx = hx + hw - 32 - 340;
@@ -262,7 +262,7 @@ impl App {
         self.draw_button(canvas, bx, LIB_HERO_Y + 150, 340, 68, "重新扫描目录", FS_META, false);
 
         // ===== 三个快捷入口 =====
-        self.draw_lib_quick_card(canvas, LIB_QUICK_X[0], Icon::Plus, "选择文件导入", "从 /mnt/us 选择文件", "TXT · EPUB · HTML · MOBI · AZW3");
+        self.draw_lib_quick_card(canvas, LIB_QUICK_X[0], Icon::Plus, "选择文件导入", "从 /mnt/us 选择文件", "TXT · EPUB · HTML · MOBI · AZW3 · PDF");
 
         // Web 传书：开关卡，开启时同框下方显示地址
         let wx = LIB_QUICK_X[1];
@@ -317,7 +317,7 @@ impl App {
         if pending_n == 0 {
             let area_h = (LIB_CARD_Y - 20 - LIB_LIST_TOP).max(120);
             self.draw_empty_state(canvas, 56, LIB_LIST_TOP, sw() - 112, area_h, "没有待导入的新书",
-                "把 TXT / EPUB / HTML / MOBI / AZW3 放到 /mnt/us/books\n或点上方「选择文件导入」", G_MUTED, G_MUTED_SOFT);
+                "把 TXT / EPUB / HTML / MOBI / AZW3 / PDF 放到 /mnt/us/books\n或点上方「选择文件导入」", G_MUTED, G_MUTED_SOFT);
         } else {
             let current_import = self.import_current_path();
             for i in 0..LIB_ROWS {
@@ -446,7 +446,7 @@ impl App {
         let start = 56 + (260 - total) / 2;
         draw_icon(canvas, Icon::Back, start, fy + (fh - 26) / 2, 26, G_INK);
         self.ui_draw_text_ink(canvas, start + 26 + 8, fy + fh / 2, back_label, FS_BODY, G_INK);
-        let foot = "扫描目录 /mnt/us/books · 支持 TXT / EPUB / HTML / MOBI / AZW3";
+        let foot = "扫描目录 /mnt/us/books · 支持 TXT / EPUB / HTML / MOBI / AZW3 / PDF";
         let foot_fit = self.ui_fit_text(foot, 21, sw() - 56 - (56 + 260 + 32) - 56);
         let fw = self.ui_text_width(&foot_fit, 21) as i32;
         self.ui_draw_text_ink(canvas, sw() - 56 - fw, fy + fh / 2, &foot_fit, 21, G_MUTED);

@@ -105,6 +105,15 @@ fn mark_images_current(data_dir: &Path, id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn save_cover_gray(data_dir: &Path, id: &str, img: &GrayImage) -> bool {
+    if !valid_book_id(id) { return false; }
+    let img: GrayImage = img.resize_fit(600, 900);
+    let book_dir = books_dir(data_dir).join(id);
+    let ok = write_atomic(&book_dir.join("cover.bin"), &img.encode_raw()).is_ok();
+    if ok { let _ = write_atomic(&book_dir.join("cover.v2"), b"2"); }
+    ok
+}
+
 pub fn save_cover_bytes(data_dir: &Path, id: &str, bytes: &[u8]) -> bool {
     if !valid_book_id(id) { return false; }
     let Some(img) = decode_bytes(bytes) else { return false; };
@@ -141,6 +150,7 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     let mut ep_image_index: Vec<(String, String)> = Vec::new();
     let mut ep_cover: Option<Vec<u8>> = None;
+    let mut ep_cover_gray: Option<GrayImage> = None;
     let (title, author, chapters, format) = match ext.as_str() {
         "txt" => {
             let bytes = fs::read(path).with_context(|| format!("读取失败: {}", path.display()))?;
@@ -181,18 +191,30 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
             let fmt = if ext == "azw3" { "azw3" } else { "mobi" };
             (t, a, parsed.chapters, fmt)
         }
+        "pdf" => {
+            // 懒加载：每页登记为「整页图片」章节，正文页在打开时由 extract_book_images 按需渲染
+            let parsed = crate::pdf::parse_pdf_lazy(path, data_dir)?;
+            ep_cover_gray = parsed.cover;
+            ep_image_index = parsed.image_index;
+            let (t, a) = analyze_name_author(path);
+            (t, a, parsed.chapters, "pdf")
+        }
         _ => anyhow::bail!("不支持的文件类型: {}", ext),
     };
     let title = clean_book_title(&title);
     let id = format!("{:016x}", fnv1a(&format!("{}|{}|{}", path.display(), title, format)));
     save_chapters(data_dir, &id, &chapters)?;
-    if format == "epub" || format == "mobi" || format == "azw3" {
+    if format == "epub" || format == "mobi" || format == "azw3" || format == "pdf" {
         save_image_index(data_dir, &id, &ep_image_index)?;
         // 图片目录先建空目录并写 .v2 标记：懒提取随后按 images.idx 往里写 <hash>.bin
         save_chapter_images(data_dir, &id, &[])?;
     }
     let cover_bytes = ep_cover.or_else(|| sidecar_cover(path));
-    let cover_saved = cover_bytes.map(|bytes| save_cover_bytes(data_dir, &id, &bytes)).unwrap_or(false);
+    let cover_saved = if let Some(img) = ep_cover_gray {
+        save_cover_gray(data_dir, &id, &img)
+    } else {
+        cover_bytes.map(|bytes| save_cover_bytes(data_dir, &id, &bytes)).unwrap_or(false)
+    };
     let now = now_ts();
     let cover_url = if cover_saved {
         books_dir(data_dir).join(&id).join("cover.bin").display().to_string()
@@ -308,6 +330,7 @@ pub fn extract_book_images(data_dir: &Path, path: &Path, book_id: &str, hashes: 
     let done = match ext.as_str() {
         "epub" => legado_parse::epub::extract_epub_images(path, &targets, &mut sink),
         "mobi" | "azw" | "prc" | "azw3" => legado_parse::mobi::extract_mobi_images(path, &targets, &mut sink),
+        "pdf" => crate::pdf::extract_pdf_pages(path, data_dir, &targets, &mut sink).map_err(|e| format!("{:#}", e)),
         _ => Ok(Vec::new()),
     }.map_err(|e| anyhow::anyhow!(e))?;
     // 本次新提取的与当前章引用的图片都视为热数据，优先淘汰其它最久未访问的旧图

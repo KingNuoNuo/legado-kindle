@@ -11,7 +11,7 @@ const FM_ROWS: usize = 10;
 const FM_LINE_Y: i32 = 1554;
 const FM_BTN_Y: i32 = SUB_BOTTOM_Y80;
 const FM_BTN_H: i32 = 80;
-const BOOK_EXTS: [&str; 6] = ["txt", "epub", "html", "htm", "mobi", "azw3"];
+const BOOK_EXTS: [&str; 7] = ["txt", "epub", "html", "htm", "mobi", "azw3", "pdf"];
 const FM_LOCS: [(&str, &str); 7] = [
     ("书库", "/mnt/us/books"),
     ("字体", "/mnt/us/fonts"),

@@ -43,7 +43,7 @@ impl PickKind {
         match self {
             PickKind::Source => &["json", "txt"],
             PickKind::LocalDict => &["json", "txt", "tsv"],
-            PickKind::Book => &["txt", "epub", "html", "htm", "xhtml", "mobi", "azw", "azw3", "prc"],
+            PickKind::Book => &["txt", "epub", "html", "htm", "xhtml", "mobi", "azw", "azw3", "prc", "pdf"],
             _ => &["json"],
         }
     }
@@ -52,7 +52,7 @@ impl PickKind {
         match self {
             PickKind::Source => "支持扩展名：.json / .txt",
             PickKind::LocalDict => "支持扩展名：.json / .txt / .tsv（词语 + 分隔符 + 释义）",
-            PickKind::Book => "支持 TXT / EPUB / HTML / MOBI / AZW3",
+            PickKind::Book => "支持 TXT / EPUB / HTML / MOBI / AZW3 / PDF",
             _ => "支持扩展名：.json",
         }
     }
@@ -270,12 +270,13 @@ impl App {
         let py = SUB_BOTTOM_Y80;
         let bh = BOTTOM_ROW_H;
         self.draw_button(canvas, 56, py, 260, bh, "返回", FS_BODY, false);
-        self.draw_button(canvas, 380, py, 200, bh, "上一页", FS_BODY, false);
-        self.draw_button(canvas, 600, py, 200, bh, "下一页", FS_BODY, false);
         if !kind.single_file_only() {
             let imp_label = if nfiles > 0 { format!("导入当前目录 ({})", nfiles) } else { "导入当前目录".to_string() };
-            self.draw_button(canvas, 880, py, 336, bh, &imp_label, FS_BODY, nfiles > 0);
+            self.draw_button(canvas, 380, py, 336, bh, &imp_label, FS_BODY, nfiles > 0);
         }
+        // 上一页 / 下一页靠右（与规则/替换页底部栏一致）
+        self.draw_button(canvas, 800, py, 200, bh, "上一页", FS_BODY, false);
+        self.draw_button(canvas, 1016, py, 200, bh, "下一页", FS_BODY, false);
     }
 
     pub(super) fn tap_file_picker(&mut self, x: i32, y: i32) {
@@ -306,21 +307,21 @@ impl App {
         if y >= SUB_BOTTOM_Y80 && y < SUB_BOTTOM_Y80 + BOTTOM_ROW_H {
             if x >= 56 && x < 316 {
                 self.picker_close();
-            } else if x >= 380 && x < 580 {
-                if page > 0 {
-                    if let Some(st) = self.file_picker.as_mut() { st.page = page - 1; }
-                    self.flash = true;
-                }
-            } else if x >= 600 && x < 800 {
-                if page + 1 < pages {
-                    if let Some(st) = self.file_picker.as_mut() { st.page = page + 1; }
-                    self.flash = true;
-                }
-            } else if x >= 880 && x < 1216 {
+            } else if x >= 380 && x < 716 {
                 let single_only = self.file_picker.as_ref().map(|st| st.kind.single_file_only()).unwrap_or(false);
                 if !single_only {
                     let files: Vec<PathBuf> = entries.iter().filter(|e| !e.is_dir).map(|e| e.path.clone()).collect();
                     self.picker_import(files);
+                }
+            } else if x >= 800 && x < 1000 {
+                if page > 0 {
+                    if let Some(st) = self.file_picker.as_mut() { st.page = page - 1; }
+                    self.flash = true;
+                }
+            } else if x >= 1016 && x < 1216 {
+                if page + 1 < pages {
+                    if let Some(st) = self.file_picker.as_mut() { st.page = page + 1; }
+                    self.flash = true;
                 }
             }
         }

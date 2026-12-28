@@ -6,5 +6,6 @@ pub mod service;
 pub mod util;
 pub mod client;
 pub mod local_book;
+pub mod pdf;
 pub mod backup;
 pub mod update;

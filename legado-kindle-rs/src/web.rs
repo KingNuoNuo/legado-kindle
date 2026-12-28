@@ -626,7 +626,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
 
 fn is_book_name(n: &str) -> bool {
     let low = n.to_ascii_lowercase();
-    [".txt", ".epub", ".html", ".htm", ".xhtml", ".mobi", ".azw", ".azw3", ".prc"].iter().any(|e| low.ends_with(e))
+    [".txt", ".epub", ".html", ".htm", ".xhtml", ".mobi", ".azw", ".azw3", ".prc", ".pdf"].iter().any(|e| low.ends_with(e))
 }
 
 fn is_font_name(n: &str) -> bool {
