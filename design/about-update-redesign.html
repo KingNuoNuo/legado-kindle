@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>关于面板 · 软件更新排版重设计</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; padding:32px 44px 40px; width:2236px; background:#ececec; color:#111; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; -webkit-font-smoothing:antialiased; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 8px; font-weight:700; }
+.sub { font-size:16px; line-height:1.6; color:#333; margin:0 0 22px; max-width:2100px; }
+.sec { margin-bottom:26px; }
+.sec h2 { font-size:22px; line-height:1.3; margin:0 0 4px; font-weight:700; }
+.sec .desc { font-size:14px; line-height:1.55; color:#444; margin:0 0 10px; }
+.sec .desc b { color:#111; }
+.row { display:flex; gap:24px; align-items:flex-start; }
+figure { margin:0; }
+figcaption { font-size:14px; font-weight:600; color:#333; margin:0 0 6px 2px; }
+.panel-wrap { width:700px; height:546px; overflow:hidden; border-radius:8px; background:#fff; box-shadow:0 0 0 2px #d0d0d0; position:relative; }
+.panel { width:1272px; height:992px; transform:scale(0.55); transform-origin:0 0; position:relative; background:#fff; overflow:hidden; color:#000; }
+.panel > div { position:absolute; white-space:nowrap; line-height:1; }
+.topstrip { left:0; top:0; width:1272px; height:3px; background:#aaa; }
+.t-about { left:56px; top:24px; font-size:34px; }
+.t-name { left:56px; top:112px; font-size:40px; }
+.t-ver { left:232px; top:128px; font-size:24px; color:#666; }
+.t-desc { left:56px; top:172px; font-size:24px; color:#666; }
+.t-dev { left:56px; top:218px; font-size:26px; }
+.t-thanks { left:56px; top:544px; font-size:28px; }
+.t-rank { right:56px; top:560px; font-size:20px; color:#555; }
+.t-footer { left:56px; top:954px; font-size:20px; color:#555; }
+.thanks-card { left:56px; top:584px; width:1160px; height:360px; border:2px solid #999; border-radius:12px; background:#fff; }
+.t-row-name { left:84px; transform:translateY(-50%); font-size:28px; }
+.t-row-url { right:84px; transform:translateY(-50%); font-size:22px; color:#666; }
+.row-sep { left:84px; width:1104px; height:1px; background:#ddd; }
+.hr { background:#ddd; }
+.btn { display:flex; align-items:center; justify-content:center; border:2px solid #999; border-radius:10px; background:#eee; color:#000; font-weight:500; text-align:center; }
+.btn.dark { background:#000; color:#fff; border-color:#000; }
+.btn.disabled { background:#f2f2f2; color:#999; border-color:#ccc; }
+.btn .two { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; line-height:1; }
+.btn .two small { font-size:16px; color:#666; font-weight:400; }
+.btn.disabled .two small { color:#999; }
+.chips { display:flex; gap:12px; align-items:center; }
+.chip { height:56px; padding:0 22px; display:flex; align-items:center; justify-content:center; border:2px solid #999; border-radius:10px; background:#fff; color:#000; font-size:22px; line-height:1; }
+.chip.on { background:#000; color:#fff; border-color:#000; font-weight:600; }
+.chip.disabled { background:#f4f4f4; color:#999; border-color:#ccc; }
+.chip.on.disabled { background:#666; color:#fff; border-color:#666; }
+.progress { border:2px solid #999; background:#fff; }
+.progress > i { display:block; height:100%; background:#000; }
+.t { line-height:1; }
+.notes { margin-top:6px; font-size:13px; color:#555; line-height:1.5; }
+</style></head><body>
+<h1>关于面板 · 软件更新区排版重设计</h1>
+<div class="sub">当前问题：加速按钮与「检查更新」挤在同一行，标题「软件更新」被压成小字，两个按钮之间留白失衡；按钮文案长，且点击循环 6 条线路不可预期。<br/>以下 3 套方案均展示「默认 / 发现新版本 / 下载中」三种状态（面板 1272×992，按 0.55 缩放预览）。</div>
+<div id="root"></div>
+<script>
+const SERVICES = ['直连','gh-proxy','fastgit','tvv','ednovas','imciel'];
+const STATES = {
+  idle: { status:'检查是否有新版本', lines:['点击「检查更新」获取最新版本'], btn:'检查更新', btnActive:false, progress:null },
+  available: { status:'发现新版本 v0.4.3', lines:['安装包 8.3 MB · 点击立即更新','新增网络加速线路选择，更新检查与下载优先使用 IPv4'], btn:'立即更新', btnActive:true, progress:null },
+  downloading: { status:'正在下载更新 v0.4.3… 42%', lines:['请连接电源并保持网络，不要退出软件'], btn:'下载中…', btnActive:false, progress:42 },
+};
+const THANKS = [
+  ['开源阅读','github.com/gedoor/legado'],
+  ['OPDS 书库项目','github.com/opds-community/specs'],
+  ['飞牛书库','github.com/TZYLXS/FnReader'],
+  ['BookOrbit','github.com/bookorbit/bookorbit'],
+  ['KOReader','github.com/koreader/koreader'],
+];
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const txt = (s,x,y,size,color) => '<div class="t" style="left:'+x+'px;top:'+y+'px;font-size:'+size+'px;'+(color?'color:'+color:'')+'">'+esc(s)+'</div>';
+const progress = (x,y,w,h,pct) => '<div class="progress" style="left:'+x+'px;top:'+y+'px;width:'+w+'px;height:'+h+'px"><i style="width:'+pct+'%"></i></div>';
+const chips = (left,right,top,disabled,selected='直连') => {
+  const pos = (left!==null ? 'left:'+left+'px;' : 'right:'+right+'px;');
+  const items = SERVICES.map(s => '<div class="chip'+(s===selected?' on':'')+(disabled?' disabled':'')+'">'+esc(s)+'</div>').join('');
+  return '<div class="chips" style="position:absolute;'+pos+'top:'+top+'px;">'+items+'</div>';
+};
+function shell(update) {
+  let rows = '';
+  THANKS.forEach(([name,url],i) => {
+    const cy = 584 + i*72 + 36;
+    rows += '<div class="t-row-name" style="top:'+cy+'px">'+esc(name)+'</div>';
+    rows += '<div class="t-row-url" style="top:'+cy+'px">'+esc(url)+'</div>';
+    if (i < THANKS.length-1) rows += '<div class="row-sep" style="top:'+(584+i*72+71)+'px"></div>';
+  });
+  return '<div class="panel">'+
+    '<div class="topstrip"></div>'+
+    '<div class="t-about">关于</div>'+
+    '<div class="btn" style="left:1056px;top:16px;width:160px;height:60px;font-size:24px">关闭</div>'+
+    '<div class="hr" style="left:56px;top:92px;width:1160px;height:2px"></div>'+
+    '<div class="t-name">一隅阅读</div>'+
+    '<div class="t-ver">v0.4.2</div>'+
+    '<div class="t-desc">Rust 原生版 · 墨水屏直绘</div>'+
+    '<div class="t-dev">开发者：KingNuoNuo（小红书同名 ID）</div>'+
+    '<div class="hr" style="left:56px;top:268px;width:1160px;height:1px"></div>'+
+    update+
+    '<div class="hr" style="left:56px;top:526px;width:1160px;height:1px"></div>'+
+    '<div class="t-thanks">感谢名单</div>'+
+    '<div class="t-rank">排名不分先后</div>'+
+    '<div class="thanks-card"></div>'+rows+
+    '<div class="t-footer">感谢以上项目及其作者的开源贡献</div>'+
+  '</div>';
+}
+// ---------- 方案 A：标题行 + 状态 + 底部分段选择器 ----------
+function updateA(st) {
+  const busy = st.progress !== null;
+  let h = '';
+  h += txt('软件更新',56,316,28);
+  h += txt('当前 v0.4.2',184,322,20,'#666');
+  h += '<div class="btn'+(st.btnActive?' dark':'')+(busy?' disabled':'')+'" style="left:976px;top:292px;width:240px;height:76px;font-size:26px">'+esc(st.btn)+'</div>';
+  h += txt(st.status,56,380,26);
+  if (busy) {
+    h += progress(56,414,1160,16,st.progress);
+    h += txt(st.lines[0],56,438,22,'#666');
+  } else {
+    h += txt(st.lines[0],56,414,22,'#666');
+    if (st.lines[1]) h += txt(st.lines[1],56,440,22,'#666');
+  }
+  h += txt('网络加速',56,485,22,'#555');
+  h += chips(168,null,468,busy);
+  return h;
+}
+// ---------- 方案 B：卡片分组（与感谢名单同款卡片） ----------
+function updateB(st) {
+  const busy = st.progress !== null;
+  let h = '';
+  h += '<div style="left:56px;top:286px;width:1160px;height:240px;border:2px solid #999;border-radius:12px;background:#fff"></div>';
+  h += txt('软件更新',84,304,28);
+  h += txt('当前 v0.4.2',212,310,20,'#666');
+  h += '<div class="btn'+(st.btnActive?' dark':'')+(busy?' disabled':'')+'" style="left:968px;top:310px;width:220px;height:72px;font-size:24px">'+esc(st.btn)+'</div>';
+  h += txt(st.status,84,346,26);
+  if (busy) {
+    h += progress(84,380,820,14,st.progress);
+    h += txt(st.lines[0],84,400,20,'#666');
+  } else {
+    h += txt(st.lines[0],84,378,20,'#666');
+    if (st.lines[1]) h += txt(st.lines[1],84,400,20,'#666');
+  }
+  h += '<div class="hr" style="left:84px;top:422px;width:1104px;height:1px"></div>';
+  h += txt('网络加速',84,444,24);
+  h += txt('GitHub 线路 · 自定义源直连',84,480,20,'#666');
+  h += chips(null,84,446,busy);
+  return h;
+}
+// ---------- 方案 C：右侧双按钮堆叠（保留循环切换） ----------
+function updateC(st) {
+  const busy = st.progress !== null;
+  let h = '';
+  h += txt('软件更新',56,320,28);
+  h += txt('当前 v0.4.2',184,326,20,'#666');
+  h += '<div class="btn'+(st.btnActive?' dark':'')+(busy?' disabled':'')+'" style="left:956px;top:296px;width:260px;height:76px;font-size:26px">'+esc(st.btn)+'</div>';
+  h += '<div class="btn'+(busy?' disabled':'')+'" style="left:956px;top:382px;width:260px;height:76px"><div class="two"><span style="font-size:22px">网络加速：直连</span><small>'+(busy?'更新中':'点击切换')+'</small></div></div>';
+  h += txt(st.status,56,390,26);
+  if (busy) {
+    h += txt(st.lines[0],56,426,22,'#666');
+    h += progress(56,492,1160,16,st.progress);
+  } else {
+    h += txt(st.lines[0],56,426,22,'#666');
+    if (st.lines[1]) h += txt(st.lines[1],56,454,22,'#666');
+  }
+  return h;
+}
+const SCHEMES = [
+  { key:'A', name:'方案 A · 一行分段选择器（推荐）', desc:'标题与「检查更新」按钮居中对齐；去掉重复的「当前版本」行；底部一行「网络加速」+ 6 个分段按钮，<b>点一下直接选中目标线路</b>，不再循环猜下一个；下载/检查中整行置灰禁用。', fn:updateA },
+  { key:'B', name:'方案 B · 卡片分组（与感谢名单同款）', desc:'整个软件更新区收进一张圆角卡片，与下方感谢名单统一；上半是标题、状态与「检查更新」，下半是「网络加速」设置行与分段按钮，<b>信息层级更清楚</b>。', fn:updateB },
+  { key:'C', name:'方案 C · 右侧双按钮堆叠（改动最小）', desc:'保持原无卡片布局，左侧只放标题、状态、说明与进度条；右侧把「检查更新」和「网络加速」两枚同宽按钮上下排列，<b>加速仍点击循环切换</b>，占用高度不变。', fn:updateC },
+];
+const STATE_LABELS = [['idle','① 默认（未检查）'],['available','② 发现新版本'],['downloading','③ 下载中']];
+let html = '';
+for (const sc of SCHEMES) {
+  html += '<div class="sec"><h2>'+sc.name+'</h2><div class="desc">'+sc.desc+'</div><div class="row">';
+  for (const [sk,label] of STATE_LABELS) {
+    html += '<figure><figcaption>'+label+'</figcaption><div class="panel-wrap">'+shell(sc.fn(STATES[sk]))+'</div></figure>';
+  }
+  html += '</div></div>';
+}
+document.getElementById('root').innerHTML = html;
+</script>
+</body></html>
