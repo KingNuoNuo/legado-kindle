@@ -17,6 +17,187 @@ fn tcp_port_established(path: &str, port: u16) -> bool {
     })
 }
 
+/// 读取字体 `name` 表并生成界面显示名：优先使用字体内部名称（中文名优先），
+/// 解析失败时才回退到文件名。按路径与文件 mtime/size 缓存，避免每帧重读字体。
+fn be_u16(b: &[u8], off: usize) -> Option<u16> {
+    b.get(off..off + 2).map(|x| u16::from_be_bytes([x[0], x[1]]))
+}
+
+fn be_u32(b: &[u8], off: usize) -> Option<u32> {
+    b.get(off..off + 4).map(|x| u32::from_be_bytes([x[0], x[1], x[2], x[3]]))
+}
+
+fn read_font_name_table(path: &std::path::Path) -> Option<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 16];
+    f.read_exact(&mut head).ok()?;
+    // TTC（字体集合）取第一个字体面，与 FontCtx::load 默认的 collection_index=0 一致
+    let sfnt_off: u64 = if &head[0..4] == b"ttcf" { u64::from(be_u32(&head, 12)?) } else { 0 };
+    // 非 TTC 也需回到 0：上面多读了 4 字节，避免错位越过首条表记录
+    f.seek(SeekFrom::Start(sfnt_off)).ok()?;
+    let mut dir = [0u8; 12];
+    f.read_exact(&mut dir).ok()?;
+    let num_tables = be_u16(&dir, 4)? as usize;
+    if num_tables == 0 || num_tables > 4096 { return None; }
+    let mut records = vec![0u8; num_tables * 16];
+    f.read_exact(&mut records).ok()?;
+    let mut name_off = 0u64;
+    let mut name_len = 0u32;
+    let mut found = false;
+    for i in 0..num_tables {
+        let p = i * 16;
+        if &records[p..p + 4] == b"name" {
+            name_off = u64::from(be_u32(&records, p + 8)?);
+            name_len = be_u32(&records, p + 12)?;
+            found = true;
+            break;
+        }
+    }
+    if !found || name_len < 6 || name_len > 16 * 1024 * 1024 { return None; }
+    f.seek(SeekFrom::Start(name_off)).ok()?;
+    let mut nt = vec![0u8; name_len as usize];
+    f.read_exact(&mut nt).ok()?;
+    Some(nt)
+}
+
+fn font_name_locale_score(platform: u16, lang: u16) -> i32 {
+    let plat = match platform {
+        0 | 3 => 30,
+        1 => 10,
+        _ => return -1,
+    };
+    let locale = match lang {
+        0x0804 => 100, // 简体中文
+        0x0404 | 0x0C04 | 0x1004 | 0x1404 => 90, // 繁体中文
+        0x0409 => 70, // 英文
+        0 => 20,
+        _ => 30,
+    };
+    plat + locale
+}
+
+fn decode_font_name_raw(platform: u16, raw: &[u8]) -> Option<String> {
+    match platform {
+        0 | 3 => {
+            if raw.len() < 2 { return None; }
+            let units: Vec<u16> = raw.chunks_exact(2)
+                .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                .collect();
+            String::from_utf16(&units).ok()
+        }
+        1 => Some(raw.iter().map(|&b| b as char).collect()),
+        _ => None,
+    }
+}
+
+fn update_font_name(best: &mut Option<(i32, String)>, score: i32, text: String) {
+    let text = clean_font_name(&text);
+    if text.is_empty() { return; }
+    if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+        *best = Some((score, text));
+    }
+}
+
+fn clean_font_name(s: &str) -> String {
+    let mut out = String::new();
+    let mut prev_space = false;
+    for ch in s.chars() {
+        if ch == '\0' || ch.is_control() || ch.is_whitespace() {
+            if !out.is_empty() && !prev_space { out.push(' '); prev_space = true; }
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn is_regular_style(s: &str) -> bool {
+    let t = s.trim().to_ascii_lowercase();
+    matches!(t.as_str(), "" | "regular" | "normal" | "roman" | "常规" | "普通" | "标准")
+}
+
+/// 解析 OpenType `name` 表：优先 Typographic Family(16)/Family(1) + Subfamily(17/2)，
+/// 缺失时退回 Full Name(4)。同一 nameID 有多语言记录时中文优先。
+fn parse_font_name_table(nt: &[u8]) -> Option<String> {
+    if nt.len() < 6 { return None; }
+    let count = be_u16(nt, 2)? as usize;
+    let str_off = be_u16(nt, 4)? as usize;
+    let rec_end = 6usize.checked_add(count.checked_mul(12)?)?;
+    if rec_end > nt.len() { return None; }
+    let (mut fam16, mut fam1, mut sub17, mut sub2, mut full4) = (None, None, None, None, None);
+    for i in 0..count {
+        let p = 6 + i * 12;
+        let platform = be_u16(nt, p)?;
+        let lang = be_u16(nt, p + 4)?;
+        let name_id = be_u16(nt, p + 6)?;
+        if !matches!(name_id, 1 | 2 | 4 | 16 | 17) { continue; }
+        let len = be_u16(nt, p + 8)? as usize;
+        let off = be_u16(nt, p + 10)? as usize;
+        let start = str_off.checked_add(off)?;
+        let end = start.checked_add(len)?;
+        if end > nt.len() { continue; }
+        let Some(text) = decode_font_name_raw(platform, &nt[start..end]) else { continue; };
+        let score = font_name_locale_score(platform, lang);
+        if score < 0 { continue; }
+        match name_id {
+            16 => update_font_name(&mut fam16, score, text),
+            1 => update_font_name(&mut fam1, score, text),
+            17 => update_font_name(&mut sub17, score, text),
+            2 => update_font_name(&mut sub2, score, text),
+            4 => update_font_name(&mut full4, score, text),
+            _ => {}
+        }
+    }
+    let (mut name, has_family) = if let Some((_, s)) = fam16 {
+        (s, true)
+    } else if let Some((_, s)) = fam1 {
+        (s, true)
+    } else if let Some((_, s)) = full4 {
+        (s, false)
+    } else {
+        return None;
+    };
+    let sub = sub17.or(sub2).map(|(_, s)| s).unwrap_or_default();
+    if has_family && !is_regular_style(&sub) && !sub.is_empty() {
+        if !name.to_lowercase().ends_with(&sub.to_lowercase()) {
+            name.push(' ');
+            name.push_str(&sub);
+        }
+    }
+    let name = clean_font_name(&name);
+    if name.is_empty() { None } else { Some(name) }
+}
+
+fn font_display_name(path: &std::path::Path) -> String {
+    type FontCache = std::collections::HashMap<String, (u64, u64, String)>;
+    static CACHE: std::sync::LazyLock<std::sync::Mutex<FontCache>> =
+        std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let key = path.display().to_string();
+    let meta = std::fs::metadata(path).ok();
+    let mtime = meta.as_ref()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    if let Ok(map) = CACHE.lock() {
+        if let Some((mt, ln, name)) = map.get(&key) {
+            if *mt == mtime && *ln == len { return name.clone(); }
+        }
+    }
+    let name = read_font_name_table(path)
+        .and_then(|nt| parse_font_name_table(&nt))
+        .unwrap_or_else(|| {
+            path.file_stem().and_then(|s| s.to_str()).map(|s| s.to_string()).unwrap_or_else(|| "自定义".to_string())
+        });
+    if let Ok(mut map) = CACHE.lock() {
+        map.insert(key, (mtime, len, name.clone()));
+    }
+    name
+}
+
 impl App {
     pub fn ssh_running() -> bool {
         if let Ok(s) = fs::read_to_string("/tmp/legado-dropbear.pid") {
@@ -86,7 +267,7 @@ impl App {
         if p.starts_with("/usr/java/lib/fonts/") && self.config.font_family < 4 {
             return font_family_name(self.config.font_family).to_string();
         }
-        std::path::Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or("自定义").to_string()
+        font_display_name(std::path::Path::new(p))
     }
 
     pub(super) fn scan_font_items(&self) -> Vec<FontItem> {
@@ -103,7 +284,7 @@ impl App {
                 if fname.starts_with('.') { continue; }
                 let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
                 if ext != "ttf" && ext != "otf" && ext != "ttc" { continue; }
-                let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("font").to_string();
+                let name = font_display_name(&p);
                 custom.push(FontItem { path: p.display().to_string(), name, builtin: false });
             }
         }
@@ -965,5 +1146,82 @@ impl App {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn utf16be(s: &str) -> Vec<u8> {
+        s.encode_utf16().flat_map(|u| u.to_be_bytes()).collect()
+    }
+
+    fn build_name_table(records: &[(u16, u16, u16, u16, Vec<u8>)]) -> Vec<u8> {
+        let count = records.len() as u16;
+        let str_off = 6usize + records.len() * 12;
+        let mut out = Vec::new();
+        out.extend_from_slice(&0u16.to_be_bytes());
+        out.extend_from_slice(&count.to_be_bytes());
+        out.extend_from_slice(&(str_off as u16).to_be_bytes());
+        let mut storage = Vec::new();
+        for (platform, lang, nid, _, raw) in records {
+            out.extend_from_slice(&platform.to_be_bytes());
+            out.extend_from_slice(&1u16.to_be_bytes());
+            out.extend_from_slice(&lang.to_be_bytes());
+            out.extend_from_slice(&nid.to_be_bytes());
+            out.extend_from_slice(&(raw.len() as u16).to_be_bytes());
+            out.extend_from_slice(&(storage.len() as u16).to_be_bytes());
+            storage.extend_from_slice(raw);
+        }
+        out.extend_from_slice(&storage);
+        out
+    }
+
+    #[test]
+    fn font_name_prefers_localized_family_and_skips_regular() {
+        let nt = build_name_table(&[
+            (3, 0x0409, 1, 0, utf16be("LXGW WenKai")),
+            (3, 0x0804, 1, 0, utf16be("霞鹜文楷")),
+            (3, 0x0804, 2, 0, utf16be("Regular")),
+            (3, 0x0409, 4, 0, utf16be("LXGW WenKai")),
+        ]);
+        assert_eq!(parse_font_name_table(&nt).as_deref(), Some("霞鹜文楷"));
+    }
+
+    #[test]
+    fn font_name_combines_typographic_family_and_subfamily() {
+        let nt = build_name_table(&[
+            (3, 0x0804, 16, 0, utf16be("阿里巴巴普惠体 3.0")),
+            (3, 0x0804, 17, 0, utf16be("55 Regular")),
+            (3, 0x0409, 4, 0, utf16be("Alibaba PuHuiTi 3 55 Regular")),
+        ]);
+        assert_eq!(parse_font_name_table(&nt).as_deref(), Some("阿里巴巴普惠体 3.0 55 Regular"));
+    }
+
+    #[test]
+    fn font_display_name_reads_sfnt_and_falls_back_to_stem() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("legado-font-name-{}.ttf", std::process::id()));
+        let nt = build_name_table(&[
+            (3, 0x0804, 1, 0, utf16be("仓耳今楷01-9128")),
+            (3, 0x0804, 2, 0, utf16be("W03")),
+        ]);
+        let mut sfnt = Vec::new();
+        sfnt.extend_from_slice(&[0, 1, 0, 0]);
+        sfnt.extend_from_slice(&1u16.to_be_bytes());
+        sfnt.extend_from_slice(&[0; 6]);
+        sfnt.extend_from_slice(b"name");
+        sfnt.extend_from_slice(&[0; 4]);
+        sfnt.extend_from_slice(&28u32.to_be_bytes());
+        sfnt.extend_from_slice(&(nt.len() as u32).to_be_bytes());
+        sfnt.extend_from_slice(&nt);
+        std::fs::write(&path, &sfnt).unwrap();
+        assert_eq!(font_display_name(&path), "仓耳今楷01-9128 W03");
+        let bad = dir.join(format!("legado-font-name-bad-{}.ttf", std::process::id()));
+        std::fs::write(&bad, b"not a font").unwrap();
+        assert_eq!(font_display_name(&bad), format!("legado-font-name-bad-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&bad);
     }
 }
