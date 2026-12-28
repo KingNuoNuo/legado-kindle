@@ -403,8 +403,6 @@ impl App {
         let inner_x = 84;
         // 标题行与「感谢名单」同级，放在卡片外；卡片占 200px
         self.ui_draw_text(canvas, 56, top, "软件更新", 28, G_INK);
-        let title_w = self.ui_text_width("软件更新", 28) as i32;
-        self.ui_draw_text(canvas, 56 + title_w + 16, top + 6, &format!("当前 v{}", APP_VERSION), 20, G_MUTED);
 
         let card_top = top + 40;
         let card_w = full_w - 112;

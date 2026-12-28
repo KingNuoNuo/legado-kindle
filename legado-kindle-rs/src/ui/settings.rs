@@ -648,7 +648,7 @@ impl App {
         self.ui_draw_text(canvas, 56, top + 544, "感谢名单", 28, G_INK);
         let note = "排名不分先后";
         let note_w = self.ui_text_width(note, 20) as i32;
-        self.ui_draw_text(canvas, sw() - 56 - note_w, top + 560, note, 20, G_MUTED_SOFT);
+        self.ui_draw_text(canvas, sw() - 56 - note_w, top + 552, note, 20, G_MUTED_SOFT);
         let entries: [(&str, &str); 5] = [
             ("开源阅读", "github.com/gedoor/legado"),
             ("OPDS 书库项目", "github.com/opds-community/specs"),

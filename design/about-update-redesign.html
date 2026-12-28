@@ -23,7 +23,7 @@ figcaption { font-size:14px; font-weight:600; color:#333; margin:0 0 6px 2px; }
 .t-desc { left:56px; top:172px; font-size:24px; color:#666; }
 .t-dev { left:56px; top:218px; font-size:26px; }
 .t-thanks { left:56px; top:544px; font-size:28px; }
-.t-rank { right:56px; top:560px; font-size:20px; color:#555; }
+.t-rank { right:56px; top:552px; font-size:20px; color:#555; }
 .t-footer { left:56px; top:954px; font-size:20px; color:#555; }
 .thanks-card { left:56px; top:584px; width:1160px; height:360px; border:2px solid #999; border-radius:12px; background:#fff; }
 .t-row-name { left:84px; transform:translateY(-50%); font-size:28px; }
@@ -121,7 +121,6 @@ function updateB(st) {
   const busy = st.progress !== null;
   let h = '';
   h += txt('软件更新',56,286,28);
-  h += txt('当前 v0.4.2',184,292,20,'#666');
   h += '<div style="left:56px;top:326px;width:1160px;height:200px;border:2px solid #999;border-radius:12px;background:#fff"></div>';
   h += '<div class="btn'+(st.btnActive?' dark':'')+(busy?' disabled':'')+'" style="left:968px;top:346px;width:220px;height:64px;font-size:24px">'+esc(st.btn)+'</div>';
   h += txt(st.status,84,350,26);
