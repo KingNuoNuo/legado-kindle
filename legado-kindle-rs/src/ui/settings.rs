@@ -691,9 +691,12 @@ impl App {
             self.tap_update_button();
             return;
         }
-        let (ax, ay, aw, ah) = Self::update_accel_rect();
-        if x >= ax && x < ax + aw && y >= ay && y < ay + ah {
-            self.tap_update_accel();
+        let chips = self.update_accel_chip_rects();
+        for (id, label, cx, cy, cw, ch) in chips {
+            if x >= cx && x < cx + cw && y >= cy && y < cy + ch {
+                self.select_update_accel(id, label);
+                return;
+            }
         }
     }
 
