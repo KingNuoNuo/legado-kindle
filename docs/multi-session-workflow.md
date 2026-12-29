@@ -68,7 +68,7 @@ legado-kindle-rs ─────────────────────
 | `legado-kindle-rs/src/ui/online.rs` | 86 KB | 在线源 |
 | `legado-kindle-rs/src/ui/interact.rs` | 81 KB | 交互 |
 
-另有 **4 个被 git 跟踪的 Cargo.lock**（`legado-core`、`legado-engine`、`legado-kindle-rs`、`pc-installer/src-tauri`）→ 只要两个会话各自改依赖，合并必冲突。
+另有 **3 个被 git 跟踪的 Cargo.lock**（`legado-core`、`legado-engine`、`legado-kindle-rs`）→ 只要两个会话各自改依赖，合并必冲突。
 
 ---
 
@@ -360,11 +360,10 @@ md5 天然不同**，与并发无关。验证方式：清掉 `target/` 做全量
 | D（平台层） | `legado-kindle-rs/src/{fb,draw,input,keyboard,device,power,web,storage,model}.rs` | 平台能力层 |
 | E（应用壳） | `legado-kindle-rs/src/{main,ui,worker,ime}.rs`、`legado-kindle-rs/Cargo.toml` | 含 ui.rs 159KB，建议单会话独占 |
 | F（服务端） | `book-site/` | Go + SQLite，与 Rust 侧零耦合，**但需自备 Go 工具链** |
-| G（安装器） | `pc-installer/` | Tauri 2，独立 target |
 | H（反馈） | `feedback-server/` | Rust 独立 crate |
 | I（设计） | `design/` | 设计稿，与代码解耦，安全并行 |
 | J（脚本） | `tools/` | **注意：大量硬编码远端路径**，改动前确认没影响其他会话的脚本 |
-| — | `legado-ipc/`、4 个 `Cargo.lock` | **主线独占**，并行会话禁止修改 |
+| — | `legado-ipc/`、3 个 `Cargo.lock` | **主线独占**，并行会话禁止修改 |
 
 ### 6.3 冲突热点处理
 

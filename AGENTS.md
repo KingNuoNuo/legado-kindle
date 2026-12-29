@@ -25,16 +25,17 @@
 | D 平台层 | `legado-kindle-rs/src/{fb,draw,input,keyboard,device,power,web,storage,model}.rs` |
 | E 应用壳 | `legado-kindle-rs/src/{main,ui,worker,ime}.rs`、`legado-kindle-rs/Cargo.toml` |
 | F 服务端 | `book-site/`（需自备 Go 工具链；本机未装 Go） |
-| G 安装器 | `pc-installer/`（Tauri 2，独立 target） |
 | H 反馈 | `feedback-server/` |
 | I 设计 | `design/`（与代码解耦） |
 | J 脚本 | `tools/`（改动前确认不影响其他会话的脚本） |
 
+> 一隅助手（原 `pc-installer/`）已迁至独立项目 `D:/deepseek/yiyu-assistant`，本仓库不再包含其源码、设计稿与文档。
+
 **主线独占、并行会话禁止修改：**
 
 - `legado-ipc/` —— 被 `legado-core` 与 `legado-kindle-rs` 共用的公共总线
-- 任何 `Cargo.lock` —— 仓库有 4 个被跟踪（`legado-core`、`legado-engine`、
-  `legado-kindle-rs`、`pc-installer/src-tauri`），双方都改依赖必然冲突
+- 任何 `Cargo.lock` —— 仓库有 3 个被跟踪（`legado-core`、`legado-engine`、
+  `legado-kindle-rs`），双方都改依赖必然冲突
 
 ### 3. 冲突热点
 
@@ -116,4 +117,4 @@ python tools/wt.py rm <slug>       # 删本地工作树 + 远端目录
   `md5sums.txt`（标准 `md5sum` 格式：`<32位小写 MD5>  <包内相对路径>`）。
 - 至少覆盖实际入包的主要组件：`app/legado-kindle`、`app/legado-engine`、`app/run.sh`、`app/ui-font.ttf`、`assets/icon.png`、`assets/icon.bin`、`assets/splash.png`、`assets/splash.bin`（不存在的文件跳过）。
 - `md5sums.txt` 必须由打包脚本按实际入包文件实时计算，不得手写或沿用旧值；安装器会在设备安装后按它逐项校验主要组件。
-- 新增或改名主要组件时，同步更新 `build_kpm.py` 的组件列表与 `pc-installer` 的组件映射（`src-tauri/src/components.rs`）。
+- 新增或改名主要组件时，同步更新 `build_kpm.py` 的组件列表。

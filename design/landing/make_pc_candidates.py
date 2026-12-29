@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""生成 PC 安装器图标候选（不写入生产路径，只出预览与候选文件）。
+"""生成 PC 端一隅助手图标候选（不写入生产路径，只出预览与候选文件）。
 
 用法：python design/landing/make_pc_candidates.py
 产出：design/landing/pc-candidates/{arch,seal,legacy}/icon-256.png、icon-32.png、compare.png
@@ -11,7 +11,6 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 YIYU = os.path.join(REPO, "design", "yiyu-reading")
-PC = os.path.join(REPO, "pc-installer", "src-tauri", "icons")
 OUT = os.path.join(HERE, "pc-candidates")
 ARCH_RAW = os.path.join(YIYU, "styles", "raw", "s4-midcentury.png")
 ARCH_CROP = (113, 110, 1935, 1932)
@@ -41,16 +40,10 @@ def seal():
         return im.convert("RGBA")
 
 
-def legacy():
-    with Image.open(os.path.join(PC, "icon.png")) as im:
-        return im.convert("RGBA")
-
-
 def main():
     os.makedirs(OUT, exist_ok=True)
     variants = [("arch", "插画方版", "中古色块 · 拱窗+马尾辫女孩+夜", arch()),
-                ("seal", "朱印「隅」", "小尺寸辨识度更高", seal()),
-                ("legacy", "现状（深色书本标）", "品牌那一轮没覆盖到", legacy())]
+                ("seal", "朱印「隅」", "小尺寸辨识度更高", seal())]
     for key, _, _, im in variants:
         d = os.path.join(OUT, key)
         os.makedirs(d, exist_ok=True)

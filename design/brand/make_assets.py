@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把 design/brand 的字牌落成设备与安装器真正在用的图标资产。
+"""把 design/brand 的字牌落成设备真正在用的图标资产（同时导出 PC 图标候选）。
 
 每个方案一套：
   export/<slug>/icon-600x900.png   Kindle 桌面图标（MRPI/KUAL 包图标源图）
@@ -39,7 +39,6 @@ PAPER = "#FFFFFF"
 
 EXPORT = os.path.join(HERE, "export")
 KPM_ASSETS = os.path.join(REPO, "legado-kindle-rs", "kpm", "legado-kindle", "assets")
-PC_ICONS = os.path.join(REPO, "pc-installer", "src-tauri", "icons")
 
 
 def ydr1(img):
@@ -198,9 +197,7 @@ def build_one(sc, install=False):
         shutil.copyfile(os.path.join(out, "icon.bin"), os.path.join(KPM_ASSETS, "icon.bin"))
         shutil.copyfile(os.path.join(out, "icon-book.bin"),
                         os.path.join(KPM_ASSETS, "icon-book.bin"))
-        for name in ("icon.png", "128x128.png", "32x32.png", "icon.ico"):
-            shutil.copyfile(os.path.join(pcdir, name), os.path.join(PC_ICONS, name))
-        print("installed into", KPM_ASSETS, "and", PC_ICONS)
+        print("installed into", KPM_ASSETS)
 
 
 def main():
