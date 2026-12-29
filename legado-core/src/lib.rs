@@ -5,7 +5,10 @@ pub mod parser;
 pub mod service;
 pub mod util;
 pub mod client;
+#[cfg(feature = "local-import")]
 pub mod local_book;
+#[cfg(feature = "local-import")]
 pub mod pdf;
 pub mod backup;
+#[cfg(feature = "services")]
 pub mod update;

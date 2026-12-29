@@ -526,9 +526,23 @@ const UPDATE_MODE_PARTIAL: u32 = 0;
 const UPDATE_MODE_FULL: u32 = 1;
 const TEMP_USE_AMBIENT: i32 = 0x1000;
 const MTK_EPDC_FLAG_ENABLE_SWIPE: u32 = 0x10000;
+// MTK SwipeData 方向（FBInk MTK_SWIPE_DIRECTION_INDEX_E）：0 下 1 上 2 左 3 右
+const SWIPE_DOWN: u32 = 0;
+const SWIPE_UP: u32 = 1;
 const SWIPE_LEFT: u32 = 2;
 const SWIPE_RIGHT: u32 = 3;
 const SWIPE_STEPS: u32 = 12;
+
+/// 翻页方向映射到 MTK 原生 swipe 的物理方向。
+/// 物理帧始终是竖屏布局；横屏时画布已被转置，视觉上的左右翻页对应物理上下。
+fn mtk_swipe_dir(page_dir: i8, orient: u8) -> u32 {
+    let forward = page_dir >= 0;
+    match orient {
+        ORIENT_LEFT => if forward { SWIPE_DOWN } else { SWIPE_UP },
+        ORIENT_RIGHT => if forward { SWIPE_UP } else { SWIPE_DOWN },
+        _ => if forward { SWIPE_LEFT } else { SWIPE_RIGHT },
+    }
+}
 
 /// 是否允许发送 MTK 原生 swipe ioctl：
 /// 仅 hwtcon_v2 驱动验证支持；新 MT8115 的 plain hwtcon（Scribe 3）发送 swipe 会导致
@@ -1127,7 +1141,7 @@ impl Framebuffer {
             unsafe { dither_16_region(self.mem, self.stride, self.xoff, self.yoff, w, h); }
         }
         self.msync_full();
-        let dir = if page_dir < 0 { SWIPE_RIGHT } else { SWIPE_LEFT };
+        let dir = mtk_swipe_dir(page_dir, orientation());
         self.send_update_swipe(0, 0, w as u32, h as u32, dir);
     }
 
@@ -1153,8 +1167,12 @@ impl Framebuffer {
         }
         self.msync_full();
         if self.backend == Backend::FbOnly { return; }
+        // 横屏时帧已转置为竖屏物理布局：视觉上的横向翻页在物理帧里是纵向，条带改为上下分段
+        let orient = orientation();
+        let strips_along_y = orient != ORIENT_PORTRAIT;
+        let span = if strips_along_y { h } else { w };
         let steps = if w > h { 6 } else { 8 };
-        let edges = wipe_edges(w, steps, 8);
+        let edges = wipe_edges(span, steps, 8);
         let nslots = edges.len().saturating_sub(1);
         if nslots < 2 {
             if self.backend == Backend::MtkEbc {
@@ -1175,25 +1193,36 @@ impl Framebuffer {
         let t0 = std::time::Instant::now();
         let mut ok = true;
         let forward = page_dir >= 0;
+        // 新页揭示顺序按视觉翻页方向：下一页从视觉右侧向左侧擦除，上一页反之。
+        // 物理条带序号沿视觉横轴递增；横屏转置后左横方向的视觉横轴与物理 y 轴反向。
+        let reveal_high_first = match orient {
+            ORIENT_LEFT => !forward,
+            ORIENT_RIGHT => forward,
+            _ => forward,
+        };
         // 条带互不重叠，异步排队揭示，不再逐条同步等待波形完成；
         // 下一次覆盖显存前由 flush_pending_markers 统一等待（参考 Legado-plus 的动画提交方式）。
         for i in 1..=nslots {
-            let idx = if forward { nslots - i } else { i - 1 };
-            let left = edges[idx];
-            let right = edges[idx + 1];
-            if right <= left { continue; }
-            let sw = right - left;
-            self.msync_region(left, 0, sw, h);
-            let sent = if mtk {
-                self.send_update_mtk_raw(left as u32, 0, sw as u32, h as u32, wfm, mode, flags, false, true)
+            let idx = if reveal_high_first { nslots - i } else { i - 1 };
+            let a = edges[idx];
+            let b = edges[idx + 1];
+            if b <= a { continue; }
+            let (rx, ry, rw, rh) = if strips_along_y {
+                (0usize, a, w, b - a)
             } else {
-                self.send_update_mxcfb(left as u32, 0, sw as u32, h as u32, wfm, mode, hbw, hgray, flags, false, true)
+                (a, 0usize, b - a, h)
+            };
+            self.msync_region(rx, ry, rw, rh);
+            let sent = if mtk {
+                self.send_update_mtk_raw(rx as u32, ry as u32, rw as u32, rh as u32, wfm, mode, flags, false, true)
+            } else {
+                self.send_update_mxcfb(rx as u32, ry as u32, rw as u32, rh as u32, wfm, mode, hbw, hgray, flags, false, true)
             };
             if !sent { ok = false; break; }
             if i < nslots { std::thread::sleep(std::time::Duration::from_millis(20)); }
         }
-        eprintln!("fb wipe dir={} steps={} strips={} wfm={} mode={} time={}ms ok={} pending={}",
-            if forward { 1 } else { -1 }, steps, nslots, wfm, mode, t0.elapsed().as_millis(), ok, self.pending_markers.len());
+        eprintln!("fb wipe dir={} steps={} strips={} orient={} axis={} wfm={} mode={} time={}ms ok={} pending={}",
+            if forward { 1 } else { -1 }, steps, nslots, orient, if strips_along_y { "y" } else { "x" }, wfm, mode, t0.elapsed().as_millis(), ok, self.pending_markers.len());
         if !ok && self.backend != Backend::FbOnly {
             self.restore_full(canvas, now);
         }
@@ -1850,6 +1879,19 @@ mod tests {
         assert!(!fb_native_swipe_supported(Backend::MtkEbc, "hwtcon"));
         assert!(!fb_native_swipe_supported(Backend::Mxcfb, "mxc_epdc_fb"));
         assert!(!fb_native_swipe_supported(Backend::FbOnly, "hwtcon_v2"));
+    }
+
+    #[test]
+    fn mtk_swipe_direction_follows_orientation() {
+        // 竖屏：下一页向左、上一页向右
+        assert_eq!(mtk_swipe_dir(1, ORIENT_PORTRAIT), SWIPE_LEFT);
+        assert_eq!(mtk_swipe_dir(-1, ORIENT_PORTRAIT), SWIPE_RIGHT);
+        // 左横：视觉左右对应物理上下
+        assert_eq!(mtk_swipe_dir(1, ORIENT_LEFT), SWIPE_DOWN);
+        assert_eq!(mtk_swipe_dir(-1, ORIENT_LEFT), SWIPE_UP);
+        // 右横：与左横相反
+        assert_eq!(mtk_swipe_dir(1, ORIENT_RIGHT), SWIPE_UP);
+        assert_eq!(mtk_swipe_dir(-1, ORIENT_RIGHT), SWIPE_DOWN);
     }
 
     #[test]

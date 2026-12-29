@@ -1,7 +1,11 @@
 pub mod book_service;
+#[cfg(feature = "services")]
 pub mod fnreader;
+#[cfg(feature = "services")]
 pub mod opds;
+#[cfg(feature = "services")]
 pub mod bookorbit;
+#[cfg(feature = "services")]
 pub mod cover_search;
 pub mod source_browser;
 pub mod webview_cookies;
