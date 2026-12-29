@@ -49,9 +49,12 @@ pub struct Book {
     /// 收藏夹名称（空字符串表示未收藏）
     #[serde(default)]
     pub collection: String,
-    /// 手动分类名称（空字符串表示未分类）
+    /// 分类名称（空字符串表示未分类）
     #[serde(default)]
     pub category: String,
+    /// 分类来源：true=用户手动设置（目录同步不覆盖），false=跟随所在目录自动分类
+    #[serde(default = "default_true")]
+    pub category_manual: bool,
     /// 重新分段（正文段落重排）
     #[serde(default)]
     pub re_segment: bool,
@@ -125,6 +128,7 @@ impl From<legado_ipc::local_book::ImportedBook> for Book {
             favorite: false,
             collection: String::new(),
             category: String::new(),
+            category_manual: false,
             re_segment: false,
             read_simulating: false,
             sim_start_date: String::new(),

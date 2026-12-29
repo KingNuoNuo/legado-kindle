@@ -1,0 +1,98 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="../library-import/mock.css">
+<style>
+.fc .hero-left { position:absolute; left:36px; top:0; height:100%; display:flex; align-items:center; gap:16px; }
+.fc .hero-num { font-size:64px; line-height:1; font-weight:500; letter-spacing:-1px; }
+.fc .hero-label { font-size:30px; line-height:1; padding-top:16px; }
+.fc .qcard { position:absolute; top:310px; width:376px; height:116px; }
+.fc .qrow { position:absolute; left:24px; right:24px; display:flex; align-items:center; gap:14px; }
+.fc .qrow .ficon { width:46px; height:46px; margin-right:0; font-size:15px; }
+.fc .qrow .qt { font-size:28px; font-weight:600; white-space:nowrap; }
+.fc .qtoggle { margin-left:auto; }
+.fc .qaddr { position:absolute; left:24px; top:64px; width:328px; height:42px; border-radius:10px; background:#f4f4f4; border:2px solid #e0e0e0; display:flex; align-items:center; padding:0 12px; font-size:22px; white-space:nowrap; overflow:hidden; }
+.fc .row8 { position:absolute; left:56px; right:56px; height:100px; padding:0 20px; border-radius:12px; }
+.fc .row8 .ficon { width:52px; height:52px; margin-right:16px; font-size:15px; }
+.fc .row8 .nm { font-size:31px; line-height:1.15; }
+.fc .row8 .sub { font-size:20px; margin-top:4px; line-height:1.1; color:#777; }
+.fc .row8 .sub .cat { color:#222; font-weight:600; }
+.fc .row8 .right { gap:10px; margin-left:12px; }
+.fc .row8 .tag { height:34px; padding:0 12px; font-size:18px; border-radius:17px; }
+.fc .row8 .btn.sm { height:48px; width:108px; font-size:23px; padding:0; }
+.fc .bcard { position:absolute; left:56px; top:1356px; width:1160px; height:184px; padding:0 30px; }
+.fc .brow { position:absolute; left:30px; right:30px; height:54px; display:flex; align-items:center; }
+.fc .brow .btn { margin-left:auto; height:54px; font-size:25px; }
+.fc .bdiv { position:absolute; left:30px; right:30px; top:108px; height:2px; background:#eee; }
+</style></head><body><div class="page fc">
+  <header class="hdr">
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="title">书库</div>
+  </header>
+  <div class="rule"></div>
+  <div class="card" style="position:absolute;left:56px;top:110px;width:1160px;height:184px">
+    <div class="hero-left"><div class="hero-num">12</div><div class="hero-label">本新书待导入</div></div>
+    <div class="btn primary" style="position:absolute;right:32px;top:16px;width:340px;height:80px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12"/><path d="M6 11l6 6 6-6"/><path d="M4 20h16"/></svg>一键导入新书</div>
+    <div class="btn" style="position:absolute;right:32px;top:108px;width:340px;height:60px;font-size:26px">重新扫描目录</div>
+  </div>
+  <div class="card qcard" style="left:56px">
+    <div class="qrow" style="top:35px"><div class="ficon" style="margin-right:0">+</div><div class="qt">选择文件导入</div></div>
+  </div>
+  <div class="card qcard" style="left:448px">
+    <div class="qrow" style="top:35px"><div class="ficon" style="margin-right:0">W</div><div class="qt">Web 传书</div><div class="qtoggle" style="width:92px;height:48px;border-radius:24px;border:2px solid #c4c4c4;position:relative"><div style="position:absolute;left:4px;top:4px;width:40px;height:40px;border-radius:20px;background:#999"></div></div></div>
+  </div>
+  <div class="card qcard" style="left:840px">
+    <div class="qrow" style="top:35px"><div class="ficon" style="margin-right:0">F</div><div class="qt">文件管理</div></div>
+  </div>
+  <div class="section-title" style="top:446px">待导入文件 <span class="sec-count">12 本</span></div>
+  <div class="btn xs" style="position:absolute;right:56px;top:440px;width:112px;height:48px;font-size:26px;padding:0">管理</div>
+  <div class="note" style="right:448px;top:456px">第 1/2 页</div>
+  <div class="btn xs" style="position:absolute;right:180px;top:440px;width:120px;height:48px;font-size:22px">下一页</div>
+  <div class="btn xs" style="position:absolute;right:312px;top:440px;width:120px;height:48px;font-size:22px;color:#aaa;border-color:#ddd">上一页</div>
+  <div class="list-row row8" style="top:496px">
+    <div class="ficon">TXT</div>
+    <div class="tx"><div class="nm">三体全集.txt</div><div class="sub"><span class="cat">科幻</span> · TXT · 15.2 MB · 12/21 12:05</div></div>
+    <div class="right"><span class="tag">待导入</span><div class="btn sm primary" style="width:108px;height:48px">导入</div></div>
+  </div>
+  <div class="list-row row8" style="top:602px">
+    <div class="ficon">EPUB</div>
+    <div class="tx"><div class="nm">银河帝国.epub</div><div class="sub"><span class="cat">科幻</span> · EPUB · 6.3 MB · 12/21 11:40</div></div>
+    <div class="right"><span class="tag">待导入</span><div class="btn sm primary" style="width:108px;height:48px">导入</div></div>
+  </div>
+  <div class="list-row row8" style="top:708px">
+    <div class="ficon">TXT</div>
+    <div class="tx"><div class="nm">明朝那些事儿.txt</div><div class="sub"><span class="cat">历史</span> · TXT · 2.1 MB · 12/20 18:30</div></div>
+    <div class="right"><span class="tag">待导入</span><div class="btn sm primary" style="width:108px;height:48px">导入</div></div>
+  </div>
+  <div class="list-row row8" style="top:814px">
+    <div class="ficon">PDF</div>
+    <div class="tx"><div class="nm">全球通史.pdf</div><div class="sub"><span class="cat">历史</span> · PDF · 8.4 MB · 12/19 09:12</div></div>
+    <div class="right"><span class="tag">待导入</span><div class="btn sm primary" style="width:108px;height:48px">导入</div></div>
+  </div>
+  <div class="list-row row8" style="top:920px">
+    <div class="ficon">MOBI</div>
+    <div class="tx"><div class="nm">白夜行.mobi</div><div class="sub"><span class="cat">推理</span> · MOBI · 11.8 MB · 12/18 22:40</div></div>
+    <div class="right"><span class="tag">待导入</span><div class="btn sm primary" style="width:108px;height:48px">导入</div></div>
+  </div>
+  <div class="list-row row8" style="top:1026px">
+    <div class="ficon">AZW3</div>
+    <div class="tx"><div class="nm">嫌疑人X的献身.azw3</div><div class="sub"><span class="cat">推理</span> · AZW3 · 4.6 MB · 12/18 20:15</div></div>
+    <div class="right"><span class="tag">待导入</span><div class="btn sm primary" style="width:108px;height:48px">导入</div></div>
+  </div>
+  <div class="list-row row8" style="top:1132px">
+    <div class="ficon">TXT</div>
+    <div class="tx"><div class="nm">射雕英雄传.txt</div><div class="sub"><span class="cat">武侠</span> · TXT · 9.2 MB · 12/18 09:03</div></div>
+    <div class="right"><span class="tag">待导入</span><div class="btn sm primary" style="width:108px;height:48px">导入</div></div>
+  </div>
+  <div class="list-row row8" style="top:1238px">
+    <div class="ficon">HTML</div>
+    <div class="tx"><div class="nm">散文合集.html</div><div class="sub">HTML · 1.4 MB · 12/17 21:26</div></div>
+    <div class="right"><span class="tag">待导入</span><div class="btn sm primary" style="width:108px;height:48px">导入</div></div>
+  </div>
+  <div class="card bcard">
+    <div style="position:absolute;left:30px;top:12px;font-size:28px;font-weight:600">书架与整理</div>
+    <div class="brow" style="top:46px"><div style="font-size:28px">已导入 12 本</div><div class="btn" style="width:224px;height:54px;font-size:25px">查看已导入</div></div>
+    <div class="bdiv"></div>
+    <div class="brow" style="top:116px"><div style="font-size:29px;font-weight:600">清理失效书架</div><div class="btn" style="width:164px;height:54px;font-size:25px">清理</div></div>
+  </div>
+  <div class="footer-rule"></div>
+  <div class="footer">
+    <div class="btn" style="width:260px;height:80px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>返回书库</div>
+  </div></div></body></html>

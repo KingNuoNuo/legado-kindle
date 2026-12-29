@@ -6,7 +6,7 @@ use crate::ime::Ime;
 use crate::input::UiEvent;
 use crate::keyboard::{self, KeyboardAction, PopupKeyboard};
 use crate::model::{Book, Bookmark, BookNote, Chapter, DictRecord, DictRule, HlRange, HlSpan, HighlightRule, PdfBookConfig, PdfSettings, PdfTheme, ReadConfig, ReadSession, ReadingProgress, ReplaceRule, TxtTocRule};
-use crate::storage::{now_ts, CacheRecord, Store};
+use crate::storage::{is_library_book_path, now_ts, CacheRecord, Store};
 use crate::typography::*;
 use crate::worker::WorkerClient;
 use serde::{Deserialize, Serialize};
@@ -2411,7 +2411,7 @@ impl App {
                 let n = self.books.iter().filter(|b| !b.collection.trim().is_empty()).count();
                 push_cat(&mut out, &mut y, 2, String::new(), "收藏夹".to_string(), n);
             }
-            let cats: Vec<String> = self.config.lib_categories.iter().filter(|c| !c.trim().is_empty()).cloned().collect();
+            let cats = self.category_list();
             for c in cats {
                 let n = base.iter().filter(|b| b.category == c).count();
                 push_cat(&mut out, &mut y, 3, c.clone(), c, n);
@@ -2457,7 +2457,7 @@ impl App {
         let n = name.trim().to_string();
         if !n.is_empty() { self.ensure_category(&n, false); }
         let n2 = n.clone();
-        self.update_book(id, |b| b.category = n2);
+        self.update_book(id, |b| { b.category = n2; b.category_manual = true; });
         self.flash = true;
     }
 
@@ -2497,7 +2497,7 @@ impl App {
             1 => self.assign_category(&bid, &name),
             2 => self.assign_collection(&bid, &name),
             3 => {
-                if self.config.lib_categories.iter().any(|c| c == &name) {
+                if self.category_list().iter().any(|c| c == &name) {
                     self.message = format!("分类「{}」已存在", truncate(&name, 12));
                 } else {
                     self.ensure_category(&name, false);

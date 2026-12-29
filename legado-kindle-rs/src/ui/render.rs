@@ -1469,7 +1469,7 @@ impl App {
                         self.flash = true;
                     } else {
                         let ids: Vec<String> = chosen.iter().map(|b| b.id.clone()).collect();
-                        let paths: Vec<String> = chosen.iter().filter(|b| !b.is_online && b.source_path.starts_with("/mnt/us/books/")).map(|b| b.source_path.clone()).collect();
+                        let paths: Vec<String> = chosen.iter().filter(|b| !b.is_online && is_library_book_path(&b.source_path)).map(|b| b.source_path.clone()).collect();
                         let detail = if paths.is_empty() {
                             "在线书籍将移出书架，不删除本地文件".to_string()
                         } else if paths.len() == ids.len() {
@@ -1600,7 +1600,7 @@ impl App {
             ShelfSheet::Category(id) => {
                 let cur = self.books.iter().find(|b| b.id == id).map(|b| b.category.clone()).unwrap_or_default();
                 let mut items: Vec<(String, bool)> = vec![("未分类".to_string(), cur.trim().is_empty())];
-                for c in self.config.lib_categories.clone() {
+                for c in self.category_list() {
                     items.push((c.clone(), cur == c));
                 }
                 items.push(("＋ 新建分类…".to_string(), false));
@@ -1686,12 +1686,13 @@ impl App {
                 }
             }
             ShelfSheet::Category(id) => {
-                let n = self.config.lib_categories.len();
+                let cats = self.category_list();
+                let n = cats.len();
                 if row == 0 {
                     self.assign_category(&id, "");
                     self.shelf_sheet = None;
                 } else if row <= n {
-                    let c = self.config.lib_categories[row - 1].clone();
+                    let c = cats[row - 1].clone();
                     self.assign_category(&id, &c);
                     self.shelf_sheet = None;
                 } else if row == n + 1 {

@@ -127,7 +127,7 @@ impl App {
             existing.latest_chapter = latest.clone();
             existing.id.clone()
         } else {
-            let b = Book { id: id.clone(), title: title.clone(), author: author.clone(), format: "online".to_string(), source_path: String::new(), chapter_count: chapters.len(), added_at: now, last_read: now, progress: ReadingProgress::default(), bookmarks: Vec::new(), is_online: true, book_url: book_url.clone(), toc_url: toc_url.clone(), source_url: source.book_source_url.clone(), intro: intro.clone(), cover_url: info.cover_url.clone().unwrap_or_default(), latest_chapter: latest.clone(), favorite: false, collection: String::new(), category: String::new(), re_segment: false, read_simulating: false, sim_start_date: String::new(), sim_start_chapter: None, sim_daily_chapters: 2, charset: String::new() };
+            let b = Book { id: id.clone(), title: title.clone(), author: author.clone(), format: "online".to_string(), source_path: String::new(), chapter_count: chapters.len(), added_at: now, last_read: now, progress: ReadingProgress::default(), bookmarks: Vec::new(), is_online: true, book_url: book_url.clone(), toc_url: toc_url.clone(), source_url: source.book_source_url.clone(), intro: intro.clone(), cover_url: info.cover_url.clone().unwrap_or_default(), latest_chapter: latest.clone(), favorite: false, collection: String::new(), category: String::new(), category_manual: true, re_segment: false, read_simulating: false, sim_start_date: String::new(), sim_start_chapter: None, sim_daily_chapters: 2, charset: String::new() };
             books.push(b.clone()); b.id
         };
         self.store.save_library(&books);

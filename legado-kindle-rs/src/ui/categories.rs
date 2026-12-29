@@ -8,9 +8,30 @@ const CAT_RENAME_W: i32 = 140;
 const CAT_DELETE_W: i32 = 128;
 const CAT_BTN_H: i32 = 60;
 
+/// 分类列表：配置中显式创建的分类（保持顺序） ∪ 书架上已有书籍的非空分类（按名称排序去重）。
+fn merge_category_list(config_cats: &[String], book_cats: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in config_cats {
+        let name = c.trim();
+        if name.is_empty() { continue; }
+        if !out.iter().any(|x| x == name) { out.push(name.to_string()); }
+    }
+    let mut extra: Vec<String> = Vec::new();
+    for c in book_cats {
+        let name = c.trim();
+        if name.is_empty() { continue; }
+        if out.iter().any(|x| x == name) || extra.iter().any(|x| x == name) { continue; }
+        extra.push(name.to_string());
+    }
+    extra.sort();
+    out.extend(extra);
+    out
+}
+
 impl App {
     pub(super) fn category_list(&self) -> Vec<String> {
-        self.config.lib_categories.iter().filter(|c| !c.trim().is_empty()).cloned().collect()
+        let book_cats: Vec<String> = self.books.iter().map(|b| b.category.clone()).collect();
+        merge_category_list(&self.config.lib_categories, &book_cats)
     }
 
     fn cat_hint_lines(&mut self) -> Vec<String> {
@@ -52,7 +73,7 @@ impl App {
             self.flash = true;
             return;
         }
-        if self.config.lib_categories.iter().any(|c| c == new) {
+        if self.category_list().iter().any(|c| c == new) {
             self.message = format!("分类「{}」已存在", truncate(new, 12));
             self.flash = true;
             return;
@@ -65,7 +86,11 @@ impl App {
         let mut lib = self.store.load_library();
         let mut moved = 0usize;
         for b in lib.iter_mut() {
-            if b.category == old { b.category = new.to_string(); moved += 1; }
+            if b.category == old {
+                b.category = new.to_string();
+                b.category_manual = true;
+                moved += 1;
+            }
         }
         if moved > 0 { self.store.save_library(&lib); self.books = lib; }
         if self.shelf_cat_kind == 3 && self.shelf_cat_name == old { self.shelf_cat_name = new.to_string(); }
@@ -82,7 +107,11 @@ impl App {
         let mut lib = self.store.load_library();
         let mut moved = 0usize;
         for b in lib.iter_mut() {
-            if b.category.trim() == name { b.category.clear(); moved += 1; }
+            if b.category.trim() == name {
+                b.category.clear();
+                b.category_manual = true;
+                moved += 1;
+            }
         }
         if moved > 0 { self.store.save_library(&lib); self.books = lib; }
         if self.shelf_cat_kind == 3 && self.shelf_cat_name.trim() == name {
@@ -205,5 +234,18 @@ impl App {
                 self.open_keyboard(KeyboardTarget::ShelfNewCat);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_category_list;
+
+    #[test]
+    fn merged_categories_keep_config_order_then_sorted_book_categories() {
+        let cfg = vec!["历史".to_string(), " 科幻 ".to_string(), "历史".to_string(), "".to_string()];
+        let books = vec!["历史".to_string(), "悬疑".to_string(), "传记".to_string(), "科幻".to_string(), "悬疑".to_string(), "".to_string()];
+        assert_eq!(merge_category_list(&cfg, &books), vec!["历史", "科幻", "传记", "悬疑"]);
+        assert!(merge_category_list(&[], &[]).is_empty());
     }
 }

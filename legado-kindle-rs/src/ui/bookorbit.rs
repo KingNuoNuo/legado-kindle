@@ -236,6 +236,7 @@ pub(super) fn merge_bookorbit_shelf(lib: &mut Vec<Book>, payload: &Value, base: 
                 favorite: false,
                 collection: String::new(),
                 category: String::new(),
+                category_manual: true,
                 re_segment: false,
                 read_simulating: false,
                 sim_start_date: String::new(),

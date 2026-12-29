@@ -1417,14 +1417,14 @@ impl App {
                     return;
                 }
             } else if x >= 56 && x <= 416 {
-                let stale: Vec<String> = self.books.iter().filter(|b| !b.is_online && b.source_path.starts_with("/mnt/us/books/") && !std::path::Path::new(&b.source_path).is_file()).map(|b| b.id.clone()).collect();
+                let stale: Vec<String> = self.books.iter().filter(|b| !b.is_online && is_library_book_path(&b.source_path) && !std::path::Path::new(&b.source_path).is_file()).map(|b| b.id.clone()).collect();
                 if stale.is_empty() {
                     self.message = "没有失效的书架记录".to_string();
                     self.flash = true;
                 } else {
                     self.dialog = Some(Dialog {
                         text: format!("清理失效书架 {} 本？", stale.len()),
-                        detail: "原文件已不在 /mnt/us/books，仅移出书架".to_string(),
+                        detail: "原文件已不在 /mnt/us/books 或 /mnt/us/documents，仅移出书架".to_string(),
                         action: DialogAction::RemoveBooks(stale),
                     });
                     self.flash = false;

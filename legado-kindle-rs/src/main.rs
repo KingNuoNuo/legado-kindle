@@ -504,7 +504,7 @@ fn main() {
             "-h" | "--help" => {
                 println!("legado-kindle [--data DIR] [--font TTF] [--ui-font TTF] [--fb /dev/fb0] [--input auto|/dev/input/eventN]");
                 println!("  --import FILE       import TXT/EPUB/HTML and exit");
-                println!("  --scan              scan /mnt/us/books and import new files, then exit");
+                println!("  --scan              scan /mnt/us/books and /mnt/us/documents, import new files, then exit");
                 println!("  --list              list library books");
                 println!("  --render-pgm FILE   render initial UI to PGM and exit");
                 println!("  --script FILE       run tap/longpress/swipe/wait script against the real UI");

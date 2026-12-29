@@ -217,6 +217,7 @@ pub(super) fn merge_fnreader_shelf(lib: &mut Vec<Book>, shelf: &Value, base: &st
                 favorite: false,
                 collection: String::new(),
                 category: String::new(),
+                category_manual: true,
                 re_segment: false,
                 read_simulating: false,
                 sim_start_date: String::new(),

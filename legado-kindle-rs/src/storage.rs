@@ -26,6 +26,71 @@ struct TocEntry {
     level: u8,
 }
 
+/// 应用书库目录
+pub const BOOKS_DIR: &str = "/mnt/us/books";
+/// Kindle 自带阅读器默认书籍目录
+pub const KINDLE_DOCS_DIR: &str = "/mnt/us/documents";
+/// 递归扫描最大目录深度（根目录为 0）
+const MAX_SCAN_DEPTH: usize = 5;
+
+/// 是否属于应用书库或 Kindle 默认书籍目录下的本地书籍路径
+pub fn is_library_book_path(path: &str) -> bool {
+    path.starts_with("/mnt/us/books/") || path.starts_with("/mnt/us/documents/")
+}
+
+/// 按文件所在子目录得到自动分类名：
+/// `/mnt/us/books/<分类>/…` 与 `/mnt/us/documents/<分类>/…` 取第一级目录名；
+/// 根目录文件、目录外文件与名为「未分类」的文件夹返回空字符串。
+pub fn category_for_path(path: &Path) -> String {
+    let s = path.to_string_lossy().replace('\\', "/");
+    let rel = if let Some(r) = s.strip_prefix("/mnt/us/books/") {
+        r
+    } else if let Some(r) = s.strip_prefix("/mnt/us/documents/") {
+        r
+    } else {
+        return String::new();
+    };
+    let Some((first, _)) = rel.split_once('/') else {
+        return String::new();
+    };
+    let name = first.trim();
+    if name.is_empty() || name == "未分类" {
+        return String::new();
+    }
+    name.to_string()
+}
+
+fn is_book_file_name(name: &str) -> bool {
+    if name.starts_with('.') || name == "My Clippings.txt" || name.starts_with("JAILBROKEN") { return false; }
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "txt" | "epub" | "html" | "htm" | "xhtml" | "mobi" | "azw" | "azw3" | "prc" | "pdf")
+}
+
+fn is_ignored_scan_dir(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    name.starts_with('.') || name.starts_with('#') || name.starts_with('@')
+        || low.ends_with(".sdr")
+        || matches!(low.as_str(), "__macosx" | "$recycle.bin" | "system volume information" | "lost+found")
+}
+
+fn collect_book_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize, skip_dictionaries: bool) {
+    if depth > MAX_SCAN_DEPTH { return; }
+    let Ok(rd) = fs::read_dir(dir) else { return; };
+    for ent in rd.flatten() {
+        let Ok(ft) = ent.file_type() else { continue; };
+        if ft.is_symlink() { continue; }
+        let name = ent.file_name().to_string_lossy().to_string();
+        let p = ent.path();
+        if ft.is_dir() {
+            if is_ignored_scan_dir(&name) { continue; }
+            if skip_dictionaries && depth == 0 && name.eq_ignore_ascii_case("dictionaries") { continue; }
+            collect_book_files(&p, out, depth + 1, skip_dictionaries);
+        } else if ft.is_file() && is_book_file_name(&name) {
+            out.push(p);
+        }
+    }
+}
+
 pub const DEFAULT_SOURCES: &str = include_str!("../assets/default_sources.json");
 pub const DEFAULT_HIGHLIGHT_RULES: &str = include_str!("../assets/highlight_rules.json");
 
@@ -851,7 +916,10 @@ impl Store {
         let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset };
         let val = crate::worker::pooled_request(&self.root, req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
         let imported: ImportedBook = serde_json::from_value(val).map_err(|e| format!("导入结果格式错误: {}", e))?;
-        Ok(imported.into())
+        let mut book: Book = imported.into();
+        book.category = category_for_path(path);
+        book.category_manual = false;
+        Ok(book)
     }
 
     /// 复用已有 worker 连接（批量导入时避免每本书重启一次进程）。
@@ -864,20 +932,33 @@ impl Store {
         let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset };
         let val = client.request_sync(req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
         let imported: ImportedBook = serde_json::from_value(val).map_err(|e| format!("导入结果格式错误: {}", e))?;
-        Ok(imported.into())
+        let mut book: Book = imported.into();
+        book.category = category_for_path(path);
+        book.category_manual = false;
+        Ok(book)
     }
 
     /// 将解析好的书登记进 library.json（保留已有阅读进度/书签，刷新标题、章节数与封面）。
+    /// 重复导入先按 id 匹配，再按 source_path 匹配（文件名/标题变化导致 id 改变时不重复登记）；
+    /// 自动分类书籍跟随当前目录分类（根目录清空），手动分类保持不变。
     pub fn upsert_imported(&self, book: Book) -> Book {
         let mut library = self.load_library();
         let now = now_ts();
-        let saved = if let Some(existing) = library.iter_mut().find(|b| b.id == book.id) {
+        let idx = library.iter().position(|b| b.id == book.id).or_else(|| {
+            if book.source_path.is_empty() { return None; }
+            library.iter().position(|b| !b.source_path.is_empty() && b.source_path == book.source_path)
+        });
+        let saved = if let Some(i) = idx {
+            let existing = &mut library[i];
             existing.title = book.title.clone();
             existing.author = book.author.clone();
             existing.chapter_count = book.chapter_count;
             existing.source_path = book.source_path.clone();
             existing.last_read = now;
             if !book.cover_url.is_empty() { existing.cover_url = book.cover_url.clone(); }
+            if !existing.category_manual {
+                existing.category = book.category.clone();
+            }
             existing.clone()
         } else {
             let mut b = book;
@@ -947,33 +1028,23 @@ impl Store {
     }
 
     pub fn candidate_dirs(&self) -> Vec<PathBuf> {
-        vec![PathBuf::from("/mnt/us/books"), PathBuf::from("/mnt/us/documents")]
+        vec![PathBuf::from(BOOKS_DIR), PathBuf::from(KINDLE_DOCS_DIR)]
     }
 
     fn collect_files(&self, dirs: &[PathBuf]) -> Vec<PathBuf> {
         let mut out = Vec::new();
         for dir in dirs {
-            if let Ok(rd) = fs::read_dir(dir) {
-                for ent in rd.flatten() {
-                    let p = ent.path();
-                    if p.is_file() {
-                        let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-                        if !matches!(ext.as_str(), "txt" | "epub" | "html" | "htm" | "xhtml" | "mobi" | "azw" | "azw3" | "prc" | "pdf") { continue; }
-                        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                        // 跳过 Kindle 系统文本（My Clippings / JAILBROKEN 等）
-                        if name == "My Clippings.txt" || name.starts_with("JAILBROKEN") { continue; }
-                        out.push(p);
-                    }
-                }
-            }
+            let skip_dictionaries = dir == Path::new(KINDLE_DOCS_DIR);
+            collect_book_files(dir, &mut out, 0, skip_dictionaries);
         }
         out.sort();
+        out.dedup();
         out
     }
 
-    /// 书库页专用：只读取 /mnt/us/books 下的电子书文件
+    /// 书库页专用：读取 /mnt/us/books 与 Kindle 默认文档目录 /mnt/us/documents 下的电子书文件
     pub fn scan_books_dir(&self) -> Vec<PathBuf> {
-        self.collect_files(&[PathBuf::from("/mnt/us/books")])
+        self.collect_files(&self.candidate_dirs())
     }
 
     pub fn scan_files(&self) -> Vec<PathBuf> {
@@ -984,6 +1055,132 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn make_book(id: &str, path: &str, title: &str) -> Book {
+        ImportedBook {
+            id: id.to_string(),
+            title: title.to_string(),
+            author: "作者".to_string(),
+            format: "txt".to_string(),
+            source_path: path.to_string(),
+            chapter_count: 1,
+            cover_url: String::new(),
+            added_at: 1,
+            last_read: 1,
+        }.into()
+    }
+
+    #[test]
+    fn category_for_path_uses_first_level_subdir() {
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/books/科幻/三体.txt")), "科幻");
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/books/科幻/硬科幻/三体.txt")), "科幻");
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/books/根目录.txt")), "");
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/documents/历史/明朝那些事儿.txt")), "历史");
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/documents/历史/明史/明朝.txt")), "历史");
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/documents/根目录.txt")), "");
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/books/未分类/a.txt")), "");
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/books/ 科普 /a.txt")), "科普");
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/legado-kindle/data/book.txt")), "");
+    }
+
+    #[test]
+    fn upsert_imported_syncs_auto_category_and_preserves_manual() {
+        let dir = std::env::temp_dir().join(format!("legado-cat-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let store = Store::new(dir.clone());
+        let mut b = make_book("id-auto", "/mnt/us/books/科幻/三体.txt", "三体");
+        b.category = super::category_for_path(Path::new(&b.source_path));
+        b.category_manual = false;
+        assert_eq!(b.category, "科幻");
+        let saved = store.upsert_imported(b);
+        assert_eq!(saved.category, "科幻");
+        assert!(!saved.category_manual);
+        store.update_progress(&saved.id, ReadingProgress { chapter: 3, char_offset: 4 });
+
+        // 重复导入同 id：分类跟随目录变化，保留进度且不新增记录
+        let mut moved = make_book("id-auto", "/mnt/us/books/科幻/三体.txt", "三体");
+        moved.category = "历史".to_string();
+        moved.category_manual = false;
+        let merged = store.upsert_imported(moved);
+        assert_eq!(merged.category, "历史");
+        assert_eq!(merged.progress.chapter, 3);
+        assert_eq!(merged.progress.char_offset, 4);
+        assert_eq!(store.load_library().len(), 1);
+
+        // 根目录重复导入：自动分类清空
+        let mut root = make_book("id-auto", "/mnt/us/books/三体.txt", "三体");
+        root.category = super::category_for_path(Path::new(&root.source_path));
+        root.category_manual = false;
+        let merged = store.upsert_imported(root);
+        assert!(merged.category.is_empty(), "根目录书籍应归为未分类");
+        assert_eq!(store.load_library().len(), 1);
+
+        // 手动分类：重复导入不覆盖
+        let mut lib = store.load_library();
+        lib[0].category = "手选".to_string();
+        lib[0].category_manual = true;
+        store.save_library(&lib);
+        let mut auto = make_book("id-auto", "/mnt/us/books/科幻/三体.txt", "三体");
+        auto.category = "科幻".to_string();
+        auto.category_manual = false;
+        let merged = store.upsert_imported(auto);
+        assert_eq!(merged.category, "手选");
+        assert!(merged.category_manual);
+
+        // id 变化时按 source_path 兜底匹配：保留原 id、进度与手动分类
+        let mut renamed = make_book("id-new", "/mnt/us/books/科幻/三体.txt", "三体 新版");
+        renamed.category = "科幻".to_string();
+        renamed.category_manual = false;
+        let merged = store.upsert_imported(renamed);
+        assert_eq!(merged.id, "id-auto");
+        assert_eq!(merged.progress.chapter, 3);
+        assert_eq!(merged.title, "三体 新版");
+        assert_eq!(merged.category, "手选");
+        assert_eq!(store.load_library().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_library_without_category_manual_defaults_to_manual() {
+        let dir = std::env::temp_dir().join(format!("legado-oldlib-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let store = Store::new(dir.clone());
+        fs::create_dir_all(&dir).unwrap();
+        let old = r#"[{"id":"old","title":"旧书","format":"txt","category":"科幻"}]"#;
+        fs::write(store.library_path(), old).unwrap();
+        let lib = store.load_library();
+        assert_eq!(lib.len(), 1);
+        assert_eq!(lib[0].category, "科幻");
+        assert!(lib[0].category_manual, "旧数据默认视为手动分类");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collect_book_files_recursive_skips_system_entries() {
+        let dir = std::env::temp_dir().join(format!("legado-scan-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("科幻/硬科幻")).unwrap();
+        fs::create_dir_all(dir.join("Book.sdr")).unwrap();
+        fs::create_dir_all(dir.join(".hidden")).unwrap();
+        fs::create_dir_all(dir.join("dictionaries")).unwrap();
+        fs::write(dir.join("root.txt"), "x").unwrap();
+        fs::write(dir.join("科幻/one.epub"), "x").unwrap();
+        fs::write(dir.join("科幻/硬科幻/two.pdf"), "x").unwrap();
+        fs::write(dir.join("科幻/cover.jpg"), "x").unwrap();
+        fs::write(dir.join("My Clippings.txt"), "x").unwrap();
+        fs::write(dir.join("Book.sdr/side.txt"), "x").unwrap();
+        fs::write(dir.join(".hidden/secret.txt"), "x").unwrap();
+        fs::write(dir.join("dictionaries/dict.mobi"), "x").unwrap();
+        let mut out = Vec::new();
+        super::collect_book_files(&dir, &mut out, 0, true);
+        out.sort();
+        let names: Vec<String> = out.iter().map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/")).collect();
+        assert_eq!(names, vec!["root.txt".to_string(), "科幻/one.epub".to_string(), "科幻/硬科幻/two.pdf".to_string()]);
+        assert!(super::is_library_book_path("/mnt/us/books/a.txt"));
+        assert!(super::is_library_book_path("/mnt/us/documents/b.mobi"));
+        assert!(!super::is_library_book_path("/mnt/us/legado-kindle/data/book.txt"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn upsert_imported_preserves_progress_and_is_separate_from_prepare() {
