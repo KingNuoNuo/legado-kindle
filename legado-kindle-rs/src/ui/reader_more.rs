@@ -47,6 +47,7 @@ pub(super) enum MoreAction {
     Rules,
     Charset,
     EditContent,
+    ClickRegion,
     GetProgress,
     UpdateToc,
     EffectiveReplace,
@@ -128,6 +129,7 @@ impl App {
         out.push(MoreActionItem { kind: MoreAction::Rules, label: "规则设置".to_string(), value: format!("{} 条启用", rules_on), chev: true });
         out.push(MoreActionItem { kind: MoreAction::Charset, label: "编码设置".to_string(), value: charset_value, chev: false });
         out.push(MoreActionItem { kind: MoreAction::EditContent, label: "编辑内容".to_string(), value: String::new(), chev: true });
+        out.push(MoreActionItem { kind: MoreAction::ClickRegion, label: "点击区域设置".to_string(), value: String::new(), chev: true });
         if self.webdav_configured() {
             out.push(MoreActionItem { kind: MoreAction::GetProgress, label: "获取进度".to_string(), value: String::new(), chev: true });
         }
@@ -301,6 +303,10 @@ impl App {
             MoreAction::EditContent => {
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
                 self.open_reader_edit();
+            }
+            MoreAction::ClickRegion => {
+                if let Some(r) = self.reader.as_mut() { r.menu = false; }
+                self.open_reader_click_region();
             }
             MoreAction::GetProgress => {
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
@@ -801,6 +807,7 @@ impl App {
     }
 
     fn effective_replace_rules(&self) -> Vec<usize> {
+        if !self.config.replace_enabled { return Vec::new(); }
         let mut idxs: Vec<usize> = self.replace_rules.iter().enumerate()
             .filter(|(_, r)| r.is_enabled && !r.pattern.is_empty())
             .map(|(i, _)| i)
@@ -822,7 +829,8 @@ impl App {
         if self.reader_eff_page >= pages { self.reader_eff_page = pages - 1; }
         const ROW_Y0: i32 = 124; const ROW_H: i32 = 100; const ROW_STEP: i32 = 108;
         if total == 0 {
-            self.ui_draw_text_centered(canvas, 56, ROW_Y0, SCREEN_W as i32 - 112, 240, "当前没有启用的净化规则", FS_BODY, G_MUTED);
+            let empty = if self.config.replace_enabled { "当前没有启用的净化规则" } else { "替换净化已关闭" };
+            self.ui_draw_text_centered(canvas, 56, ROW_Y0, SCREEN_W as i32 - 112, 240, empty, FS_BODY, G_MUTED);
         }
         for i in 0..per {
             let idx = self.reader_eff_page * per + i;

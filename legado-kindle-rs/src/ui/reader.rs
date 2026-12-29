@@ -338,6 +338,8 @@ impl App {
     }
 
     /// 点击左右翻页热区：PDF 可关闭两侧翻页或按「翻页方向」反转左右含义。
+    /// 现代码改由九宫格点击区域分发，保留供 PDF 两侧翻页语义兼容使用。
+    #[allow(dead_code)]
     fn reader_side_turn(&mut self, left: bool) {
         if self.reader_book_is_pdf() {
             if !self.pdf_cfg.tap_sides { return; }
@@ -426,13 +428,11 @@ impl App {
         }
         // 1.5 点中已有标记（反白/下划线）时打开样式面板，可改样式或清除
         if self.tap_note_open(x, y) { return; }
-        // 2. 沉浸阅读：未显示导航/工具栏时，点击屏幕中央展开
+        // 2. 沉浸阅读：未显示导航/工具栏时，按点击区域配置执行动作
         if !self.reader_chrome {
             if self.config.show_header && y < PAGE_HEADER_H { return; }
             if self.config.show_footer && y >= sh() - PAGE_FOOTER_H { return; }
-            if x < (sw() * 28) / 100 { self.reader_side_turn(true); }
-            else if x > (sw() * 72) / 100 { self.reader_side_turn(false); }
-            else { self.set_reader_chrome(true); }
+            self.reader_click_tap(x, y);
             return;
         }
         // 3. 显示导航/工具栏时：顶部返回/书签，底部 5 个工具
@@ -441,10 +441,8 @@ impl App {
             self.reader_toolbar_tap(x, y);
             return;
         }
-        // 4. 正文区域：左右翻页，点击中央再次收回导航/工具栏
-        if x < (sw() * 28) / 100 { self.reader_side_turn(true); }
-        else if x > (sw() * 72) / 100 { self.reader_side_turn(false); }
-        else { self.set_reader_chrome(false); }
+        // 4. 正文区域：按九宫格点击区域配置执行动作
+        self.reader_click_tap(x, y);
     }
 
     pub(super) fn tap_layout_panel(&mut self, x: i32, y: i32) {

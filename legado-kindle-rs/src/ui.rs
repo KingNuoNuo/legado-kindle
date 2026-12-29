@@ -20,6 +20,7 @@ mod notes;
 mod records;
 mod reader;
 mod reader_more;
+mod reader_click;
 mod pdf_panel;
 mod pdf_more;
 mod auto_turn;
@@ -372,7 +373,7 @@ const CACHE_ACT_GAP: i32 = 16;
 const CACHE_FAIL_SHOW: usize = 8;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, RuleEdit, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings, ProxySettings, Stats, FilePicker, FileManage, Notes, Records, RecordsExport, RecordsBackup, FeedbackHint, CategoryManage, FnReaderSettings, OpdsSettings, BookOrbitSettings, BackupRestore, ReaderEdit, ReaderCharset, ReaderEffectiveReplace, ReaderLog }
+pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, RuleEdit, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings, ProxySettings, Stats, FilePicker, FileManage, Notes, Records, RecordsExport, RecordsBackup, FeedbackHint, CategoryManage, FnReaderSettings, OpdsSettings, BookOrbitSettings, BackupRestore, ReaderEdit, ReaderCharset, ReaderClickRegion, ReaderEffectiveReplace, ReaderLog }
 
 #[derive(Clone, Debug)]
 pub struct SelState {
@@ -1071,6 +1072,10 @@ pub struct App {
     pub reader_edit_rows: Vec<String>,
     /// 阅读更多 → 编码设置当前选择（0 自动 1 UTF-8 2 GBK 3 Big5）
     pub reader_charset_sel: u8,
+    /// 点击区域设置：当前打开动作选择面板的格子（None 未打开）
+    pub reader_click_pick: Option<u8>,
+    /// 点击区域设置：是否显示「恢复默认」确认框
+    pub reader_click_reset_confirm: bool,
     /// 阅读更多 → 运行日志：已读取并脱敏的最近日志行
     pub reader_log_lines: Vec<String>,
     /// 运行日志当前页码（按每页 LOG_ROWS_PER_PAGE 行分页）
@@ -1914,6 +1919,8 @@ impl App {
             reader_edit_scroll: 0,
             reader_edit_rows: Vec::new(),
             reader_charset_sel: 0,
+            reader_click_pick: None,
+            reader_click_reset_confirm: false,
             reader_log_lines: Vec::new(),
             reader_log_page: 0,
             reader_edit_ime: Ime::new(),
@@ -3211,7 +3218,7 @@ impl App {
             c.tip_header_left, c.tip_header_middle, c.tip_header_right, c.tip_footer_left, c.tip_footer_middle, c.tip_footer_right,
             c.show_header_line as u8, c.show_footer_line as u8,
         );
-        s.push_str(&format!("str={}|rev={}|", c.same_title_removed as u8, c.reverse_content as u8));
+        s.push_str(&format!("str={}|rev={}|rep={}|", c.same_title_removed as u8, c.reverse_content as u8, c.replace_enabled as u8));
         let mut rules: Vec<&ReplaceRule> = self.replace_rules.iter().filter(|r| r.is_enabled && !r.pattern.is_empty()).collect();
         rules.sort_by_key(|r| r.order);
         for r in rules {
@@ -3290,7 +3297,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
     }
 
     fn apply_replace_rules(&mut self, text: &str) -> String {
-        if self.replace_rules.is_empty() { return text.to_string(); }
+        if !self.config.replace_enabled || self.replace_rules.is_empty() { return text.to_string(); }
         let mut rules: Vec<&ReplaceRule> = self.replace_rules.iter().filter(|r| r.is_enabled && !r.pattern.is_empty()).collect();
         rules.sort_by_key(|r| r.order);
         if rules.is_empty() { return text.to_string(); }

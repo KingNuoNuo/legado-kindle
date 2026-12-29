@@ -117,6 +117,7 @@ fn merge_config(cur: &ReadConfig, mut bak: ReadConfig, ignore: &RestoreIgnore) -
         bak.tip_header_left = cur.tip_header_left; bak.tip_header_middle = cur.tip_header_middle; bak.tip_header_right = cur.tip_header_right;
         bak.tip_footer_left = cur.tip_footer_left; bak.tip_footer_middle = cur.tip_footer_middle; bak.tip_footer_right = cur.tip_footer_right;
         bak.show_header_line = cur.show_header_line; bak.show_footer_line = cur.show_footer_line;
+        bak.click_actions = cur.click_actions; bak.replace_enabled = cur.replace_enabled;
     }
     if ignore.shelf {
         bak.shelf_style = cur.shelf_style; bak.lib_categories = cur.lib_categories.clone(); bak.lib_collections = cur.lib_collections.clone();
