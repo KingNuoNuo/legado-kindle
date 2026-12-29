@@ -1214,24 +1214,21 @@ impl App {
         if x >= 56 && x <= sw() - 56 && y >= SHELF_HERO_Y && y <= SHELF_HERO_Y + SHELF_HERO_H {
             return books.get(0).cloned();
         }
-        if y < SHELF_GRID_TOP || y >= NAV_Y { return None; }
-        let row = ((y - SHELF_GRID_TOP) / SHELF_ROW_H) as usize;
-        if row >= SHELF_ROWS { return None; }
         let grid_books = if books.len() > 1 { &books[1..] } else { &books[books.len()..] };
         let page_start = self.shelf_page * SHELF_PER_PAGE;
         if page_start >= grid_books.len() { return None; }
+        let grid_top = self.shelf_recent_layout(grid_books.len()).1;
+        if y < grid_top || y >= NAV_Y { return None; }
+        let row = ((y - grid_top) / SHELF_ROW_H) as usize;
+        if row >= SHELF_ROWS { return None; }
         let page_count = (grid_books.len() - page_start).min(SHELF_PER_PAGE);
-        let row_start = row * SHELF_COLS;
-        if row_start >= page_count { return None; }
-        let row_count = (page_count - row_start).min(SHELF_COLS);
-        let x0 = shelf_grid_row_x0(row_count);
-        let rel_x = x - x0;
-        if rel_x < 0 { return None; }
-        let col = (rel_x / (SHELF_COVER_W + SHELF_GAP_X)) as usize;
-        if col >= row_count { return None; }
-        let cx = x0 + col as i32 * (SHELF_COVER_W + SHELF_GAP_X);
+        if row * SHELF_COLS >= page_count { return None; }
+        if x < SHELF_MARGIN_X { return None; }
+        let col = ((x - SHELF_MARGIN_X) / (SHELF_COVER_W + SHELF_GAP_X)) as usize;
+        if col >= SHELF_COLS { return None; }
+        let cx = SHELF_MARGIN_X + col as i32 * (SHELF_COVER_W + SHELF_GAP_X);
         if x > cx + SHELF_COVER_W { return None; }
-        let row_top = SHELF_GRID_TOP + row as i32 * SHELF_ROW_H;
+        let row_top = grid_top + row as i32 * SHELF_ROW_H;
         if y < row_top || y > row_top + SHELF_CARD_H { return None; }
         let idx = page_start + row * SHELF_COLS + col;
         grid_books.get(idx).cloned()

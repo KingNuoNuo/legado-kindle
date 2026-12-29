@@ -1721,25 +1721,28 @@ impl App {
             let grid_books = &books[1..];
             let max_page = if grid_books.is_empty() { 0 } else { (grid_books.len() - 1) / per_page };
             if self.shelf_page > max_page { self.shelf_page = max_page; }
-            // 分区标题在标题行空白区域水平居中
+            let (sec_y, grid_top) = if grid_books.is_empty() {
+                (SHELF_SECTION_Y, SHELF_GRID_TOP)
+            } else {
+                self.shelf_recent_layout(grid_books.len())
+            };
             let sec_title = "最近阅读";
             let sec_tw = self.ui_font.text_width(sec_title, FS_TITLE) as i32;
-            let sec_tx = (sw() - sec_tw) / 2;
-            self.ui_font.draw_text(canvas, sec_tx, SHELF_SECTION_Y, sec_title, FS_TITLE, 0);
-            let sec_title_right = sec_tx + sec_tw;
+            self.ui_font.draw_text(canvas, 56, sec_y, sec_title, FS_TITLE, 0);
+            let sec_title_right = 56 + sec_tw;
             // 页码靠右；有导入/缓存状态时把状态放在页码左侧（网格卡片加高后底部不再留状态行）
             let mut sec_right = sw() - 56;
             if max_page > 0 {
                 let page_s = format!("{}/{}", self.shelf_page + 1, max_page + 1);
                 let mw = self.ui_font.text_width(&page_s, FS_CAPTION) as i32;
-                self.ui_font.draw_text(canvas, sec_right - mw, SHELF_SECTION_Y + 6, &page_s, FS_CAPTION, G_MUTED_SOFT);
+                self.ui_font.draw_text(canvas, sec_right - mw, sec_y + 6, &page_s, FS_CAPTION, G_MUTED_SOFT);
                 sec_right -= mw + 24;
             }
             let sec_status = self.import_label().unwrap_or_else(|| if self.message.is_empty() { String::new() } else { truncate(&self.message, 40) });
             if !sec_status.is_empty() {
                 let st = self.ui_fit_text(&sec_status, FS_CAPTION, (sec_right - sec_title_right - 24).max(120));
                 let sw_ = self.ui_font.text_width(&st, FS_CAPTION) as i32;
-                self.ui_font.draw_text(canvas, sec_right - sw_, SHELF_SECTION_Y + 6, &st, FS_CAPTION, G_MUTED_SOFT);
+                self.ui_font.draw_text(canvas, sec_right - sw_, sec_y + 6, &st, FS_CAPTION, G_MUTED_SOFT);
             }
             if grid_books.is_empty() {
                 let qy = self.shelf_quick_y(books.len());
@@ -1750,10 +1753,8 @@ impl App {
                 let page_books: Vec<&Book> = grid_books.iter().skip(self.shelf_page * per_page).take(per_page).collect();
                 for (i, b) in page_books.iter().enumerate() {
                     let col = (i % SHELF_COLS) as i32; let row = (i / SHELF_COLS) as i32;
-                    let row_start = row as usize * SHELF_COLS;
-                    let row_count = (page_books.len() - row_start).min(SHELF_COLS);
-                    let x = shelf_grid_row_x0(row_count) + col * (SHELF_COVER_W + SHELF_GAP_X);
-                    let y = SHELF_GRID_TOP + row * SHELF_ROW_H;
+                    let x = SHELF_MARGIN_X + col * (SHELF_COVER_W + SHELF_GAP_X);
+                    let y = grid_top + row * SHELF_ROW_H;
                     self.render_shelf_card(canvas, x, y, b);
                 }
             }
@@ -2875,33 +2876,26 @@ impl App {
             let slot = layout.system[i];
             let y = slot.y;
             draw_ui_card(canvas, lx, y, lw, slot.h, G_INK, 2.0);
-            // 方案 A：名称 + 引导箭头「›」靠左；放大的状态云图标（38px）右置紧邻开关左侧；整行垂直居中
+            // 方案 A：状态云图标（30px）置于最前；名称 + 引导箭头「›」随后；整行垂直居中
             let cy = y + slot.h / 2;
             let toggle_x = lx + lw - 18 - 92;
-            let tx = lx + 18;
-            let icon_size = 38i32;
-            let icon_x = toggle_x - 14 - icon_size;
+            let icon_size = 30i32;
+            let icon_x = lx + 18;
+            let tx = icon_x + icon_size + 8;
             let chev_fs: u32 = FS_CONTROL;
             let chev_w = self.ui_text_width("›", chev_fs) as i32;
             let full_w = self.ui_text_width(title, FS_BODY) as i32;
-            let with_chev_max = (icon_x - 16 - tx - 6 - chev_w).max(80);
-            let no_chev_max = (icon_x - 16 - tx).max(80);
-            // 空间不足时依次隐藏辅助箭头、连接状态图标，优先保证服务名完整显示（不缩小字号）
+            let with_chev_max = (toggle_x - 12 - tx - 4 - chev_w).max(80);
+            let no_chev_max = (toggle_x - 12 - tx).max(80);
+            // 空间不足时隐藏辅助箭头，优先保证服务名完整显示（不缩小字号）
             let show_chev = full_w <= with_chev_max;
-            let mut show_icon = true;
-            let mut title_max = if show_chev { with_chev_max } else { no_chev_max };
-            if full_w > title_max {
-                show_icon = false;
-                title_max = (toggle_x - 16 - tx).max(80);
-            }
+            let title_max = if show_chev { with_chev_max } else { no_chev_max };
+            self.draw_conn_icon(canvas, icon_x, cy - icon_size / 2, icon_size, *connected, G_INK, 255);
             let title_fit = self.ui_fit_text(title, FS_BODY, title_max);
             self.ui_draw_text_ink(canvas, tx, cy, &title_fit, FS_BODY, G_INK);
             if show_chev {
                 let tw = self.ui_text_width(&title_fit, FS_BODY) as i32;
-                self.ui_draw_text_ink(canvas, tx + tw + 6, cy, "›", chev_fs, G_MUTED);
-            }
-            if show_icon {
-                self.draw_conn_icon(canvas, icon_x, cy - icon_size / 2, icon_size, *connected, G_INK, 255);
+                self.ui_draw_text_ink(canvas, tx + tw + 4, cy, "›", chev_fs, G_MUTED);
             }
             // 与上方快捷开关列严格对齐（右边缘同一 x）
             self.draw_toggle_switch(canvas, toggle_x, y + (slot.h - 48) / 2, *on);

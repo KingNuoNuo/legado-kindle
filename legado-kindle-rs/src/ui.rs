@@ -127,12 +127,6 @@ const SHELF_LIB_TEXT_DX: i32 = 171;
 const SHELF_LIB_TEXT_MAX: i32 = 530;
 const SHELF_LIB_TEXT_MAX_MANAGE: i32 = 620;
 
-/// 书架网格某一行卡片（不足 4 张时整行水平居中）的左起点
-pub(super) fn shelf_grid_row_x0(row_count: usize) -> i32 {
-    let n = row_count.clamp(1, SHELF_COLS) as i32;
-    let total_w = n * SHELF_COVER_W + (n - 1) * SHELF_GAP_X;
-    (sw() - total_w) / 2
-}
 const SHELF_SHEET_TOP: i32 = 430;
 const SHELF_SHEET_HEAD: i32 = 96;
 const SHELF_SHEET_ROW: i32 = 96;
@@ -2486,6 +2480,22 @@ impl App {
             5 => self.rename_category(&bid, &name),
             _ => { self.ensure_category(&name, false); self.flash = true; }
         }
+    }
+
+    /// 书架「最近阅读」区块在继续阅读卡片与底部导航之间垂直居中：
+    /// 返回 (标题行 y, 网格顶边 y)。按当前页实际行数计算，2 行满页时基本贴近原布局。
+    pub(super) fn shelf_recent_layout(&self, grid_len: usize) -> (i32, i32) {
+        let start = self.shelf_page * SHELF_PER_PAGE;
+        let page_n = grid_len.saturating_sub(start).min(SHELF_PER_PAGE);
+        let rows = if page_n == 0 { 1 } else { (page_n + SHELF_COLS - 1) / SHELF_COLS };
+        let title_h = self.ui_line_box(FS_TITLE).height;
+        let gap = 10i32;
+        let grid_h = rows as i32 * SHELF_CARD_H + (rows as i32 - 1).max(0) * SHELF_ROW_GAP;
+        let area_top = SHELF_HERO_Y + SHELF_HERO_H + 18;
+        let area_bottom = NAV_Y - 8;
+        let sec_h = title_h + gap + grid_h;
+        let top = area_top + ((area_bottom - area_top - sec_h) / 2).max(0);
+        (top, top + title_h + gap)
     }
 
     pub(super) fn shelf_quick_y(&self, n: usize) -> i32 {
