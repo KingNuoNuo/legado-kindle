@@ -432,11 +432,11 @@ impl App {
     fn st_text(&mut self, canvas: &mut Canvas, x: i32, y: i32, s: &str, size: u32, color: u8) -> i32 {
         if s.is_empty() { return 0; }
         if self.ui_font.supports_all(s) {
-            let raw = ((size as f32) / self.ui_font.scale).round().max(1.0) as u32;
+            let raw = ((size as f32) / crate::typography::STANDARD_SCALE).round().max(1.0) as u32;
             self.ui_font.draw_text(canvas, x, y, s, raw, color);
             self.ui_font.text_width(s, raw) as i32
         } else {
-            let raw = ((size as f32) / self.font.scale).round().max(1.0) as u32;
+            let raw = ((size as f32) / crate::typography::STANDARD_SCALE).round().max(1.0) as u32;
             self.font.draw_text(canvas, x, y, s, raw, color);
             self.font.text_width(s, raw) as i32
         }
@@ -445,10 +445,10 @@ impl App {
     fn st_width(&mut self, s: &str, size: u32) -> i32 {
         if s.is_empty() { return 0; }
         if self.ui_font.supports_all(s) {
-            let raw = ((size as f32) / self.ui_font.scale).round().max(1.0) as u32;
+            let raw = ((size as f32) / crate::typography::STANDARD_SCALE).round().max(1.0) as u32;
             self.ui_font.text_width(s, raw) as i32
         } else {
-            let raw = ((size as f32) / self.font.scale).round().max(1.0) as u32;
+            let raw = ((size as f32) / crate::typography::STANDARD_SCALE).round().max(1.0) as u32;
             self.font.text_width(s, raw) as i32
         }
     }
@@ -467,7 +467,7 @@ impl App {
         if s.is_empty() { return 0; }
         let ui_ok = self.ui_font.supports_all(s);
         let font: &mut FontCtx = if ui_ok { &mut self.ui_font } else { &mut self.font };
-        let raw = ((size as f32) / font.scale).round().max(1.0) as u32;
+        let raw = ((size as f32) / crate::typography::STANDARD_SCALE).round().max(1.0) as u32;
         let mut pen = x;
         for ch in s.chars() {
             let cs = ch.to_string();
@@ -496,7 +496,10 @@ impl App {
         if self.stats_serif.is_some() { return; }
         let p = "/usr/java/lib/fonts/STSongMedium.ttf";
         if std::path::Path::new(p).is_file() {
-            if let Ok(f) = FontCtx::load(p) { self.stats_serif = Some(f); }
+            if let Ok(mut f) = FontCtx::load(p) {
+                f.scale = crate::typography::scale();
+                self.stats_serif = Some(f);
+            }
         }
     }
 
@@ -505,8 +508,9 @@ impl App {
         self.ensure_serif();
         if self.stats_serif.is_some() {
             let f = self.stats_serif.as_mut().unwrap();
-            f.draw_text(canvas, x, y, s, size, color);
-            f.text_width(s, size) as i32
+            let raw = ((size as f32) / crate::typography::STANDARD_SCALE).round().max(1.0) as u32;
+            f.draw_text(canvas, x, y, s, raw, color);
+            f.text_width(s, raw) as i32
         } else {
             self.st_text(canvas, x, y, s, size, color)
         }
@@ -601,14 +605,14 @@ impl App {
         self.render_header(canvas, "阅读统计", &info);
 
         // ---------- 年份带 ----------
-        self.st_tracked(canvas, 48, 112, "YEAR IN REVIEW", 20, G_MUTED, 5);
+        self.st_tracked(canvas, 48, 112, "YEAR IN REVIEW", FS_AUX, G_MUTED, 5);
         self.st_serif(canvas, 42, 120, &year.to_string(), 126, G_INK);
         for (bx, icon) in [(352i32, Icon::ChevronLeft), (424i32, Icon::ChevronRight)] {
             canvas.fill_round_rect(bx, 164, 56, 56, 8, 255);
             canvas.stroke_round_rect(bx, 164, 56, 56, 8, 2.0, G_BORDER);
             draw_icon(canvas, icon, bx + (56 - 28) / 2, 164 + (56 - 28) / 2, 28, G_INK);
         }
-        self.st_tracked(canvas, 352, 230, "切换年份", 20, G_MUTED, 1);
+        self.st_tracked(canvas, 352, 230, "切换年份", FS_AUX, G_MUTED, 1);
 
         let cols = [
             (560i32, "阅读时长", fmt_duration(year_secs), format!("阅读日 {} 天", year_days)),
@@ -616,11 +620,11 @@ impl App {
             (1032, "阅读速度", format!("{} 字/分", speed), format!("连续阅读 {} 天", streak)),
         ];
         for (x, label, val, sub) in cols.iter() {
-            self.st_tracked(canvas, *x, 116, label, 20, G_MUTED, 2);
-            let v = self.st_fit(val, 36, 1224 - *x);
-            self.st_text(canvas, *x, 148, &v, 36, G_INK);
-            let s = self.st_fit(sub, 20, 1224 - *x);
-            self.st_text(canvas, *x, 206, &s, 20, G_MUTED_SOFT);
+            self.st_tracked(canvas, *x, 116, label, FS_AUX, G_MUTED, 2);
+            let v = self.st_fit(val, FS_SECTION, 1224 - *x);
+            self.st_text(canvas, *x, 148, &v, FS_SECTION, G_INK);
+            let s = self.st_fit(sub, FS_AUX, 1224 - *x);
+            self.st_text(canvas, *x, 206, &s, FS_AUX, G_MUTED_SOFT);
         }
         canvas.fill_rect(792, 118, 2, 126, G_BORDER);
         canvas.fill_rect(1016, 118, 2, 126, G_BORDER);
@@ -628,20 +632,20 @@ impl App {
         canvas.fill_rect(0, 260, SCREEN_W as i32, 2, G_BORDER);
 
         // ---------- 月度节奏 ----------
-        self.st_text(canvas, 48, 282, "月度节奏", 28, G_INK);
-        self.st_tracked(canvas, 200, 290, "MONTHLY RHYTHM", 16, G_MUTED_SOFT, 3);
+        self.st_text(canvas, 48, 282, "月度节奏", FS_BODY, G_INK);
+        self.st_tracked(canvas, 200, 290, "MONTHLY RHYTHM", FS_MICRO, G_MUTED_SOFT, 3);
         let mut lx = 1224i32;
         let avg_label = format!("月均 {}", fmt_duration(year_secs / 12));
-        let w = self.st_width(&avg_label, 20);
-        self.st_text(canvas, lx - w, 288, &avg_label, 20, G_MUTED);
+        let w = self.st_width(&avg_label, FS_AUX );
+        self.st_text(canvas, lx - w, 288, &avg_label, FS_AUX, G_MUTED);
         dashed_hline(canvas, lx - w - 44, lx - w - 10, 300, 2, G_MUTED, 8, 4);
         lx -= w + 56;
-        let w = self.st_width("字数", 20);
-        self.st_text(canvas, lx - w, 288, "字数", 20, G_MUTED);
+        let w = self.st_width("字数", FS_AUX );
+        self.st_text(canvas, lx - w, 288, "字数", FS_AUX, G_MUTED);
         canvas.fill_rect(lx - w - 28, 290, 16, 16, G_SHADOW);
         lx -= w + 40;
-        let w = self.st_width("时长", 20);
-        self.st_text(canvas, lx - w, 288, "时长", 20, G_MUTED);
+        let w = self.st_width("时长", FS_AUX );
+        self.st_text(canvas, lx - w, 288, "时长", FS_AUX, G_MUTED);
         canvas.fill_rect(lx - w - 28, 290, 16, 16, G_INK2);
 
         let base = 512i32;
@@ -664,7 +668,7 @@ impl App {
             }
             let selected = (i as u32 + 1) == month;
             let col = if selected { G_INK } else { G_MUTED };
-            self.st_center(canvas, x0 + 45, 520, &(i + 1).to_string(), 20, col);
+            self.st_center(canvas, x0 + 45, 520, &(i + 1).to_string(), FS_AUX, col);
             if selected { canvas.fill_rect(x0 + 32, 546, 28, 2, G_INK); }
         }
         canvas.fill_rect(60, base, 1212 - 60, 2, G_MUTED);
@@ -674,14 +678,14 @@ impl App {
         // ---------- 左栏：月历热力图 ----------
         let ms = month.to_string();
         let mw = self.st_serif(canvas, 42, 568, &ms, 54, G_INK);
-        self.st_text(canvas, (42 + mw + 8).max(112), 592, "月", 28, G_INK);
+        self.st_text(canvas, (42 + mw + 8).max(112), 592, "月", FS_BODY, G_INK);
         let mnames = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
-        self.st_tracked(canvas, 152, 606, mnames[(month - 1) as usize], 16, G_MUTED_SOFT, 4);
+        self.st_tracked(canvas, 152, 606, mnames[(month - 1) as usize], FS_MICRO, G_MUTED_SOFT, 4);
         let sum = format!("{} 天 · {} · {}", month_read_days, fmt_duration(month_secs), fmt_words(month_chars));
-        self.st_right(canvas, 640, 588, &sum, 20, G_MUTED);
+        self.st_right(canvas, 640, 588, &sum, FS_AUX, G_MUTED);
 
         for (c, wd) in ["一", "二", "三", "四", "五", "六", "日"].iter().enumerate() {
-            self.st_center(canvas, 48 + c as i32 * 84 + 39, 654, wd, 20, G_MUTED_SOFT);
+            self.st_center(canvas, 48 + c as i32 * 84 + 39, 654, wd, FS_AUX, G_MUTED_SOFT);
         }
         let first = weekday_mon0(year, month, 1);
         let ndays = days_in_month(year, month);
@@ -705,12 +709,12 @@ impl App {
                 canvas.fill_round_rect(x, y, 78, 78, 8, fill);
                 tc = if fill <= 102 { 255 } else { G_INK };
             }
-            self.st_serif(canvas, x + 10, y + 6, &d.to_string(), 28, tc);
+            self.st_serif(canvas, x + 10, y + 6, &d.to_string(), FS_BODY, tc);
             if d == day { canvas.stroke_round_rect(x - 3, y - 3, 84, 84, 10, 3.0, G_INK); }
         }
 
         // 热力图图例
-        self.st_text(canvas, 48, 1122, "少", 20, G_MUTED);
+        self.st_text(canvas, 48, 1122, "少", FS_AUX, G_MUTED);
         let levels = [255u8, 238, 221, 187, 153, 102, 34];
         for (i, f) in levels.iter().enumerate() {
             let sx = 86 + i as i32 * 24;
@@ -721,11 +725,11 @@ impl App {
                 canvas.fill_rect(sx, 1126, 18, 18, *f);
             }
         }
-        self.st_text(canvas, 86 + 7 * 24 + 4, 1122, "多", 20, G_MUTED);
-        self.st_right(canvas, 630, 1122, &format!("本月阅读 {} 天", month_read_days), 20, G_MUTED_SOFT);
+        self.st_text(canvas, 86 + 7 * 24 + 4, 1122, "多", FS_AUX, G_MUTED);
+        self.st_right(canvas, 630, 1122, &format!("本月阅读 {} 天", month_read_days), FS_AUX, G_MUTED_SOFT);
 
         // 本月之最
-        self.st_tracked(canvas, 48, 1178, "MONTH HIGHLIGHTS", 16, G_MUTED, 3);
+        self.st_tracked(canvas, 48, 1178, "MONTH HIGHLIGHTS", FS_MICRO, G_MUTED, 3);
         let hl1 = best_day.map(|(d, s)| format!("{:02}/{:02} · {}", month, d, fmt_duration(s))).unwrap_or_else(|| "—".to_string());
         let hl2 = best_words.map(|(d, c)| format!("{:02}/{:02} · {}", month, d, fmt_words(c))).unwrap_or_else(|| "—".to_string());
         let hl3 = top_book.map(|(t, s)| {
@@ -734,54 +738,54 @@ impl App {
         }).unwrap_or_else(|| "—".to_string());
         for (i, (lab, val)) in [("最长一日", hl1), ("最多字数", hl2), ("最常读", hl3)].iter().enumerate() {
             let ry = 1212 + i as i32 * 72;
-            self.st_text(canvas, 48, ry, lab, 20, G_MUTED);
-            let shown = self.st_fit(val, 24, 420);
-            self.st_text(canvas, 210, ry - 4, &shown, 24, G_INK);
+            self.st_text(canvas, 48, ry, lab, FS_AUX, G_MUTED);
+            let shown = self.st_fit(val, FS_MENU, 420);
+            self.st_text(canvas, 210, ry - 4, &shown, FS_MENU, G_INK);
             canvas.fill_rect(48, ry + 58, 630 - 48, 2, G_BORDER_SOFT);
         }
 
         // ---------- 右栏：当日明细 ----------
         self.st_serif(canvas, 676, 566, &day.to_string(), 60, G_INK);
-        self.st_text(canvas, 752, 590, &format!("{} 月 · {}", month, wd_names[dow]), 24, G_MUTED);
+        self.st_text(canvas, 752, 590, &format!("{} 月 · {}", month, wd_names[dow]), FS_MENU, G_MUTED);
         if year == today_y && month == today_m && day == today_d {
-            self.st_right(canvas, 1224, 590, "今天", 20, G_MUTED);
+            self.st_right(canvas, 1224, 590, "今天", FS_AUX, G_MUTED);
         }
         canvas.fill_rect(676, 648, 1224 - 676, 2, G_BORDER);
 
-        self.st_tracked(canvas, 680, 664, "时长", 20, G_MUTED, 2);
-        let d_dur = self.st_fit(&fmt_duration(day_secs), 34, 944 - 680 - 8);
-        self.st_text(canvas, 680, 688, &d_dur, 34, G_INK);
+        self.st_tracked(canvas, 680, 664, "时长", FS_AUX, G_MUTED, 2);
+        let d_dur = self.st_fit(&fmt_duration(day_secs), FS_DIALOG, 944 - 680 - 8);
+        self.st_text(canvas, 680, 688, &d_dur, FS_DIALOG, G_INK);
         canvas.fill_rect(944, 664, 2, 72, G_BORDER);
-        self.st_tracked(canvas, 968, 664, "字数", 20, G_MUTED, 2);
-        let d_words = self.st_fit(&fmt_words(day_chars), 34, 1224 - 968);
-        self.st_text(canvas, 968, 688, &d_words, 34, G_INK);
+        self.st_tracked(canvas, 968, 664, "字数", FS_AUX, G_MUTED, 2);
+        let d_words = self.st_fit(&fmt_words(day_chars), FS_DIALOG, 1224 - 968);
+        self.st_text(canvas, 968, 688, &d_words, FS_DIALOG, G_INK);
         let day_mins = day_secs / 60;
         let d_speed = if day_mins > 0 { day_chars / day_mins } else { 0 };
         let d_sub = format!("{} 次阅读 · {} 本书 · 约 {} 字/分", day_sessions, day_books.len(), d_speed);
-        let d_sub = self.st_fit(&d_sub, 20, 1224 - 680);
-        self.st_text(canvas, 680, 742, &d_sub, 20, G_MUTED_SOFT);
+        let d_sub = self.st_fit(&d_sub, FS_AUX, 1224 - 680);
+        self.st_text(canvas, 680, 742, &d_sub, FS_AUX, G_MUTED_SOFT);
 
-        self.st_tracked(canvas, 680, 800, "当日书目", 20, G_MUTED, 2);
-        self.st_right(canvas, 1224, 800, "按阅读时长", 16, G_MUTED_SOFT);
+        self.st_tracked(canvas, 680, 800, "当日书目", FS_AUX, G_MUTED, 2);
+        self.st_right(canvas, 1224, 800, "按阅读时长", FS_MICRO, G_MUTED_SOFT);
         let day_total_secs = day_secs.max(1);
         if day_books.is_empty() {
-            self.st_text(canvas, 680, 848, "当日暂无阅读记录", 24, G_MUTED_SOFT);
+            self.st_text(canvas, 680, 848, "当日暂无阅读记录", FS_MENU, G_MUTED_SOFT);
         }
         for i in 0..if day_books.is_empty() { 0 } else { 3 } {
             let ry = 836 + i as i32 * 70;
             if let Some(b) = day_books.get(i) {
                 let title = clean_book_title(&b.title);
-                let t_show = self.st_fit(&title, 28, 280);
-                let tw = self.st_text(canvas, 680, ry, &t_show, 28, G_INK);
+                let t_show = self.st_fit(&title, FS_BODY, 280);
+                let tw = self.st_text(canvas, 680, ry, &t_show, FS_BODY, G_INK);
                 let right = format!("{} · {}", fmt_duration(b.secs), fmt_words(b.chars));
-                let rw = self.st_width(&right, 20);
+                let rw = self.st_width(&right, FS_AUX );
                 let author = clean_book_author(&b.author);
                 if author != "未知作者" || !b.author.trim().is_empty() {
                     let max_aw = (1224 - rw - 16) - (680 + tw + 12);
-                    let aw = if max_aw > 0 { self.st_fit(&author, 20, max_aw) } else { String::new() };
-                    if !aw.is_empty() { self.st_text(canvas, 680 + tw + 12, ry + 8, &aw, 20, G_MUTED_SOFT); }
+                    let aw = if max_aw > 0 { self.st_fit(&author, FS_AUX, max_aw) } else { String::new() };
+                    if !aw.is_empty() { self.st_text(canvas, 680 + tw + 12, ry + 8, &aw, FS_AUX, G_MUTED_SOFT); }
                 }
-                self.st_right(canvas, 1224, ry + 4, &right, 20, G_INK2);
+                self.st_right(canvas, 1224, ry + 4, &right, FS_AUX, G_INK2);
                 canvas.fill_rect(680, ry + 44, 544, 4, G_BORDER_SOFT);
                 let bw = ((544.0 * b.secs as f64 / day_total_secs as f64).round() as i32).clamp(1, 544);
                 canvas.fill_rect(680, ry + 44, bw, 4, G_INK2);
@@ -790,8 +794,8 @@ impl App {
         }
 
         // 时段分布
-        self.st_tracked(canvas, 680, 1060, "时段分布", 20, G_MUTED, 2);
-        self.st_right(canvas, 1224, 1060, "0-24 时", 16, G_MUTED_SOFT);
+        self.st_tracked(canvas, 680, 1060, "时段分布", FS_AUX, G_MUTED, 2);
+        self.st_right(canvas, 1224, 1060, "0-24 时", FS_MICRO, G_MUTED_SOFT);
         let hour_base = 1200i32;
         let peak = day_hours.iter().enumerate().max_by_key(|(_, v)| **v).filter(|(_, v)| **v > 0).map(|(i, _)| i);
         for h in 0..24usize {
@@ -808,14 +812,14 @@ impl App {
         canvas.fill_rect(676, hour_base, 1224 - 676, 2, G_MUTED);
         for (h, x, anchor) in [(0i32, 680i32, 0i32), (6, 812 + 9, 1), (12, 944 + 9, 1), (18, 1076 + 9, 1), (24, 1224, 2)] {
             let s = h.to_string();
-            let w = self.st_width(&s, 16);
+            let w = self.st_width(&s, FS_MICRO );
             let tx = match anchor { 0 => x, 1 => x - w / 2, _ => x - w };
-            self.st_text(canvas, tx, 1210, &s, 16, G_MUTED_SOFT);
+            self.st_text(canvas, tx, 1210, &s, FS_MICRO, G_MUTED_SOFT);
         }
 
         // 连续阅读 + 近 14 天方格条
-        self.st_tracked(canvas, 680, 1264, "连续阅读", 20, G_MUTED, 2);
-        self.st_text(canvas, 680, 1290, &format!("{} 天", streak), 34, G_INK);
+        self.st_tracked(canvas, 680, 1264, "连续阅读", FS_AUX, G_MUTED, 2);
+        self.st_text(canvas, 680, 1290, &format!("{} 天", streak), FS_DIALOG, G_INK);
         let (mut sy, mut sm, mut sd) = (year, month, day);
         for _ in 0..13 { let (py, pm, pd) = add_day(sy, sm, sd, -1); sy = py; sm = pm; sd = pd; }
         let (mut cy, mut cm, mut cd) = (sy, sm, sd);
@@ -825,11 +829,11 @@ impl App {
             let (ny, nm, nd) = add_day(cy, cm, cd, 1);
             cy = ny; cm = nm; cd = nd;
         }
-        self.st_text(canvas, 820, 1324, &format!("{:02}/{:02} - {:02}/{:02}", sm, sd, month, day), 16, G_MUTED_SOFT);
+        self.st_text(canvas, 820, 1324, &format!("{:02}/{:02} - {:02}/{:02}", sm, sd, month, day), FS_MICRO, G_MUTED_SOFT);
 
         // ---------- 底栏 ----------
         canvas.fill_rect(0, 1494, SCREEN_W as i32, 3, G_BORDER);
-        self.st_serif(canvas, 42, 1514, &format!("{:02}/{:02}", month, day), 56, G_INK);
+        self.st_serif(canvas, 42, 1514, &format!("{:02}/{:02}", month, day), FS_DISPLAY, G_INK);
         // 同一行 5 个按钮等宽平均分布，左右靠边：返回 / 上一月 / 下一月 / 上一日 / 下一日
         let by = SUB_BOTTOM_Y80;
         let bh = BOTTOM_ROW_H;
@@ -845,21 +849,21 @@ impl App {
             let bw = 216;
             canvas.fill_round_rect(bx, by, bw, bh, 12, 255);
             canvas.stroke_round_rect(bx, by, bw, bh, 12, 2.0, G_MUTED);
-            let tw = self.st_width(label, 28);
+            let tw = self.st_width(label, FS_BODY );
             if let Some((ic, after)) = icon {
                 let isz = 24i32;
                 let gap = 8i32;
                 let total = isz + gap + tw;
                 let x0 = bx + (bw - total) / 2;
                 if *after {
-                    self.st_text(canvas, x0, by + (bh - 28) / 2, label, 28, G_INK);
+                    self.st_text(canvas, x0, by + (bh - 28) / 2, label, FS_BODY, G_INK);
                     draw_icon(canvas, *ic, x0 + tw + gap, by + (bh - isz) / 2, isz, G_INK);
                 } else {
                     draw_icon(canvas, *ic, x0, by + (bh - isz) / 2, isz, G_INK);
-                    self.st_text(canvas, x0 + isz + gap, by + (bh - 28) / 2, label, 28, G_INK);
+                    self.st_text(canvas, x0 + isz + gap, by + (bh - 28) / 2, label, FS_BODY, G_INK);
                 }
             } else {
-                self.st_text(canvas, bx + (bw - tw) / 2, by + (bh - 28) / 2, label, 28, G_INK);
+                self.st_text(canvas, bx + (bw - tw) / 2, by + (bh - 28) / 2, label, FS_BODY, G_INK);
             }
         }
     }

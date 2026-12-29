@@ -182,11 +182,11 @@ impl App {
 
     fn draw_lib_small_btn(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, label: &str, enabled: bool) {
         if enabled {
-            self.draw_button(canvas, x, y, w, h, label, FS_META, false);
+            self.draw_button(canvas, x, y, w, h, label, FS_MENU, false);
         } else {
             canvas.fill_round_rect(x, y, w, h, Canvas::ui_radius(w, h), G_SURFACE_ALT);
             canvas.stroke_round_rect(x, y, w, h, Canvas::ui_radius(w, h), 2.0, G_BORDER_SOFT);
-            self.draw_centered_text(canvas, x, y, w, h, label, FS_META, G_BORDER);
+            self.draw_centered_text(canvas, x, y, w, h, label, FS_MENU, G_BORDER);
         }
     }
 
@@ -215,10 +215,10 @@ impl App {
         draw_icon(canvas, icon, x + 24 + 13, LIB_QUICK_Y + 22 + 13, 24, G_INK);
         let tfit = self.ui_fit_text(title, FS_BODY, LIB_QUICK_W - 88 - 24);
         self.ui_draw_text_ink(canvas, x + 88, LIB_QUICK_Y + 47, &tfit, FS_BODY, G_INK);
-        let sfit = self.ui_fit_text(sub, FS_NOTE, LIB_QUICK_W - 48);
-        self.ui_draw_text_ink(canvas, x + 24, LIB_QUICK_Y + 96, &sfit, FS_NOTE, G_MUTED);
-        let hfit = self.ui_fit_text(hint, 16, LIB_QUICK_W - 48);
-        self.ui_draw_text_ink(canvas, x + 24, LIB_QUICK_Y + 135, &hfit, 16, G_MUTED_SOFT);
+        let sfit = self.ui_fit_text(sub, FS_AUX, LIB_QUICK_W - 48);
+        self.ui_draw_text_ink(canvas, x + 24, LIB_QUICK_Y + 96, &sfit, FS_AUX, G_MUTED);
+        let hfit = self.ui_fit_text(hint, FS_MICRO, LIB_QUICK_W - 48);
+        self.ui_draw_text_ink(canvas, x + 24, LIB_QUICK_Y + 135, &hfit, FS_MICRO, G_MUTED_SOFT);
     }
 
     pub(super) fn render_library_page(&mut self, canvas: &mut Canvas) {
@@ -230,14 +230,14 @@ impl App {
 
         // ===== 顶栏：返回箭头 + 标题 + 在架/已导入 + 管理 =====
         draw_icon(canvas, Icon::Back, 48, 32, 34, G_INK);
-        self.ui_font.draw_text(canvas, 100, 22, "书库", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 100, 22, "书库", FS_TITLE, G_INK);
         let manage_x = sw() - 56 - 160;
         let meta = format!("{} 本在架 · {} 本已导入", self.books.len(), imported_count);
-        let meta_fit = self.ui_fit_text(&meta, FS_META, (manage_x - 24 - 100 - 90).max(120));
-        let mw = self.ui_text_width(&meta_fit, FS_META) as i32;
-        self.ui_draw_text(canvas, manage_x - 24 - mw, 32, &meta_fit, FS_META, G_MUTED);
+        let meta_fit = self.ui_fit_text(&meta, FS_MENU, (manage_x - 24 - 100 - 90).max(120));
+        let mw = self.ui_text_width(&meta_fit, FS_MENU) as i32;
+        self.ui_draw_text(canvas, manage_x - 24 - mw, 32, &meta_fit, FS_MENU, G_MUTED);
         let manage_label = if self.lib_manage { "完成" } else { "管理" };
-        self.draw_button(canvas, manage_x, 16, 160, 64, manage_label, FS_META, self.lib_manage);
+        self.draw_button(canvas, manage_x, 16, 160, 64, manage_label, FS_MENU, self.lib_manage);
         canvas.fill_rect(56, 94, sw() - 112, 2, G_BORDER_SOFT);
 
         // ===== 顶部统计卡 =====
@@ -250,16 +250,16 @@ impl App {
         self.ui_draw_text(canvas, hx + 36 + cnt_w + 14, LIB_HERO_Y + 66, "本新书待导入", FS_BODY, G_INK);
         let scan = if self.lib_scan_ts > 0 { format!(" · 上次扫描 {}", format_mmdd_hhmm(self.lib_scan_ts)) } else { String::new() };
         let line1 = format!("扫描目录 /mnt/us/books{}", scan);
-        let line1_fit = self.ui_fit_text(&line1, FS_NOTE, 728);
-        self.ui_draw_text(canvas, hx + 36, LIB_HERO_Y + 164, &line1_fit, FS_NOTE, G_MUTED);
+        let line1_fit = self.ui_fit_text(&line1, FS_AUX, 728);
+        self.ui_draw_text(canvas, hx + 36, LIB_HERO_Y + 164, &line1_fit, FS_AUX, G_MUTED);
         let line2 = "TXT / EPUB / HTML / MOBI / AZW3 / PDF · 自动跳过已导入";
-        let line2_fit = self.ui_fit_text(line2, FS_NOTE, 728);
-        self.ui_draw_text(canvas, hx + 36, LIB_HERO_Y + 208, &line2_fit, FS_NOTE, G_MUTED_SOFT);
+        let line2_fit = self.ui_fit_text(line2, FS_AUX, 728);
+        self.ui_draw_text(canvas, hx + 36, LIB_HERO_Y + 208, &line2_fit, FS_AUX, G_MUTED_SOFT);
         let bx = hx + hw - 32 - 340;
         let importing = self.import_job.is_some();
         let primary_label = if importing { "正在导入…" } else { "一键导入新书" };
         self.draw_lib_primary_btn(canvas, bx, LIB_HERO_Y + 42, 340, 88, primary_label, pending_n > 0 && !importing);
-        self.draw_button(canvas, bx, LIB_HERO_Y + 150, 340, 68, "重新扫描目录", FS_META, false);
+        self.draw_button(canvas, bx, LIB_HERO_Y + 150, 340, 68, "重新扫描目录", FS_MENU, false);
 
         // ===== 三个快捷入口 =====
         self.draw_lib_quick_card(canvas, LIB_QUICK_X[0], Icon::Plus, "选择文件导入", "从 /mnt/us 选择文件", "TXT · EPUB · HTML · MOBI · AZW3 · PDF");
@@ -280,15 +280,15 @@ impl App {
             canvas.fill_round_rect(ax, ay, aw, ah, 10, G_SURFACE_ALT);
             canvas.stroke_round_rect(ax, ay, aw, ah, 10, 2.0, G_BORDER_SOFT);
             let addr = self.library_web_address();
-            let addr_fit = self.ui_fit_text(&addr, FS_NOTE, aw - 24);
-            self.ui_draw_text_ink(canvas, ax + 14, ay + ah / 2, &addr_fit, FS_NOTE, G_INK);
-            let hint = self.ui_fit_text("浏览器访问此地址即可传书", FS_NOTE, aw);
-            self.ui_draw_text_ink(canvas, wx + 24, LIB_QUICK_Y + 149, &hint, FS_NOTE, G_MUTED);
+            let addr_fit = self.ui_fit_text(&addr, FS_AUX, aw - 24);
+            self.ui_draw_text_ink(canvas, ax + 14, ay + ah / 2, &addr_fit, FS_AUX, G_INK);
+            let hint = self.ui_fit_text("浏览器访问此地址即可传书", FS_AUX, aw);
+            self.ui_draw_text_ink(canvas, wx + 24, LIB_QUICK_Y + 149, &hint, FS_AUX, G_MUTED);
         } else {
-            let h1 = self.ui_fit_text("点击开关开启 Web 传书", FS_NOTE, LIB_QUICK_W - 48);
-            self.ui_draw_text_ink(canvas, wx + 24, LIB_QUICK_Y + 105, &h1, FS_NOTE, G_MUTED);
-            let h2 = self.ui_fit_text("浏览器访问设备地址即可传书", FS_NOTE, LIB_QUICK_W - 48);
-            self.ui_draw_text_ink(canvas, wx + 24, LIB_QUICK_Y + 139, &h2, FS_NOTE, G_MUTED_SOFT);
+            let h1 = self.ui_fit_text("点击开关开启 Web 传书", FS_AUX, LIB_QUICK_W - 48);
+            self.ui_draw_text_ink(canvas, wx + 24, LIB_QUICK_Y + 105, &h1, FS_AUX, G_MUTED);
+            let h2 = self.ui_fit_text("浏览器访问设备地址即可传书", FS_AUX, LIB_QUICK_W - 48);
+            self.ui_draw_text_ink(canvas, wx + 24, LIB_QUICK_Y + 139, &h2, FS_AUX, G_MUTED_SOFT);
         }
 
         self.draw_lib_quick_card(canvas, LIB_QUICK_X[2], Icon::List, "文件管理", "整理与删除文件", "浏览 /mnt/us 目录");
@@ -296,21 +296,21 @@ impl App {
         // ===== 待导入文件标题与分页 =====
         self.ui_font.draw_text(canvas, 56, LIB_SEC_Y, "待导入文件", FS_ITEM, G_INK);
         let tw = self.ui_font.text_width("待导入文件", FS_ITEM) as i32;
-        self.ui_draw_text(canvas, 56 + tw + 14, LIB_SEC_Y + 10, &format!("{} 本", pending_n), FS_META, G_MUTED);
+        self.ui_draw_text(canvas, 56 + tw + 14, LIB_SEC_Y + 10, &format!("{} 本", pending_n), FS_MENU, G_MUTED);
         if pages > 1 {
             let nx = sw() - 56 - 120;
             let px = nx - 12 - 120;
             let by = 598;
             let bh = 52;
             let pager = format!("第 {}/{} 页", page + 1, pages);
-            let pw = self.ui_text_width(&pager, FS_NOTE) as i32;
-            self.ui_draw_text_ink(canvas, px - 16 - pw, by + bh / 2, &pager, FS_NOTE, G_MUTED);
+            let pw = self.ui_text_width(&pager, FS_AUX) as i32;
+            self.ui_draw_text_ink(canvas, px - 16 - pw, by + bh / 2, &pager, FS_AUX, G_MUTED);
             self.draw_lib_small_btn(canvas, px, by, 120, bh, "上一页", page > 0);
             self.draw_lib_small_btn(canvas, nx, by, 120, bh, "下一页", page + 1 < pages);
         } else {
             let hint = if self.lib_manage { "点文件勾选" } else { "长按文件可删除" };
-            let hw_ = self.ui_text_width(hint, FS_META) as i32;
-            self.ui_draw_text(canvas, sw() - 56 - hw_, LIB_SEC_Y + 8, hint, FS_META, G_MUTED);
+            let hw_ = self.ui_text_width(hint, FS_MENU) as i32;
+            self.ui_draw_text(canvas, sw() - 56 - hw_, LIB_SEC_Y + 8, hint, FS_MENU, G_MUTED);
         }
 
         // ===== 待导入列表 =====
@@ -345,9 +345,9 @@ impl App {
                 canvas.fill_round_rect(fx, fy, 58, 58, 10, G_SURFACE_ALT);
                 canvas.stroke_round_rect(fx, fy, 58, 58, 10, 2.0, G_BORDER_SOFT);
                 let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_uppercase();
-                let ext_fit = self.ui_fit_text(&ext, 16, 48);
-                let ew = self.ui_text_width(&ext_fit, 16) as i32;
-                self.ui_draw_text_ink(canvas, fx + (58 - ew) / 2, fy + 29, &ext_fit, 16, G_INK2);
+                let ext_fit = self.ui_fit_text(&ext, FS_MICRO, 48);
+                let ew = self.ui_text_width(&ext_fit, FS_MICRO ) as i32;
+                self.ui_draw_text_ink(canvas, fx + (58 - ew) / 2, fy + 29, &ext_fit, FS_MICRO, G_INK2);
                 tx = fx + 58 + 20;
                 let right_w = if self.lib_manage { 24 } else { 24 + 116 + 12 + 92 + 16 };
                 let max_w = (sw() - 56 - right_w - tx).max(160);
@@ -361,8 +361,8 @@ impl App {
                     .map(|d| d.as_secs() as i64).unwrap_or(0);
                 let tstr = format_mmdd_hhmm(mtime);
                 let meta = if tstr.is_empty() { format!("{} · {}", ext, human_size(size)) } else { format!("{} · {} · {}", ext, human_size(size), tstr) };
-                let meta_fit = self.ui_fit_text(&meta, FS_META, max_w);
-                self.ui_draw_text(canvas, tx, y + 84, &meta_fit, FS_META, G_MUTED);
+                let meta_fit = self.ui_fit_text(&meta, FS_MENU, max_w);
+                self.ui_draw_text(canvas, tx, y + 84, &meta_fit, FS_MENU, G_MUTED);
                 if !self.lib_manage {
                     let importing_this = self.import_job.is_some() && current_import == ps;
                     let btn_w = 116i32;
@@ -375,16 +375,16 @@ impl App {
                     canvas.fill_round_rect(tag_x, tag_y, tag_w, 40, 20, 255);
                     canvas.stroke_round_rect(tag_x, tag_y, tag_w, 40, 20, 2.0, G_BORDER_SOFT);
                     let tl = "待导入";
-                    let tlw = self.ui_text_width(tl, FS_NOTE) as i32;
-                    self.ui_draw_text_ink(canvas, tag_x + (tag_w - tlw) / 2, tag_y + 20, tl, FS_NOTE, G_MUTED);
+                    let tlw = self.ui_text_width(tl, FS_AUX) as i32;
+                    self.ui_draw_text_ink(canvas, tag_x + (tag_w - tlw) / 2, tag_y + 20, tl, FS_AUX, G_MUTED);
                     let label = if importing_this { "导入中" } else { "导入" };
                     if importing_this {
                         canvas.fill_round_rect(bx, by, btn_w, btn_h, Canvas::ui_radius(btn_w, btn_h), G_SURFACE_ALT);
                         canvas.stroke_round_rect(bx, by, btn_w, btn_h, Canvas::ui_radius(btn_w, btn_h), 2.0, G_BORDER_SOFT);
-                        self.draw_centered_text(canvas, bx, by, btn_w, btn_h, label, FS_META, G_MUTED);
+                        self.draw_centered_text(canvas, bx, by, btn_w, btn_h, label, FS_MENU, G_MUTED);
                     } else {
                         canvas.fill_round_rect(bx, by, btn_w, btn_h, Canvas::ui_radius(btn_w, btn_h), 0);
-                        self.draw_centered_text(canvas, bx, by, btn_w, btn_h, label, FS_META, 255);
+                        self.draw_centered_text(canvas, bx, by, btn_w, btn_h, label, FS_MENU, 255);
                     }
                 }
             }
@@ -395,7 +395,7 @@ impl App {
         if self.lib_manage {
             let n = self.lib_selected.len();
             self.ui_draw_text(canvas, 86, LIB_CARD_Y + 28, "批量管理", FS_BODY, G_INK);
-            self.ui_draw_text(canvas, 86, LIB_CARD_Y + 76, "勾选要删除的待导入文件，删除后不可恢复", FS_META, G_MUTED);
+            self.ui_draw_text(canvas, 86, LIB_CARD_Y + 76, "勾选要删除的待导入文件，删除后不可恢复", FS_MENU, G_MUTED);
             self.ui_draw_text(canvas, 86, LIB_CARD_Y + 134, &format!("已选 {} 个文件", n), FS_ITEM, G_INK);
             let start = page * LIB_ROWS;
             let page_paths: Vec<String> = pending.iter().skip(start).take(LIB_ROWS).map(|p| p.display().to_string()).collect();
@@ -412,13 +412,13 @@ impl App {
         } else {
             self.ui_draw_text(canvas, 86, LIB_CARD_Y + 28, "书架与整理", FS_BODY, G_INK);
             let cy1 = LIB_CARD_Y + 102;
-            self.ui_draw_text_ink(canvas, 86, cy1, &format!("已导入 {} 本", imported_count), FS_META, G_INK);
-            self.ui_draw_text_ink(canvas, 86, cy1 + 34, "在书架「书库」中查看或管理", FS_NOTE, G_MUTED);
+            self.ui_draw_text_ink(canvas, 86, cy1, &format!("已导入 {} 本", imported_count), FS_MENU, G_INK);
+            self.ui_draw_text_ink(canvas, 86, cy1 + 34, "在书架「书库」中查看或管理", FS_AUX, G_MUTED);
             self.draw_button(canvas, 962, LIB_CARD_Y + 69, 224, 66, "查看已导入", FS_BODY, false);
             canvas.fill_rect(86, LIB_CARD_Y + 170, sw() - 112 - 60, 2, G_SURFACE_ALT);
             let cy2 = LIB_CARD_Y + 214;
-            self.ui_draw_text_ink(canvas, 86, cy2, "清理失效书架", FS_META, G_INK);
-            self.ui_draw_text_ink(canvas, 86, cy2 + 34, "原文件已不在 /mnt/us/books 的记录", FS_NOTE, G_MUTED);
+            self.ui_draw_text_ink(canvas, 86, cy2, "清理失效书架", FS_MENU, G_INK);
+            self.ui_draw_text_ink(canvas, 86, cy2 + 34, "原文件已不在 /mnt/us/books 的记录", FS_AUX, G_MUTED);
             self.draw_button(canvas, 1022, LIB_CARD_Y + 181, 164, 66, "清理", FS_BODY, false);
         }
 
@@ -431,8 +431,8 @@ impl App {
         } else {
             ("导入后自动加入书架「书库」· 原文件保留在 /mnt/us/books".to_string(), G_MUTED)
         };
-        let note_fit = self.ui_fit_text(&note, FS_NOTE, sw() - 112);
-        self.ui_draw_text(canvas, 56, LIB_NOTE_Y, &note_fit, FS_NOTE, note_col);
+        let note_fit = self.ui_fit_text(&note, FS_AUX, sw() - 112);
+        self.ui_draw_text(canvas, 56, LIB_NOTE_Y, &note_fit, FS_AUX, note_col);
 
         // ===== 底栏：返回书库 + 目录说明 =====
         canvas.fill_rect(56, LIB_FOOTER_RULE_Y, sw() - 112, 2, G_SURFACE_ALT);
@@ -447,9 +447,9 @@ impl App {
         draw_icon(canvas, Icon::Back, start, fy + (fh - 26) / 2, 26, G_INK);
         self.ui_draw_text_ink(canvas, start + 26 + 8, fy + fh / 2, back_label, FS_BODY, G_INK);
         let foot = "扫描目录 /mnt/us/books · 支持 TXT / EPUB / HTML / MOBI / AZW3 / PDF";
-        let foot_fit = self.ui_fit_text(foot, FS_NOTE, sw() - 56 - (56 + 260 + 32) - 56);
-        let fw = self.ui_text_width(&foot_fit, FS_NOTE) as i32;
-        self.ui_draw_text_ink(canvas, sw() - 56 - fw, fy + fh / 2, &foot_fit, FS_NOTE, G_MUTED);
+        let foot_fit = self.ui_fit_text(foot, FS_AUX, sw() - 56 - (56 + 260 + 32) - 56);
+        let fw = self.ui_text_width(&foot_fit, FS_AUX) as i32;
+        self.ui_draw_text_ink(canvas, sw() - 56 - fw, fy + fh / 2, &foot_fit, FS_AUX, G_MUTED);
     }
 
     pub(super) fn tap_library_page(&mut self, x: i32, y: i32) {

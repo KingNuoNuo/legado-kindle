@@ -1059,11 +1059,11 @@ impl App {
         let gw = self.ui_text_width("B", 72) as i32;
         self.ui_draw_text_ink(canvas, cx - gw / 2, 400, "B", 72, 255);
         let title = "连接 BookOrbit 书库";
-        let tw = self.ui_font.text_width(title, 36) as i32;
-        self.ui_font.draw_text(canvas, cx - tw / 2, 486, title, 36, G_INK);
-        self.ui_draw_text_centered(canvas, GX, 540, GW, 40, "填入 BookOrbit 地址与 API Key，把远端书目、封面和下载带到书库。", FS_META, G_MUTED);
-        self.draw_button(canvas, 566, 630, 408, 84, "测试并连接", 30, true);
-        self.ui_draw_text_centered(canvas, GX, 760, GW, 40, "也可从「我的 → BookOrbit 书库」进入设置子页", FS_NOTE, G_MUTED);
+        let tw = self.ui_font.text_width(title, FS_SECTION ) as i32;
+        self.ui_font.draw_text(canvas, cx - tw / 2, 486, title, FS_SECTION, G_INK);
+        self.ui_draw_text_centered(canvas, GX, 540, GW, 40, "填入 BookOrbit 地址与 API Key，把远端书目、封面和下载带到书库。", FS_MENU, G_MUTED);
+        self.draw_button(canvas, 566, 630, 408, 84, "测试并连接", FS_SUBHEAD, true);
+        self.ui_draw_text_centered(canvas, GX, 760, GW, 40, "也可从「我的 → BookOrbit 书库」进入设置子页", FS_AUX, G_MUTED);
     }
 
     fn bookorbit_status_title(&self) -> &'static str {
@@ -1076,16 +1076,16 @@ impl App {
 
     fn bookorbit_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str, toggle: Option<bool>) {
         draw_ui_card(canvas, 56, y, 1160, 104, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, 84, y + 18, label, FS_META, G_INK);
+        self.ui_font.draw_text(canvas, 84, y + 18, label, FS_MENU, G_INK);
         if !value.is_empty() {
             let max_w = if toggle.is_some() { 760 } else { 620 };
-            let val = self.ui_fit_text(value, FS_META, max_w);
-            let vw = self.ui_text_width(&val, FS_META) as i32;
-            self.ui_draw_text(canvas, 56 + 1160 - 28 - vw, y + 18, &val, FS_META, G_INK2);
+            let val = self.ui_fit_text(value, FS_MENU, max_w);
+            let vw = self.ui_text_width(&val, FS_MENU) as i32;
+            self.ui_draw_text(canvas, 56 + 1160 - 28 - vw, y + 18, &val, FS_MENU, G_INK2);
         }
         if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, FS_NOTE, 1100);
-            self.ui_draw_text(canvas, 84, y + 62, &s, FS_NOTE, G_MUTED_SOFT);
+            let s = self.ui_fit_text(sub, FS_AUX, 1100);
+            self.ui_draw_text(canvas, 84, y + 62, &s, FS_AUX, G_MUTED_SOFT);
         }
         if let Some(on) = toggle {
             self.draw_toggle_switch(canvas, 56 + 1160 - 28 - 92, y + (104 - 48) / 2, on);
@@ -1094,19 +1094,19 @@ impl App {
 
     pub(super) fn render_bookorbit_settings(&mut self, canvas: &mut Canvas) {
         draw_icon(canvas, Icon::Back, 44, 14, 68, 0);
-        self.ui_font.draw_text(canvas, 126, 22, "BookOrbit 书库", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 126, 22, "BookOrbit 书库", FS_TITLE, G_INK);
         let meta = "REST API · kosync";
-        let mw = self.ui_font.text_width(meta, FS_META) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
+        let mw = self.ui_font.text_width(meta, FS_MENU) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_MENU, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
 
         draw_ui_card(canvas, 56, 118, 1160, 140, G_BORDER, 2.0);
         let status = self.bookorbit.status;
         let status_title = self.bookorbit_status_title();
         let name = "BookOrbit 书库";
-        self.ui_font.draw_text(canvas, 84, 142, name, 34, G_INK);
-        let nw = self.ui_font.text_width(name, 34) as i32;
-        self.ui_font.draw_text(canvas, 84 + nw + 18, 150, status_title, FS_META, if status == 2 { G_INK } else { G_MUTED });
+        self.ui_font.draw_text(canvas, 84, 142, name, FS_DIALOG, G_INK);
+        let nw = self.ui_font.text_width(name, FS_DIALOG ) as i32;
+        self.ui_font.draw_text(canvas, 84 + nw + 18, 150, status_title, FS_MENU, if status == 2 { G_INK } else { G_MUTED });
         let err = self.bookorbit.error.clone();
         let base: String = self.bookorbit.config.base_url.trim().to_string();
         let enabled = self.bookorbit.config.enabled;
@@ -1117,8 +1117,8 @@ impl App {
         } else {
             "填写 BookOrbit 地址与 API Key 后点「测试连接」".to_string()
         };
-        let d = self.ui_fit_text(&detail, FS_META, 900);
-        self.ui_draw_text(canvas, 84, 196, &d, FS_META, G_MUTED);
+        let d = self.ui_fit_text(&detail, FS_MENU, 900);
+        self.ui_draw_text(canvas, 84, 196, &d, FS_MENU, G_MUTED);
         self.draw_toggle_switch(canvas, 56 + 1160 - 28 - 92, 118 + (140 - 48) / 2, enabled);
 
         let base_val = if base.is_empty() { "未设置".to_string() } else { base };
@@ -1149,13 +1149,13 @@ impl App {
             let value = if i == 4 && value.starts_with("失败") { truncate(value, 34) } else { value.clone() };
             self.bookorbit_row(canvas, y, label, &value, sub, *tg);
         }
-        self.ui_draw_text(canvas, 56, 1240, "API Key 与 KOReader 凭据只保存在本机 bookorbit.json；书目点「阅读」时下载到 import/bookorbit。", FS_NOTE, G_MUTED);
-        self.ui_draw_text(canvas, 56, 1278, "进度按 KOReader kosync 协议读写（percentage 0..1，document = 文件 partialMD5）。", FS_NOTE, G_MUTED);
-        self.ui_draw_text(canvas, 56, 1316, "也可在网页端「在线资源」填写 BookOrbit 地址、API Key 与 KOReader 凭据。", FS_NOTE, G_MUTED);
+        self.ui_draw_text(canvas, 56, 1240, "API Key 与 KOReader 凭据只保存在本机 bookorbit.json；书目点「阅读」时下载到 import/bookorbit。", FS_AUX, G_MUTED);
+        self.ui_draw_text(canvas, 56, 1278, "进度按 KOReader kosync 协议读写（percentage 0..1，document = 文件 partialMD5）。", FS_AUX, G_MUTED);
+        self.ui_draw_text(canvas, 56, 1316, "也可在网页端「在线资源」填写 BookOrbit 地址、API Key 与 KOReader 凭据。", FS_AUX, G_MUTED);
 
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.ui_draw_text_centered(canvas, 56, 1530, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1530, SCREEN_W as i32 - 112, 38, &m, FS_MENU, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         self.draw_button(canvas, 332, SUB_BOTTOM_Y80, 300, BOTTOM_ROW_H, "立即同步", FS_BODY, false);
@@ -1294,28 +1294,28 @@ impl App {
                 let shown = self.ui_fit_text(&q0, FS_BODY, max_w.max(80));
                 self.ui_draw_text_ink(canvas, SHELF_MAIN_X + 64, 158, &shown, FS_BODY, G_INK);
             }
-            let cw = self.ui_text_width("清空", FS_META) as i32;
-            self.ui_draw_text_ink(canvas, SHELF_MAIN_R - 20 - cw, 158, "清空", FS_META, G_MUTED);
+            let cw = self.ui_text_width("清空", FS_MENU) as i32;
+            self.ui_draw_text_ink(canvas, SHELF_MAIN_R - 20 - cw, 158, "清空", FS_MENU, G_MUTED);
         }
 
         let (connected, status_txt) = self.bookorbit_inline_status();
         let sync_label = if self.bookorbit.loading { "同步中" } else { "同步" };
-        self.draw_button(canvas, SHELF_MAIN_X, 208, 150, 64, sync_label, FS_META, false);
-        self.draw_button(canvas, SHELF_MAIN_X + 166, 208, 150, 64, "设置", FS_META, false);
+        self.draw_button(canvas, SHELF_MAIN_X, 208, 150, 64, sync_label, FS_MENU, false);
+        self.draw_button(canvas, SHELF_MAIN_X + 166, 208, 150, 64, "设置", FS_MENU, false);
         let icon_size = 30i32;
         let icon_x = SHELF_MAIN_X + 338;
         self.draw_conn_icon(canvas, icon_x, 208 + (64 - icon_size) / 2, icon_size, connected, G_INK, 255);
-        let txt = self.ui_fit_text(&status_txt, FS_NOTE, 330);
-        self.ui_draw_text(canvas, icon_x + icon_size + 10, 226, &txt, FS_NOTE, G_MUTED);
+        let txt = self.ui_fit_text(&status_txt, FS_AUX, 330);
+        self.ui_draw_text(canvas, icon_x + icon_size + 10, 226, &txt, FS_AUX, G_MUTED);
         let manage_label = if self.shelf_manage { "完成" } else { "管理" };
-        self.draw_button(canvas, SHELF_MAIN_R - 160, 208, 160, 64, manage_label, FS_META, self.shelf_manage);
+        self.draw_button(canvas, SHELF_MAIN_R - 160, 208, 160, 64, manage_label, FS_MENU, self.shelf_manage);
 
         if books.is_empty() {
             let msg = if !self.shelf_search.trim().is_empty() { "没有找到匹配的书籍" } else { "BookOrbit 书库还没有书" };
             let area_h = (BOTTOM_ROW_Y - 16 - 280).max(80);
-            self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280, SHELF_MAIN_R - SHELF_MAIN_X, area_h, msg, 34, 85);
+            self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280, SHELF_MAIN_R - SHELF_MAIN_X, area_h, msg, FS_DIALOG, 85);
             if self.shelf_search.trim().is_empty() && !self.bookorbit.loading {
-                self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280 + area_h / 2 + 40, SHELF_MAIN_R - SHELF_MAIN_X, 40, "确认 BookOrbit 可访问后点「同步」", FS_META, G_MUTED);
+                self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280 + area_h / 2 + 40, SHELF_MAIN_R - SHELF_MAIN_X, 40, "确认 BookOrbit 可访问后点「同步」", FS_MENU, G_MUTED);
             }
         } else {
             for i in 0..SHELF_LIB_ROWS {
@@ -1361,17 +1361,17 @@ impl App {
                     "未解析".to_string()
                 };
                 let meta_raw = format!("{}{}", author, tail);
-                let meta = self.ui_fit_text(&meta_raw, FS_META, text_max);
-                self.ui_draw_text(canvas, tx, y + 78, &meta, FS_META, G_MUTED);
+                let meta = self.ui_fit_text(&meta_raw, FS_MENU, text_max);
+                self.ui_draw_text(canvas, tx, y + 78, &meta, FS_MENU, G_MUTED);
                 let bar_w = 210i32;
                 let bar_y = y + 140;
                 canvas.fill_rect(tx, bar_y, bar_w, 8, G_SUNK);
                 canvas.fill_rect(tx, bar_y, (bar_w as f32 * pct as f32 / 100.0).round() as i32, 8, G_INK);
                 let plabel = if pct >= 100 { "已读完".to_string() } else if pct > 0 { format!("已读 {}%", pct) } else { "未读".to_string() };
-                self.ui_font.draw_text(canvas, tx + bar_w + 14, bar_y - 8, &plabel, FS_META, G_MUTED);
+                self.ui_font.draw_text(canvas, tx + bar_w + 14, bar_y - 8, &plabel, FS_MENU, G_MUTED);
                 if !manage {
                     self.draw_star_icon(canvas, 1172, y + 50, 22, b.favorite);
-                    self.draw_button(canvas, 1064, y + 146, 132, 50, "阅读", FS_META, true);
+                    self.draw_button(canvas, 1064, y + 146, 132, 50, "阅读", FS_MENU, true);
                 }
             }
         }
@@ -1382,22 +1382,22 @@ impl App {
             let sel_n = self.shelf_selected.len();
             let bw = 132i32;
             let bgap = 8i32;
-            self.draw_button(canvas, SHELF_MAIN_X, BOTTOM_ROW_Y, bw, BOTTOM_ROW_H, &format!("移出 {}", sel_n), FS_META, sel_n > 0);
+            self.draw_button(canvas, SHELF_MAIN_X, BOTTOM_ROW_Y, bw, BOTTOM_ROW_H, &format!("移出 {}", sel_n), FS_MENU, sel_n > 0);
             let page_books: Vec<&Book> = books.iter().skip(self.shelf_page * SHELF_LIB_ROWS).take(SHELF_LIB_ROWS).collect();
             let all_sel = !page_books.is_empty() && page_books.iter().all(|b| self.shelf_selected.contains(&b.id));
             let all_label = if all_sel { "取消全选" } else { "全选本页" };
-            self.draw_button(canvas, SHELF_MAIN_X + bw + bgap, BOTTOM_ROW_Y, bw, BOTTOM_ROW_H, all_label, FS_META, false);
-            self.draw_button(canvas, prev_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "上一页", FS_META, false);
-            self.draw_button(canvas, next_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "下一页", FS_META, false);
+            self.draw_button(canvas, SHELF_MAIN_X + bw + bgap, BOTTOM_ROW_Y, bw, BOTTOM_ROW_H, all_label, FS_MENU, false);
+            self.draw_button(canvas, prev_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "上一页", FS_MENU, false);
+            self.draw_button(canvas, next_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "下一页", FS_MENU, false);
             let info = format!("{}/{}", self.shelf_page + 1, pages);
-            self.draw_bottom_info(canvas, &info, FS_META, G_MUTED, SHELF_MAIN_X + (bw + bgap) * 2 - bgap, prev_x, BOTTOM_ROW_Y, BOTTOM_ROW_H);
+            self.draw_bottom_info(canvas, &info, FS_MENU, G_MUTED, SHELF_MAIN_X + (bw + bgap) * 2 - bgap, prev_x, BOTTOM_ROW_Y, BOTTOM_ROW_H);
         } else {
             let sync_label = if self.bookorbit.loading { "同步中…" } else { "同步书架" };
-            self.draw_button(canvas, SHELF_MAIN_X, BOTTOM_ROW_Y, 216, BOTTOM_ROW_H, sync_label, FS_META, false);
-            self.draw_button(canvas, prev_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "上一页", FS_META, false);
-            self.draw_button(canvas, next_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "下一页", FS_META, false);
+            self.draw_button(canvas, SHELF_MAIN_X, BOTTOM_ROW_Y, 216, BOTTOM_ROW_H, sync_label, FS_MENU, false);
+            self.draw_button(canvas, prev_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "上一页", FS_MENU, false);
+            self.draw_button(canvas, next_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "下一页", FS_MENU, false);
             let info = format!("第 {} / {} 页", self.shelf_page + 1, pages);
-            self.draw_bottom_info(canvas, &info, FS_META, G_MUTED, SHELF_MAIN_X + 216, prev_x, BOTTOM_ROW_Y, BOTTOM_ROW_H);
+            self.draw_bottom_info(canvas, &info, FS_MENU, G_MUTED, SHELF_MAIN_X + 216, prev_x, BOTTOM_ROW_Y, BOTTOM_ROW_H);
         }
     }
 

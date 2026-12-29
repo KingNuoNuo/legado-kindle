@@ -3,6 +3,7 @@
 use crate::draw::{Canvas, FontCtx};
 use crate::fb::{SCREEN_H, SCREEN_W};
 use crate::ime::Ime;
+use crate::typography::*;
 
 /// 键盘面板顶部：1010..1696，仅 686 高（页面可见 1010px）。
 pub const PANEL_TOP: i32 = 1010;
@@ -15,10 +16,6 @@ const CUR_BTN_GAP: i32 = 10;
 const CUR_RIGHT_X: i32 = CLOSE_X - CUR_BTN_GAP - CUR_BTN_W;
 const CUR_LEFT_X: i32 = CUR_RIGHT_X - CUR_BTN_GAP - CUR_BTN_W;
 const ECHO_RIGHT_X: i32 = CUR_LEFT_X - 20;
-const FS_TITLE: u32 = 20;
-const FS_ECHO: u32 = 30;
-const FS_PLACEHOLDER: u32 = 24;
-const FS_STATUS: u32 = 20;
 const ECHO_CARET_W: i32 = 3;
 const ECHO_CARET_H: i32 = 36;
 const ECHO_CARET_GAP: i32 = 4;
@@ -85,9 +82,6 @@ const G_SLASH: u8 = 136;
 const G_DISABLED: u8 = 170;
 const G_PANEL: u8 = 231;
 const G_PANEL_LINE: u8 = 208;
-const FS_HINT: u32 = 19;
-const FS_KEY: u32 = 40;
-const FS_FN: u32 = 24;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyboardAction {
@@ -158,23 +152,23 @@ fn letter_key_label(ch: char, caps: bool) -> String {
 fn draw_letter_key(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w: i32, h: i32, hint: &str, ch: &str) {
     key_face(canvas, x, y, w, h, 255, G_KEY_BORDER, G_KEY_DEPTH, 14);
     if hint.is_empty() {
-        ui_font.draw_text_box_centered(canvas, x, y, w, h, ch, FS_KEY, G_INK);
+        ui_font.draw_text_box_centered(canvas, x, y, w, h, ch, FS_HERO, G_INK);
     } else {
-        ui_font.draw_text_box_centered(canvas, x, y + 12, w, 26, hint, FS_HINT, G_HINT);
-        ui_font.draw_text_box_centered(canvas, x, y + 42, w, h - 42, ch, FS_KEY, G_INK);
+        ui_font.draw_text_box_centered(canvas, x, y + 12, w, 26, hint, FS_AUX, G_HINT);
+        ui_font.draw_text_box_centered(canvas, x, y + 42, w, h - 42, ch, FS_HERO, G_INK);
     }
 }
 
 fn draw_fn_key(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w: i32, h: i32, label: &str, active: bool, disabled: bool) {
     if active {
         key_face(canvas, x, y, w, h, 0, 0, 68, 14);
-        ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_FN, 255);
+        ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_MENU, 255);
     } else if disabled {
         key_face(canvas, x, y, w, h, 240, 222, 0, 14);
-        ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_FN, G_DISABLED);
+        ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_MENU, G_DISABLED);
     } else {
         key_face(canvas, x, y, w, h, G_FN_FILL, G_FN_BORDER, G_FN_DEPTH, 14);
-        ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_FN, G_INK);
+        ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_MENU, G_INK);
     }
 }
 
@@ -217,31 +211,31 @@ fn draw_back_icon(canvas: &mut Canvas, cx: i32, cy: i32, color: u8, bg: u8) {
 fn draw_lang_key(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w: i32, h: i32, en_on: bool, disabled: bool) {
     if en_on && !disabled {
         key_face(canvas, x, y, w, h, 0, 0, 68, 14);
-        ui_font.draw_text(canvas, x + 48, y + 30, "中", 20, 189);
-        ui_font.draw_text(canvas, x + 66, y + 40, "/", 24, 189);
-        ui_font.draw_text(canvas, x + 72, y + 62, "英", 32, 255);
+        ui_font.draw_text(canvas, x + 48, y + 30, "中", FS_AUX, 189);
+        ui_font.draw_text(canvas, x + 66, y + 40, "/", FS_MENU, 189);
+        ui_font.draw_text(canvas, x + 72, y + 62, "英", FS_ITEM, 255);
     } else if disabled {
         key_face(canvas, x, y, w, h, 240, 222, 0, 14);
-        ui_font.draw_text(canvas, x + 42, y + 26, "中", 32, G_DISABLED);
-        ui_font.draw_text(canvas, x + 72, y + 50, "/", 24, G_DISABLED);
-        ui_font.draw_text(canvas, x + 86, y + 70, "英", 20, G_DISABLED);
+        ui_font.draw_text(canvas, x + 42, y + 26, "中", FS_ITEM, G_DISABLED);
+        ui_font.draw_text(canvas, x + 72, y + 50, "/", FS_MENU, G_DISABLED);
+        ui_font.draw_text(canvas, x + 86, y + 70, "英", FS_AUX, G_DISABLED);
     } else {
         key_face(canvas, x, y, w, h, G_FN_FILL, G_FN_BORDER, G_FN_DEPTH, 14);
-        ui_font.draw_text(canvas, x + 42, y + 26, "中", 32, G_INK);
-        ui_font.draw_text(canvas, x + 72, y + 50, "/", 24, G_SLASH);
-        ui_font.draw_text(canvas, x + 86, y + 70, "英", 20, 119);
+        ui_font.draw_text(canvas, x + 42, y + 26, "中", FS_ITEM, G_INK);
+        ui_font.draw_text(canvas, x + 72, y + 50, "/", FS_MENU, G_SLASH);
+        ui_font.draw_text(canvas, x + 86, y + 70, "英", FS_AUX, 119);
     }
 }
 
 fn draw_primary_key(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w: i32, h: i32, label: &str) {
     key_face(canvas, x, y, w, h, 0, 0, 68, 14);
-    ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_FN, 255);
+    ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_MENU, 255);
 }
 
 fn draw_small_btn(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w: i32, h: i32, label: &str) {
     canvas.fill_round_rect(x, y, w, h, 8, 240);
     canvas.stroke_round_rect(x, y, w, h, 8, 2.0, G_KEY_BORDER);
-    ui_font.draw_text_box_centered(canvas, x, y, w, h, label, 20, G_INK);
+    ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_AUX, G_INK);
 }
 
 /// 键盘顶栏大按钮（方案 A）：白底圆角键帽 + 4px 键深，收起为灰底。
@@ -251,7 +245,7 @@ fn draw_header_btn(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w
     } else {
         key_face(canvas, x, y, w, h, 248, G_KEY_BORDER, 196, 12);
     }
-    ui_font.draw_text_box_centered(canvas, x, y, w, h, label, 24, G_INK);
+    ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_MENU, G_INK);
 }
 
 fn draw_chevron_icon(canvas: &mut Canvas, cx: i32, cy: i32, left: bool, color: u8) {
@@ -364,7 +358,7 @@ pub fn render_input_dialog(canvas: &mut Canvas, ui_font: &mut FontCtx, body_font
     canvas.fill_round_rect(DIALOG_X, DIALOG_Y, DIALOG_W, DIALOG_H, 16, 255);
     canvas.stroke_round_rect(DIALOG_X, DIALOG_Y, DIALOG_W, DIALOG_H, 16, 3.0, 0);
     let title = if label.trim().is_empty() { "输入" } else { label };
-    ui_font.draw_text(canvas, DIALOG_X + 36, DIALOG_Y + 20, title, 30, G_INK);
+    ui_font.draw_text(canvas, DIALOG_X + 36, DIALOG_Y + 20, title, FS_SUBHEAD, G_INK);
     draw_small_btn(canvas, ui_font, DLG_CLEAR_X, DIALOG_Y + 20, DLG_CLEAR_W, 44, "清空");
     draw_small_btn(canvas, ui_font, DLG_CLOSE_X, DIALOG_Y + 20, DLG_CLOSE_W, 44, "收起");
     let fx = DIALOG_X + 36;
@@ -378,17 +372,17 @@ pub fn render_input_dialog(canvas: &mut Canvas, ui_font: &mut FontCtx, body_font
     let display = ime.display();
     let cursor = ime.display_cursor();
     if display.is_empty() {
-        body_font.draw_text_ink_left_center_y(canvas, tx, cy, placeholder, 28, G_SLASH);
+        body_font.draw_text_ink_left_center_y(canvas, tx, cy, placeholder, FS_BODY, G_SLASH);
         canvas.fill_rect(tx + 2, cy - 18, 3, 36, G_INK);
     } else {
-        let win = body_font.cursor_window(&display, cursor, 36, fw - 48 - 12);
-        body_font.draw_text_left_center_y(canvas, tx, cy, &win.shown, 36, G_INK);
+        let win = body_font.cursor_window(&display, cursor, FS_SECTION, fw - 48 - 12);
+        body_font.draw_text_left_center_y(canvas, tx, cy, &win.shown, FS_SECTION, G_INK);
         let prefix: String = win.shown.chars().take(win.caret_chars).collect();
-        let pw = body_font.text_width(&prefix, 36) as i32;
+        let pw = body_font.text_width(&prefix, FS_SECTION ) as i32;
         canvas.fill_rect(tx + pw + 2, cy - 18, 3, 36, G_INK);
     }
     if !hint.is_empty() {
-        body_font.draw_text(canvas, DIALOG_X + 38, DIALOG_Y + 182, &clip(hint, 44), 20, G_MUTED);
+        body_font.draw_text(canvas, DIALOG_X + 38, DIALOG_Y + 182, &clip(hint, 44), FS_AUX, G_MUTED);
     }
 }
 
@@ -412,7 +406,7 @@ pub fn dialog_tap(x: i32, y: i32, kb: &mut PopupKeyboard, ime: &mut Ime, body_fo
     if x >= fx && x < fx + fw && y >= fy && y < fy + fh {
         let display = ime.display();
         let cursor = ime.display_cursor();
-        let win = body_font.cursor_window(&display, cursor, 36, fw - 48 - 12);
+        let win = body_font.cursor_window(&display, cursor, FS_SECTION, fw - 48 - 12);
         let chars: Vec<char> = win.shown.chars().collect();
         let tx = fx + 24;
         let dx = (x - tx).max(0) as usize;
@@ -420,7 +414,7 @@ pub fn dialog_tap(x: i32, y: i32, kb: &mut PopupKeyboard, ime: &mut Ime, body_fo
         let mut best_d = usize::MAX;
         for b in 0..=chars.len() {
             let prefix: String = chars[..b].iter().collect();
-            let w = body_font.text_width(&prefix, 36);
+            let w = body_font.text_width(&prefix, FS_SECTION );
             let d = w.abs_diff(dx);
             if d < best_d { best_d = d; best_b = b; }
         }
@@ -451,16 +445,16 @@ fn draw_header_echo(
         let ph_x = caret_x + ECHO_CARET_W + 6;
         let avail = x_right - ph_x;
         if !ph.is_empty() && avail > 20 {
-            let shown = fit_text_w(body_font, ph, FS_PLACEHOLDER, avail);
+            let shown = fit_text_w(body_font, ph, FS_MENU, avail);
             if !shown.is_empty() {
-                body_font.draw_text_ink_left_center_y(canvas, ph_x, mid_y, &shown, FS_PLACEHOLDER, G_HINT);
+                body_font.draw_text_ink_left_center_y(canvas, ph_x, mid_y, &shown, FS_MENU, G_HINT);
             }
         }
         return;
     }
     let display_cursor = ime.display_cursor();
     let max_text_w = (w - ECHO_CARET_W - ECHO_CARET_GAP * 2).max(0);
-    let win = body_font.cursor_window(&display, display_cursor, FS_ECHO, max_text_w);
+    let win = body_font.cursor_window(&display, display_cursor, FS_SUBHEAD, max_text_w);
     let dchars: Vec<char> = display.chars().collect();
     let text_len = ime.text.chars().count();
     let pre_len = ime.pinyin.chars().count();
@@ -469,23 +463,23 @@ fn draw_header_echo(
     let end = win.end.min(dchars.len());
     let mut x = x0;
     if win.left_mark {
-        body_font.draw_text_left_center_y(canvas, x, mid_y, "…", FS_ECHO, G_MUTED);
-        x += body_font.text_width("…", FS_ECHO) as i32;
+        body_font.draw_text_left_center_y(canvas, x, mid_y, "…", FS_SUBHEAD, G_MUTED);
+        x += body_font.text_width("…", FS_SUBHEAD) as i32;
     }
     // 已上屏文字（光标之前）
     let before_end = end.min(cursor);
     if start < before_end {
         let seg: String = dchars[start..before_end].iter().collect();
-        body_font.draw_text_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_INK);
-        x += body_font.text_width(&seg, FS_ECHO) as i32;
+        body_font.draw_text_left_center_y(canvas, x, mid_y, &seg, FS_SUBHEAD, G_INK);
+        x += body_font.text_width(&seg, FS_SUBHEAD) as i32;
     }
     // 未上屏拼音：灰字 + 2px 黑下划线（距 30px 字盒底 6px）
     let pre_start = start.max(cursor);
     let pre_end = end.min(cursor + pre_len);
     if pre_start < pre_end {
         let seg: String = dchars[pre_start..pre_end].iter().collect();
-        body_font.draw_text_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_MUTED);
-        let seg_w = body_font.text_width(&seg, FS_ECHO) as i32;
+        body_font.draw_text_left_center_y(canvas, x, mid_y, &seg, FS_SUBHEAD, G_MUTED);
+        let seg_w = body_font.text_width(&seg, FS_SUBHEAD) as i32;
         canvas.fill_rect(x, mid_y + 15 + 6, seg_w.max(1), 2, G_INK);
         x += seg_w;
     }
@@ -499,11 +493,11 @@ fn draw_header_echo(
     let after_begin = start.max(cursor + pre_len);
     if after_begin < end {
         let seg: String = dchars[after_begin..end].iter().collect();
-        body_font.draw_text_left_center_y(canvas, x, mid_y, &seg, FS_ECHO, G_INK);
-        x += body_font.text_width(&seg, FS_ECHO) as i32;
+        body_font.draw_text_left_center_y(canvas, x, mid_y, &seg, FS_SUBHEAD, G_INK);
+        x += body_font.text_width(&seg, FS_SUBHEAD) as i32;
     }
     if win.right_mark {
-        body_font.draw_text_left_center_y(canvas, x, mid_y, "…", FS_ECHO, G_MUTED);
+        body_font.draw_text_left_center_y(canvas, x, mid_y, "…", FS_SUBHEAD, G_MUTED);
     }
 }
 
@@ -531,10 +525,10 @@ pub fn render(
     let mut echo_x0 = 24;
     if !title.is_empty() {
         let max_title_w = (ECHO_RIGHT_X - 24 - 30 - ECHO_MIN_W).max(0);
-        let max_title_chars = (max_title_w / FS_TITLE as i32).max(1) as usize;
+        let max_title_chars = (max_title_w / FS_AUX as i32).max(1) as usize;
         let title_shown = clip(title, max_title_chars);
-        let tw = ui_font.text_width(&title_shown, FS_TITLE) as i32;
-        ui_font.draw_text_ink_left_center_y(canvas, 24, hdr_mid, &title_shown, FS_TITLE, G_MUTED);
+        let tw = ui_font.text_width(&title_shown, FS_AUX) as i32;
+        ui_font.draw_text_ink_left_center_y(canvas, 24, hdr_mid, &title_shown, FS_AUX, G_MUTED);
         let div_x = 24 + tw + 14;
         canvas.fill_rect(div_x, hdr_mid - 12, 2, 24, G_DIVIDER);
         echo_x0 = div_x + 2 + 14;
@@ -544,10 +538,10 @@ pub fn render(
         let max_status_w = ECHO_RIGHT_X - 16 - echo_x0 - ECHO_MIN_W;
         if max_status_w >= 60 {
             let status_clipped = clip(status, 14);
-            let shown = fit_text_w(body_font, &status_clipped, FS_STATUS, max_status_w);
+            let shown = fit_text_w(body_font, &status_clipped, FS_AUX, max_status_w);
             if !shown.is_empty() {
-                let sw = body_font.text_width(&shown, FS_STATUS) as i32;
-                body_font.draw_text_ink_left_center_y(canvas, ECHO_RIGHT_X - sw, hdr_mid, &shown, FS_STATUS, G_MUTED);
+                let sw = body_font.text_width(&shown, FS_AUX) as i32;
+                body_font.draw_text_ink_left_center_y(canvas, ECHO_RIGHT_X - sw, hdr_mid, &shown, FS_AUX, G_MUTED);
                 echo_right = ECHO_RIGHT_X - sw - 16;
             }
         }
@@ -572,7 +566,7 @@ pub fn render(
                 KeyPage::Symbols => "特殊符号",
             }
         };
-        body_font.draw_text_box_centered(canvas, 20, CAND_Y, sw - 40, CAND_H * 2 + CAND_GAP, page_hint, 24, G_MUTED);
+        body_font.draw_text_box_centered(canvas, 20, CAND_Y, sw - 40, CAND_H * 2 + CAND_GAP, page_hint, FS_MENU, G_MUTED);
     }
     // 三行内容键
     if let Some(rows) = page_rows(kb.page) {
@@ -622,10 +616,10 @@ pub fn render(
     draw_letter_key(canvas, ui_font, BTN_COMMA_X, dy, BTN_COMMA_W, KEY_H, "", "，");
     if kb.digits_only {
         key_face(canvas, BTN_SPACE_X, dy, BTN_SPACE_W, KEY_H, 240, 222, 0, 14);
-        ui_font.draw_text_box_centered(canvas, BTN_SPACE_X, dy, BTN_SPACE_W, KEY_H, "空格", 26, G_DISABLED);
+        ui_font.draw_text_box_centered(canvas, BTN_SPACE_X, dy, BTN_SPACE_W, KEY_H, "空格", FS_MENU, G_DISABLED);
     } else {
         key_face(canvas, BTN_SPACE_X, dy, BTN_SPACE_W, KEY_H, 255, G_KEY_BORDER, G_KEY_DEPTH, 14);
-        ui_font.draw_text_box_centered(canvas, BTN_SPACE_X, dy, BTN_SPACE_W, KEY_H, "空格", 26, G_INK);
+        ui_font.draw_text_box_centered(canvas, BTN_SPACE_X, dy, BTN_SPACE_W, KEY_H, "空格", FS_MENU, G_INK);
     }
     draw_letter_key(canvas, ui_font, BTN_DOT_X, dy, BTN_DOT_W, KEY_H, "", "。");
     let num_active = kb.page == KeyPage::Numbers;

@@ -812,12 +812,12 @@ impl App {
                     self.search_keyword.clear();
                     return true;
                 }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, 32);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, FS_ITEM );
                 true
             }
             (Screen::ReaderSearch, KeyboardTarget::ReaderSearch) => {
                 if y < 104 || y > 188 || x < 40 || x > 944 { return false; }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, 32);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, FS_ITEM );
                 true
             }
             (Screen::Shelf, KeyboardTarget::ShelfSearch) => {
@@ -842,12 +842,12 @@ impl App {
                     self.src_page = 0;
                     return true;
                 }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 412, 650, 28);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 412, 650, FS_BODY );
                 true
             }
             (Screen::SourceDebug, KeyboardTarget::SourceDebug) => {
                 if y < 112 || y > 192 || x < 56 || x > 916 { return false; }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 780, 28);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 780, FS_BODY );
                 true
             }
             (Screen::Records, KeyboardTarget::RecordsSearch) => {
@@ -859,7 +859,7 @@ impl App {
                     self.records_page = 0;
                     return true;
                 }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 630, 26);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 630, FS_MENU );
                 true
             }
             (Screen::Cache, KeyboardTarget::CacheStart) | (Screen::Cache, KeyboardTarget::CacheEnd) => {

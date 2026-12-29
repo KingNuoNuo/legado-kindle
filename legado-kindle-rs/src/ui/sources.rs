@@ -548,23 +548,23 @@ impl App {
     }
     /// 书源行内小标签：style 0 白底描边 / 1 黑底白字 / 2 浅灰
     fn draw_src_row_tag(&mut self, canvas: &mut Canvas, x: i32, y: i32, text: &str, style: u8) -> i32 {
-        let tw = self.ui_text_width(text, 16) as i32;
+        let tw = self.ui_text_width(text, FS_MICRO ) as i32;
         let w = tw + 24;
         let h = 34;
         match style {
             1 => {
                 canvas.fill_round_rect(x, y, w, h, h / 2, 0);
-                self.ui_draw_text_centered(canvas, x, y, w, h, text, 16, 255);
+                self.ui_draw_text_centered(canvas, x, y, w, h, text, FS_MICRO, 255);
             }
             2 => {
                 canvas.fill_round_rect(x, y, w, h, h / 2, G_SURFACE_ALT);
                 canvas.stroke_round_rect(x, y, w, h, h / 2, 2.0, 224);
-                self.ui_draw_text_centered(canvas, x, y, w, h, text, 16, G_MUTED);
+                self.ui_draw_text_centered(canvas, x, y, w, h, text, FS_MICRO, G_MUTED);
             }
             _ => {
                 canvas.fill_round_rect(x, y, w, h, h / 2, 255);
                 canvas.stroke_round_rect(x, y, w, h, h / 2, 2.0, G_BORDER_SOFT);
-                self.ui_draw_text_centered(canvas, x, y, w, h, text, 16, G_MUTED);
+                self.ui_draw_text_centered(canvas, x, y, w, h, text, FS_MICRO, G_MUTED);
             }
         }
         w
@@ -573,7 +573,7 @@ impl App {
         let pages = pages.max(1);
         let cur = self.src_page.min(pages - 1) + 1;
         let label = format!("第 {} / {} 页", cur, pages);
-        let tw = self.ui_text_width(&label, 20) as i32;
+        let tw = self.ui_text_width(&label, FS_AUX ) as i32;
         let next_x = SR_MAIN_X + SR_MAIN_W - 54;
         let info_x = next_x - 14 - tw;
         let prev_x = info_x - 14 - 54;
@@ -617,7 +617,7 @@ impl App {
     pub(super) fn render_sources(&mut self, canvas: &mut Canvas) {
         let total = self.sources.len();
         let enabled = self.sources.iter().filter(|s| sb(s, "enabled", true)).count();
-        self.ui_font.draw_text(canvas, 56, 22, "书源管理", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, "书源管理", FS_TITLE, G_INK);
         let filtered = self.src_filtered_indices();
         let pages = ((filtered.len() + SR_ROWS - 1) / SR_ROWS).max(1);
         if self.src_page >= pages { self.src_page = pages - 1; }
@@ -627,8 +627,8 @@ impl App {
         } else {
             format!("已选 {} 项", self.src_select.len())
         };
-        let mw = self.ui_font.text_width(&meta, FS_META) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        let mw = self.ui_font.text_width(&meta, FS_MENU) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_MENU, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
 
         // ===== 左侧筛选/分组栏 =====
@@ -644,13 +644,13 @@ impl App {
             let on = self.src_filter == *f;
             if on { canvas.fill_rect(0, y, SR_SIDE_W, 86, 0); }
             let col = if on { 255 } else { G_INK };
-            self.ui_font.draw_text_ink_left_center_y(canvas, 32, y + 43, label, 28, col);
+            self.ui_font.draw_text_ink_left_center_y(canvas, 32, y + 43, label, FS_BODY, col);
             let cnt = self.src_count_for(f).to_string();
-            let cw = self.ui_font.text_width(&cnt, 24) as i32;
-            self.ui_font.draw_text_ink_left_center_y(canvas, SR_SIDE_W - 28 - cw, y + 43, &cnt, 24, if on { 225 } else { G_MUTED });
+            let cw = self.ui_font.text_width(&cnt, FS_MENU ) as i32;
+            self.ui_font.draw_text_ink_left_center_y(canvas, SR_SIDE_W - 28 - cw, y + 43, &cnt, FS_MENU, if on { 225 } else { G_MUTED });
         }
         canvas.fill_rect(24, 766, SR_SIDE_W - 48, 2, G_SUNK);
-        self.ui_font.draw_text(canvas, 32, 780, "分组", 20, G_MUTED);
+        self.ui_font.draw_text(canvas, 32, 780, "分组", FS_AUX, G_MUTED);
         let groups = self.src_all_groups();
         let max_groups = SR_GROUP_MAX;
         let show = groups.len().min(max_groups);
@@ -660,17 +660,17 @@ impl App {
             let on = self.src_filter == SourceFilter::Group(g.clone());
             if on { canvas.fill_rect(0, y, SR_SIDE_W, 86, 0); }
             let col = if on { 255 } else { G_INK };
-            let label = fit_text(&mut self.ui_font, g, 24, 190);
-            self.ui_font.draw_text_ink_left_center_y(canvas, 32, y + 43, &label, 24, col);
+            let label = fit_text(&mut self.ui_font, g, FS_MENU, 190);
+            self.ui_font.draw_text_ink_left_center_y(canvas, 32, y + 43, &label, FS_MENU, col);
             let cnt = self.src_count_for(&SourceFilter::Group(g.clone())).to_string();
-            let cw = self.ui_font.text_width(&cnt, 24) as i32;
-            self.ui_font.draw_text_ink_left_center_y(canvas, SR_SIDE_W - 28 - cw, y + 43, &cnt, 24, if on { 225 } else { G_MUTED });
+            let cw = self.ui_font.text_width(&cnt, FS_MENU ) as i32;
+            self.ui_font.draw_text_ink_left_center_y(canvas, SR_SIDE_W - 28 - cw, y + 43, &cnt, FS_MENU, if on { 225 } else { G_MUTED });
         }
         if groups.len() > max_groups {
             let y = SR_GROUP_Y0 + max_groups as i32 * 86;
-            self.ui_font.draw_text_ink_left_center_y(canvas, 32, y + 43, "更多分组…", 24, G_MUTED);
+            self.ui_font.draw_text_ink_left_center_y(canvas, 32, y + 43, "更多分组…", FS_MENU, G_MUTED);
         }
-        self.ui_font.draw_text_ink_left_center_y(canvas, 32, 1520, "管理分组…", 24, G_MUTED);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 32, 1520, "管理分组…", FS_MENU, G_MUTED);
 
         // ===== 搜索框 =====
         let editing_search = self.keyboard.open && self.keyboard_target == KeyboardTarget::SourceSearch;
@@ -678,23 +678,23 @@ impl App {
         draw_icon(canvas, Icon::Search, 364, 138, 32, G_MUTED);
         let shown_search = if editing_search { self.ime.display() } else { self.src_search.clone() };
         if shown_search.trim().is_empty() {
-            self.ui_draw_text_ink(canvas, 412, 154, "搜索书源名称 / 网址 / 分组", 28, 119);
-            if editing_search { self.ui_draw_input_text(canvas, 412, 154, "", 0, 28, 650, G_INK); }
+            self.ui_draw_text_ink(canvas, 412, 154, "搜索书源名称 / 网址 / 分组", FS_BODY, 119);
+            if editing_search { self.ui_draw_input_text(canvas, 412, 154, "", 0, FS_BODY, 650, G_INK); }
         } else {
             if editing_search {
                 let cur = self.ime.display_cursor();
-                self.ui_draw_input_text(canvas, 412, 154, &shown_search, cur, 28, 650, G_INK);
+                self.ui_draw_input_text(canvas, 412, 154, &shown_search, cur, FS_BODY, 650, G_INK);
             } else {
-                let shown = self.ui_fit_text(&shown_search, 28, 650);
-                self.ui_draw_text_ink(canvas, 412, 154, &shown, 28, G_INK);
+                let shown = self.ui_fit_text(&shown_search, FS_BODY, 650);
+                self.ui_draw_text_ink(canvas, 412, 154, &shown, FS_BODY, G_INK);
             }
-            let cw = self.ui_text_width("清除", 20) as i32;
-            self.ui_draw_text_ink(canvas, SR_MAIN_X + SR_MAIN_W - 24 - cw, 154, "清除", 20, G_MUTED);
+            let cw = self.ui_text_width("清除", FS_AUX ) as i32;
+            self.ui_draw_text_ink(canvas, SR_MAIN_X + SR_MAIN_W - 24 - cw, 154, "清除", FS_AUX, G_MUTED);
         }
 
         // ===== 排序（分组筛选在左栏，批量由勾选触发） =====
-        self.draw_button(canvas, SR_MAIN_X, 212, 280, 76, &format!("排序：{}", self.src_sort_label()), 24, false);
-        self.ui_draw_text_ink(canvas, 648, 250, &format!("共 {} 个 · 启用 {}", total, enabled), 20, G_MUTED);
+        self.draw_button(canvas, SR_MAIN_X, 212, 280, 76, &format!("排序：{}", self.src_sort_label()), FS_MENU, false);
+        self.ui_draw_text_ink(canvas, 648, 250, &format!("共 {} 个 · 启用 {}", total, enabled), FS_AUX, G_MUTED);
 
         // ===== 书源列表 =====
         if filtered.is_empty() {
@@ -727,9 +727,9 @@ impl App {
                 }
                 self.draw_src_checkbox(canvas, 362, y + 55, selected);
                 let main_x = 422;
-                let name_fit = self.ui_fit_text(&name, 28, 250);
-                let nw = self.ui_text_width(&name_fit, 28) as i32;
-                self.ui_draw_text(canvas, main_x, y + 14, &name_fit, 28, G_INK);
+                let name_fit = self.ui_fit_text(&name, FS_BODY, 250);
+                let nw = self.ui_text_width(&name_fit, FS_BODY ) as i32;
+                self.ui_draw_text(canvas, main_x, y + 14, &name_fit, FS_BODY, G_INK);
                 let mut tx = main_x + nw + 10;
                 let tag_y = y + 12;
                 let tag_max = SR_MAIN_X + SR_MAIN_W - 250;
@@ -741,31 +741,31 @@ impl App {
                     (grp[0].clone(), 0u8)
                 };
                 if tx < tag_max {
-                    let w_est = self.ui_text_width(&gtxt, 16) as i32 + 24;
+                    let w_est = self.ui_text_width(&gtxt, FS_MICRO ) as i32 + 24;
                     if tx + w_est <= tag_max {
                         tx += self.draw_src_row_tag(canvas, tx, tag_y, &gtxt, gstyle) + 8;
                     }
                 }
                 if exp && tx < tag_max {
                     let text = if exp_on { "发现 开" } else { "发现 关" };
-                    let w_est = self.ui_text_width(text, 16) as i32 + 24;
+                    let w_est = self.ui_text_width(text, FS_MICRO ) as i32 + 24;
                     if tx + w_est <= tag_max {
                         tx += self.draw_src_row_tag(canvas, tx, tag_y, text, if exp_on { 1 } else { 2 }) + 8;
                     }
                 }
                 if login && tx < tag_max {
-                    let w_est = self.ui_text_width("需登录", 16) as i32 + 24;
+                    let w_est = self.ui_text_width("需登录", FS_MICRO ) as i32 + 24;
                     if tx + w_est <= tag_max {
                         self.draw_src_row_tag(canvas, tx, tag_y, "需登录", 0);
                     }
                 }
-                let url_fit = self.ui_fit_text(&url, 20, 540);
-                self.ui_draw_text(canvas, main_x, y + 60, &url_fit, 20, G_MUTED);
+                let url_fit = self.ui_fit_text(&url, FS_AUX, 540);
+                self.ui_draw_text(canvas, main_x, y + 60, &url_fit, FS_AUX, G_MUTED);
                 if let Some(st) = chk {
                     let msg = truncate(&st.msg, 40);
                     let col = if st.status == 3 { G_MUTED } else if st.status == 2 { G_INK2 } else { G_MUTED_SOFT };
-                    let msg_fit = self.ui_fit_text(&msg, 20, 540);
-                    self.ui_draw_text(canvas, main_x, y + 104, &msg_fit, 20, col);
+                    let msg_fit = self.ui_fit_text(&msg, FS_AUX, 540);
+                    self.ui_draw_text(canvas, main_x, y + 104, &msg_fit, FS_AUX, col);
                 }
                 self.draw_src_switch(canvas, 956, y + 51, on);
                 for (bx, icon) in [(1060i32, Icon::Edit), (1132i32, Icon::More)] {
@@ -786,27 +786,27 @@ impl App {
         } else {
             (truncate(&self.message, 64), G_INK2)
         };
-        let hint_fit = self.ui_fit_text(&hint, 20, (info_x - 20 - SR_MAIN_X).max(120));
-        self.ui_draw_text_ink(canvas, SR_MAIN_X, pcy, &hint_fit, 20, hint_col);
+        let hint_fit = self.ui_fit_text(&hint, FS_AUX, (info_x - 20 - SR_MAIN_X).max(120));
+        self.ui_draw_text_ink(canvas, SR_MAIN_X, pcy, &hint_fit, FS_AUX, hint_col);
         self.draw_src_pager_btn(canvas, prev_x, py, false, page > 0);
         let pager_label = format!("第 {} / {} 页", page + 1, pages);
-        self.ui_draw_text_ink(canvas, info_x, pcy, &pager_label, 20, G_INK2);
+        self.ui_draw_text_ink(canvas, info_x, pcy, &pager_label, FS_AUX, G_INK2);
         self.draw_src_pager_btn(canvas, next_x, py, true, page + 1 < pages);
 
         // ===== 底部操作栏：未勾选=普通操作，勾选后=批量操作 =====
         if self.src_select.is_empty() {
             self.draw_bottom_back(canvas);
-            self.draw_button(canvas, 332, SR_BOTTOM_Y, 204, SR_BTN_H, "导入书源", 24, false);
-            self.draw_button(canvas, 548, SR_BOTTOM_Y, 204, SR_BTN_H, "＋ 新建书源", 24, true);
+            self.draw_button(canvas, 332, SR_BOTTOM_Y, 204, SR_BTN_H, "导入书源", FS_MENU, false);
+            self.draw_button(canvas, 548, SR_BOTTOM_Y, 204, SR_BTN_H, "＋ 新建书源", FS_MENU, true);
         } else {
             let cnt = format!("已选 {} 项", self.src_select.len());
-            self.ui_draw_text_ink(canvas, 56, SR_BOTTOM_Y + SR_BTN_H / 2, &cnt, 24, G_INK);
-            self.draw_button(canvas, 316, SR_BOTTOM_Y, 150, SR_BTN_H, "全选本页", 24, false);
-            self.draw_button(canvas, 476, SR_BOTTOM_Y, 130, SR_BTN_H, "启用", 24, false);
-            self.draw_button(canvas, 616, SR_BOTTOM_Y, 130, SR_BTN_H, "禁用", 24, false);
-            self.draw_button(canvas, 756, SR_BOTTOM_Y, 130, SR_BTN_H, "分组", 24, false);
-            self.draw_button(canvas, 896, SR_BOTTOM_Y, 150, SR_BTN_H, "更多…", 24, false);
-            self.draw_button(canvas, 1056, SR_BOTTOM_Y, 160, SR_BTN_H, "完成", 24, true);
+            self.ui_draw_text_ink(canvas, 56, SR_BOTTOM_Y + SR_BTN_H / 2, &cnt, FS_MENU, G_INK);
+            self.draw_button(canvas, 316, SR_BOTTOM_Y, 150, SR_BTN_H, "全选本页", FS_MENU, false);
+            self.draw_button(canvas, 476, SR_BOTTOM_Y, 130, SR_BTN_H, "启用", FS_MENU, false);
+            self.draw_button(canvas, 616, SR_BOTTOM_Y, 130, SR_BTN_H, "禁用", FS_MENU, false);
+            self.draw_button(canvas, 756, SR_BOTTOM_Y, 130, SR_BTN_H, "分组", FS_MENU, false);
+            self.draw_button(canvas, 896, SR_BOTTOM_Y, 150, SR_BTN_H, "更多…", FS_MENU, false);
+            self.draw_button(canvas, 1056, SR_BOTTOM_Y, 160, SR_BTN_H, "完成", FS_MENU, true);
         }
 
         if let Some(sheet) = self.src_sheet { self.render_source_sheet(canvas, sheet); }
@@ -820,13 +820,13 @@ impl App {
                 let rows = 7 + 1 + 1;
                 let h = 80 + rows * 86 + 16;
                 draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
-                self.ui_font.draw_text(canvas, x + 24, y + 24, "排序方式", FS_H2, G_INK);
+                self.ui_font.draw_text(canvas, x + 24, y + 24, "排序方式", FS_SECTION, G_INK);
                 for i in 0..7 {
-                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, SR_SORT_NAMES[i], 24, self.src_sort as usize == i);
+                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, SR_SORT_NAMES[i], FS_MENU, self.src_sort as usize == i);
                 }
                 let asc_label = format!("顺序：{}", if self.src_sort_asc { "升序 ↑" } else { "降序 ↓" });
-                self.draw_button(canvas, x + 24, y + 80 + 7 * 86, w - 48, 78, &asc_label, 24, false);
-                self.draw_button(canvas, x + 24, y + 80 + 8 * 86, w - 48, 78, "关闭", 24, false);
+                self.draw_button(canvas, x + 24, y + 80 + 7 * 86, w - 48, 78, &asc_label, FS_MENU, false);
+                self.draw_button(canvas, x + 24, y + 80 + 8 * 86, w - 48, 78, "关闭", FS_MENU, false);
             }
             SourceSheet::GroupPick => {
                 let (x, y, w) = (SR_MAIN_X, 240, SR_MAIN_W);
@@ -835,7 +835,7 @@ impl App {
                 let rows = 3 + show + 2;
                 let h = 80 + rows as i32 * 86 + 16;
                 draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
-                self.ui_font.draw_text(canvas, x + 24, y + 24, "筛选分组", FS_H2, G_INK);
+                self.ui_font.draw_text(canvas, x + 24, y + 24, "筛选分组", FS_SECTION, G_INK);
                 let mut labels: Vec<(String, bool)> = Vec::new();
                 labels.push(("全部".to_string(), self.src_filter == SourceFilter::All));
                 labels.push(("未分组".to_string(), self.src_filter == SourceFilter::NoGroup));
@@ -844,19 +844,19 @@ impl App {
                     labels.push((format!("分组：{}", g), self.src_filter == SourceFilter::Group(g.clone())));
                 }
                 for (i, (label, on)) in labels.iter().enumerate() {
-                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, 24, *on);
+                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, FS_MENU, *on);
                 }
                 let base = y + 80 + labels.len() as i32 * 86;
-                self.draw_button(canvas, x + 24, base, w - 48, 78, "管理分组…", 24, false);
-                self.draw_button(canvas, x + 24, base + 86, w - 48, 78, "关闭", 24, false);
+                self.draw_button(canvas, x + 24, base, w - 48, 78, "管理分组…", FS_MENU, false);
+                self.draw_button(canvas, x + 24, base + 86, w - 48, 78, "关闭", FS_MENU, false);
             }
             SourceSheet::ImportMenu => {
                 let (x, y, w) = (760, 240, 456);
                 let h = 80 + 4 * 86 + 16;
                 draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
-                self.ui_font.draw_text(canvas, x + 24, y + 24, "导入 / 导出书源", FS_H2, G_INK);
+                self.ui_font.draw_text(canvas, x + 24, y + 24, "导入 / 导出书源", FS_SECTION, G_INK);
                 for (i, label) in ["本地导入", "在线导入", "导出全部书源", "关闭"].iter().enumerate() {
-                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, 24, i == 0);
+                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, FS_MENU, i == 0);
                 }
             }
             SourceSheet::BatchGroup => {
@@ -864,9 +864,9 @@ impl App {
                 let h = 80 + 4 * 86 + 16;
                 draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
                 let title = format!("批量分组 · 已选 {} 项", self.src_select.len());
-                self.ui_font.draw_text(canvas, x + 24, y + 24, &title, FS_H2, G_INK);
+                self.ui_font.draw_text(canvas, x + 24, y + 24, &title, FS_SECTION, G_INK);
                 for (i, label) in ["加入分组", "移出分组", "管理分组…", "关闭"].iter().enumerate() {
-                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, 24, i == 3);
+                    self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, FS_MENU, i == 3);
                 }
             }
             SourceSheet::Batch => {
@@ -874,13 +874,13 @@ impl App {
                 let h = SR_BATCH_POPUP_H;
                 draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
                 let title = format!("批量操作 · 已选 {} 项", self.src_select.len());
-                self.ui_font.draw_text(canvas, x + 24, y + 24, &title, FS_H2, G_INK);
+                self.ui_font.draw_text(canvas, x + 24, y + 24, &title, FS_SECTION, G_INK);
                 for (i, label) in SR_BATCH_ACTIONS.iter().enumerate() {
                     let col = (i % 2) as i32;
                     let row = (i / 2) as i32;
                     let bx = x + 24 + col * 420;
                     let by = y + 80 + row * 86;
-                    self.draw_button(canvas, bx, by, 404, 78, label, 24, i == 15);
+                    self.draw_button(canvas, bx, by, 404, 78, label, FS_MENU, i == 15);
                 }
             }
         }
@@ -892,10 +892,10 @@ impl App {
         let h = 80 + actions.len() as i32 * 86 + 16;
         draw_ui_card(canvas, x, y, w, h, G_BORDER, 3.0);
         let name = self.sources.iter().find(|v| url_of(v) == url).map(name_of).unwrap_or_else(|| "书源操作".to_string());
-        self.ui_font.draw_text(canvas, x + 24, y + 24, &truncate(&name, 14), FS_H2, G_INK);
+        self.ui_font.draw_text(canvas, x + 24, y + 24, &truncate(&name, 14), FS_SECTION, G_INK);
         for (i, (_, label)) in actions.iter().enumerate() {
             let active = label == "取消";
-            self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, 24, active);
+            self.draw_button(canvas, x + 24, y + 80 + i as i32 * 86, w - 48, 78, label, FS_MENU, active);
         }
     }
 
@@ -1251,13 +1251,13 @@ impl App {
     // ===== 分组管理页 =====
     pub(super) fn render_source_groups(&mut self, canvas: &mut Canvas) {
         let groups = self.src_all_groups();
-        self.ui_font.draw_text(canvas, 56, 22, "分组管理", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, "分组管理", FS_TITLE, G_INK);
         let meta = format!("{} 个分组", groups.len());
-        let mw = self.ui_font.text_width(&meta, FS_META) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        let mw = self.ui_font.text_width(&meta, FS_MENU) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_MENU, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
-        self.draw_button(canvas, 56, 112, 240, 76, "＋ 新增分组", 24, true);
-        self.ui_font.draw_text_ink_left_center_y(canvas, 320, 150, "点分组可重命名，右侧按钮可删除", 24, G_MUTED);
+        self.draw_button(canvas, 56, 112, 240, 76, "＋ 新增分组", FS_MENU, true);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 320, 150, "点分组可重命名，右侧按钮可删除", FS_MENU, G_MUTED);
         let pages = ((groups.len() + SR_GROUP_PER_PAGE - 1) / SR_GROUP_PER_PAGE).max(1);
         if self.src_group_page >= pages { self.src_group_page = pages - 1; }
         if groups.is_empty() {
@@ -1272,18 +1272,18 @@ impl App {
                 let name = self.ui_fit_text(g, FS_ITEM, 760);
                 self.ui_draw_text(canvas, 84, y + 18, &name, FS_ITEM, G_INK);
                 let cnt = self.src_count_for(&SourceFilter::Group(g.clone()));
-                self.ui_draw_text(canvas, 84, y + 62, &format!("{} 个书源", cnt), FS_META, G_MUTED);
-                self.draw_button(canvas, 1216 - 20 - 150, y + 18, 150, 64, "删除", FS_META, false);
+                self.ui_draw_text(canvas, 84, y + 62, &format!("{} 个书源", cnt), FS_MENU, G_MUTED);
+                self.draw_button(canvas, 1216 - 20 - 150, y + 18, 150, 64, "删除", FS_MENU, false);
             }
         }
         let info = format!("第 {} / {} 页 · 共 {} 个分组", self.src_group_page + 1, pages, groups.len());
         self.draw_bottom_back(canvas);
-        self.draw_bottom_info(canvas, &info, 24, G_MUTED, 316, 880, SR_BOTTOM_Y, SR_BTN_H);
-        self.draw_button(canvas, 880, SR_BOTTOM_Y, 160, SR_BTN_H, "上一页", 24, false);
-        self.draw_button(canvas, 1056, SR_BOTTOM_Y, 160, SR_BTN_H, "下一页", 24, false);
+        self.draw_bottom_info(canvas, &info, FS_MENU, G_MUTED, 316, 880, SR_BOTTOM_Y, SR_BTN_H);
+        self.draw_button(canvas, 880, SR_BOTTOM_Y, 160, SR_BTN_H, "上一页", FS_MENU, false);
+        self.draw_button(canvas, 1056, SR_BOTTOM_Y, 160, SR_BTN_H, "下一页", FS_MENU, false);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 50);
-            self.ui_draw_text_centered(canvas, 56, 1550, SCREEN_W as i32 - 112, 36, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1550, SCREEN_W as i32 - 112, 36, &m, FS_MENU, G_MUTED);
         }
     }
 
@@ -1389,9 +1389,9 @@ impl App {
 
     pub(super) fn render_source_edit(&mut self, canvas: &mut Canvas) {
         let Some(st) = self.src_edit.clone() else { return };
-        self.ui_font.draw_text(canvas, 56, 22, if st.is_new { "新建书源" } else { "编辑书源" }, FS_H1, G_INK);
-        self.draw_button(canvas, 890, 16, 150, 64, "调试", 24, false);
-        self.draw_button(canvas, 1056, 16, 160, 64, "保存", 24, true);
+        self.ui_font.draw_text(canvas, 56, 22, if st.is_new { "新建书源" } else { "编辑书源" }, FS_TITLE, G_INK);
+        self.draw_button(canvas, 890, 16, 150, 64, "调试", FS_MENU, false);
+        self.draw_button(canvas, 1056, 16, 160, 64, "保存", FS_MENU, true);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
 
         let enabled = sb(&st.value, "enabled", true);
@@ -1409,7 +1409,7 @@ impl App {
             (format!("反代 · {}", if reverse_proxy { "开" } else { "关" }), reverse_proxy),
         ];
         for (i, (label, on)) in toggles.iter().enumerate() {
-            self.draw_button(canvas, 56 + i as i32 * 234, 112, 222, 78, label, 24, *on);
+            self.draw_button(canvas, 56 + i as i32 * 234, 112, 222, 78, label, FS_MENU, *on);
         }
         for (i, tab) in SR_TABS.iter().enumerate() {
             let x = 56 + i as i32 * (TAB_BTN_W + 6);
@@ -1426,26 +1426,26 @@ impl App {
             let val = json_get_path(&st.value, path);
             let y = 304 + i as i32 * 142;
             draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, 128, G_BORDER, 2.0);
-            self.ui_draw_text(canvas, 80, y + 16, label, 20, G_MUTED);
+            self.ui_draw_text(canvas, 80, y + 16, label, FS_AUX, G_MUTED);
             if val.trim().is_empty() {
-                self.ui_draw_text(canvas, 80, y + 56, "（未设置）", 24, 119);
+                self.ui_draw_text(canvas, 80, y + 56, "（未设置）", FS_MENU, 119);
             } else {
-                let shown = self.ui_fit_text(&val, 28, SCREEN_W as i32 - 112 - 48);
-                self.ui_draw_text(canvas, 80, y + 56, &shown, 28, G_INK);
+                let shown = self.ui_fit_text(&val, FS_BODY, SCREEN_W as i32 - 112 - 48);
+                self.ui_draw_text(canvas, 80, y + 56, &shown, FS_BODY, G_INK);
             }
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 54);
-            self.ui_draw_text_centered(canvas, 56, SR_BOTTOM_Y - 72, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, SR_BOTTOM_Y - 72, SCREEN_W as i32 - 112, 38, &m, FS_MENU, G_MUTED);
         }
         let info = format!("第 {} / {} 页 · 共 {} 项", page + 1, pages, fields.len());
         self.draw_bottom_back(canvas);
-        self.ui_draw_text(canvas, 56, SR_BOTTOM_Y - 34, &info, 24, G_MUTED);
-        self.draw_button(canvas, 340, SR_BOTTOM_Y, 150, SR_BTN_H, "上一页", 24, false);
-        self.draw_button(canvas, 504, SR_BOTTOM_Y, 150, SR_BTN_H, "下一页", 24, false);
-        self.draw_button(canvas, 668, SR_BOTTOM_Y, 180, SR_BTN_H, "清 Cookie", 24, false);
-        self.draw_button(canvas, 862, SR_BOTTOM_Y, 140, SR_BTN_H, "登录", 24, false);
-        self.draw_button(canvas, 1016, SR_BOTTOM_Y, 200, SR_BTN_H, "校验书源", 24, false);
+        self.ui_draw_text(canvas, 56, SR_BOTTOM_Y - 34, &info, FS_MENU, G_MUTED);
+        self.draw_button(canvas, 340, SR_BOTTOM_Y, 150, SR_BTN_H, "上一页", FS_MENU, false);
+        self.draw_button(canvas, 504, SR_BOTTOM_Y, 150, SR_BTN_H, "下一页", FS_MENU, false);
+        self.draw_button(canvas, 668, SR_BOTTOM_Y, 180, SR_BTN_H, "清 Cookie", FS_MENU, false);
+        self.draw_button(canvas, 862, SR_BOTTOM_Y, 140, SR_BTN_H, "登录", FS_MENU, false);
+        self.draw_button(canvas, 1016, SR_BOTTOM_Y, 200, SR_BTN_H, "校验书源", FS_MENU, false);
     }
 
     pub(super) fn tap_source_edit(&mut self, x: i32, y: i32) {
@@ -1625,10 +1625,10 @@ impl App {
         let n_new = items.iter().filter(|x| x.state == 0).count();
         let n_upd = items.iter().filter(|x| x.state == 1).count();
         let n_old = items.iter().filter(|x| x.state == 2).count();
-        self.ui_font.draw_text(canvas, 56, 22, "导入书源", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, "导入书源", FS_TITLE, G_INK);
         let meta = format!("新增 {} / 更新 {} / 已有 {}", n_new, n_upd, n_old);
-        let mw = self.ui_font.text_width(&meta, FS_META) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        let mw = self.ui_font.text_width(&meta, FS_MENU) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_MENU, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
         let toggles = [
             (format!("保留原名：{}", if self.src_import_keep_name { "开" } else { "关" }), self.src_import_keep_name),
@@ -1637,10 +1637,10 @@ impl App {
         ];
         let xs = [56, 286, 516];
         for (i, (label, on)) in toggles.iter().enumerate() {
-            self.draw_button(canvas, xs[i], 112, 220, 72, label, 24, *on);
+            self.draw_button(canvas, xs[i], 112, 220, 72, label, FS_MENU, *on);
         }
-        self.draw_button(canvas, 746, 112, 230, 72, "全选新增", 24, false);
-        self.draw_button(canvas, 986, 112, 230, 72, "全选更新", 24, false);
+        self.draw_button(canvas, 746, 112, 230, 72, "全选新增", FS_MENU, false);
+        self.draw_button(canvas, 986, 112, 230, 72, "全选更新", FS_MENU, false);
         let pages = ((items.len() + SR_IMPORT_PER_PAGE - 1) / SR_IMPORT_PER_PAGE).max(1);
         if self.src_import_page >= pages { self.src_import_page = pages - 1; }
         if items.is_empty() {
@@ -1659,25 +1659,25 @@ impl App {
                 let name_fit = self.ui_fit_text(&name, FS_ITEM, 760);
                 self.ui_draw_text(canvas, 132, y + 18, &name_fit, FS_ITEM, G_INK);
                 let state_label = match it.state { 0 => "新增", 1 => "更新", _ => "已有" };
-                self.draw_src_tag(canvas, 1000, y + 16, state_label, it.state == 0, 16);
+                self.draw_src_tag(canvas, 1000, y + 16, state_label, it.state == 0, FS_MICRO );
                 let meta = if group.trim().is_empty() { "未分组".to_string() } else { group };
-                self.ui_draw_text(canvas, 132, y + 66, &format!("分组：{}", truncate(&meta, 20)), FS_META, G_MUTED);
-                let url_fit = self.ui_fit_text(&url, FS_META, 900);
-                self.ui_draw_text(canvas, 132, y + 110, &url_fit, FS_META, G_MUTED);
+                self.ui_draw_text(canvas, 132, y + 66, &format!("分组：{}", truncate(&meta, 20)), FS_MENU, G_MUTED);
+                let url_fit = self.ui_fit_text(&url, FS_MENU, 900);
+                self.ui_draw_text(canvas, 132, y + 110, &url_fit, FS_MENU, G_MUTED);
             }
         }
         let info = format!("第 {} / {} 页 · 共 {} 个", self.src_import_page + 1, pages, items.len());
         self.draw_bottom_back(canvas);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 54);
-            self.ui_draw_text_centered(canvas, 56, SR_BOTTOM_Y - 34, SCREEN_W as i32 - 112, 30, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, SR_BOTTOM_Y - 34, SCREEN_W as i32 - 112, 30, &m, FS_MENU, G_MUTED);
         } else {
-            self.ui_draw_text(canvas, 56, SR_BOTTOM_Y - 34, &info, 24, G_MUTED);
+            self.ui_draw_text(canvas, 56, SR_BOTTOM_Y - 34, &info, FS_MENU, G_MUTED);
         }
-        self.draw_button(canvas, 494, SR_BOTTOM_Y, 150, SR_BTN_H, "上一页", 24, false);
-        self.draw_button(canvas, 658, SR_BOTTOM_Y, 150, SR_BTN_H, "下一页", 24, false);
-        self.draw_button(canvas, 822, SR_BOTTOM_Y, 160, SR_BTN_H, "取消", 24, false);
-        self.draw_button(canvas, 996, SR_BOTTOM_Y, 220, SR_BTN_H, "导入选中", 24, true);
+        self.draw_button(canvas, 494, SR_BOTTOM_Y, 150, SR_BTN_H, "上一页", FS_MENU, false);
+        self.draw_button(canvas, 658, SR_BOTTOM_Y, 150, SR_BTN_H, "下一页", FS_MENU, false);
+        self.draw_button(canvas, 822, SR_BOTTOM_Y, 160, SR_BTN_H, "取消", FS_MENU, false);
+        self.draw_button(canvas, 996, SR_BOTTOM_Y, 220, SR_BTN_H, "导入选中", FS_MENU, true);
     }
 
     pub(super) fn tap_source_import(&mut self, x: i32, y: i32) {
@@ -1777,27 +1777,27 @@ impl App {
 
     pub(super) fn render_source_debug(&mut self, canvas: &mut Canvas) {
         let name = self.sources.iter().find(|v| url_of(v) == self.src_debug_url).map(name_of).unwrap_or_else(|| "书源".to_string());
-        self.ui_font.draw_text(canvas, 56, 22, &format!("调试 · {}", truncate(&name, 16)), FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, &format!("调试 · {}", truncate(&name, 16)), FS_TITLE, G_INK);
         let meta = "书源调试";
-        let mw = self.ui_font.text_width(meta, FS_META) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
+        let mw = self.ui_font.text_width(meta, FS_MENU) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_MENU, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
         let editing = self.keyboard.open && self.keyboard_target == KeyboardTarget::SourceDebug;
         draw_ui_card(canvas, 56, 112, 860, 80, if editing { G_INK } else { G_BORDER_SOFT }, if editing { 3.0 } else { 2.0 });
         let kw = if editing { self.ime.display() } else { self.src_debug_keyword.clone() };
         if kw.trim().is_empty() {
-            self.ui_draw_text_ink(canvas, 84, 152, "输入搜索关键词", 28, 119);
-            if editing { self.ui_draw_input_text(canvas, 84, 152, "", 0, 28, 780, G_INK); }
+            self.ui_draw_text_ink(canvas, 84, 152, "输入搜索关键词", FS_BODY, 119);
+            if editing { self.ui_draw_input_text(canvas, 84, 152, "", 0, FS_BODY, 780, G_INK); }
         } else if editing {
             let cur = self.ime.display_cursor();
-            self.ui_draw_input_text(canvas, 84, 152, &kw, cur, 28, 780, G_INK);
+            self.ui_draw_input_text(canvas, 84, 152, &kw, cur, FS_BODY, 780, G_INK);
         } else {
-            let shown = self.ui_fit_text(&kw, 28, 780);
-            self.ui_draw_text_ink(canvas, 84, 152, &shown, 28, G_INK);
+            let shown = self.ui_fit_text(&kw, FS_BODY, 780);
+            self.ui_draw_text_ink(canvas, 84, 152, &shown, FS_BODY, G_INK);
         }
-        self.draw_button(canvas, 932, 112, 284, 80, "搜索测试", 24, true);
-        self.draw_button(canvas, 56, 208, 280, 72, "发现测试", 24, false);
-        self.draw_button(canvas, 352, 208, 280, 72, "清空日志", 24, false);
+        self.draw_button(canvas, 932, 112, 284, 80, "搜索测试", FS_MENU, true);
+        self.draw_button(canvas, 56, 208, 280, 72, "发现测试", FS_MENU, false);
+        self.draw_button(canvas, 352, 208, 280, 72, "清空日志", FS_MENU, false);
         draw_ui_card(canvas, 56, 304, SCREEN_W as i32 - 112, 1180, G_BORDER_SOFT, 2.0);
         if self.src_debug_logs.is_empty() {
             self.ui_draw_text_centered(canvas, 56, 304, SCREEN_W as i32 - 112, 1180, "点击「搜索测试」开始调试", FS_BODY, G_MUTED);
@@ -1807,13 +1807,13 @@ impl App {
             let mut y = 328;
             for i in start..total {
                 let t = truncate(&self.src_debug_logs[i], 76);
-                self.ui_draw_text(canvas, 84, y, &t, 24, G_INK2);
+                self.ui_draw_text(canvas, 84, y, &t, FS_MENU, G_INK2);
                 y += 42;
             }
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 50);
-            self.ui_draw_text_centered(canvas, 56, 1500, SCREEN_W as i32 - 112, 36, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1500, SCREEN_W as i32 - 112, 36, &m, FS_MENU, G_MUTED);
         }
         self.draw_bottom_back(canvas);
     }
@@ -1921,60 +1921,60 @@ impl App {
         let v = self.sources.iter().find(|v| url_of(v) == self.src_login_url).cloned();
         let name = v.as_ref().map(name_of).unwrap_or_else(|| "书源".to_string());
         let login_url = v.as_ref().map(|v| sv(v, "loginUrl")).unwrap_or_default();
-        self.ui_font.draw_text(canvas, 56, 22, &format!("登录 · {}", truncate(&name, 16)), FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, &format!("登录 · {}", truncate(&name, 16)), FS_TITLE, G_INK);
         let meta = "书源 Cookie";
-        let mw = self.ui_font.text_width(meta, FS_META) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
+        let mw = self.ui_font.text_width(meta, FS_MENU) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_MENU, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
         draw_ui_card(canvas, 56, 112, SCREEN_W as i32 - 112, 140, G_BORDER, 2.0);
-        self.ui_draw_text(canvas, 80, 128, "登录地址", 20, G_MUTED);
+        self.ui_draw_text(canvas, 80, 128, "登录地址", FS_AUX, G_MUTED);
         if login_url.trim().is_empty() {
-            self.ui_draw_text(canvas, 80, 168, "（未配置登录地址）", 28, 119);
+            self.ui_draw_text(canvas, 80, 168, "（未配置登录地址）", FS_BODY, 119);
         } else {
-            let shown = self.ui_fit_text(&login_url, 28, SCREEN_W as i32 - 160);
-            self.ui_draw_text(canvas, 80, 168, &shown, 28, G_INK);
+            let shown = self.ui_fit_text(&login_url, FS_BODY, SCREEN_W as i32 - 160);
+            self.ui_draw_text(canvas, 80, 168, &shown, FS_BODY, G_INK);
         }
         let editing = self.keyboard.open && self.keyboard_target == KeyboardTarget::SourceCookie;
         draw_ui_card(canvas, 56, 272, SCREEN_W as i32 - 112, 200, if editing { G_INK } else { G_BORDER_SOFT }, if editing { 3.0 } else { 2.0 });
-        self.ui_draw_text(canvas, 80, 288, "Cookie（点此输入 / 粘贴）", 20, G_MUTED);
+        self.ui_draw_text(canvas, 80, 288, "Cookie（点此输入 / 粘贴）", FS_AUX, G_MUTED);
         let cookie = if editing { self.ime.display() } else { self.src_login_cookie.clone() };
         if cookie.trim().is_empty() {
-            self.ui_draw_text(canvas, 80, 336, "（未设置）", 28, 119);
+            self.ui_draw_text(canvas, 80, 336, "（未设置）", FS_BODY, 119);
         } else {
-            let lines = self.ui_wrap_text(&cookie, 24, (SCREEN_W as i32 - 160) as usize);
+            let lines = self.ui_wrap_text(&cookie, FS_MENU, (SCREEN_W as i32 - 160) as usize);
             let mut y = 330;
             for line in lines.iter().take(3) {
                 let t = truncate(line, 80);
-                self.ui_draw_text(canvas, 80, y, &t, 24, G_INK);
+                self.ui_draw_text(canvas, 80, y, &t, FS_MENU, G_INK);
                 y += 40;
             }
         }
         let hint = "在浏览器登录该书源后复制 Cookie 粘贴到上方；保存后写入书源请求头 Cookie。";
-        let lines = self.ui_wrap_text(hint, FS_META, (SCREEN_W as i32 - 112) as usize);
+        let lines = self.ui_wrap_text(hint, FS_MENU, (SCREEN_W as i32 - 112) as usize);
         let mut y = 500;
-        for line in lines.iter().take(3) { self.ui_draw_text(canvas, 56, y, line, FS_META, G_MUTED); y += 38; }
+        for line in lines.iter().take(3) { self.ui_draw_text(canvas, 56, y, line, FS_MENU, G_MUTED); y += 38; }
         draw_ui_card(canvas, 56, 580, SCREEN_W as i32 - 112, 920, G_BORDER_SOFT, 2.0);
-        self.ui_draw_text(canvas, 80, 596, "当前请求头（header）", 20, G_MUTED);
+        self.ui_draw_text(canvas, 80, 596, "当前请求头（header）", FS_AUX, G_MUTED);
         let header_raw = v.as_ref().map(|x| sv(x, "header")).unwrap_or_default();
         if header_raw.trim().is_empty() {
-            self.ui_draw_text(canvas, 80, 640, "（空）", 24, 119);
+            self.ui_draw_text(canvas, 80, 640, "（空）", FS_MENU, 119);
         } else {
-            let hlines = self.ui_wrap_text(&header_raw, 24, (SCREEN_W as i32 - 160) as usize);
+            let hlines = self.ui_wrap_text(&header_raw, FS_MENU, (SCREEN_W as i32 - 160) as usize);
             let mut hy = 640;
             for line in hlines.iter().take(20) {
                 let t = truncate(line, 84);
-                self.ui_draw_text(canvas, 80, hy, &t, 24, G_INK2);
+                self.ui_draw_text(canvas, 80, hy, &t, FS_MENU, G_INK2);
                 hy += 38;
             }
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 50);
-            self.ui_draw_text_centered(canvas, 56, 1504, SCREEN_W as i32 - 112, 34, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1504, SCREEN_W as i32 - 112, 34, &m, FS_MENU, G_MUTED);
         }
         self.draw_bottom_back(canvas);
-        self.ui_font.draw_text_ink_left_center_y(canvas, 56, SR_BOTTOM_Y - 24, "Cookie 会写入请求头", 24, G_MUTED);
-        self.draw_button(canvas, 548, SR_BOTTOM_Y, 220, SR_BTN_H, "清除 Cookie", 24, false);
-        self.draw_button(canvas, 782, SR_BOTTOM_Y, 240, SR_BTN_H, "保存 Cookie", 24, true);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 56, SR_BOTTOM_Y - 24, "Cookie 会写入请求头", FS_MENU, G_MUTED);
+        self.draw_button(canvas, 548, SR_BOTTOM_Y, 220, SR_BTN_H, "清除 Cookie", FS_MENU, false);
+        self.draw_button(canvas, 782, SR_BOTTOM_Y, 240, SR_BTN_H, "保存 Cookie", FS_MENU, true);
     }
 
     pub(super) fn tap_source_login(&mut self, x: i32, y: i32) {

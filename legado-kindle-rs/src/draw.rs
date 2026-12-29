@@ -491,6 +491,15 @@ pub fn compress_adjacent_class(cur: u8, prev: u8, next: u8) -> bool {
 
 pub struct Glyph { pub metrics: Metrics, pub bitmap: Vec<u8> }
 
+/// 字体行度量（逻辑像素，已按 UI 档位缩放）。`descent` 为正数（基线以下高度）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LineBox {
+    pub ascent: i32,
+    pub descent: i32,
+    pub line_gap: i32,
+    pub height: i32,
+}
+
 const GLYPH_CACHE_CAP: usize = 6000;
 const GLYPH_CACHE_EVICT: usize = 750;
 const ADV_CACHE_CAP: usize = 20000;
@@ -619,6 +628,50 @@ impl FontCtx {
         self.text_width_raw(text, sz)
     }
 
+    /// 实际字体度量（ascent/descent/line_gap），尺寸为已应用档位缩放后的逻辑像素。
+    fn line_box_raw(&self, size_px: u32) -> LineBox {
+        let sz = size_px.max(1) as f32;
+        if let Some(m) = self.font.horizontal_line_metrics(sz) {
+            let ascent = m.ascent.max(0.0).ceil() as i32;
+            let descent = (-m.descent).max(0.0).ceil() as i32;
+            let line_gap = m.line_gap.max(0.0).ceil() as i32;
+            let height = (ascent + descent + line_gap).max(1);
+            LineBox { ascent, descent, line_gap, height }
+        } else {
+            // 字体缺少 hhea/OS2 行度量时的保守回退（约 1em 上、0.25em 下）
+            let ascent = (sz * 0.85).ceil() as i32;
+            let descent = (sz - ascent as f32).ceil().max(1.0) as i32;
+            LineBox { ascent, descent, line_gap: 0, height: ascent + descent }
+        }
+    }
+
+    /// 行度量（输入为基础字号，内部按当前 UI 档位缩放）
+    pub fn line_box(&self, size_px: u32) -> LineBox { self.line_box_raw(self.eff(size_px)) }
+    pub fn line_height(&self, size_px: u32) -> i32 { self.line_box(size_px).height }
+
+    /// 多行文本块高度：按实际行度量 * 换行行数。
+    pub fn text_block_height(&mut self, text: &str, size_px: u32, max_w: i32) -> i32 {
+        let sz = self.eff(size_px);
+        let lines = self.wrap_text_raw(text, sz, max_w.max(1) as usize);
+        let n = lines.len().max(1) as i32;
+        self.line_box_raw(sz).height * n
+    }
+
+    /// 原始尺寸下的单行省略（保持字号不变，仅裁去放不下的尾部字符）。
+    fn ellipsize_raw(&mut self, text: &str, sz: u32, max_w: usize) -> String {
+        if max_w == 0 { return String::new(); }
+        if self.text_width_raw(text, sz) <= max_w { return text.to_string(); }
+        let chars: Vec<char> = text.chars().collect();
+        let mut n = chars.len();
+        while n > 0 {
+            n -= 1;
+            let mut s: String = chars[..n].iter().collect();
+            s.push('…');
+            if n == 0 || self.text_width_raw(&s, sz) <= max_w { return s; }
+        }
+        String::new()
+    }
+
     /// 单行输入框的可视窗口：围绕光标裁剪超长文本，两端以「…」提示被省略的部分。
     pub fn cursor_window(&mut self, text: &str, cursor_chars: usize, size_px: u32, max_w: i32) -> CursorWindow {
         let chars: Vec<char> = text.chars().collect();
@@ -663,6 +716,13 @@ impl FontCtx {
     pub fn draw_text(&mut self, canvas: &mut Canvas, x: i32, line_top: i32, text: &str, size_px: u32, color: u8) {
         let sz = self.eff(size_px);
         self.draw_text_raw(canvas, x, line_top, text, sz, color);
+    }
+
+    /// 以逻辑基线 y 绘制单行文字（配合 `line_box()` 的 ascent/descent 做内容驱动布局，
+    /// 不依赖调用方手工写死行高/偏移）。x 为笔位左沿。
+    pub fn draw_text_baseline(&mut self, canvas: &mut Canvas, x: i32, baseline_y: i32, text: &str, size_px: u32, color: u8) {
+        let sz = self.eff(size_px);
+        self.draw_text_raw(canvas, x, baseline_y - sz as i32, text, sz, color);
     }
 
     fn draw_text_raw(&mut self, canvas: &mut Canvas, x: i32, line_top: i32, text: &str, size_px: u32, color: u8) {
@@ -1199,15 +1259,49 @@ impl FontCtx {
         }
     }
 
-    /// 按字形墨迹在 (x,y,w,h) 内做水平+垂直居中绘制
-    pub fn draw_text_box_centered(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, text: &str, size_px: u32, color: u8) {
+    /// 单行墨迹居中（原始尺寸）
+    fn draw_text_ink_centered_raw(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, text: &str, sz: u32, color: u8) {
         if text.is_empty() { return; }
-        let sz = self.eff(size_px);
         let (ink_left, ink_w, min_y, max_y) = self.measure_ink_raw(text, sz);
         let tx = x + (w - ink_w) / 2 - ink_left;
         let baseline = y + h / 2 - (min_y + max_y) / 2;
-        let line_top = baseline - sz as i32;
-        self.draw_text_raw(canvas, tx, line_top, text, sz, color);
+        self.draw_text_raw(canvas, tx, baseline - sz as i32, text, sz, color);
+    }
+
+    /// 按字形墨迹在 (x,y,w,h) 内做水平+垂直居中绘制：
+    /// - 水平放不下时优先按实际字形高度换行（最多占满高度），保持用户字号不缩小；
+    /// - 换行仍放不下时才对单行做尾部省略，避免文字溢出覆盖相邻组件。
+    pub fn draw_text_box_centered(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, text: &str, size_px: u32, color: u8) {
+        if text.is_empty() { return; }
+        let sz = self.eff(size_px);
+        let w = w.max(1);
+        let h = h.max(1);
+        let text_w = self.text_width_raw(text, sz) as i32;
+        if text_w <= w {
+            self.draw_text_ink_centered_raw(canvas, x, y, w, h, text, sz, color);
+            return;
+        }
+        let inner_w = (w - 8).max(8) as usize;
+        let lines = self.wrap_text_raw(text, sz, inner_w);
+        if lines.len() > 1 {
+            let mut heights = Vec::with_capacity(lines.len());
+            for line in &lines {
+                let (_l, _w, mn, mx) = self.measure_ink_raw(line, sz);
+                heights.push((mx - mn).max(1));
+            }
+            let gap = if h >= 24 { 2 } else { 0 };
+            let total: i32 = heights.iter().sum::<i32>() + gap * (lines.len() as i32 - 1);
+            if total <= h {
+                let mut band_top = y + (h - total) / 2;
+                for (line, lh) in lines.iter().zip(heights.iter()) {
+                    self.draw_text_ink_centered_raw(canvas, x, band_top, w, *lh, line, sz, color);
+                    band_top += *lh + gap;
+                }
+                return;
+            }
+        }
+        let ell = self.ellipsize_raw(text, sz, inner_w);
+        self.draw_text_ink_centered_raw(canvas, x, y, w, h, &ell, sz, color);
     }
 
     /// 指定墨迹左沿与垂直中心，用于“图标 + 文字”组合按钮的居中排版

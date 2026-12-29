@@ -341,7 +341,7 @@ impl App {
         let items: Vec<(&'static str, &'static str, i32)> = UPDATE_ACCEL_SERVICES
             .iter()
             .map(|(id, label, _)| {
-                let tw = self.ui_text_width(label, FS_NOTE) as i32;
+                let tw = self.ui_text_width(label, FS_AUX) as i32;
                 (*id, *label, tw + CHIP_PAD * 2 + 4)
             })
             .collect();
@@ -402,7 +402,7 @@ impl App {
         let full_w = sw();
         let inner_x = 84;
         // 标题行与「感谢名单」同级，放在卡片外；卡片占 200px
-        self.ui_draw_text(canvas, 56, top, "软件更新", 28, G_INK);
+        self.ui_draw_text(canvas, 56, top, "软件更新", FS_BODY, G_INK);
 
         let card_top = top + 40;
         let card_w = full_w - 112;
@@ -441,7 +441,7 @@ impl App {
                     }
                     let note = info.notes.lines().map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
                     if !note.is_empty() {
-                        lines.push(self.ui_fit_text(&note, FS_NOTE, line_w));
+                        lines.push(self.ui_fit_text(&note, FS_AUX, line_w));
                     }
                     (format!("发现新版本 v{}", info.version), lines, None, "立即更新", true)
                 }
@@ -475,13 +475,13 @@ impl App {
         if busy {
             canvas.fill_rect(bx, by, bw, bh, G_SURFACE_ALT);
             canvas.frame_rect(bx, by, bw, bh, 2, G_BORDER_SOFT);
-            self.ui_draw_text_centered(canvas, bx, by, bw, bh, btn_label, 24, G_MUTED);
+            self.ui_draw_text_centered(canvas, bx, by, bw, bh, btn_label, FS_MENU, G_MUTED);
         } else {
-            self.draw_button(canvas, bx, by, bw, bh, btn_label, 24, btn_active);
+            self.draw_button(canvas, bx, by, bw, bh, btn_label, FS_MENU, btn_active);
         }
 
-        let status_fit = self.ui_fit_text(&status, FS_META, line_w);
-        self.ui_draw_text(canvas, inner_x, card_top + 26, &status_fit, FS_META, G_INK);
+        let status_fit = self.ui_fit_text(&status, FS_MENU, line_w);
+        self.ui_draw_text(canvas, inner_x, card_top + 26, &status_fit, FS_MENU, G_INK);
         if let Some(percent) = bar {
             let px = inner_x;
             let py = card_top + 60;
@@ -495,8 +495,8 @@ impl App {
         let line_base = if bar.is_some() { card_top + 80 } else { card_top + 58 };
         let max_lines = if bar.is_some() { 1 } else { 2 };
         for (i, line) in lines.iter().enumerate().take(max_lines) {
-            let fit = self.ui_fit_text(line, FS_NOTE, line_w);
-            self.ui_draw_text(canvas, inner_x, line_base + i as i32 * 22, &fit, FS_NOTE, G_MUTED);
+            let fit = self.ui_fit_text(line, FS_AUX, line_w);
+            self.ui_draw_text(canvas, inner_x, line_base + i as i32 * 22, &fit, FS_AUX, G_MUTED);
         }
 
         canvas.fill_rect(inner_x, card_top + 112, full_w - 168, 1, G_SUNK);
@@ -504,9 +504,9 @@ impl App {
         // 下半：网络加速分段选择（点一下直接选中，不再循环切换）
         let chips = self.update_accel_chip_rects();
         let chip_left = chips.first().map(|c| c.2).unwrap_or(full_w - 84);
-        self.ui_draw_text(canvas, inner_x, card_top + 126, "网络加速", 24, G_INK);
-        let hint = self.ui_fit_text("GitHub 线路 · 自定义源直连", FS_NOTE, (chip_left - 24 - inner_x).max(120));
-        self.ui_draw_text(canvas, inner_x, card_top + 160, &hint, FS_NOTE, G_MUTED);
+        self.ui_draw_text(canvas, inner_x, card_top + 126, "网络加速", FS_MENU, G_INK);
+        let hint = self.ui_fit_text("GitHub 线路 · 自定义源直连", FS_AUX, (chip_left - 24 - inner_x).max(120));
+        self.ui_draw_text(canvas, inner_x, card_top + 160, &hint, FS_AUX, G_MUTED);
         let cur_id = resolve_update_accel(&self.config.update_accel).0;
         for (id, label, x, y, w, h) in chips {
             let selected = id == cur_id;
@@ -514,19 +514,19 @@ impl App {
                 if selected {
                     canvas.fill_rect(x, y, w, h, G_MUTED);
                     canvas.frame_rect(x, y, w, h, 2, G_MUTED);
-                    self.ui_draw_text_centered(canvas, x, y, w, h, label, FS_NOTE, 255);
+                    self.ui_draw_text_centered(canvas, x, y, w, h, label, FS_AUX, 255);
                 } else {
                     canvas.fill_rect(x, y, w, h, G_SURFACE_ALT);
                     canvas.frame_rect(x, y, w, h, 2, G_BORDER_SOFT);
-                    self.ui_draw_text_centered(canvas, x, y, w, h, label, FS_NOTE, G_MUTED);
+                    self.ui_draw_text_centered(canvas, x, y, w, h, label, FS_AUX, G_MUTED);
                 }
             } else if selected {
                 canvas.fill_rect(x, y, w, h, G_INK);
-                self.ui_draw_text_centered(canvas, x, y, w, h, label, FS_NOTE, 255);
+                self.ui_draw_text_centered(canvas, x, y, w, h, label, FS_AUX, 255);
             } else {
                 canvas.fill_rect(x, y, w, h, 255);
                 canvas.frame_rect(x, y, w, h, 2, G_BORDER);
-                self.ui_draw_text_centered(canvas, x, y, w, h, label, FS_NOTE, G_INK);
+                self.ui_draw_text_centered(canvas, x, y, w, h, label, FS_AUX, G_INK);
             }
         }
     }

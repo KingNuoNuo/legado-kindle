@@ -195,6 +195,9 @@ pub struct ReadConfig {
     pub show_footer: bool,
     #[serde(default)]
     pub dark_mode: bool,
+    /// UI 字号档位：0 小 1 较小 2 标准 3 较大 4 大（与正文/PDF 缩放独立）
+    #[serde(default = "default_ui_font_tier")]
+    pub ui_font_tier: u8,
     /// 翻页动画（原生硬件 swipe / i.MX 软件擦除渐显）；关闭后翻页不做过渡动画，默认关闭
     #[serde(default)]
     pub page_anim: bool,
@@ -774,6 +777,7 @@ fn default_feedback_server_url() -> String { "http://40.233.123.183:28633".to_st
 fn default_cache_interval_ms() -> u64 { 1500 }
 fn default_auto_page_interval() -> u32 { 15 }
 fn default_auto_page_reminder_minutes() -> u32 { 10 }
+fn default_ui_font_tier() -> u8 { 2 }
 fn default_auto_page_reminder_timeout() -> u32 { 15 }
 fn default_true() -> bool { true }
 fn default_auto_backup_freq() -> u8 { 1 }
@@ -812,6 +816,7 @@ impl Default for ReadConfig {
             auto_page_reminder: true,
             auto_page_reminder_minutes: 10,
             auto_page_reminder_timeout_secs: 15,
+            ui_font_tier: 2,
             dither_v2: true,
             page_anim_off_v1: true,
             web_default_off_v1: true,

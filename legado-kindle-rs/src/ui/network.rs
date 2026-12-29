@@ -232,27 +232,27 @@ impl App {
 
     fn draw_net_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str) {
         draw_ui_card(canvas, NET_ROW_X, y, NET_ROW_W, NET_ROW_H, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, NET_ROW_X + 28, y + 17, label, FS_META, G_INK);
-        let val = self.ui_fit_text(value, FS_META, 620);
-        let vw = self.ui_text_width(&val, FS_META) as i32;
-        self.ui_draw_text(canvas, NET_ROW_X + NET_ROW_W - 28 - vw, y + 17, &val, FS_META, G_INK2);
+        self.ui_font.draw_text(canvas, NET_ROW_X + 28, y + 17, label, FS_MENU, G_INK);
+        let val = self.ui_fit_text(value, FS_MENU, 620);
+        let vw = self.ui_text_width(&val, FS_MENU) as i32;
+        self.ui_draw_text(canvas, NET_ROW_X + NET_ROW_W - 28 - vw, y + 17, &val, FS_MENU, G_INK2);
         if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, FS_NOTE, NET_ROW_W - 56);
-            self.ui_draw_text(canvas, NET_ROW_X + 28, y + 52, &s, FS_NOTE, G_MUTED_SOFT);
+            let s = self.ui_fit_text(sub, FS_AUX, NET_ROW_W - 56);
+            self.ui_draw_text(canvas, NET_ROW_X + 28, y + 52, &s, FS_AUX, G_MUTED_SOFT);
         }
     }
 
     pub(super) fn render_network_settings(&mut self, canvas: &mut Canvas) {
-        self.ui_font.draw_text(canvas, 56, 22, "网络设置", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, "网络设置", FS_TITLE, G_INK);
         let meta = "本机网络";
-        let mw = self.ui_font.text_width(meta, FS_META) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
+        let mw = self.ui_font.text_width(meta, FS_MENU) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_MENU, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
 
-        self.ui_draw_text(canvas, 56, NET_SEC_CONNECT_Y, "连接", FS_NOTE, G_MUTED);
-        self.ui_draw_text(canvas, 56, NET_SEC_WEB_Y, "传送服务", FS_NOTE, G_MUTED);
-        self.ui_draw_text(canvas, 56, NET_SEC_PREFETCH_Y, "预下载", FS_NOTE, G_MUTED);
-        self.ui_draw_text(canvas, 56, NET_SEC_DIAG_Y, "诊断", FS_NOTE, G_MUTED);
+        self.ui_draw_text(canvas, 56, NET_SEC_CONNECT_Y, "连接", FS_AUX, G_MUTED);
+        self.ui_draw_text(canvas, 56, NET_SEC_WEB_Y, "传送服务", FS_AUX, G_MUTED);
+        self.ui_draw_text(canvas, 56, NET_SEC_PREFETCH_Y, "预下载", FS_AUX, G_MUTED);
+        self.ui_draw_text(canvas, 56, NET_SEC_DIAG_Y, "诊断", FS_AUX, G_MUTED);
 
         let mode = self.config.network_proxy_mode.min(2);
         let proxy_val = if self.config.network_proxy.trim().is_empty() { "未设置".to_string() } else { self.config.network_proxy.trim().to_string() };
@@ -290,19 +290,19 @@ impl App {
             self.draw_net_row(canvas, y, label, &value, sub);
         }
         let hint = "说明：代理 / User-Agent / 反代由后台引擎应用，保存后立即生效并写入 network.json；反代入口已合并为本页一行，书源端开关在书源编辑页第一行。";
-        let lines = self.ui_wrap_text(hint, FS_NOTE, (SCREEN_W as i32 - 112) as usize);
+        let lines = self.ui_wrap_text(hint, FS_AUX, (SCREEN_W as i32 - 112) as usize);
         let mut hy = 1400;
         for line in lines.iter().take(3) {
             let t = truncate(line, 70);
-            self.ui_draw_text(canvas, 56, hy, &t, FS_NOTE, G_MUTED_SOFT);
+            self.ui_draw_text(canvas, 56, hy, &t, FS_AUX, G_MUTED_SOFT);
             hy += 34;
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.ui_draw_text_centered(canvas, 56, 1512, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1512, SCREEN_W as i32 - 112, 38, &m, FS_MENU, G_MUTED);
         }
         self.draw_bottom_back(canvas);
-        self.ui_font.draw_text_ink_left_center_y(canvas, 336, NET_BOTTOM_Y + 40, "修改立即生效 · 配置保存在本机", FS_META, G_MUTED);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 336, NET_BOTTOM_Y + 40, "修改立即生效 · 配置保存在本机", FS_MENU, G_MUTED);
     }
 
     pub(super) fn tap_network_settings(&mut self, x: i32, y: i32) {

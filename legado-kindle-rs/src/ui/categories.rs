@@ -108,10 +108,10 @@ impl App {
                 let shown = self.ui_fit_text(&name, FS_ITEM, max_w);
                 self.ui_draw_text(canvas, 84, y + 26, &shown, FS_ITEM, G_INK);
                 let meta = format!("{} 本书", n);
-                self.ui_draw_text(canvas, 84, y + 84, &meta, FS_META, G_MUTED);
+                self.ui_draw_text(canvas, 84, y + 84, &meta, FS_MENU, G_MUTED);
                 let by = y + (CAT_ROW_H - CAT_BTN_H) / 2;
-                self.draw_button(canvas, ren_x, by, CAT_RENAME_W, CAT_BTN_H, "重命名", FS_META, false);
-                self.draw_button(canvas, del_x, by, CAT_DELETE_W, CAT_BTN_H, "删除", FS_META, false);
+                self.draw_button(canvas, ren_x, by, CAT_RENAME_W, CAT_BTN_H, "重命名", FS_MENU, false);
+                self.draw_button(canvas, del_x, by, CAT_DELETE_W, CAT_BTN_H, "删除", FS_MENU, false);
             }
         }
         let py = SUB_BOTTOM_Y80;
@@ -121,10 +121,10 @@ impl App {
         self.draw_button(canvas, 800, py, 200, bh, "上一页", FS_BODY, false);
         self.draw_button(canvas, 1016, py, 200, bh, "下一页", FS_BODY, false);
         let pinfo = format!("第 {}/{} 页", page + 1, pages);
-        self.draw_bottom_info(canvas, &pinfo, FS_META, G_MUTED, 600, 800, py, bh);
+        self.draw_bottom_info(canvas, &pinfo, FS_MENU, G_MUTED, 600, 800, py, bh);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.ui_draw_text_centered(canvas, 56, 1524, sw() - 112, 38, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1524, sw() - 112, 38, &m, FS_MENU, G_MUTED);
         }
     }
 

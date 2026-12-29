@@ -429,7 +429,7 @@ impl App {
     fn note_editor_geom(&mut self, quote: &str) -> (i32, i32, i32, i32, i32, i32, i32) {
         let top = sh() - 760;
         let max_w = sw() - 108 - 56 - 28;
-        let lines = self.ui_wrap_text(quote, 24, max_w.max(120) as usize);
+        let lines = self.ui_wrap_text(quote, FS_MENU, max_w.max(120) as usize);
         let lc = lines.len().clamp(1, 2);
         let quote_y = top + 96;
         let quote_h = if lc <= 1 { 104 } else { 148 };
@@ -526,11 +526,11 @@ impl App {
     fn draw_sel_sheet_btn(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, label: &str, primary: bool) {
         if primary {
             canvas.fill_round_rect(x, y, w, h, 14, 0);
-            self.ui_font.draw_text_box_centered(canvas, x, y, w, h, label, 28, 255);
+            self.ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_BODY, 255);
         } else {
             canvas.fill_round_rect(x, y, w, h, 14, 255);
             canvas.stroke_round_rect(x, y, w, h, 14, 2.0, G_BORDER);
-            self.ui_font.draw_text_box_centered(canvas, x, y, w, h, label, 28, 0);
+            self.ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_BODY, 0);
         }
     }
 
@@ -544,7 +544,7 @@ impl App {
             canvas.fill_rect(0, top, sw(), 3, G_BORDER);
         }
         // 第一行：标记样式
-        self.ui_font.draw_text(canvas, 56, top + 32, "标记样式", 24, G_MUTED);
+        self.ui_font.draw_text(canvas, 56, top + 32, "标记样式", FS_MENU, G_MUTED);
         let cur_style = self.sel_note_style(&sel);
         for (label, cx, cw, st) in SEL_CHIPS {
             let on = st < 3 && cur_style == Some(st);
@@ -554,12 +554,12 @@ impl App {
                 canvas.fill_round_rect(cx, top + 20, cw, 56, 28, 255);
                 canvas.stroke_round_rect(cx, top + 20, cw, 56, 28, 2.0, G_BORDER);
             }
-            self.ui_font.draw_text_box_centered(canvas, cx, top + 20, cw, 56, label, 24, if on { 255 } else if st == 3 { G_MUTED } else { G_INK });
+            self.ui_font.draw_text_box_centered(canvas, cx, top + 20, cw, 56, label, FS_MENU, if on { 255 } else if st == 3 { G_MUTED } else { G_INK });
         }
         let hint = format!("已选 {} 字 · 拖动两端调整范围", sel.len);
-        let hw = self.ui_font.text_width(&hint, 20) as i32;
+        let hw = self.ui_font.text_width(&hint, FS_AUX ) as i32;
         let hx = (sw() - 56 - hw).max(820);
-        self.ui_font.draw_text(canvas, hx, top + 34, &hint, 20, G_MUTED_SOFT);
+        self.ui_font.draw_text(canvas, hx, top + 34, &hint, FS_AUX, G_MUTED_SOFT);
         // 第二行：写想法 / 查词 / 复制 / 取消
         for (label, bx, bw, primary) in SEL_ACTIONS {
             self.draw_sel_sheet_btn(canvas, bx, top + 96, bw, 80, label, primary);
@@ -573,38 +573,38 @@ impl App {
         canvas.fill_rect(0, top, sw(), 3, 0);
         canvas.fill_round_rect(sw() / 2 - 44, top + 12, 88, 6, 3, G_BORDER);
         let editing = self.notes.iter().any(|n| n.book_id == ed.book_id && n.chapter == ed.chapter && n.char_offset == ed.char_offset && n.len == ed.len);
-        self.ui_font.draw_text(canvas, 56, top + 30, if editing { "编辑笔记" } else { "写笔记" }, 34, 0);
-        self.ui_font.draw_text(canvas, sw() - 120, top + 38, "取消", 24, G_MUTED);
+        self.ui_font.draw_text(canvas, 56, top + 30, if editing { "编辑笔记" } else { "写笔记" }, FS_DIALOG, 0);
+        self.ui_font.draw_text(canvas, sw() - 120, top + 38, "取消", FS_MENU, G_MUTED);
         // 引文卡片：高度按实际行数自适应（单行 104，两行 148）
         draw_ui_card(canvas, 56, quote_y, sw() - 112, quote_h, G_BORDER, 2.0);
         let max_w = sw() - 108 - 56 - 28;
-        let qlines = self.clamp_lines(&ed.quote, 26, max_w, 2);
+        let qlines = self.clamp_lines(&ed.quote, FS_MENU, max_w, 2);
         canvas.fill_rect(80, quote_y + 24, 6, (quote_h - 52).max(36), 0);
         for (i, line) in qlines.iter().enumerate() {
-            self.ui_draw_text(canvas, 108, quote_y + 16 + i as i32 * 36, line, 24, G_INK);
+            self.ui_draw_text(canvas, 108, quote_y + 16 + i as i32 * 36, line, FS_MENU, G_INK);
         }
         let meta = format!("《{}》· {}", truncate(&clean_book_title(&ed.book_title), 16), truncate(&ed.chapter_title, 16));
-        let mfit = self.ui_fit_text(&meta, 20, sw() - 240);
-        let mw = self.ui_text_width(&mfit, 20) as i32;
-        self.ui_font.draw_text(canvas, sw() - 56 - 24 - mw, quote_y + quote_h - 30, &mfit, 20, G_MUTED);
+        let mfit = self.ui_fit_text(&meta, FS_AUX, sw() - 240);
+        let mw = self.ui_text_width(&mfit, FS_AUX ) as i32;
+        self.ui_font.draw_text(canvas, sw() - 56 - 24 - mw, quote_y + quote_h - 30, &mfit, FS_AUX, G_MUTED);
         // 想法输入卡片
         draw_ui_card(canvas, 56, note_y, sw() - 112, note_h, 0, 2.0);
-        self.ui_font.draw_text(canvas, 84, note_y + 16, "想法", 20, G_MUTED);
+        self.ui_font.draw_text(canvas, 84, note_y + 16, "想法", FS_AUX, G_MUTED);
         if ed.text.trim().is_empty() {
-            self.ui_draw_text(canvas, 84, note_y + 58, "轻触输入想法…", 28, G_MUTED);
+            self.ui_draw_text(canvas, 84, note_y + 58, "轻触输入想法…", FS_BODY, G_MUTED);
         } else {
-            let lines = self.clamp_lines(&ed.text, 28, sw() - 200, 3);
+            let lines = self.clamp_lines(&ed.text, FS_BODY, sw() - 200, 3);
             for (i, line) in lines.iter().enumerate() {
-                self.ui_draw_text(canvas, 84, note_y + 54 + i as i32 * 40, line, 28, 0);
+                self.ui_draw_text(canvas, 84, note_y + 54 + i as i32 * 40, line, FS_BODY, 0);
             }
         }
-        self.ui_font.draw_text(canvas, 84, note_y + note_h - 34, "轻触输入 · 仅保存在本机", 20, G_MUTED_SOFT);
+        self.ui_font.draw_text(canvas, 84, note_y + note_h - 34, "轻触输入 · 仅保存在本机", FS_AUX, G_MUTED_SOFT);
         // 标记样式：三张可视化预览卡
-        self.ui_font.draw_text(canvas, 56, style_y, "标记样式", 24, G_MUTED);
+        self.ui_font.draw_text(canvas, 56, style_y, "标记样式", FS_MENU, G_MUTED);
         let hint = format!("已选 {} 字 · 选中后正文按此样式显示", ed.len);
-        let hfit = self.ui_fit_text(&hint, 20, 560);
-        let hw = self.ui_text_width(&hfit, 20) as i32;
-        self.ui_font.draw_text(canvas, sw() - 56 - hw, style_y + 4, &hfit, 20, G_MUTED_SOFT);
+        let hfit = self.ui_fit_text(&hint, FS_AUX, 560);
+        let hw = self.ui_text_width(&hfit, FS_AUX ) as i32;
+        self.ui_font.draw_text(canvas, sw() - 56 - hw, style_y + 4, &hfit, FS_AUX, G_MUTED_SOFT);
         let card_w = 352i32;
         let gap = 16i32;
         let card_h = 88i32;
@@ -613,9 +613,9 @@ impl App {
             let cx = 56 + i as i32 * (card_w + gap);
             let on = ed.style == *st;
             draw_ui_card(canvas, cx, card_y, card_w, card_h, if on { 0 } else { G_BORDER }, if on { 3.0 } else { 2.0 });
-            self.draw_style_sample(canvas, cx + 24, card_y + 10, card_w - 48, 38, "示例文字", 24, *st, 0);
-            let tw = self.ui_text_width(name, 24) as i32;
-            self.ui_font.draw_text(canvas, cx + (card_w - tw) / 2, card_y + 52, name, 24, if on { 0 } else { G_MUTED });
+            self.draw_style_sample(canvas, cx + 24, card_y + 10, card_w - 48, 38, "示例文字", FS_MENU, *st, 0);
+            let tw = self.ui_text_width(name, FS_MENU ) as i32;
+            self.ui_font.draw_text(canvas, cx + (card_w - tw) / 2, card_y + 52, name, FS_MENU, if on { 0 } else { G_MUTED });
             if on {
                 let cxm = cx + card_w - 22;
                 let cym = card_y + 22;
@@ -625,8 +625,8 @@ impl App {
             }
         }
         // 底部按钮
-        self.draw_button(canvas, 56, btn_y, 260, 80, "取消", 28, false);
-        self.draw_button(canvas, sw() - 56 - 260, btn_y, 260, 80, "保存笔记", 28, true);
+        self.draw_button(canvas, 56, btn_y, 260, 80, "取消", FS_BODY, false);
+        self.draw_button(canvas, sw() - 56 - 260, btn_y, 260, 80, "保存笔记", FS_BODY, true);
     }
 
     pub(super) fn render_notes_page(&mut self, canvas: &mut Canvas) {
@@ -650,22 +650,22 @@ impl App {
             let (kind, title, quote, note, time, locate) = items[idx].clone();
             draw_ui_card(canvas, 56, y, sw() - 112, 270, G_BORDER, 2.0);
             let head = format!("《{}》 · {}", truncate(&clean_book_title(&title), 18), truncate(&locate.2, 20));
-            self.ui_font.draw_text(canvas, 84, y + 22, &head, 20, G_MUTED);
+            self.ui_font.draw_text(canvas, 84, y + 22, &head, FS_AUX, G_MUTED);
             canvas.fill_rect(84, y + 70, 6, 92, 0);
-            let qs = self.ui_fit_text(&quote, 24, sw() - 220);
-            self.ui_draw_text(canvas, 112, y + 66, &qs, 24, 0);
-            let ns = if note.trim().is_empty() { "仅划线，无笔记".to_string() } else { self.ui_fit_text(&note, 24, sw() - 220) };
-            self.ui_draw_text(canvas, 112, y + 184, &ns, 24, if note.trim().is_empty() { G_MUTED } else { 0 });
-            self.ui_font.draw_text(canvas, 84, y + 226, &kind, 20, G_MUTED);
-            self.ui_font.draw_text(canvas, sw() - 220, y + 226, "定位原文 →", 20, G_MUTED);
+            let qs = self.ui_fit_text(&quote, FS_MENU, sw() - 220);
+            self.ui_draw_text(canvas, 112, y + 66, &qs, FS_MENU, 0);
+            let ns = if note.trim().is_empty() { "仅划线，无笔记".to_string() } else { self.ui_fit_text(&note, FS_MENU, sw() - 220) };
+            self.ui_draw_text(canvas, 112, y + 184, &ns, FS_MENU, if note.trim().is_empty() { G_MUTED } else { 0 });
+            self.ui_font.draw_text(canvas, 84, y + 226, &kind, FS_AUX, G_MUTED);
+            self.ui_font.draw_text(canvas, sw() - 220, y + 226, "定位原文 →", FS_AUX, G_MUTED);
         }
-        if items.is_empty() { self.ui_font.draw_text_box_centered(canvas, 56, 240, sw() - 112, 400, "还没有笔记或划线", 30, G_MUTED); }
+        if items.is_empty() { self.ui_font.draw_text_box_centered(canvas, 56, 240, sw() - 112, 400, "还没有笔记或划线", FS_SUBHEAD, G_MUTED); }
         let py = SUB_BOTTOM_Y80;
         self.draw_button(canvas, 56, py, 260, BOTTOM_ROW_H, "返回", FS_BODY, false);
         self.draw_button(canvas, sw() - 416, py, 200, BOTTOM_ROW_H, "上一页", FS_BODY, false);
         self.draw_button(canvas, sw() - 200, py, 200, BOTTOM_ROW_H, "下一页", FS_BODY, false);
         let info = format!("第 {} / {} 页", self.notes_page + 1, pages);
-        self.draw_bottom_info(canvas, &info, 24, G_MUTED, 316, sw() - 416, py, BOTTOM_ROW_H);
+        self.draw_bottom_info(canvas, &info, FS_MENU, G_MUTED, 316, sw() - 416, py, BOTTOM_ROW_H);
     }
 
     fn notes_and_marks(&self, filter: u8, book_id: &str) -> Vec<(String, String, String, String, i64, (String, usize, String))> {
@@ -724,21 +724,21 @@ impl App {
         canvas.fill_rect(0, top, sw(), 720, 255);
         canvas.fill_rect(0, top, sw(), 3, 0);
         canvas.fill_round_rect(sw() / 2 - 44, top + 12, 88, 6, 3, G_BORDER);
-        self.ui_font.draw_text(canvas, 56, top + 38, "笔记", 32, 0);
-        self.ui_font.draw_text(canvas, sw() - 56 - 64, top + 46, "关闭", 24, G_MUTED);
+        self.ui_font.draw_text(canvas, 56, top + 38, "笔记", FS_ITEM, 0);
+        self.ui_font.draw_text(canvas, sw() - 56 - 64, top + 46, "关闭", FS_MENU, G_MUTED);
         // 引文卡：按原样式预览
         draw_ui_card(canvas, 56, top + 100, sw() - 112, 172, G_BORDER, 2.0);
         let pill = note_style_name(note.style);
-        let pw = self.ui_text_width(pill, 20) as i32 + 28;
+        let pw = self.ui_text_width(pill, FS_AUX ) as i32 + 28;
         let px = sw() - 56 - 24 - pw;
         canvas.fill_round_rect(px, top + 116, pw, 36, 18, 255);
         canvas.stroke_round_rect(px, top + 116, pw, 36, 18, 2.0, G_BORDER);
-        self.ui_font.draw_text(canvas, px + 14, top + 122, pill, 20, G_INK2);
+        self.ui_font.draw_text(canvas, px + 14, top + 122, pill, FS_AUX, G_INK2);
         let max_w = sw() - 112 - 44 - 24 - pw - 12;
-        let lines = self.clamp_lines(&note.quote, 28, max_w, 2);
+        let lines = self.clamp_lines(&note.quote, FS_BODY, max_w, 2);
         for (i, line) in lines.iter().enumerate() {
             let ly = top + 122 + i as i32 * 42;
-            let lw = self.ui_text_width(line, 28) as i32;
+            let lw = self.ui_text_width(line, FS_BODY ) as i32;
             match note.style {
                 0 => { canvas.fill_rect(80, ly, lw + 12, 36, 208); }
                 1 => { canvas.fill_rect(84, ly + 38, lw, 3, 0); }
@@ -753,29 +753,29 @@ impl App {
                 }
                 _ => {}
             }
-            self.ui_draw_text(canvas, 84, ly, line, 28, 0);
+            self.ui_draw_text(canvas, 84, ly, line, FS_BODY, 0);
         }
         let meta = format!("《{}》 · {} · {}", truncate(&clean_book_title(&note.book_title), 16), truncate(&note.chapter_title, 16), format_ts_full(note.created_at));
-        let mfit = self.ui_fit_text(&meta, 20, sw() - 200);
-        self.ui_draw_text(canvas, 84, top + 100 + 172 - 38, &mfit, 20, G_MUTED);
+        let mfit = self.ui_fit_text(&meta, FS_AUX, sw() - 200);
+        self.ui_draw_text(canvas, 84, top + 100 + 172 - 38, &mfit, FS_AUX, G_MUTED);
         // 想法卡
         draw_ui_card(canvas, 56, top + 288, sw() - 112, 224, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, 84, top + 304, "想法", 20, G_MUTED);
+        self.ui_font.draw_text(canvas, 84, top + 304, "想法", FS_AUX, G_MUTED);
         if note.note.trim().is_empty() {
-            self.ui_draw_text(canvas, 84, top + 350, "仅划线，没有写想法", 24, G_MUTED);
+            self.ui_draw_text(canvas, 84, top + 350, "仅划线，没有写想法", FS_MENU, G_MUTED);
         } else {
-            let nlines = self.clamp_lines(&note.note, 28, sw() - 200, 4);
+            let nlines = self.clamp_lines(&note.note, FS_BODY, sw() - 200, 4);
             for (i, line) in nlines.iter().enumerate() {
-                self.ui_draw_text(canvas, 84, top + 344 + i as i32 * 42, line, 28, 0);
+                self.ui_draw_text(canvas, 84, top + 344 + i as i32 * 42, line, FS_BODY, 0);
             }
         }
         // 按钮行
         let by = top + 616;
-        self.draw_button(canvas, 56, by, 160, 80, "删除", 28, false);
-        self.draw_button(canvas, 232, by, 160, 80, "复制", 28, false);
-        self.draw_button(canvas, 408, by, 200, 80, "改样式", 28, false);
+        self.draw_button(canvas, 56, by, 160, 80, "删除", FS_BODY, false);
+        self.draw_button(canvas, 232, by, 160, 80, "复制", FS_BODY, false);
+        self.draw_button(canvas, 408, by, 200, 80, "改样式", FS_BODY, false);
         let edit_label = if note.note.trim().is_empty() { "写想法" } else { "编辑笔记" };
-        self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, edit_label, 28, true);
+        self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, edit_label, FS_BODY, true);
     }
 
     pub(super) fn tap_note_detail(&mut self, x: i32, y: i32) {
@@ -1053,7 +1053,7 @@ impl App {
         let mut out: Vec<String> = Vec::new();
         for para in text.split('\n') {
             if para.trim().is_empty() { continue; }
-            for line in self.ui_wrap_text(para, 24, max_w.max(120) as usize) { out.push(line); }
+            for line in self.ui_wrap_text(para, FS_MENU, max_w.max(120) as usize) { out.push(line); }
         }
         if out.is_empty() { out.push(String::new()); }
         out
@@ -1092,25 +1092,25 @@ impl App {
         canvas.fill_rect(0, top, sw(), 880, 255);
         canvas.fill_rect(0, top, sw(), 3, 0);
         canvas.fill_round_rect(sw() / 2 - 44, top + 12, 88, 6, 3, G_BORDER);
-        let title = if p.status == 2 && p.meaning.is_empty() { "查词".to_string() } else { self.ui_fit_text(&p.word, 40, 900) };
-        self.ui_font.draw_text(canvas, 56, top + 34, &title, 40, 0);
+        let title = if p.status == 2 && p.meaning.is_empty() { "查词".to_string() } else { self.ui_fit_text(&p.word, FS_HERO, 900) };
+        self.ui_font.draw_text(canvas, 56, top + 34, &title, FS_HERO, 0);
         if p.status == 1 && !p.source.is_empty() {
-            let sw_ = self.ui_text_width(&p.source, 20) as i32;
-            self.ui_font.draw_text(canvas, sw() - 56 - 96 - sw_ - 16, top + 48, &p.source, 20, G_MUTED);
+            let sw_ = self.ui_text_width(&p.source, FS_AUX ) as i32;
+            self.ui_font.draw_text(canvas, sw() - 56 - 96 - sw_ - 16, top + 48, &p.source, FS_AUX, G_MUTED);
         }
-        self.ui_font.draw_text(canvas, sw() - 56 - 64, top + 48, "关闭", 24, G_MUTED);
+        self.ui_font.draw_text(canvas, sw() - 56 - 64, top + 48, "关闭", FS_MENU, G_MUTED);
         // 查的词栏
         let bar_y = top + 104;
         canvas.fill_round_rect(56, bar_y, sw() - 112, 64, 14, 242);
         canvas.stroke_round_rect(56, bar_y, sw() - 112, 64, 14, 2.0, G_BORDER_SOFT);
-        self.ui_font.draw_text(canvas, 80, bar_y + 18, "查的词：", 20, G_MUTED);
-        let wfit = self.ui_fit_text(&p.word, 24, 620);
-        self.ui_draw_text(canvas, 190, bar_y + 16, &wfit, 24, G_INK);
+        self.ui_font.draw_text(canvas, 80, bar_y + 18, "查的词：", FS_AUX, G_MUTED);
+        let wfit = self.ui_fit_text(&p.word, FS_MENU, 620);
+        self.ui_draw_text(canvas, 190, bar_y + 16, &wfit, FS_MENU, G_INK);
         let edit_lbl = "改词";
-        let ew = self.ui_text_width(edit_lbl, 20) as i32;
-        self.ui_font.draw_text(canvas, sw() - 56 - 24 - ew, bar_y + 20, edit_lbl, 20, G_MUTED);
+        let ew = self.ui_text_width(edit_lbl, FS_AUX ) as i32;
+        self.ui_font.draw_text(canvas, sw() - 56 - 24 - ew, bar_y + 20, edit_lbl, FS_AUX, G_MUTED);
         if p.truncated {
-            self.ui_font.draw_text(canvas, 56, bar_y + 74, "词条过长，已自动截取前 8 字", 20, G_MUTED_SOFT);
+            self.ui_font.draw_text(canvas, 56, bar_y + 74, "词条过长，已自动截取前 8 字", FS_AUX, G_MUTED_SOFT);
         }
         // 词典切换 chips
         let chips_y = top + 224;
@@ -1121,22 +1121,22 @@ impl App {
             let on = p.pos == ci && p.status != 2;
             if on { canvas.fill_round_rect(cx, chips_y, cw, 56, 28, 0); }
             else { canvas.fill_round_rect(cx, chips_y, cw, 56, 28, 255); canvas.stroke_round_rect(cx, chips_y, cw, 56, 28, 2.0, G_BORDER); }
-            let name = self.ui_fit_text(&rname, 24, cw - 24);
-            let tw = self.ui_text_width(&name, 24) as i32;
-            self.ui_font.draw_text(canvas, cx + (cw - tw) / 2, chips_y + 15, &name, 24, if on { 255 } else { G_INK2 });
+            let name = self.ui_fit_text(&rname, FS_MENU, cw - 24);
+            let tw = self.ui_text_width(&name, FS_MENU ) as i32;
+            self.ui_font.draw_text(canvas, cx + (cw - tw) / 2, chips_y + 15, &name, FS_MENU, if on { 255 } else { G_INK2 });
         }
         // 释义卡
         let card_y = top + 300;
         let card_h = 372;
         draw_ui_card(canvas, 56, card_y, sw() - 112, card_h, G_BORDER, 2.0);
         if p.status == 0 {
-            self.ui_font.draw_text(canvas, 84, card_y + 20, "查询中", 20, G_MUTED);
+            self.ui_font.draw_text(canvas, 84, card_y + 20, "查询中", FS_AUX, G_MUTED);
             let msg = format!("正在请求「{}」…", if p.source.is_empty() { "词典".to_string() } else { p.source.clone() });
-            self.ui_draw_text(canvas, 84, card_y + 76, &msg, 28, G_INK2);
+            self.ui_draw_text(canvas, 84, card_y + 76, &msg, FS_BODY, G_INK2);
             canvas.fill_round_rect(84, card_y + 150, 760, 16, 8, G_SUNK);
             canvas.fill_round_rect(84, card_y + 186, 520, 16, 8, 242);
         } else if p.status == 1 {
-            self.ui_font.draw_text(canvas, 84, card_y + 16, "释义", 20, G_MUTED);
+            self.ui_font.draw_text(canvas, 84, card_y + 16, "释义", FS_AUX, G_MUTED);
             let lines = self.dict_meaning_lines(&p.meaning);
             let per = 7usize;
             let pages = ((lines.len() + per - 1) / per).max(1);
@@ -1145,51 +1145,51 @@ impl App {
             for i in 0..per {
                 let idx = page * per + i;
                 let Some(line) = lines.get(idx) else { break };
-                self.ui_draw_text(canvas, 84, card_y + 60 + i as i32 * 42, line, 24, G_INK);
+                self.ui_draw_text(canvas, 84, card_y + 60 + i as i32 * 42, line, FS_MENU, G_INK);
             }
             let src = format!("来源：{}", if p.source.is_empty() { "词典".to_string() } else { p.source.clone() });
-            self.ui_font.draw_text(canvas, 84, card_y + card_h - 34, &src, 20, G_MUTED);
+            self.ui_font.draw_text(canvas, 84, card_y + card_h - 34, &src, FS_AUX, G_MUTED);
             if pages > 1 {
                 let hint = format!("第 {}/{} 页 · 点此翻页", page + 1, pages);
-                let hw = self.ui_text_width(&hint, 20) as i32;
-                self.ui_font.draw_text(canvas, sw() - 56 - 24 - hw, card_y + card_h - 34, &hint, 20, G_MUTED);
+                let hw = self.ui_text_width(&hint, FS_AUX ) as i32;
+                self.ui_font.draw_text(canvas, sw() - 56 - 24 - hw, card_y + card_h - 34, &hint, FS_AUX, G_MUTED);
             }
         } else {
             canvas.stroke_round_rect(sw() / 2 - 24, card_y + 42, 48, 48, 24, 3.0, G_MUTED);
-            let t = self.ui_fit_text(if p.error.trim().is_empty() { "没有查到结果" } else { &p.error }, 32, sw() - 200);
-            let tw = self.ui_text_width(&t, 32) as i32;
-            self.ui_draw_text(canvas, (sw() - tw) / 2, card_y + 112, &t, 32, 0);
+            let t = self.ui_fit_text(if p.error.trim().is_empty() { "没有查到结果" } else { &p.error }, FS_ITEM, sw() - 200);
+            let tw = self.ui_text_width(&t, FS_ITEM ) as i32;
+            self.ui_draw_text(canvas, (sw() - tw) / 2, card_y + 112, &t, FS_ITEM, 0);
             let detail = if p.detail.trim().is_empty() { "可尝试重试、换词典或手动改词".to_string() } else { p.detail.clone() };
             let dlines = self.clamp_lines(&detail, 22, sw() - 280, 2);
             for (i, line) in dlines.iter().enumerate() {
-                let lw = self.ui_text_width(line, 20) as i32;
-                self.ui_draw_text(canvas, (sw() - lw) / 2, card_y + 186 + i as i32 * 38, line, 20, G_INK2);
+                let lw = self.ui_text_width(line, FS_AUX ) as i32;
+                self.ui_draw_text(canvas, (sw() - lw) / 2, card_y + 186 + i as i32 * 38, line, FS_AUX, G_INK2);
             }
-            self.ui_font.draw_text(canvas, 96, card_y + 288, "· 词典规则未配置，或当前词典暂不可用", 20, G_MUTED_SOFT);
-            self.ui_font.draw_text(canvas, 96, card_y + 322, "· 网络不可用，或词条含生僻字", 20, G_MUTED_SOFT);
+            self.ui_font.draw_text(canvas, 96, card_y + 288, "· 词典规则未配置，或当前词典暂不可用", FS_AUX, G_MUTED_SOFT);
+            self.ui_font.draw_text(canvas, 96, card_y + 322, "· 网络不可用，或词条含生僻字", FS_AUX, G_MUTED_SOFT);
         }
         // 状态行
         let status = if p.status == 1 {
             format!("查询成功 · {:.1}s · 已存入查词记录", p.cost_ms as f64 / 1000.0)
         } else if p.status == 0 { "正在查询…".to_string() } else { "查询未成功".to_string() };
-        self.ui_font.draw_text(canvas, 56, top + 690, &status, 20, G_MUTED);
+        self.ui_font.draw_text(canvas, 56, top + 690, &status, FS_AUX, G_MUTED);
         // 底部按钮
         let by = top + 776;
         match p.status {
             1 => {
-                self.draw_button(canvas, 56, by, 160, 80, "复制", 28, false);
-                self.draw_button(canvas, 232, by, 180, 80, "写想法", 28, false);
-                self.draw_button(canvas, 428, by, 200, 80, "定位原文", 28, false);
-                self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, "关闭", 28, true);
+                self.draw_button(canvas, 56, by, 160, 80, "复制", FS_BODY, false);
+                self.draw_button(canvas, 232, by, 180, 80, "写想法", FS_BODY, false);
+                self.draw_button(canvas, 428, by, 200, 80, "定位原文", FS_BODY, false);
+                self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, "关闭", FS_BODY, true);
             }
             2 => {
-                self.draw_button(canvas, 56, by, 180, 80, "重试", 28, true);
-                self.draw_button(canvas, 252, by, 180, 80, "换词典", 28, false);
-                self.draw_button(canvas, 448, by, 180, 80, "改词", 28, false);
-                self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, "关闭", 28, false);
+                self.draw_button(canvas, 56, by, 180, 80, "重试", FS_BODY, true);
+                self.draw_button(canvas, 252, by, 180, 80, "换词典", FS_BODY, false);
+                self.draw_button(canvas, 448, by, 180, 80, "改词", FS_BODY, false);
+                self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, "关闭", FS_BODY, false);
             }
             _ => {
-                self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, "取消", 28, false);
+                self.draw_button(canvas, sw() - 56 - 260, by, 260, 80, "取消", FS_BODY, false);
             }
         }
     }
