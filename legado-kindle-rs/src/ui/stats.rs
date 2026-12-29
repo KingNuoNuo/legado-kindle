@@ -629,7 +629,7 @@ impl App {
 
         // ---------- 月度节奏 ----------
         self.st_text(canvas, 48, 282, "月度节奏", 28, G_INK);
-        self.st_tracked(canvas, 200, 290, "MONTHLY RHYTHM", 18, G_MUTED_SOFT, 3);
+        self.st_tracked(canvas, 200, 290, "MONTHLY RHYTHM", 16, G_MUTED_SOFT, 3);
         let mut lx = 1224i32;
         let avg_label = format!("月均 {}", fmt_duration(year_secs / 12));
         let w = self.st_width(&avg_label, 20);
@@ -676,7 +676,7 @@ impl App {
         let mw = self.st_serif(canvas, 42, 568, &ms, 54, G_INK);
         self.st_text(canvas, (42 + mw + 8).max(112), 592, "月", 28, G_INK);
         let mnames = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
-        self.st_tracked(canvas, 152, 606, mnames[(month - 1) as usize], 18, G_MUTED_SOFT, 4);
+        self.st_tracked(canvas, 152, 606, mnames[(month - 1) as usize], 16, G_MUTED_SOFT, 4);
         let sum = format!("{} 天 · {} · {}", month_read_days, fmt_duration(month_secs), fmt_words(month_chars));
         self.st_right(canvas, 640, 588, &sum, 20, G_MUTED);
 
@@ -725,7 +725,7 @@ impl App {
         self.st_right(canvas, 630, 1122, &format!("本月阅读 {} 天", month_read_days), 20, G_MUTED_SOFT);
 
         // 本月之最
-        self.st_tracked(canvas, 48, 1178, "MONTH HIGHLIGHTS", 18, G_MUTED, 3);
+        self.st_tracked(canvas, 48, 1178, "MONTH HIGHLIGHTS", 16, G_MUTED, 3);
         let hl1 = best_day.map(|(d, s)| format!("{:02}/{:02} · {}", month, d, fmt_duration(s))).unwrap_or_else(|| "—".to_string());
         let hl2 = best_words.map(|(d, c)| format!("{:02}/{:02} · {}", month, d, fmt_words(c))).unwrap_or_else(|| "—".to_string());
         let hl3 = top_book.map(|(t, s)| {
@@ -734,15 +734,15 @@ impl App {
         }).unwrap_or_else(|| "—".to_string());
         for (i, (lab, val)) in [("最长一日", hl1), ("最多字数", hl2), ("最常读", hl3)].iter().enumerate() {
             let ry = 1212 + i as i32 * 72;
-            self.st_text(canvas, 48, ry, lab, 21, G_MUTED);
-            let shown = self.st_fit(val, 26, 420);
-            self.st_text(canvas, 210, ry - 4, &shown, 26, G_INK);
+            self.st_text(canvas, 48, ry, lab, 20, G_MUTED);
+            let shown = self.st_fit(val, 24, 420);
+            self.st_text(canvas, 210, ry - 4, &shown, 24, G_INK);
             canvas.fill_rect(48, ry + 58, 630 - 48, 2, G_BORDER_SOFT);
         }
 
         // ---------- 右栏：当日明细 ----------
         self.st_serif(canvas, 676, 566, &day.to_string(), 60, G_INK);
-        self.st_text(canvas, 752, 590, &format!("{} 月 · {}", month, wd_names[dow]), 25, G_MUTED);
+        self.st_text(canvas, 752, 590, &format!("{} 月 · {}", month, wd_names[dow]), 24, G_MUTED);
         if year == today_y && month == today_m && day == today_d {
             self.st_right(canvas, 1224, 590, "今天", 20, G_MUTED);
         }
@@ -761,8 +761,8 @@ impl App {
         let d_sub = self.st_fit(&d_sub, 20, 1224 - 680);
         self.st_text(canvas, 680, 742, &d_sub, 20, G_MUTED_SOFT);
 
-        self.st_tracked(canvas, 680, 800, "当日书目", 22, G_MUTED, 2);
-        self.st_right(canvas, 1224, 800, "按阅读时长", 18, G_MUTED_SOFT);
+        self.st_tracked(canvas, 680, 800, "当日书目", 20, G_MUTED, 2);
+        self.st_right(canvas, 1224, 800, "按阅读时长", 16, G_MUTED_SOFT);
         let day_total_secs = day_secs.max(1);
         if day_books.is_empty() {
             self.st_text(canvas, 680, 848, "当日暂无阅读记录", 24, G_MUTED_SOFT);
@@ -774,14 +774,14 @@ impl App {
                 let t_show = self.st_fit(&title, 28, 280);
                 let tw = self.st_text(canvas, 680, ry, &t_show, 28, G_INK);
                 let right = format!("{} · {}", fmt_duration(b.secs), fmt_words(b.chars));
-                let rw = self.st_width(&right, 22);
+                let rw = self.st_width(&right, 20);
                 let author = clean_book_author(&b.author);
                 if author != "未知作者" || !b.author.trim().is_empty() {
                     let max_aw = (1224 - rw - 16) - (680 + tw + 12);
                     let aw = if max_aw > 0 { self.st_fit(&author, 20, max_aw) } else { String::new() };
                     if !aw.is_empty() { self.st_text(canvas, 680 + tw + 12, ry + 8, &aw, 20, G_MUTED_SOFT); }
                 }
-                self.st_right(canvas, 1224, ry + 4, &right, 22, G_INK2);
+                self.st_right(canvas, 1224, ry + 4, &right, 20, G_INK2);
                 canvas.fill_rect(680, ry + 44, 544, 4, G_BORDER_SOFT);
                 let bw = ((544.0 * b.secs as f64 / day_total_secs as f64).round() as i32).clamp(1, 544);
                 canvas.fill_rect(680, ry + 44, bw, 4, G_INK2);
@@ -790,8 +790,8 @@ impl App {
         }
 
         // 时段分布
-        self.st_tracked(canvas, 680, 1060, "时段分布", 22, G_MUTED, 2);
-        self.st_right(canvas, 1224, 1060, "0-24 时", 18, G_MUTED_SOFT);
+        self.st_tracked(canvas, 680, 1060, "时段分布", 20, G_MUTED, 2);
+        self.st_right(canvas, 1224, 1060, "0-24 时", 16, G_MUTED_SOFT);
         let hour_base = 1200i32;
         let peak = day_hours.iter().enumerate().max_by_key(|(_, v)| **v).filter(|(_, v)| **v > 0).map(|(i, _)| i);
         for h in 0..24usize {
@@ -808,13 +808,13 @@ impl App {
         canvas.fill_rect(676, hour_base, 1224 - 676, 2, G_MUTED);
         for (h, x, anchor) in [(0i32, 680i32, 0i32), (6, 812 + 9, 1), (12, 944 + 9, 1), (18, 1076 + 9, 1), (24, 1224, 2)] {
             let s = h.to_string();
-            let w = self.st_width(&s, 18);
+            let w = self.st_width(&s, 16);
             let tx = match anchor { 0 => x, 1 => x - w / 2, _ => x - w };
-            self.st_text(canvas, tx, 1210, &s, 18, G_MUTED_SOFT);
+            self.st_text(canvas, tx, 1210, &s, 16, G_MUTED_SOFT);
         }
 
         // 连续阅读 + 近 14 天方格条
-        self.st_tracked(canvas, 680, 1264, "连续阅读", 22, G_MUTED, 2);
+        self.st_tracked(canvas, 680, 1264, "连续阅读", 20, G_MUTED, 2);
         self.st_text(canvas, 680, 1290, &format!("{} 天", streak), 34, G_INK);
         let (mut sy, mut sm, mut sd) = (year, month, day);
         for _ in 0..13 { let (py, pm, pd) = add_day(sy, sm, sd, -1); sy = py; sm = pm; sd = pd; }
@@ -825,7 +825,7 @@ impl App {
             let (ny, nm, nd) = add_day(cy, cm, cd, 1);
             cy = ny; cm = nm; cd = nd;
         }
-        self.st_text(canvas, 820, 1324, &format!("{:02}/{:02} - {:02}/{:02}", sm, sd, month, day), 18, G_MUTED_SOFT);
+        self.st_text(canvas, 820, 1324, &format!("{:02}/{:02} - {:02}/{:02}", sm, sd, month, day), 16, G_MUTED_SOFT);
 
         // ---------- 底栏 ----------
         canvas.fill_rect(0, 1494, SCREEN_W as i32, 3, G_BORDER);

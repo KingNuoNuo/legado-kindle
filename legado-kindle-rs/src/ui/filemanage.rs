@@ -859,12 +859,12 @@ impl App {
         let r = 12;
         if primary && !disabled {
             canvas.fill_round_rect(x, y, w, h, r, 0);
-            let raw = ((26.0f32) / self.ui_font.scale).round().max(1.0) as u32;
+            let raw = ((24.0f32) / self.ui_font.scale).round().max(1.0) as u32;
             self.ui_font.draw_text_box_centered(canvas, x, y, w, h, label, raw, 255);
         } else {
             canvas.fill_round_rect(x, y, w, h, r, 255);
             canvas.stroke_round_rect(x, y, w, h, r, 2.0, if disabled { G_SURFACE_ALT } else { G_BORDER });
-            let raw = ((26.0f32) / self.ui_font.scale).round().max(1.0) as u32;
+            let raw = ((24.0f32) / self.ui_font.scale).round().max(1.0) as u32;
             self.ui_font.draw_text_box_centered(canvas, x, y, w, h, label, raw, if disabled { G_BORDER_SOFT } else { G_INK });
         }
     }
@@ -939,48 +939,48 @@ impl App {
         canvas.fill_round_rect(FM_SIDE_X, 112, FM_SIDE_W, 1448, 16, G_SURFACE_ALT);
         let sx = FM_SIDE_X + 24;
         let sw = FM_SIDE_W - 48;
-        self.fm_text(canvas, sx, 140, "存储空间", 21, G_MUTED);
+        self.fm_text(canvas, sx, 140, "存储空间", 20, G_MUTED);
         self.fm_text(canvas, sx, 172, &format!("已用 {}", fm_size(used)), 34, G_INK);
-        self.fm_text(canvas, sx, 224, &format!("共 {} · 可用 {}", fm_size(total), fm_size(avail)), 19, G_MUTED);
+        self.fm_text(canvas, sx, 224, &format!("共 {} · 可用 {}", fm_size(total), fm_size(avail)), 20, G_MUTED);
         canvas.fill_round_rect(sx, 258, sw, 14, 7, G_SUNK);
         let pct = if total > 0 { (used as f64 / total as f64 * 100.0).round().clamp(0.0, 100.0) as i32 } else { 0 };
         let fw = ((sw as f64 * used as f64 / total.max(1) as f64).round() as i32).clamp(0, sw);
         if fw > 0 { canvas.fill_round_rect(sx, 258, fw, 14, 7, G_INK); }
-        self.fm_text_right(canvas, FM_SIDE_X + FM_SIDE_W - 24, 282, &format!("已用 {}%", pct), 18, G_MUTED);
+        self.fm_text_right(canvas, FM_SIDE_X + FM_SIDE_W - 24, 282, &format!("已用 {}%", pct), 20, G_MUTED);
         canvas.fill_rect(sx, 316, sw, 2, G_SHADOW);
-        self.fm_text(canvas, sx, 338, "位置", 21, G_MUTED);
+        self.fm_text(canvas, sx, 338, "位置", 20, G_MUTED);
         for (i, (label, path)) in FM_LOCS.iter().enumerate() {
             let y = 372 + i as i32 * 74;
             let on = dir.as_os_str() == *path;
             if on {
                 canvas.fill_round_rect(sx, y, sw, 68, 12, 0);
-                self.fm_text(canvas, sx + 18, y + 18, label, 26, 255);
-                self.fm_text_right(canvas, sx + sw - 18, y + 24, &loc_counts[i], 19, 207);
+                self.fm_text(canvas, sx + 18, y + 22, label, 24, 255);
+                self.fm_text_right(canvas, sx + sw - 18, y + 24, &loc_counts[i], 20, 207);
             } else {
-                self.fm_text(canvas, sx + 18, y + 18, label, 26, G_INK);
-                self.fm_text_right(canvas, sx + sw - 18, y + 24, &loc_counts[i], 19, 119);
+                self.fm_text(canvas, sx + 18, y + 22, label, 24, G_INK);
+                self.fm_text_right(canvas, sx + sw - 18, y + 24, &loc_counts[i], 20, 119);
             }
         }
         canvas.fill_rect(sx, 900, sw, 2, G_SHADOW);
         // 手机传书（贴近左栏底部）
         let py = 1360i32;
         canvas.fill_rect(sx, py, sw, 2, G_SHADOW);
-        self.fm_text(canvas, sx, py + 20, "手机传书", 22, G_INK);
-        self.fm_text(canvas, sx, py + 52, "同一 WiFi · 浏览器打开", 18, G_MUTED);
+        self.fm_text(canvas, sx, py + 20, "手机传书", 20, G_INK);
+        self.fm_text(canvas, sx, py + 52, "同一 WiFi · 浏览器打开", 20, G_MUTED);
         if let Some(addr) = ip {
-            self.fm_name(canvas, sx, py + 84, &format!("{}:{}", addr, port), 22, G_INK);
+            self.fm_name(canvas, sx, py + 84, &format!("{}:{}", addr, port), 20, G_INK);
         } else {
-            self.fm_text(canvas, sx, py + 84, "请先在设置中连接 WiFi", 18, G_MUTED);
+            self.fm_text(canvas, sx, py + 84, "请先在设置中连接 WiFi", 20, G_MUTED);
         }
 
         // ---------- 右栏 ----------
         self.render_fm_path_bar(canvas, FM_MAIN_X, 112, 64, dir);
         let n_dirs = entries.iter().filter(|e| e.is_dir).count();
         let n_files = entries.len().saturating_sub(n_dirs);
-        self.fm_text(canvas, FM_MAIN_X, 194, &format!("{} 项 · {} 文件夹 · {} 文件", entries.len(), n_dirs, n_files), 22, G_MUTED);
+        self.fm_text(canvas, FM_MAIN_X, 194, &format!("{} 项 · {} 文件夹 · {} 文件", entries.len(), n_dirs, n_files), 20, G_MUTED);
         let sort_name = match sort { FmSort::Name => "名称", FmSort::Time => "时间", FmSort::Size => "大小" };
         let sort_label = format!("{} {}", sort_name, if asc { "↑" } else { "↓" });
-        self.fm_text_right(canvas, FM_RIGHT, 194, &sort_label, 22, G_MUTED);
+        self.fm_text_right(canvas, FM_RIGHT, 194, &sort_label, 20, G_MUTED);
 
         // 空态 / 错误态
         if entries.is_empty() {
@@ -1015,26 +1015,26 @@ impl App {
                 let tx = ibx + 48 + 20;
                 let right_reserve = 190i32;
                 let max_w = FM_RIGHT - 24 - right_reserve - tx;
-                let name = self.fm_fit(&e.name, 26, max_w);
-                self.fm_name(canvas, tx, y + 24, &name, 26, if e.readonly { G_MUTED } else { G_INK });
+                let name = self.fm_fit(&e.name, 24, max_w);
+                self.fm_name(canvas, tx, y + 24, &name, 24, if e.readonly { G_MUTED } else { G_INK });
                 let meta = if e.is_dir {
                     if e.readonly { "只读 · 不可修改".to_string() }
                     else { format!("文件夹 · {} 项 · {}", e.count, fmt_mtime(e.mtime)) }
                 } else {
                     format!("{} · {} · {}", e.ext.to_uppercase(), fm_size(e.size), fmt_mtime(e.mtime))
                 };
-                let meta_s = self.fm_fit(&meta, 19, FM_RIGHT - 24 - right_reserve - tx);
-                self.fm_name(canvas, tx, y + 72, &meta_s, 19, G_MUTED);
+                let meta_s = self.fm_fit(&meta, 20, FM_RIGHT - 24 - right_reserve - tx);
+                self.fm_name(canvas, tx, y + 72, &meta_s, 20, G_MUTED);
                 if e.is_dir {
                     let right = if e.readonly { "只读".to_string() } else { format!("{} 项", e.count) };
-                    self.fm_text_right(canvas, FM_RIGHT - 52, y + 44, &right, 22, G_MUTED);
+                    self.fm_text_right(canvas, FM_RIGHT - 52, y + 44, &right, 20, G_MUTED);
                 } else if e.is_book {
                     let tag = if e.imported { "已导入" } else { "未导入" };
-                    let tw = self.fm_text_w(tag, 20) + 28;
+                    let tw = self.fm_text_w(tag, 16) + 28;
                     let bx = FM_RIGHT - 52 - tw;
                     canvas.fill_round_rect(bx, y + 40, tw, 38, 19, 255);
                     canvas.stroke_round_rect(bx, y + 40, tw, 38, 19, 2.0, G_BORDER_SOFT);
-                    self.fm_text_center(canvas, bx + tw / 2, y + 47, tag, 20, G_INK2);
+                    self.fm_text_center(canvas, bx + tw / 2, y + 51, tag, 16, G_INK2);
                 }
                 draw_icon(canvas, Icon::ChevronRight, FM_RIGHT - 40, y + (row_h - 28) / 2, 28, G_MUTED);
             }
@@ -1081,7 +1081,7 @@ impl App {
         }
         // 已选摘要
         let sel_size: u64 = entries.iter().filter(|e| selected.contains(&e.path.to_string_lossy().to_string())).map(|e| e.size).sum();
-        self.fm_text(canvas, 56, 262, &format!("已选 {} 项 · {}", selected.len(), fm_size(sel_size)), 26, G_INK);
+        self.fm_text(canvas, 56, 262, &format!("已选 {} 项 · {}", selected.len(), fm_size(sel_size)), 24, G_INK);
         self.fm_btn(canvas, 860, 256, 120, 52, "清空", false, selected.is_empty());
         self.fm_btn(canvas, 996, 256, 170, 52, "全选本页", false, false);
 
@@ -1115,24 +1115,24 @@ impl App {
             Self::fm_draw_glyph(canvas, ibx + 4, y + (row_h - 48) / 2 + 2, e.is_dir);
             let tx = ibx + 48 + 20;
             let max_w = FM_RIGHT - 24 - 170 - tx;
-            let name_s = self.fm_fit(&e.name, 26, max_w);
-            self.fm_name(canvas, tx, y + 20, &name_s, 26, G_INK);
+            let name_s = self.fm_fit(&e.name, 24, max_w);
+            self.fm_name(canvas, tx, y + 20, &name_s, 24, G_INK);
             let meta = if e.is_dir {
                 format!("文件夹 · {} 项 · {}", e.count, fmt_mtime(e.mtime))
             } else {
                 format!("{} · {} · {}", e.ext.to_uppercase(), fm_size(e.size), fmt_mtime(e.mtime))
             };
-            let meta_s = self.fm_fit(&meta, 19, max_w);
-            self.fm_name(canvas, tx, y + 66, &meta_s, 19, G_MUTED);
+            let meta_s = self.fm_fit(&meta, 20, max_w);
+            self.fm_name(canvas, tx, y + 66, &meta_s, 20, G_MUTED);
             if e.is_dir {
-                self.fm_text_right(canvas, FM_RIGHT - 52, y + 40, &format!("{} 项", e.count), 22, G_MUTED);
+                self.fm_text_right(canvas, FM_RIGHT - 52, y + 40, &format!("{} 项", e.count), 20, G_MUTED);
             } else if e.is_book {
                 let tag = if e.imported { "已导入" } else { "未导入" };
-                let tw = self.fm_text_w(tag, 20) + 28;
+                let tw = self.fm_text_w(tag, 16) + 28;
                 let tbx = FM_RIGHT - 52 - tw;
                 canvas.fill_round_rect(tbx, y + 38, tw, 38, 19, 255);
                 canvas.stroke_round_rect(tbx, y + 38, tw, 38, 19, 2.0, G_BORDER_SOFT);
-                self.fm_text_center(canvas, tbx + tw / 2, y + 45, tag, 20, G_INK2);
+                self.fm_text_center(canvas, tbx + tw / 2, y + 49, tag, 16, G_INK2);
             }
             draw_icon(canvas, Icon::ChevronRight, FM_RIGHT - 40, y + (row_h - 28) / 2, 28, G_MUTED);
         }
@@ -1141,8 +1141,8 @@ impl App {
         let pages = ((entries.len() + FM_ROWS - 1) / FM_ROWS).max(1);
         // 页码放到已选摘要行右侧（清空按钮左边），避免压到列表最后一行
         let info = format!("第 {} / {} 页 · 共 {} 项", page + 1, pages, entries.len());
-        let iw = self.fm_text_w(&info, 22);
-        self.fm_text(canvas, 860 - 20 - iw, 268, &info, 22, G_MUTED);
+        let iw = self.fm_text_w(&info, 20);
+        self.fm_text(canvas, 860 - 20 - iw, 268, &info, 20, G_MUTED);
         self.draw_bottom_back(canvas);
         let n = selected.len();
         self.fm_btn(canvas, 456, FM_BTN_Y, 170, FM_BTN_H, "移动", false, n == 0);
@@ -1155,8 +1155,8 @@ impl App {
         self.render_fm_path_bar(canvas, 56, 108, 60, dest);
         let Some(st) = self.file_manage.as_ref() else { return };
         let sel_size: u64 = st.move_src.iter().filter_map(|p| fs::metadata(p).ok()).map(|m| if m.is_dir() { 0 } else { m.len() }).sum();
-        self.fm_text(canvas, 56, 190, &format!("已选 {} 项 · {} · 目标目录 {}", n_src, fm_size(sel_size), dest.display()), 22, G_MUTED);
-        self.fm_text_right(canvas, FM_RIGHT, 190, &format!("点文件夹进入，底部「{}」确认", if copy { "复制到此" } else { "移到此处" }), 18, G_MUTED_SOFT);
+        self.fm_text(canvas, 56, 190, &format!("已选 {} 项 · {} · 目标目录 {}", n_src, fm_size(sel_size), dest.display()), 20, G_MUTED);
+        self.fm_text_right(canvas, FM_RIGHT, 190, &format!("点文件夹进入，底部「{}」确认", if copy { "复制到此" } else { "移到此处" }), 20, G_MUTED_SOFT);
         let top = 244i32; let step = 132i32; let row_h = 122i32;
         for i in 0..FM_ROWS {
             let idx = page * FM_ROWS + i;
@@ -1170,21 +1170,21 @@ impl App {
             canvas.stroke_round_rect(ibx, y + (row_h - 48) / 2, 48, 48, 10, 2.0, G_BORDER);
             Self::fm_draw_glyph(canvas, ibx + 4, y + (row_h - 48) / 2 + 2, true);
             let tx = ibx + 48 + 20;
-            let name = self.fm_fit(&e.name, 26, 380);
-            let nw = self.fm_name(canvas, tx, y + 24, &name, 26, if e.readonly { G_MUTED } else { G_INK });
+            let name = self.fm_fit(&e.name, 24, 380);
+            let nw = self.fm_name(canvas, tx, y + 24, &name, 24, if e.readonly { G_MUTED } else { G_INK });
             let alias = alias_of(&e.name);
             if !alias.is_empty() {
                 self.fm_text(canvas, tx + nw + 14, y + 30, alias, 20, G_MUTED);
             }
             let meta = if e.readonly { "只读 · 不可修改".to_string() } else { format!("{} 项 · {}", e.count, fm_size(dir_size_bounded(&e.path, &mut 200usize))) };
-            let meta_s = self.fm_fit(&meta, 19, FM_RIGHT - 24 - 130 - tx);
-            self.fm_name(canvas, tx, y + 72, &meta_s, 19, G_MUTED);
+            let meta_s = self.fm_fit(&meta, 20, FM_RIGHT - 24 - 130 - tx);
+            self.fm_name(canvas, tx, y + 72, &meta_s, 20, G_MUTED);
             if e.readonly {
-                let tw = self.fm_text_w("只读", 18) + 24;
+                let tw = self.fm_text_w("只读", 16) + 24;
                 let bx = FM_RIGHT - 24 - tw;
                 canvas.fill_round_rect(bx, y + 42, tw, 34, 17, 255);
                 canvas.stroke_round_rect(bx, y + 42, tw, 34, 17, 2.0, G_BORDER_SOFT);
-                self.fm_text_center(canvas, bx + tw / 2, y + 47, "只读", 18, G_MUTED);
+                self.fm_text_center(canvas, bx + tw / 2, y + 51, "只读", 16, G_MUTED);
             } else {
                 draw_icon(canvas, Icon::ChevronRight, FM_RIGHT - 40, y + (row_h - 28) / 2, 28, G_MUTED);
             }
@@ -1209,7 +1209,7 @@ impl App {
             }
         }
         self.fm_text(canvas, x + 44, y + 36, &format!("删除 {} 个文件？", paths.len()), 38, G_INK);
-        self.fm_text(canvas, x + 44, y + 104, &format!("共 {} · 删除后无法恢复", fm_size(total_size)), 22, G_MUTED);
+        self.fm_text(canvas, x + 44, y + 104, &format!("共 {} · 删除后无法恢复", fm_size(total_size)), 20, G_MUTED);
         canvas.fill_rect(x + 44, y + 152, w - 88, 2, G_SUNK);
         for (i, p) in paths.iter().take(3).enumerate() {
             let name = Path::new(p).file_name().and_then(|s| s.to_str()).unwrap_or(p);
@@ -1217,7 +1217,7 @@ impl App {
             self.fm_name(canvas, x + 44, y + 180 + i as i32 * 38, &ns, 24, G_INK);
         }
         if paths.len() > 3 {
-            self.fm_text(canvas, x + 44, y + 180 + 3 * 38, &format!("等 {} 项", paths.len()), 22, G_MUTED);
+            self.fm_text(canvas, x + 44, y + 180 + 3 * 38, &format!("等 {} 项", paths.len()), 20, G_MUTED);
         }
         canvas.fill_rect(x + 44, y + 330, w - 88, 2, G_SUNK);
         self.fm_text(canvas, x + 44, y + 352, "已导入书架的书仍保留在书架，仅移除原文件。", 20, G_MUTED_SOFT);
