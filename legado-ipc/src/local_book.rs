@@ -8,9 +8,60 @@ pub struct Chapter {
     pub text: String,
     #[serde(default)]
     pub url: String,
+    /// 目录层级（0 顶层，向下递增；用于目录页缩进展示）
+    #[serde(default)]
+    pub level: u8,
 }
 
 /// legado-engine 本地导入完成后返回给主程序的书籍元数据。
+/// PDF 内嵌书签/大纲条目（引擎导入时写入 pdf_toc.json，主程序阅读器目录使用）。
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PdfOutlineItem {
+    #[serde(default)]
+    pub title: String,
+    /// 0 基页索引，与 PDF 页章节序号一致
+    #[serde(default)]
+    pub page: usize,
+    /// 书签层级（0 为顶层，向下递增）
+    #[serde(default)]
+    pub level: u8,
+}
+
+/// PDF 页渲染参数（主程序按书籍排版设置传入引擎；旧请求缺省使用默认值）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PdfRenderOptions {
+    pub crop_enabled: bool,
+    pub crop_threshold: u8,
+    pub crop_margin: u8,
+    pub contrast: f32,
+    pub brightness: i32,
+    pub text_darken: u8,
+    pub invert: bool,
+    pub bg_remove: bool,
+    pub sharpen: bool,
+    pub binarize: bool,
+    pub rotation: u16,
+}
+
+impl Default for PdfRenderOptions {
+    fn default() -> Self {
+        Self {
+            crop_enabled: true,
+            crop_threshold: 245,
+            crop_margin: 4,
+            contrast: 1.0,
+            brightness: 0,
+            text_darken: 0,
+            invert: false,
+            bg_remove: false,
+            sharpen: false,
+            binarize: false,
+            rotation: 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ImportedBook {
     pub id: String,

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>其他格式阅读页 · 更多菜单独立设计</title>
+<style>
+  :root {
+    --ink: #111; --ink2: #2d2d2b; --muted: #6c6c66; --line: #c9c9c1; --line2: #deded7;
+    --surface: #f3f3ef; --surface2: #e9e9e3; --paper: #fbfbf7; --bg: #d9d9d3; --black: #0e0e0d; --white: #fff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 1272px; height: 1696px; overflow: hidden; background: var(--bg); }
+  body { font-family: "Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .screen { position: relative; width: 1272px; height: 1696px; overflow: hidden; background: var(--paper); }
+
+  /* 正文页面背景 */
+  .page { position: absolute; inset: 0; background: var(--paper); padding: 100px 86px 0; }
+  .page .title { font-family: "Songti SC", "SimSun", serif; font-size: 44px; font-weight: 700; letter-spacing: 1px; margin: 0 0 26px; }
+  .page .para { font-family: "Songti SC", "SimSun", serif; font-size: 37px; line-height: 66px; color: #20201e; text-align: justify; }
+  .page .para p { margin: 0 0 6px; text-indent: 2em; }
+  .page .head { display: flex; justify-content: space-between; color: #7a7a72; font-size: 20px; border-bottom: 1px solid #d8d8d0; padding-bottom: 12px; margin-bottom: 28px; }
+
+  /* ===== 底部阅读工具栏 ===== */
+  .bar { position: absolute; left: 0; top: 1548px; width: 1272px; height: 148px; background: #fff; border-top: 3px solid #d9d9d9; z-index: 20; }
+  .tool { position: absolute; top: 1578px; width: 138px; height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #222; z-index: 21; }
+  .tool .ic { width: 36px; height: 36px; }
+  .tool .lb { font-size: 24px; }
+  .tool.sel { background: #f1f1f1; border-radius: 14px; }
+
+  /* ===== 其他格式：原有两列（开关 / 操作） ===== */
+  .pop {
+    position: absolute; right: 56px; bottom: 156px; width: 752px; z-index: 30;
+    background: var(--white); border: 2px solid #9a9a9a; border-radius: 18px;
+    box-shadow: 6px 8px 0 rgba(0,0,0,.14); padding: 12px;
+  }
+  .cols { display: grid; grid-template-columns: 356px 356px; gap: 16px; }
+  .col .h { height: 30px; font-size: 22px; color: var(--muted); padding: 0 4px; display: flex; align-items: center; }
+  .item {
+    height: 72px; border: 2px solid #d2d2ca; border-radius: 12px; margin-top: 8px;
+    padding: 0 18px; display: flex; align-items: center; gap: 10px; background: var(--white);
+  }
+  .item .t { font-size: 26px; font-weight: 700; line-height: 1.15; }
+  .item .v { font-size: 20px; color: var(--muted); white-space: nowrap; }
+  .item .chev { margin-left: auto; font-size: 28px; color: #8f8f88; line-height: 1; }
+  .item .val-right { margin-left: auto; font-size: 20px; color: var(--muted); white-space: nowrap; }
+  .switch { width: 92px; height: 48px; border-radius: 999px; border: 2px solid var(--ink2); background: var(--white); position: relative; flex: none; margin-left: auto; }
+  .switch::after { content: ""; position: absolute; width: 36px; height: 36px; border-radius: 50%; background: var(--ink2); top: 4px; left: 4px; }
+  .switch.on { background: var(--black); border-color: var(--black); }
+  .switch.on::after { background: var(--white); left: 48px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <!-- 背景文本页面 -->
+  <div class="page">
+    <div class="head"><span>山行记</span><span>第三章</span></div>
+    <div class="title">雾中山道</div>
+    <div class="para">
+      <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+      <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+      <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+      <p>他应了一声，把肩上的包袱往上提了提，继续沿着石阶往上走。雾气在脚边流动，像一条看不见尽头的河。路旁的松树只露出模糊的影子，偶尔有水滴从枝叶间落下来，打在斗笠上，发出清脆的声响。</p>
+      <p>走到半山腰时，雾气渐薄，远处露出几角灰色的屋檐。老人说，那便是山那边的驿站，今晚可以歇在那里。</p>
+    </div>
+  </div>
+
+  <!-- 底栏：更多高亮 -->
+  <div class="bar"></div>
+  <div class="tool" style="left:526px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class="lb">目录</span></div>
+  <div class="tool" style="left:664px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M5 4h14v16H5zM8 8h8M8 12h8"/></svg><span class="lb">记录</span></div>
+  <div class="tool" style="left:802px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><span class="lb">排版</span></div>
+  <div class="tool" style="left:940px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span class="lb">亮度</span></div>
+  <div class="tool sel" style="left:1078px"><svg class="ic" viewBox="0 0 24 24" fill="#222"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg><span class="lb">更多</span></div>
+
+  <!-- 其他格式更多菜单（文本/EPUB/在线书） -->
+  <div class="pop">
+    <div class="cols">
+      <div class="col">
+        <div class="h">开关</div>
+        <div class="item"><span class="t">自动翻页</span><span class="switch on"></span></div>
+        <div class="item"><span class="t">压缩空行</span><span class="switch"></span></div>
+        <div class="item"><span class="t">重新分段</span><span class="switch"></span></div>
+        <div class="item"><span class="t">模拟追读</span><span class="switch"></span></div>
+        <div class="item"><span class="t">去除相同标题</span><span class="switch on"></span></div>
+        <div class="item"><span class="t">倒序内容</span><span class="switch"></span></div>
+        <div class="item"><span class="t">夜间模式</span><span class="switch"></span></div>
+        <div class="item"><span class="t">无线网络</span><span class="switch on"></span></div>
+        <div class="item"><span class="t">蓝牙</span><span class="switch"></span></div>
+      </div>
+      <div class="col">
+        <div class="h">操作</div>
+        <div class="item"><span class="t">规则设置</span><span class="val-right">10 条启用</span><span class="chev">›</span></div>
+        <div class="item"><span class="t">编码设置</span><span class="val-right">仅本地 TXT</span></div>
+        <div class="item"><span class="t">编辑内容</span><span class="chev">›</span></div>
+        <div class="item"><span class="t">获取进度</span><span class="chev">›</span></div>
+        <div class="item"><span class="t">更新目录</span><span class="chev">›</span></div>
+        <div class="item"><span class="t">查看生效替换</span><span class="val-right">3 条</span><span class="chev">›</span></div>
+        <div class="item"><span class="t">运行日志</span><span class="chev">›</span></div>
+        <div class="item"><span class="t">退出软件</span><span class="chev">›</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -341,7 +341,7 @@ fn split_by_size(text: &str) -> Vec<Chapter> {
     for part in split_at_boundary(text, CHUNK_CHARS) {
         let chars = part.chars().count();
         sub += 1;
-        chapters.push(Chapter { title: format!("第{}章({})", block, sub), text: part, url: String::new() });
+        chapters.push(Chapter { title: format!("第{}章({})", block, sub), text: part, url: String::new(), level: 0 });
         total += chars;
         let nb = total / BLOCK_CHARS + 1;
         if nb != block {
@@ -370,6 +370,52 @@ fn validate_heading_extra(t: &str, extras: &[Regex]) -> Option<String> {
     if extras.iter().any(|re| re.is_match(t)) { Some(t.trim().to_string()) } else { None }
 }
 
+/// 判断标题是否为卷/部/篇/集级（“第三部分”“第一部电影”等正文短语已在 validate_heading 排除）。
+fn is_volume_heading(title: &str) -> bool {
+    let t = title.trim();
+    let Some(rest) = t.strip_prefix('第') else { return false };
+    let mut seen_number = false;
+    for (bi, ch) in rest.char_indices() {
+        if "0123456789０１２３４５６７８９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟".contains(ch) {
+            seen_number = true;
+            continue;
+        }
+        if seen_number && matches!(ch, '卷' | '部' | '篇' | '集') {
+            let tail = rest[bi + ch.len_utf8()..].trim_start();
+            return !(tail.starts_with('分') || tail.starts_with('门') || tail.starts_with('合'));
+        }
+        return false;
+    }
+    false
+}
+
+/// 判断标题是否为“第X节/節”级（用于在卷/章之下再细分一级）。
+fn is_section_heading(title: &str) -> bool {
+    let t = title.trim();
+    let Some(rest) = t.strip_prefix('第') else { return false };
+    let mut seen_number = false;
+    for (bi, ch) in rest.char_indices() {
+        if "0123456789０１２３４５６７８９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟".contains(ch) {
+            seen_number = true;
+            continue;
+        }
+        if seen_number && matches!(ch, '节' | '節') {
+            let tail = rest[bi + ch.len_utf8()..].trim_start();
+            return !(tail.starts_with('课') || tail.starts_with('課'));
+        }
+        return false;
+    }
+    false
+}
+
+fn heading_level(title: &str, has_volumes: bool, has_sections: bool) -> u8 {
+    if is_volume_heading(title) { 0 }
+    else if is_section_heading(title) { if has_volumes { 2 } else { 1 } }
+    else if has_volumes { 1 }
+    else if has_sections { 0 }
+    else { 0 }
+}
+
 fn split_heading_chapters_with(text: &str, include_preface: bool, extras: &[Regex]) -> Vec<Chapter> {
     let mut matches: Vec<(usize, usize, String)> = Vec::new();
     let mut offset = 0usize;
@@ -391,26 +437,30 @@ fn split_heading_chapters_with(text: &str, include_preface: bool, extras: &[Rege
     if include_preface {
         let pre = text[..matches[0].0].trim();
         if !pre.is_empty() {
-            chapters.push(Chapter { title: "序章".to_string(), text: pre.to_string(), url: String::new() });
+            chapters.push(Chapter { title: "序章".to_string(), text: pre.to_string(), url: String::new(), level: 0 });
         }
     }
+    // 存在“第X卷/部/篇/集”时，其后的章节缩进一级；存在“第X节”时再细分一级
+    let has_volumes = matches.iter().any(|m| is_volume_heading(&m.2));
+    let has_sections = matches.iter().any(|m| is_section_heading(&m.2));
     for i in 0..matches.len() {
         let start = matches[i].1;
         let end = if i + 1 < matches.len() { matches[i + 1].0 } else { text.len() };
         let body = text[start..end].trim().to_string();
         if body.is_empty() { continue; }
         let title = matches[i].2.clone();
+        let level = heading_level(&title, has_volumes, has_sections);
         // 超长章节按 Legado maxLengthWithToc 思路拆成 title(1)/title(2)…
         if body.chars().count() > 40_000 {
             let parts = split_at_boundary(&body, 32_000);
             if parts.len() > 1 {
                 for (pi, part) in parts.into_iter().enumerate() {
-                    chapters.push(Chapter { title: format!("{}({})", title, pi + 1), text: part, url: String::new() });
+                    chapters.push(Chapter { title: format!("{}({})", title, pi + 1), text: part, url: String::new(), level });
                 }
                 continue;
             }
         }
-        chapters.push(Chapter { title, text: body, url: String::new() });
+        chapters.push(Chapter { title, text: body, url: String::new(), level });
     }
     chapters
 }
@@ -435,7 +485,7 @@ pub fn parse_text_with_rules(text: &str, rules: &[String]) -> Vec<Chapter> {
         let chunks = split_by_size(&text);
         if chunks.len() > 1 { return chunks; }
     }
-    vec![Chapter { title: "正文".to_string(), text: text.trim().to_string(), url: String::new() }]
+    vec![Chapter { title: "正文".to_string(), text: text.trim().to_string(), url: String::new(), level: 0 }]
 }
 
 pub fn parse_txt(bytes: &[u8]) -> Vec<Chapter> {
@@ -479,6 +529,26 @@ mod tests {
         assert_eq!(titles, vec!["楔子", "第一章 初见", "第二章 远航", "番外 后日谈"]);
         assert_eq!(ch[0].text, "楔子正文。");
         assert_eq!(ch[3].text, "正文三。");
+    }
+
+    #[test]
+    fn toc_levels_from_volume_chapter_section() {
+        let text = "第一卷 少年游\n卷首小引。\n第一章 山门\n正文一。\n第一节 驿站\n正文二。\n第二卷 江湖远\n卷首小引。\n第一章 渡口\n正文三。\n";
+        let ch = parse_text(text);
+        let pairs: Vec<(&str, u8)> = ch.iter().map(|c| (c.title.as_str(), c.level)).collect();
+        assert_eq!(pairs, vec![
+            ("第一卷 少年游", 0),
+            ("第一章 山门", 1),
+            ("第一节 驿站", 2),
+            ("第二卷 江湖远", 0),
+            ("第一章 渡口", 1),
+        ]);
+        // 没有卷时章节为顶层；有节时章节仍为顶层、节缩进一级
+        let plain = parse_text("第一章 山门\n正文一。\n第二章 试剑\n正文二。\n");
+        assert!(plain.iter().all(|c| c.level == 0));
+        let with_sec = parse_text("第一章 山门\n正文一。\n第一节 驿站\n正文二。\n第二章 试剑\n正文三。\n");
+        let lv: Vec<u8> = with_sec.iter().map(|c| c.level).collect();
+        assert_eq!(lv, vec![0, 1, 0]);
     }
 
     #[test]

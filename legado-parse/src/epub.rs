@@ -569,10 +569,10 @@ fn svg_text(svg: &str) -> String {
     out.join("\n")
 }
 
-fn push_page_chapter(chapters: &mut Vec<Chapter>, title: &str, hash: &str, w: usize, h: usize) {
+fn push_page_chapter(chapters: &mut Vec<Chapter>, title: &str, hash: &str, w: usize, h: usize, level: u8) {
     let title = title.trim();
     let title = if title.is_empty() { format!("第{}页", chapters.len() + 1) } else { title.to_string() };
-    chapters.push(Chapter { title, text: crate::image::image_marker(hash, w, h), url: String::new() });
+    chapters.push(Chapter { title, text: crate::image::image_marker(hash, w, h), url: String::new(), level });
 }
 
 /// 把一张整页图片写入正文图片管线并追加一页章节；失败返回 false。
@@ -586,8 +586,9 @@ fn push_page_image(
     images: &mut ImageOut,
     seen: &mut crate::image::ImageSeen,
     cover: &mut Option<Vec<u8>>,
+    level: u8,
 ) -> Result<bool, String> {
-    push_page_image_depth(zip, names, full, title, chapters, images, seen, cover, 0)
+    push_page_image_depth(zip, names, full, title, chapters, images, seen, cover, 0, level)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -601,6 +602,7 @@ fn push_page_image_depth(
     seen: &mut crate::image::ImageSeen,
     cover: &mut Option<Vec<u8>>,
     depth: usize,
+    level: u8,
 ) -> Result<bool, String> {
     if depth > 4 { return Ok(false); }
     // 外层是 SVG 包装页（<svg><image href="page.jpg"/></svg>）：继续找里面的位图
@@ -608,7 +610,7 @@ fn push_page_image_depth(
         if let Some(svg) = read_zip_string(zip, names, full) {
             for href in find_image_refs(&svg) {
                 let img_full = resolve(&dirname(full), &href);
-                if push_page_image_depth(zip, names, &img_full, title, chapters, images, seen, cover, depth + 1)? { return Ok(true); }
+                if push_page_image_depth(zip, names, &img_full, title, chapters, images, seen, cover, depth + 1, level)? { return Ok(true); }
             }
         }
         return Ok(false);
@@ -616,7 +618,7 @@ fn push_page_image_depth(
     let key = norm_zip_key(full);
     if let Some(cached) = seen.get(&key).cloned() {
         if let Some((hash, w, h)) = cached {
-            push_page_chapter(chapters, title, &hash, w, h);
+            push_page_chapter(chapters, title, &hash, w, h, level);
             return Ok(true);
         }
         return Ok(false);
@@ -636,7 +638,7 @@ fn push_page_image_depth(
         if cover.is_none() { *cover = Some(bytes); }
         seen.insert(key, Some((hash.clone(), fw, fh)));
         index.push((hash.clone(), full.to_string()));
-        push_page_chapter(chapters, title, &hash, fw, fh);
+        push_page_chapter(chapters, title, &hash, fw, fh, level);
         return Ok(true);
     }
     let Some((hash, w, h, data)) = crate::image::add_body_image(seen, key, &bytes) else {
@@ -644,7 +646,7 @@ fn push_page_image_depth(
     };
     if cover.is_none() { *cover = Some(bytes); }
     if let Some(d) = data { images.emit(&hash, &d)?; }
-    push_page_chapter(chapters, title, &hash, w, h);
+    push_page_chapter(chapters, title, &hash, w, h, level);
     Ok(true)
 }
 
@@ -670,20 +672,21 @@ fn fixed_page_chapter(
     let empty: Vec<TocEntry> = Vec::new();
     let entries = toc_for_file.get(&key).unwrap_or(&empty);
     let label = entries.first().map(|e| e.title.trim().to_string()).unwrap_or_default();
+    let toc_level = entries.first().map(|e| e.level).unwrap_or(0);
     let dir = dirname(&full);
     if mt.starts_with("image/svg") {
         if let Some(svg) = read_zip_string(zip, names, &full) {
             for img_href in find_image_refs(&svg) {
                 let img_full = resolve(&dir, &img_href);
-                if push_page_image(zip, names, &img_full, &label, chapters, images, seen, cover)? { return Ok(()); }
+                if push_page_image(zip, names, &img_full, &label, chapters, images, seen, cover, toc_level)? { return Ok(()); }
             }
             let txt = svg_text(&svg);
-            if !txt.trim().is_empty() { push_chapter(chapters, label, txt); }
+            if !txt.trim().is_empty() { push_chapter(chapters, label, txt, toc_level); }
         }
         return Ok(());
     }
     if mt.starts_with("image/") {
-        push_page_image(zip, names, &full, &label, chapters, images, seen, cover)?;
+        push_page_image(zip, names, &full, &label, chapters, images, seen, cover, toc_level)?;
         return Ok(());
     }
     if !(mt.contains("html") || mt.contains("xml")) { return Ok(()); }
@@ -704,7 +707,7 @@ fn fixed_page_chapter(
         }).collect();
         ranked.sort_by(|a, b| b.0.cmp(&a.0));
         for (_, img_full) in ranked {
-            if push_page_image(zip, names, &img_full, &label, chapters, images, seen, cover)? { return Ok(()); }
+            if push_page_image(zip, names, &img_full, &label, chapters, images, seen, cover, toc_level)? { return Ok(()); }
         }
     }
     // 有文字或没找到可用页图：按可重排正文解析（保留文字与内嵌图片）
@@ -834,6 +837,8 @@ struct TocEntry {
     title: String,
     full: String,
     fragment: String,
+    /// 目录层级（NCX navPoint 嵌套深度 / EPUB3 nav 嵌套 ol 深度，0 顶层）
+    level: u8,
 }
 
 /// 在原始 HTML 中定位 fragment 对应的元素起点（id/name 属性所在标签的 '<'）
@@ -852,8 +857,8 @@ fn find_anchor(html: &str, fragment: &str) -> Option<usize> {
 }
 
 /// 同一份 XHTML 被目录拆成多个 fragment 章节时，按锚点位置切片（对应 Legado 的 fragment/chunk）
-fn slice_by_fragments(html: &str, entries: &[TocEntry]) -> Option<Vec<(String, String)>> {
-    let mut found: Vec<(usize, String)> = Vec::new();
+fn slice_by_fragments(html: &str, entries: &[TocEntry]) -> Option<Vec<(String, String, u8)>> {
+    let mut found: Vec<(usize, String, u8)> = Vec::new();
     for (i, e) in entries.iter().enumerate() {
         let pos = if e.fragment.is_empty() {
             if i == 0 { Some(0) } else { None }
@@ -861,13 +866,13 @@ fn slice_by_fragments(html: &str, entries: &[TocEntry]) -> Option<Vec<(String, S
             find_anchor(html, &e.fragment)
         };
         if let Some(p) = pos {
-            if !found.iter().any(|(q, _)| *q == p) {
-                found.push((p, e.title.clone()));
+            if !found.iter().any(|(q, _, _)| *q == p) {
+                found.push((p, e.title.clone(), e.level));
             }
         }
     }
     if found.len() < 2 { return None; }
-    found.sort_by_key(|(p, _)| *p);
+    found.sort_by_key(|(p, _, _)| *p);
     let mut out = Vec::new();
     for k in 0..found.len() {
         // 第一个锚点之前若还有正文，并入第一节，避免丢失
@@ -876,29 +881,30 @@ fn slice_by_fragments(html: &str, entries: &[TocEntry]) -> Option<Vec<(String, S
         if end <= start { continue; }
         let text = html_to_text(&html[start..end]);
         if text.trim().is_empty() { continue; }
-        out.push((found[k].1.clone(), text));
+        out.push((found[k].1.clone(), text, found[k].2));
     }
     if out.len() >= 2 { Some(out) } else { None }
 }
 
 /// 一份 XHTML 内出现多个“第X章/卷X”等标题元素时按标题元素切章（calibre 等合并文件）。
 /// 标题不匹配中文/英文章节规则时（如纯英文标题、非编号章节名），退而按 h1~h3 标题元素切分。
-fn split_by_heading_elements(html: &str) -> Option<Vec<(String, String)>> {
-    let mut strict: Vec<(usize, usize, String)> = Vec::new();
-    let mut any: Vec<(usize, usize, String)> = Vec::new();
+fn split_by_heading_elements(html: &str) -> Option<Vec<(String, String, u8)>> {
+    let mut strict: Vec<(usize, usize, String, u8)> = Vec::new();
+    let mut any: Vec<(usize, usize, String, u8)> = Vec::new();
     for c in res().heading_elem.captures_iter(html) {
         let m = c.get(0).unwrap();
-        let level: u8 = c[1].parse().unwrap_or(6);
+        let tag_level: u8 = c[1].parse().unwrap_or(6);
+        let level = tag_level.saturating_sub(1).min(4);
         let inner = html_to_text(&c[2]).replace('\n', " ");
         let inner = inner.trim();
         if inner.is_empty() || inner.chars().count() > 60 { continue; }
-        let overlaps = |list: &Vec<(usize, usize, String)>| list.last().map(|(_, pe, _)| m.start() < *pe).unwrap_or(false);
-        if level <= 3 && !inner.contains('。') && !overlaps(&any) {
-            any.push((m.start(), m.end(), inner.to_string()));
+        let overlaps = |list: &Vec<(usize, usize, String, u8)>| list.last().map(|(_, pe, _, _)| m.start() < *pe).unwrap_or(false);
+        if tag_level <= 3 && !inner.contains('。') && !overlaps(&any) {
+            any.push((m.start(), m.end(), inner.to_string(), level));
         }
         if crate::txt::heading_title_line(inner).is_none() { continue; }
         if overlaps(&strict) { continue; }
-        strict.push((m.start(), m.end(), inner.to_string()));
+        strict.push((m.start(), m.end(), inner.to_string(), level));
     }
     let heads = if strict.len() >= 2 { strict } else if any.len() >= 2 { any } else { return None; };
     let mut out = Vec::new();
@@ -906,13 +912,13 @@ fn split_by_heading_elements(html: &str) -> Option<Vec<(String, String)>> {
         let start = heads[i].0;
         let end = if i + 1 < heads.len() { heads[i + 1].0 } else { html.len() };
         let text = html_to_text(&html[start..end]);
-        if !text.trim().is_empty() { out.push((heads[i].2.clone(), text)); }
+        if !text.trim().is_empty() { out.push((heads[i].2.clone(), text, heads[i].3)); }
     }
     if out.len() >= 2 { Some(out) } else { None }
 }
 
 /// 去掉正文开头与章节标题重复的行（含“第1章”换行“天生风流种”这种拆分标题）
-fn push_chapter(out: &mut Vec<Chapter>, title: String, text: String) {
+fn push_chapter(out: &mut Vec<Chapter>, title: String, text: String, level: u8) {
     let title = title.trim().to_string();
     let mut lines: Vec<&str> = text.lines().collect();
     while lines.first().map(|l| l.trim().is_empty()).unwrap_or(false) { lines.remove(0); }
@@ -940,7 +946,7 @@ fn push_chapter(out: &mut Vec<Chapter>, title: String, text: String) {
     let body = body.trim().to_string();
     if body.is_empty() { return; }
     let title = if title.is_empty() { format!("第{}节", out.len() + 1) } else { title };
-    out.push(Chapter { title, text: body, url: String::new() });
+    out.push(Chapter { title, text: body, url: String::new(), level: level.min(4) });
 }
 
 /// 单章标题选择：TOC 与 HTML 标题前缀相同但 HTML 标题更完整时（如 TOC “第1章”、
@@ -962,20 +968,30 @@ fn chapters_from_html(html: &str, entries: &[TocEntry], out: &mut Vec<Chapter>) 
     // 1) 目录把同一文件拆成多章：优先按 fragment 锚点切片
     if entries.len() >= 2 {
         if let Some(chunks) = slice_by_fragments(html, entries) {
-            for (title, text) in chunks { push_chapter(out, title, text); }
+            for (title, text, level) in chunks { push_chapter(out, title, text, level); }
             return;
         }
         if let Some(chunks) = split_by_heading_elements(html) {
-            for (i, (htitle, text)) in chunks.into_iter().enumerate() {
-                let title = entries.get(i).map(|e| e.title.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or(htitle);
-                push_chapter(out, title, text);
+            for (i, (htitle, text, heading_level)) in chunks.into_iter().enumerate() {
+                let (title, level) = match entries.get(i) {
+                    Some(ent) => {
+                        let t = ent.title.trim().to_string();
+                        (if t.is_empty() { htitle.clone() } else { t }, ent.level)
+                    }
+                    None => (htitle, heading_level),
+                };
+                push_chapter(out, title, text, level);
             }
             return;
         }
     }
     // 2) 单文件内塞了多章（无可用目录或目录未拆分）
     if let Some(chunks) = split_by_heading_elements(html) {
-        for (htitle, text) in chunks { push_chapter(out, htitle, text); }
+        for (htitle, text, level) in chunks {
+            // 有目录时优先用目录条目的层级，标题规则切出的章节仍保留目录层级
+            let toc_level = entries.first().map(|e| e.level).unwrap_or(level);
+            push_chapter(out, htitle, text, toc_level);
+        }
         return;
     }
     // 2b) 标题不在 <h1>~<h6> 里（如 <p>第1章 ...</p>）时，用纯文本标题行兜底切分
@@ -984,8 +1000,14 @@ fn chapters_from_html(html: &str, entries: &[TocEntry], out: &mut Vec<Chapter>) 
     let pieces = crate::txt::parse_heading_chapters(&plain, false);
     if pieces.len() >= 2 {
         for (i, ch) in pieces.into_iter().enumerate() {
-            let title = entries.get(i).map(|e| e.title.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or(ch.title);
-            push_chapter(out, title, ch.text);
+            let (title, level) = match entries.get(i) {
+                Some(ent) => {
+                    let t = ent.title.trim().to_string();
+                    (if t.is_empty() { ch.title.clone() } else { t }, ent.level)
+                }
+                None => (ch.title.clone(), ch.level),
+            };
+            push_chapter(out, title, ch.text, level);
         }
         return;
     }
@@ -994,10 +1016,11 @@ fn chapters_from_html(html: &str, entries: &[TocEntry], out: &mut Vec<Chapter>) 
     let text = plain;
     if text.trim().is_empty() { return; }
     let toc_title = entries.first().map(|e| e.title.trim().to_string()).unwrap_or_default();
+    let toc_level = entries.first().map(|e| e.level).unwrap_or(0);
     let mut title = choose_title(toc_title, heading);
     if title.is_empty() { title = title_tag(html).unwrap_or_default(); }
     if title.is_empty() { title = format!("第{}节", out.len() + 1); }
-    push_chapter(out, title, text);
+    push_chapter(out, title, text, toc_level);
 }
 
 fn parse_ncx_entries(ncx: &str, ncx_path: &str) -> Vec<TocEntry> {
@@ -1010,6 +1033,7 @@ fn parse_ncx_entries(ncx: &str, ncx_path: &str) -> Vec<TocEntry> {
     let ncx_base = dirname(ncx_path);
     // 按 <navPoint 切段：嵌套 navPoint 的正则非贪婪匹配会截断，分段后每段只含自己的 label 与 content
     let starts: Vec<usize> = RE_NAVPOINT.find_iter(nav_src).map(|m| m.start()).collect();
+    let nav_lower = nav_src.to_ascii_lowercase();
     let mut out = Vec::new();
     for (i, &s) in starts.iter().enumerate() {
         let e = starts.get(i + 1).copied().unwrap_or(nav_src.len());
@@ -1020,7 +1044,12 @@ fn parse_ncx_entries(ncx: &str, ncx_path: &str) -> Vec<TocEntry> {
         let href = decode_attr_entities(&c[1]);
         let (full, fragment) = resolve_toc(&ncx_base, &href);
         if full.is_empty() { continue; }
-        out.push(TocEntry { title, full, fragment });
+        // 当前 navPoint 之前尚未闭合的 <navPoint> 数就是层级深度
+        let prefix = &nav_lower[..s.min(nav_lower.len())];
+        let opens = prefix.matches("<navpoint").count();
+        let closes = prefix.matches("</navpoint").count();
+        let level = opens.saturating_sub(closes).min(4) as u8;
+        out.push(TocEntry { title, full, fragment, level });
     }
     out
 }
@@ -1040,6 +1069,7 @@ fn parse_nav_entries(nav: &str, nav_path: &str) -> Vec<TocEntry> {
             break;
         }
     }
+    let source_lower = source.to_ascii_lowercase();
     let mut out = Vec::new();
     for c in RE_NAV_A.captures_iter(source) {
         let inner = &c[2];
@@ -1057,7 +1087,13 @@ fn parse_nav_entries(nav: &str, nav_path: &str) -> Vec<TocEntry> {
         let href = decode_attr_entities(&c[1]);
         let (full, fragment) = resolve_toc(&nav_base, &href);
         if full.is_empty() { continue; }
-        out.push(TocEntry { title, full, fragment });
+        // 当前链接前尚未闭合的 <ol>/<ul> 数减根层即层级深度
+        let pos = c.get(0).map(|m| m.start()).unwrap_or(0);
+        let prefix = &source_lower[..pos.min(source_lower.len())];
+        let opens = prefix.matches("<ol").count() + prefix.matches("<ul").count();
+        let closes = prefix.matches("</ol").count() + prefix.matches("</ul").count();
+        let level = opens.saturating_sub(closes).saturating_sub(1).min(4) as u8;
+        out.push(TocEntry { title, full, fragment, level });
     }
     out
 }
@@ -1338,8 +1374,8 @@ mod tests {
     fn split_multi_chapter_by_fragments() {
         let html = "<html><body><h1 id=\"c1\">第1章 起步</h1><p>第一段内容。</p><h1 id=\"c2\">第2章 继续</h1><p>第二段内容。</p></body></html>";
         let entries = vec![
-            TocEntry { title: "第1章 起步".into(), full: "a.xhtml".into(), fragment: "c1".into() },
-            TocEntry { title: "第2章 继续".into(), full: "a.xhtml".into(), fragment: "c2".into() },
+            TocEntry { title: "第1章 起步".into(), full: "a.xhtml".into(), fragment: "c1".into(), level: 0 },
+            TocEntry { title: "第2章 继续".into(), full: "a.xhtml".into(), fragment: "c2".into(), level: 0 },
         ];
         let mut out = Vec::new();
         chapters_from_html(html, &entries, &mut out);

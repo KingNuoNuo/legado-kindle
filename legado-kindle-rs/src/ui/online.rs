@@ -112,7 +112,7 @@ impl App {
         let title = if !info.name.trim().is_empty() { info.name.clone() } else { sb.name.clone() };
         let author = if !info.author.trim().is_empty() { info.author.clone() } else { sb.author.clone() };
         let id = Self::fnv_id(&format!("online|{}|{}", source.book_source_url, book_url));
-        let chapters: Vec<Chapter> = toc.into_iter().map(|c| Chapter { title: c.title, text: String::new(), url: c.url }).collect();
+        let chapters: Vec<Chapter> = Self::chapters_from_toc(toc);
         if let Err(e) = self.store.save_chapters(&id, &chapters) { self.message = format!("保存失败: {}", e); self.flash = true; return; }
         let intro = info.intro.clone().or_else(|| sb.intro.clone()).unwrap_or_default();
         let latest = info.latest_chapter_title.clone().or_else(|| sb.last_chapter.clone()).unwrap_or_default();
@@ -480,13 +480,24 @@ impl App {
         }
     }
 
+    /// 在线目录转章节：书源标记的卷项（is_volume）作为一级标题，其后的章节缩进一级；
+    /// 没有卷项的普通目录保持平铺。
+    pub(super) fn chapters_from_toc(toc: Vec<BookChapterLite>) -> Vec<Chapter> {
+        let has_volume = toc.iter().any(|c| c.is_volume);
+        let mut in_volume = false;
+        toc.into_iter().map(|c| {
+            let level = if c.is_volume { in_volume = true; 0 } else if has_volume && in_volume { 1 } else { 0 };
+            Chapter { title: c.title, text: String::new(), url: c.url, level }
+        }).collect()
+    }
+
     fn detail_toc_from_store(&self, book: &Book) -> Vec<BookChapterLite> {
         let chs = if book.is_online {
             self.store.load_chapters(&book.id).unwrap_or_default()
         } else {
             self.store.load_chapters_lazy(&book.id).unwrap_or_default()
         };
-        chs.into_iter().map(|c| BookChapterLite { title: c.title, url: c.url }).collect()
+        chs.into_iter().map(|c| BookChapterLite { title: c.title, url: c.url, is_volume: false }).collect()
     }
 
     pub(super) fn open_detail_from_hit(&mut self, hit: &SearchHit, back: Screen) {
@@ -658,7 +669,7 @@ impl App {
                 if r.book_id == id { r.chapters.iter().map(|c| c.title.clone()).collect() } else { self.store.load_chapters(&id).map(|v| v.iter().map(|c| c.title.clone()).collect()).unwrap_or_default() }
             } else { self.store.load_chapters(&id).map(|v| v.iter().map(|c| c.title.clone()).collect()).unwrap_or_default() };
             let old_progress = self.books.iter().find(|b| b.id == id).map(|b| b.progress.clone()).unwrap_or_default();
-            let new_chapters: Vec<Chapter> = toc.into_iter().map(|c| Chapter { title: c.title, text: String::new(), url: c.url }).collect();
+            let new_chapters: Vec<Chapter> = Self::chapters_from_toc(toc);
             let old_title = old_titles.get(old_progress.chapter).cloned().unwrap_or_default();
             let new_idx = new_chapters.iter().position(|c| !old_title.is_empty() && c.title == old_title)
                 .unwrap_or_else(|| old_progress.chapter.min(new_chapters.len().saturating_sub(1)));
@@ -1139,7 +1150,7 @@ impl App {
                             BundlePurpose::OpenBook { book_id } => {
                                 if let Some(e) = toc_err { self.message = format!("加载目录失败: {}", truncate(&e, 30)); self.flash = true; return; }
                                 if toc.is_empty() { self.message = "目录为空".to_string(); self.flash = true; return; }
-                                let chapters: Vec<Chapter> = toc.into_iter().map(|c| Chapter { title: c.title, text: String::new(), url: c.url }).collect();
+                                let chapters: Vec<Chapter> = Self::chapters_from_toc(toc);
                                 if let Err(e) = self.store.save_chapters(&book_id, &chapters) {
                                     self.message = format!("保存目录失败: {}", truncate(&e, 30));
                                     self.flash = true;

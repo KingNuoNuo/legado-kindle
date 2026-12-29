@@ -615,12 +615,19 @@ impl App {
 
     /// 实际生效的刷新档位：低电量时「清晰」自动降到「均衡」，减少 GC16 整屏刷新次数。
     pub fn effective_refresh_mode(&mut self) -> u8 {
+        if self.screen == Screen::Reader && self.reader_book_is_pdf() && self.pdf_cfg.full_refresh { return 3; }
         if self.config.refresh_mode == 0 && self.battery_low() { 1 } else { self.config.refresh_mode }
     }
 
     /// 实际生效的翻页动画：夜间模式或低电量时自动失效，省掉多步波形动画。
+    /// PDF 使用按书籍保存的翻页动效档位。
     pub fn effective_page_anim(&mut self) -> bool {
-        self.config.page_anim && !self.config.dark_mode && !self.battery_low()
+        let on = if self.screen == Screen::Reader && self.reader_book_is_pdf() {
+            self.pdf_cfg.page_anim > 0 && !self.config.dark_mode && !self.pdf_cfg.night_invert
+        } else {
+            self.config.page_anim && !self.config.dark_mode
+        };
+        on && !self.battery_low()
     }
 
     pub(super) fn toggle_wifi(&mut self) {

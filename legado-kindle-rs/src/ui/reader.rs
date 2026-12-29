@@ -225,7 +225,11 @@ impl App {
     pub(super) fn reader_tool_action(&mut self, idx: usize) {
         match idx {
             0 => {
-                if let Some(r) = self.reader.as_mut() { r.menu = false; r.toc_page = r.chapter / TOC_ROWS; }
+                if let Some(r) = self.reader.as_mut() {
+                    r.menu = false;
+                    let cur = if !r.outline.is_empty() { r.outline.iter().rposition(|e| e.page <= r.chapter).unwrap_or(0) } else { r.chapter };
+                    r.toc_page = cur / TOC_ROWS;
+                }
                 self.layout_panel = false;
                 self.bright_toolbar = false;
                 self.set_reader_chrome(false);
@@ -333,6 +337,19 @@ impl App {
         self.flash = true;
     }
 
+    /// 点击左右翻页热区：PDF 可关闭两侧翻页或按「翻页方向」反转左右含义。
+    fn reader_side_turn(&mut self, left: bool) {
+        if self.reader_book_is_pdf() {
+            if !self.pdf_cfg.tap_sides { return; }
+            let go_next = if self.pdf_cfg.turn_reverse { left } else { !left };
+            if go_next { self.next_page(); } else { self.prev_page(); }
+        } else if left {
+            self.prev_page();
+        } else {
+            self.next_page();
+        }
+    }
+
     pub(super) fn tap_reader(&mut self, x: i32, y: i32) {
         // 1. 排版面板展开时：隐藏工具栏，仅处理居中面板；点面板外关闭
         if self.layout_panel {
@@ -413,8 +430,8 @@ impl App {
         if !self.reader_chrome {
             if self.config.show_header && y < PAGE_HEADER_H { return; }
             if self.config.show_footer && y >= sh() - PAGE_FOOTER_H { return; }
-            if x < (sw() * 28) / 100 { self.prev_page(); }
-            else if x > (sw() * 72) / 100 { self.next_page(); }
+            if x < (sw() * 28) / 100 { self.reader_side_turn(true); }
+            else if x > (sw() * 72) / 100 { self.reader_side_turn(false); }
             else { self.set_reader_chrome(true); }
             return;
         }
@@ -425,12 +442,16 @@ impl App {
             return;
         }
         // 4. 正文区域：左右翻页，点击中央再次收回导航/工具栏
-        if x < (sw() * 28) / 100 { self.prev_page(); }
-        else if x > (sw() * 72) / 100 { self.next_page(); }
+        if x < (sw() * 28) / 100 { self.reader_side_turn(true); }
+        else if x > (sw() * 72) / 100 { self.reader_side_turn(false); }
         else { self.set_reader_chrome(false); }
     }
 
     pub(super) fn tap_layout_panel(&mut self, x: i32, y: i32) {
+        if self.reader_book_is_pdf() {
+            self.tap_pdf_layout_panel(x, y);
+            return;
+        }
         if x < LP_X() || x >= LP_X() + LP_W || y < LP_Y() || y >= LP_Y() + LP_H {
             self.layout_panel = false;
             self.font_picker = false;
@@ -1008,7 +1029,17 @@ impl App {
             self.flash = true;
             return;
         }
-        let (total, toc_page) = match &self.reader { Some(r) => (r.chapters.len(), r.toc_page), None => return };
+        let (total, toc_page, targets): (usize, usize, Vec<usize>) = match &self.reader {
+            Some(r) => {
+                if !r.outline.is_empty() {
+                    (r.outline.len(), r.toc_page, r.outline.iter().map(|e| e.page).collect())
+                } else {
+                    let n = r.chapters.len();
+                    (n, r.toc_page, (0..n).collect())
+                }
+            }
+            None => return,
+        };
         let pages = ((total + TOC_ROWS - 1) / TOC_ROWS).max(1);
         let tp = toc_page.min(pages.saturating_sub(1));
         // 章节行
@@ -1016,12 +1047,14 @@ impl App {
             let i = ((y - TOC_TOP) / TOC_ROW_H) as usize;
             let idx = tp * TOC_ROWS + i;
             if idx < total {
+                let last = self.reader.as_ref().map(|r| r.chapters.len().saturating_sub(1)).unwrap_or(0);
+                let target = targets[idx].min(last);
                 self.layout_panel = false;
                 self.bright_toolbar = false;
                 self.reader_chrome = false;
                 if let Some(r) = self.reader.as_mut() { r.menu = false; r.toc_page = tp; }
                 self.screen = Screen::Reader;
-                self.load_chapter_pages(idx, 0);
+                self.load_chapter_pages(target, 0);
                 self.flash = true;
             }
             return;

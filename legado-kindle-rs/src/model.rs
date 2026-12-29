@@ -896,3 +896,113 @@ impl Default for ReadConfig {
         }
     }
 }
+
+/// PDF 单书排版设置（按书籍保存在 cache/books/<id>/pdf_config.json）
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PdfSettings {
+    /// 适配方式：0 适合屏幕 1 适合宽度 2 原始尺寸
+    pub fit_mode: u8,
+    /// 页面旋转：0 / 90 / 180 / 270
+    pub rotation: u16,
+    /// 横屏双页并排
+    pub landscape_spread: bool,
+    /// 翻页方向：false 左翻下一页，true 右翻下一页
+    pub turn_reverse: bool,
+    /// 翻页刷新：true 每次全刷
+    pub full_refresh: bool,
+    /// 自动裁白边
+    pub crop_enabled: bool,
+    /// 裁切检测强度：0 灵敏 1 标准 2 保守
+    pub crop_strength: u8,
+    /// 裁切保留安全边距（像素）
+    pub crop_margin: u8,
+    /// 对比度 0.8..1.6
+    pub contrast: f32,
+    /// 纸面亮度 -20..20
+    pub brightness: i32,
+    /// 文字加深：0 关闭 1 标准 2 加强
+    pub text_darken: u8,
+    /// 夜间反色
+    pub night_invert: bool,
+    /// 去底灰
+    pub bg_remove: bool,
+    /// 边缘锐化
+    pub edge_sharpen: bool,
+    /// 二值化
+    pub binarize: bool,
+    /// 邻页预渲染开关
+    pub prefetch_enabled: bool,
+    /// 邻页预渲染范围：1 / 3 / 5 页
+    pub prefetch_pages: u8,
+    /// 翻页动效：0 无 1 轻扫 2 滑动
+    pub page_anim: u8,
+    /// 横屏方向：0 左横 1 右横
+    pub landscape_dir: u8,
+    /// 页码浮层
+    pub page_overlay: bool,
+    /// 点击两侧翻页
+    pub tap_sides: bool,
+    /// 上下键翻页
+    pub updown_turn: bool,
+    /// 隐藏工具栏
+    pub hide_toolbar: bool,
+}
+
+impl Default for PdfSettings {
+    fn default() -> Self {
+        Self {
+            fit_mode: 0,
+            rotation: 0,
+            landscape_spread: false,
+            turn_reverse: false,
+            full_refresh: false,
+            crop_enabled: true,
+            crop_strength: 1,
+            crop_margin: 4,
+            contrast: 1.0,
+            brightness: 0,
+            text_darken: 0,
+            night_invert: false,
+            bg_remove: false,
+            edge_sharpen: false,
+            binarize: false,
+            prefetch_enabled: true,
+            prefetch_pages: 3,
+            page_anim: 0,
+            landscape_dir: 0,
+            page_overlay: true,
+            tap_sides: true,
+            updown_turn: false,
+            hide_toolbar: false,
+        }
+    }
+}
+
+impl PdfSettings {
+    /// 裁切白边阈值：灵敏 / 标准 / 保守
+    pub fn crop_threshold(&self) -> u8 {
+        match self.crop_strength {
+            0 => 232,
+            2 => 252,
+            _ => 245,
+        }
+    }
+}
+
+/// PDF 排版主题（保存整套排版设置，一键切换）
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PdfTheme {
+    pub name: String,
+    pub settings: PdfSettings,
+}
+
+/// PDF 单书配置落盘结构：当前设置 + 已保存主题
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PdfBookConfig {
+    #[serde(flatten)]
+    pub settings: PdfSettings,
+    pub themes: Vec<PdfTheme>,
+}

@@ -594,7 +594,7 @@ impl App {
             UiEvent::PageNext => {
                 if self.screen == Screen::Reader {
                     if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some() || self.note_editor.is_some() || self.auto_turn_panel || self.auto_reminder_open() { return; }
-                    self.next_page();
+                    if self.reader_book_is_pdf() && self.pdf_cfg.turn_reverse { self.prev_page(); } else { self.next_page(); }
                 } else if self.screen == Screen::Shelf {
                     self.shelf_change_page(1);
                 } else if self.screen == Screen::Stats {
@@ -606,7 +606,7 @@ impl App {
             UiEvent::PagePrev => {
                 if self.screen == Screen::Reader {
                     if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some() || self.note_editor.is_some() || self.auto_turn_panel || self.auto_reminder_open() { return; }
-                    self.prev_page();
+                    if self.reader_book_is_pdf() && self.pdf_cfg.turn_reverse { self.next_page(); } else { self.prev_page(); }
                 } else if self.screen == Screen::Shelf {
                     self.shelf_change_page(-1);
                 } else if self.screen == Screen::Stats {
@@ -674,7 +674,8 @@ impl App {
         if self.screen == Screen::Reader {
             if self.reader.as_ref().map(|r| r.menu).unwrap_or(false) || self.layout_panel || self.bright_toolbar || self.sel.is_some()
                 || self.note_editor.is_some() || self.note_detail.is_some() || self.dict_panel.is_some() { return; }
-            if left { self.next_page(); } else { self.prev_page(); }
+            let flip = self.reader_book_is_pdf() && self.pdf_cfg.turn_reverse;
+            if left != flip { self.next_page(); } else { self.prev_page(); }
         } else if self.screen == Screen::Shelf {
             self.shelf_change_page(if left { 1 } else { -1 });
         } else if self.screen == Screen::Stats {

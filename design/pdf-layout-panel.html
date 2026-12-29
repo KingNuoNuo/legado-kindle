@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PDF 排版弹窗重构设计稿</title>
+<style>
+  :root {
+    --ink: #111;
+    --ink2: #2d2d2b;
+    --muted: #6c6c66;
+    --soft: #999992;
+    --line: #c9c9c1;
+    --line2: #deded7;
+    --surface: #f3f3ef;
+    --surface2: #e9e9e3;
+    --paper: #fbfbf7;
+    --bg: #d9d9d3;
+    --black: #0e0e0d;
+    --white: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); }
+  body {
+    width: 1272px; height: 1696px; overflow: hidden;
+    font-family: "Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  .screen { position: relative; width: 1272px; height: 1696px; overflow: hidden; background: var(--bg); }
+
+  /* ===== 背景 PDF 页 ===== */
+  .page-sheet {
+    position: absolute; inset: 0; background: var(--paper);
+    padding: 58px 92px 54px;
+    display: flex; flex-direction: column;
+  }
+  .page-sheet::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,.012) 0 1px, transparent 1px 4px);
+  }
+  .page-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: "SimSun", "Songti SC", serif; font-size: 20px; color: #77776f;
+    border-bottom: 1px solid #d4d4cc; padding-bottom: 14px;
+  }
+  .page-body {
+    margin-top: 46px; flex: 1;
+    font-family: "SimSun", "Songti SC", serif; font-size: 31px; line-height: 1.78; color: #1d1d1b;
+    text-align: justify; letter-spacing: .5px;
+  }
+  .page-body h2 {
+    font-size: 42px; margin: 0 0 26px; letter-spacing: 1px; font-weight: 700; text-align: left;
+  }
+  .page-body p { margin: 0 0 18px; text-indent: 2em; }
+  .page-foot {
+    height: 34px; display: flex; justify-content: center; align-items: flex-end;
+    font-family: "SimSun", "Songti SC", serif; font-size: 19px; color: #6f6f67; letter-spacing: 2px;
+  }
+  .hud-pill {
+    position: absolute; left: 34px; top: 26px; z-index: 3;
+    display: inline-flex; align-items: center; gap: 12px;
+    background: rgba(255,255,255,.94); border: 2px solid #1b1b19; border-radius: 999px;
+    padding: 10px 22px; font-size: 21px; font-weight: 700; box-shadow: 0 4px 0 rgba(0,0,0,.08);
+  }
+  .hud-pill .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--black); }
+  .hud-pill .sub { font-weight: 500; color: var(--muted); }
+
+  /* ===== 弹窗 ===== */
+  .panel {
+    position: absolute; left: 52px; top: 360px; width: 1168px; height: 976px;
+    background: var(--white); border: 3px solid var(--black); border-radius: 22px;
+    box-shadow: 14px 16px 0 rgba(0,0,0,.16);
+    display: flex; flex-direction: column; overflow: hidden; z-index: 10;
+  }
+  .panel-head {
+    display: flex; align-items: center; padding: 26px 40px 0 40px; min-height: 76px;
+  }
+  .panel-title { font-size: 38px; font-weight: 800; letter-spacing: 1px; line-height: 1; }
+  .panel-sub { margin-left: 18px; font-size: 20px; color: var(--muted); padding-top: 5px; }
+  .head-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  .btn {
+    height: 54px; padding: 0 24px; border-radius: 14px; border: 2px solid var(--line);
+    background: var(--white); color: var(--ink); font-size: 22px; font-weight: 600;
+    font-family: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    white-space: nowrap;
+  }
+  .btn.primary { background: var(--black); color: var(--white); border-color: var(--black); }
+  .btn.ghost { border-color: var(--line); color: var(--ink2); }
+  .btn.small { height: 46px; padding: 0 18px; font-size: 20px; border-radius: 12px; }
+  .btn.done { height: 64px; padding: 0 48px; font-size: 26px; border-radius: 16px; }
+
+  .tabs {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px;
+    padding: 24px 40px 0 40px;
+  }
+  .tab-btn {
+    height: 58px; border-radius: 999px; border: 2px solid #c6c6be; background: var(--white);
+    font-size: 24px; font-weight: 700; color: var(--ink2); display: flex; align-items: center; justify-content: center;
+    gap: 10px; letter-spacing: .5px;
+  }
+  .tab-btn .cnt { font-size: 17px; font-weight: 600; color: var(--soft); }
+  .tab-btn.active { background: var(--black); border-color: var(--black); color: var(--white); }
+  .tab-btn.active .cnt { color: #cfcfc8; }
+  .rule { height: 2px; background: var(--surface2); margin: 20px 40px 0; flex: none; }
+
+  .content { flex: 1; min-height: 0; padding: 24px 40px 0 40px; display: flex; flex-direction: column; gap: 18px; }
+  .tab-pane { display: none; flex-direction: column; gap: 18px; flex: 1; min-height: 0; }
+  .tab-pane.active { display: flex; }
+
+  /* 通用卡片 */
+  .card {
+    border: 2px solid var(--line); border-radius: 16px; background: var(--white);
+    padding: 20px 22px; position: relative;
+  }
+  .card.soft { background: var(--surface); border-color: var(--line2); }
+  .card.focus { border: 3px solid var(--black); box-shadow: 4px 5px 0 rgba(0,0,0,.10); }
+  .card-title { font-size: 22px; font-weight: 700; line-height: 1.2; }
+  .card-desc { font-size: 18px; color: var(--muted); line-height: 1.45; margin-top: 6px; }
+  .sec-label {
+    font-size: 19px; font-weight: 700; color: var(--muted); letter-spacing: 2px;
+    display: flex; align-items: center; gap: 12px; margin-bottom: -4px;
+  }
+  .sec-label::after { content: ""; flex: 1; height: 2px; background: var(--surface2); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+
+  /* 选项卡片 */
+  .option {
+    border: 2px solid var(--line); border-radius: 16px; padding: 18px 20px; min-height: 118px;
+    display: flex; align-items: center; gap: 16px; background: var(--white);
+  }
+  .option.active { border: 3px solid var(--black); background: var(--surface); box-shadow: 4px 5px 0 rgba(0,0,0,.10); }
+  .option .glyph {
+    width: 54px; height: 64px; border: 2px solid var(--ink2); border-radius: 5px; flex: none; position: relative;
+  }
+  .option .glyph::before, .option .glyph::after { content: ""; position: absolute; background: var(--ink2); }
+  .option .glyph.fit { display: flex; align-items: center; justify-content: center; }
+  .option .glyph.fit::before { width: 28px; height: 36px; position: static; background: #a9a9a2; border-radius: 3px; }
+  .option .glyph.width::before { left: 5px; right: 5px; top: 10px; height: 44px; background: #a9a9a2; }
+  .option .glyph.origin::before { left: 13px; right: 13px; top: 13px; bottom: 13px; background: #a9a9a2; }
+  .option .glyph.rotate::before { left: 6px; top: 6px; right: 6px; bottom: 6px; background: none; border: 2px dashed #77776f; }
+  .option .glyph.rotate::after { width: 18px; height: 18px; left: 17px; top: 22px; background: #a9a9a2; }
+  .option .opt-name { font-size: 25px; font-weight: 700; line-height: 1.2; }
+  .option .opt-desc { font-size: 17px; color: var(--muted); margin-top: 5px; line-height: 1.35; }
+  .option .tag {
+    margin-left: auto; align-self: flex-start; font-size: 15px; font-weight: 700;
+    background: var(--black); color: var(--white); border-radius: 999px; padding: 4px 10px;
+  }
+
+  /* 分段 / chip 控件 */
+  .seg { display: flex; gap: 10px; margin-top: 14px; }
+  .seg.full { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); }
+  .seg-btn {
+    flex: 1; height: 52px; border-radius: 12px; border: 2px solid var(--line); background: var(--white);
+    display: flex; align-items: center; justify-content: center; font-size: 21px; font-weight: 600; color: var(--ink2);
+    white-space: nowrap; padding: 0 8px;
+  }
+  .seg-btn.active { background: var(--black); color: var(--white); border-color: var(--black); }
+  .seg-btn small { font-size: 15px; opacity: .7; margin-left: 4px; }
+
+  /* 开关 */
+  .switch { width: 68px; height: 38px; border-radius: 999px; border: 2px solid var(--ink2); background: var(--white); position: relative; flex: none; }
+  .switch::after { content: ""; position: absolute; width: 26px; height: 26px; border-radius: 50%; background: var(--ink2); top: 4px; left: 4px; }
+  .switch.on { background: var(--black); border-color: var(--black); }
+  .switch.on::after { background: var(--white); left: 34px; }
+  .toggle-row { display: flex; align-items: center; gap: 16px; }
+  .toggle-row + .toggle-row { margin-top: 14px; padding-top: 14px; border-top: 2px solid var(--surface2); }
+  .toggle-text { min-width: 0; }
+  .toggle-text b { display: block; font-size: 22px; font-weight: 700; }
+  .toggle-text span { display: block; font-size: 17px; color: var(--muted); margin-top: 4px; line-height: 1.35; }
+  .toggle-row .switch { margin-left: auto; }
+
+  /* 滑块 */
+  .slider-head { display: flex; align-items: baseline; justify-content: space-between; }
+  .slider-val { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .slider-track { height: 12px; background: var(--surface2); border-radius: 999px; margin-top: 22px; position: relative; }
+  .slider-fill { height: 100%; background: var(--black); border-radius: 999px; }
+  .slider-knob {
+    position: absolute; top: 50%; width: 28px; height: 28px; border-radius: 50%; background: var(--white);
+    border: 3px solid var(--black); transform: translate(-50%, -50%); box-shadow: 0 2px 0 rgba(0,0,0,.12);
+  }
+  .slider-ticks { display: flex; justify-content: space-between; margin-top: 12px; font-size: 16px; color: var(--muted); }
+
+  /* 裁切页 */
+  .crop-hero { display: flex; align-items: center; gap: 18px; padding: 20px 24px; }
+  .crop-hero .hero-main { flex: 1; }
+  .crop-hero .hero-title { display: flex; align-items: center; gap: 14px; font-size: 27px; font-weight: 800; }
+  .crop-hero .hero-desc { font-size: 18px; color: var(--muted); margin-top: 8px; line-height: 1.4; }
+  .pill-status {
+    border: 2px solid var(--black); border-radius: 999px; padding: 9px 16px; font-size: 18px;
+    font-weight: 700; background: var(--white); white-space: nowrap;
+  }
+  .pill-status.muted { border-color: var(--line); color: var(--muted); font-weight: 600; }
+  .stepper { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+  .step-btn {
+    width: 58px; height: 52px; border-radius: 12px; border: 2px solid var(--line); background: var(--white);
+    font-size: 30px; font-weight: 500; display: flex; align-items: center; justify-content: center; color: var(--ink);
+  }
+  .step-val { flex: 1; height: 52px; border: 2px solid var(--ink2); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 800; background: var(--white); }
+  .crop-card { display: grid; grid-template-columns: 260px 1fr; gap: 24px; padding: 20px 24px; align-items: center; flex: 1; min-height: 0; }
+  .crop-diagram { height: 100%; min-height: 214px; border: 2px solid var(--line2); border-radius: 12px; background: var(--surface); position: relative; overflow: hidden; }
+  .crop-paper { position: absolute; inset: 22px 34px; background: var(--white); border: 1px solid #d9d9d1; }
+  .crop-frame { position: absolute; left: 14px; right: 18px; top: 28px; bottom: 24px; border: 3px solid var(--black); }
+  .crop-frame::before, .crop-frame::after { content: ""; position: absolute; background: var(--white); }
+  .crop-frame::before { left: -9px; right: -9px; top: -9px; bottom: -9px; border: 1px dashed #97978e; background: transparent; }
+  .crop-shade { position: absolute; background: rgba(0,0,0,.10); }
+  .crop-shade.top { left: 0; right: 0; top: 0; height: 28px; }
+  .crop-shade.bottom { left: 0; right: 0; bottom: 0; height: 24px; }
+  .crop-shade.left { left: 0; top: 28px; bottom: 24px; width: 14px; }
+  .crop-shade.right { right: 0; top: 28px; bottom: 24px; width: 18px; }
+  .crop-lines { position: absolute; left: 44px; right: 48px; top: 62px; bottom: 58px; display: flex; flex-direction: column; gap: 12px; }
+  .crop-lines i { display: block; height: 8px; background: #c9c9c2; border-radius: 2px; }
+  .crop-lines i:nth-child(2) { width: 88%; }
+  .crop-lines i:nth-child(3) { width: 94%; }
+  .crop-lines i:nth-child(4) { width: 72%; }
+  .crop-info .kv { display: flex; justify-content: space-between; font-size: 20px; padding: 10px 0; border-bottom: 2px solid var(--surface2); }
+  .crop-info .kv:first-child { padding-top: 0; }
+  .crop-info .kv b { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .crop-info .kv span { color: var(--muted); }
+  .crop-actions { display: flex; gap: 12px; margin-top: 16px; }
+
+  /* 画面页 */
+  .quad { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .toggle-card { padding: 18px 20px; border: 2px solid var(--line); border-radius: 16px; display: flex; align-items: center; gap: 14px; }
+  .toggle-card.on { border-color: var(--ink2); }
+  .toggle-card .switch { margin-left: auto; }
+  .toggle-card b { font-size: 22px; display: block; }
+  .toggle-card span { font-size: 16px; color: var(--muted); display: block; margin-top: 3px; }
+  .hint-line { font-size: 17px; color: var(--muted); text-align: center; padding-top: 2px; }
+
+  /* 缓存页 */
+  .stat-card { padding: 20px 22px; }
+  .stat-top { display: flex; align-items: baseline; justify-content: space-between; }
+  .stat-label { font-size: 22px; font-weight: 700; }
+  .stat-num { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .stat-num small { font-size: 17px; font-weight: 600; color: var(--muted); }
+  .stat-bar { height: 12px; background: var(--surface2); border-radius: 999px; margin-top: 16px; overflow: hidden; }
+  .stat-bar i { display: block; height: 100%; background: var(--ink2); border-radius: 999px; }
+  .stat-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; font-size: 17px; color: var(--muted); }
+  .action-row { display: flex; align-items: center; gap: 18px; padding: 16px 0; border-bottom: 2px solid var(--surface2); }
+  .action-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .action-row .txt { flex: 1; }
+  .action-row b { font-size: 23px; display: block; }
+  .action-row span { font-size: 17px; color: var(--muted); display: block; margin-top: 4px; }
+  .diag { font-size: 16px; color: var(--muted); line-height: 1.6; font-family: "Cascadia Mono", "Consolas", "Microsoft YaHei", monospace; }
+
+  /* 主题页 */
+  .theme-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .theme-card {
+    border: 2px solid var(--line); border-radius: 16px; background: var(--white);
+    padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; min-height: 190px;
+    position: relative;
+  }
+  .theme-card.active { border: 3px solid var(--black); box-shadow: 4px 5px 0 rgba(0,0,0,.10); }
+  .theme-top { display: flex; align-items: center; gap: 12px; }
+  .theme-name { font-size: 27px; font-weight: 800; line-height: 1.15; letter-spacing: .5px; }
+  .theme-badge {
+    font-size: 16px; font-weight: 700; background: var(--black); color: var(--white);
+    border-radius: 999px; padding: 4px 12px; margin-left: auto;
+  }
+  .theme-desc { font-size: 18px; color: var(--muted); line-height: 1.5; flex: 1; }
+  .theme-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+  .theme-tags span {
+    font-size: 16px; color: var(--ink2); border: 2px solid var(--line2); border-radius: 999px;
+    padding: 3px 12px; background: var(--surface);
+  }
+  .theme-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .theme-meta { font-size: 16px; color: var(--soft); }
+  .theme-save {
+    height: 62px; border-radius: 16px; border: 2px dashed #9f9f97; background: var(--white);
+    color: var(--ink2); font-size: 23px; font-weight: 700; font-family: inherit;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+  }
+  .theme-del { height: 42px; padding: 0 18px; font-size: 18px; border-radius: 12px; }
+  .theme-hint { font-size: 17px; color: var(--muted); text-align: center; padding-top: 2px; }
+
+  .panel-foot {
+    flex: none; height: 98px; padding: 0 40px;
+    display: flex; align-items: center; gap: 18px;
+    border-top: 2px solid var(--surface2); margin-top: 20px;
+  }
+  .foot-note { font-size: 18px; color: var(--muted); }
+  .foot-note b { color: var(--ink2); font-weight: 700; }
+  .foot-actions { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <!-- 背景：模拟 PDF 扫描书页 -->
+  <div class="page-sheet">
+    <div class="page-head"><span>智器阅读 · 卷三</span><span>第三编　文献与考据</span></div>
+    <div class="page-body">
+      <h2>第十二章　古籍版刻的流变</h2>
+      <p>雕版印刷初兴于唐代，至两宋而极盛。其间刻书之地，以汴京、杭州、建阳、蜀中最为著称。版式行款，因时因地而各异，字画刀法亦各具面目。</p>
+      <p>宋时刻书，多由官学、坊肆与私家合力而成。官刻重校勘，字大行疏，纸墨精良；坊刻则务求速售，往往删节原文，别立名目。然其流布之功，亦不可尽没。</p>
+      <p>及至元明，书坊林立，插图、评点、套印诸法相继而起。读者但观其行款疏密、鱼尾黑白，便可知其大略年代与刊刻源流。</p>
+      <p>官刻之书，多由国子监、秘书省及诸路儒学主持，校勘精审，版式宏阔，然工料既费，印行有限，故流传至今者反不如坊本之多。坊本则随市井需求而作，话本、类书、日用杂纂，往往仓促成刻，讹字错简在所不免。</p>
+      <p>私家刻书，自南宋以后渐盛。藏书家既富，遂以刻书为乐事，影宋、覆宋之风由是而起。其字体行款一依旧本，摹写精工者几可乱真。</p>
+      <p>插图文饰之变，亦足见一时风尚。早期插图多置于卷首，至明中叶以后，书中插图渐与正文相间，版画线条由粗犷趋于细密，构图亦由简朴转为繁复。</p>
+      <p>套印之术，起于明季。以朱墨二色或多色分版印刷，评点与正文分别着色，展卷之际，眉目分明。其法虽繁，而书坊乐用之，盖便于士子诵读也。</p>
+      <p>活字排印，宋毕昇已创其法，然古代应用未广。至明清间，木活字、铜活字屡有试印，所刻之书虽多疏漏，而流传稀见，后世藏家视若珍璧。</p>
+      <p>书籍装帧，由卷轴而经折，而蝴蝶，而包背，终定为线装。线装书页，纸色泛黄，书口处鱼尾、象鼻、牌记，皆可为鉴别版本之佐证。</p>
+      <p>今人观古籍，当知其一版一刻皆有来历。行款、字体、纸墨、藏印、题跋，参互考订，庶几可得其实。若徒以年代先后定优劣，则失之远矣。</p>
+    </div>
+    <div class="page-foot">— 128 —</div>
+  </div>
+  <div class="hud-pill"><span class="dot"></span><span>PDF</span><span class="sub">第 128 / 356 页</span></div>
+
+  <!-- 排版弹窗 -->
+  <section class="panel">
+    <header class="panel-head">
+      <div class="panel-title">PDF 排版</div>
+      <div class="panel-sub">第 128 / 356 页 · 按页优化，即时生效</div>
+      <div class="head-actions">
+        <button class="btn ghost">恢复默认</button>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab-btn" data-tab="page">页面</button>
+      <button class="tab-btn" data-tab="crop">裁切</button>
+      <button class="tab-btn" data-tab="display">画面</button>
+      <button class="tab-btn" data-tab="read">阅读</button>
+      <button class="tab-btn" data-tab="theme">主题</button>
+    </nav>
+    <div class="rule"></div>
+
+    <div class="content">
+      <!-- ============ 页面 ============ -->
+      <div class="tab-pane" data-pane="page">
+        <div class="sec-label">适配方式</div>
+        <div class="row3">
+          <div class="option active">
+            <div class="glyph fit"></div>
+            <div><div class="opt-name">适合屏幕</div><div class="opt-desc">整页完整显示<br>四周自动留黑</div></div>
+            <div class="tag">当前</div>
+          </div>
+          <div class="option">
+            <div class="glyph width"></div>
+            <div><div class="opt-name">适合宽度</div><div class="opt-desc">左右铺满屏幕<br>上下延展显示</div></div>
+          </div>
+          <div class="option">
+            <div class="glyph origin"></div>
+            <div><div class="opt-name">原始尺寸</div><div class="opt-desc">按渲染像素<br>1:1 呈现</div></div>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div class="card">
+            <div class="card-title">页面旋转</div>
+            <div class="card-desc">仅旋转显示方向，不改写源文件</div>
+            <div class="seg full" style="--n:4">
+              <div class="seg-btn active">0°</div>
+              <div class="seg-btn">90°</div>
+              <div class="seg-btn">180°</div>
+              <div class="seg-btn">270°</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">横屏分栏</div>
+            <div class="card-desc">横屏时单页居中或双页并排</div>
+            <div class="seg">
+              <div class="seg-btn active">单页</div>
+              <div class="seg-btn">双页并排</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div class="card">
+            <div class="card-title">翻页方向</div>
+            <div class="card-desc">实体翻页键与点击热区跟随此方向</div>
+            <div class="seg">
+              <div class="seg-btn active">← 左翻下一页</div>
+              <div class="seg-btn">右翻下一页 →</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">翻页刷新</div>
+            <div class="card-desc">扫描书 / 漫画可选每次全刷，减少残影</div>
+            <div class="seg">
+              <div class="seg-btn active">局部刷新</div>
+              <div class="seg-btn">每次全刷</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card soft" style="display:flex;align-items:center;gap:18px;padding:16px 20px;">
+          <span class="pill-status muted">当前页 1199 × 1696</span>
+          <span class="card-desc" style="margin:0;">已适配屏幕 1272 × 1696 · 清晰度优先</span>
+          <button class="btn small ghost" style="margin-left:auto;">重渲染当前页</button>
+        </div>
+      </div>
+
+      <!-- ============ 裁切 ============ -->
+      <div class="tab-pane" data-pane="crop">
+        <div class="card focus crop-hero">
+          <div class="switch on"></div>
+          <div class="hero-main">
+            <div class="hero-title">自动裁白边 <span class="pill-status">已开启</span></div>
+            <div class="hero-desc">按页独立检测四周空白，裁掉页边留白并放大正文区；裁剪框缓存在本页索引中，重复打开不再检测。</div>
+          </div>
+          <div class="pill-status">本页已裁 12%</div>
+        </div>
+
+        <div class="row2">
+          <div class="card">
+            <div class="card-title">检测强度</div>
+            <div class="card-desc">灰度阈值 245 · 采样 4px · 适合扫描书与打印版</div>
+            <div class="seg">
+              <div class="seg-btn">灵敏</div>
+              <div class="seg-btn active">标准</div>
+              <div class="seg-btn">保守</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">保留边距</div>
+            <div class="card-desc">在内容外保留安全距离，避免贴边裁切</div>
+            <div class="stepper">
+              <div class="step-btn">−</div>
+              <div class="step-val">4 px</div>
+              <div class="step-btn">＋</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card crop-card">
+          <div class="crop-diagram">
+            <div class="crop-paper"></div>
+            <div class="crop-shade top"></div><div class="crop-shade bottom"></div><div class="crop-shade left"></div><div class="crop-shade right"></div>
+            <div class="crop-lines"><i></i><i></i><i></i><i></i></div>
+            <div class="crop-frame"></div>
+          </div>
+          <div class="crop-info">
+            <div class="kv"><span>页面原尺寸</span><b>1199 × 1696 px</b></div>
+            <div class="kv"><span>裁剪后区域</span><b>1056 × 1492 px</b></div>
+            <div class="kv"><span>裁剪框原点</span><b>x 72 · y 104</b></div>
+            <div class="kv"><span>裁剪缓存</span><b>已写入本页索引</b></div>
+            <div class="crop-actions">
+              <button class="btn small">重新检测本页</button>
+              <span class="card-desc" style="margin:0;align-self:center;">奇偶页各自计算 · 全书重置见「更多」</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 画面 ============ -->
+      <div class="tab-pane" data-pane="display">
+        <div class="row2">
+          <div class="card">
+            <div class="slider-head"><span class="card-title">对比度</span><span class="slider-val">1.15</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:58%"></div><div class="slider-knob" style="left:58%"></div></div>
+            <div class="slider-ticks"><span>柔和 0.8</span><span>标准 1.0</span><span>强烈 1.6</span></div>
+          </div>
+          <div class="card">
+            <div class="slider-head"><span class="card-title">纸面亮度</span><span class="slider-val">+4</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:54%"></div><div class="slider-knob" style="left:54%"></div></div>
+            <div class="slider-ticks"><span>更暗 −20</span><span>0</span><span>更亮 +20</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">文字加深</div>
+          <div class="card-desc">浅淡扫描件可增强笔画墨度，避免发灰</div>
+          <div class="seg">
+            <div class="seg-btn">关闭</div>
+            <div class="seg-btn active">标准</div>
+            <div class="seg-btn">加强</div>
+          </div>
+        </div>
+
+        <div class="quad">
+          <div class="toggle-card">
+            <div><b>夜间反色</b><span>黑底白字，保护暗光阅读</span></div><div class="switch"></div>
+          </div>
+          <div class="toggle-card on">
+            <div><b>去底灰</b><span>压掉扫描底纹，纸面更干净</span></div><div class="switch on"></div>
+          </div>
+          <div class="toggle-card on">
+            <div><b>边缘锐化</b><span>补强细笔画与小字轮廓</span></div><div class="switch on"></div>
+          </div>
+          <div class="toggle-card">
+            <div><b>二值化</b><span>纯黑白输出，适合文字扫描页</span></div><div class="switch"></div>
+          </div>
+        </div>
+
+        <div class="hint-line">画面参数仅作用于 PDF 页面灰度位图，不改动源文件；切换页面后自动生效</div>
+      </div>
+
+      <!-- ============ 阅读 ============ -->
+      <div class="tab-pane" data-pane="read">
+        <div class="card">
+          <div class="toggle-row">
+            <div class="toggle-text"><b>邻页预渲染</b><span>翻页前在后台提前渲染相邻页并写入缓存，翻页无需等待</span></div>
+            <div class="switch on"></div>
+          </div>
+          <div class="seg">
+            <div class="seg-btn">前后 1 页</div>
+            <div class="seg-btn active">前后 3 页</div>
+            <div class="seg-btn">前后 5 页</div>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div class="card">
+            <div class="card-title">翻页动效</div>
+            <div class="card-desc">电子墨水屏建议轻扫或无动画</div>
+            <div class="seg">
+              <div class="seg-btn">无</div>
+              <div class="seg-btn active">轻扫</div>
+              <div class="seg-btn">滑动</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">横屏方向</div>
+            <div class="card-desc">横屏时页面旋转方向</div>
+            <div class="seg">
+              <div class="seg-btn active">左横</div>
+              <div class="seg-btn">右横</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="quad">
+          <div class="toggle-card on">
+            <div><b>页码浮层</b><span>翻页时短暂显示 128 / 356</span></div><div class="switch on"></div>
+          </div>
+          <div class="toggle-card on">
+            <div><b>点击两侧翻页</b><span>左侧上一页，右侧下一页</span></div><div class="switch on"></div>
+          </div>
+          <div class="toggle-card">
+            <div><b>上下键翻页</b><span>横屏时使用上下键翻页</span></div><div class="switch"></div>
+          </div>
+          <div class="toggle-card">
+            <div><b>隐藏工具栏</b><span>进入正文后自动收起阅读工具栏</span></div><div class="switch"></div>
+          </div>
+        </div>
+
+        <div class="hint-line">预渲染会占用少量内存与缓存空间，可在「更多」中清理缓存</div>
+      </div>
+
+      <!-- ============ 主题 ============ -->
+      <div class="tab-pane" data-pane="theme">
+        <div class="sec-label">我的主题 · 4 个 · 点卡片一键切换</div>
+        <div class="theme-grid">
+          <div class="theme-card active">
+            <div class="theme-top"><div class="theme-name">标准阅读</div><span class="theme-badge">当前</span></div>
+            <div class="theme-desc">适合屏幕 · 自动裁边 标准 · 对比度 1.15 · 纸面亮度 +4</div>
+            <div class="theme-tags"><span>0°</span><span>自动裁边</span><span>标准</span><span>去底灰</span></div>
+            <div class="theme-foot"><span class="theme-meta">刚刚保存 · 按书籍应用</span><button class="btn small ghost theme-del">删除</button></div>
+          </div>
+          <div class="theme-card">
+            <div class="theme-top"><div class="theme-name">扫描书增强</div></div>
+            <div class="theme-desc">适合宽度 · 自动裁边 灵敏 · 对比度 1.35 · 边缘锐化</div>
+            <div class="theme-tags"><span>0°</span><span>自动裁边</span><span>灵敏</span><span>锐化</span><span>去底灰</span></div>
+            <div class="theme-foot"><span class="theme-meta">昨天 21:40 · 按书籍应用</span><button class="btn small ghost theme-del">删除</button></div>
+          </div>
+          <div class="theme-card">
+            <div class="theme-top"><div class="theme-name">漫画清晰</div></div>
+            <div class="theme-desc">适合屏幕 · 关闭裁边 · 对比度 1.0 · 文字加深 关闭 · 每次全刷</div>
+            <div class="theme-tags"><span>0°</span><span>不裁边</span><span>每次全刷</span><span>轻扫</span></div>
+            <div class="theme-foot"><span class="theme-meta">12 月 24 日 · 按书籍应用</span><button class="btn small ghost theme-del">删除</button></div>
+          </div>
+          <div class="theme-card">
+            <div class="theme-top"><div class="theme-name">夜间护眼</div></div>
+            <div class="theme-desc">适合屏幕 · 自动裁边 保守 · 夜间反色 · 纸面亮度 −8</div>
+            <div class="theme-tags"><span>180°</span><span>夜间反色</span><span>保守</span><span>无动画</span></div>
+            <div class="theme-foot"><span class="theme-meta">12 月 20 日 · 按书籍应用</span><button class="btn small ghost theme-del">删除</button></div>
+          </div>
+        </div>
+        <div class="theme-save">＋ 保存当前设置为主题</div>
+        <div class="theme-hint">点主题卡片一键应用整套设置 · 修改后可再次保存覆盖 · 删除仅移除主题，不影响当前排版</div>
+      </div>
+    </div>
+
+    <footer class="panel-foot">
+      <div class="foot-note"><b>改动即时生效</b> · PDF 排版设置按书籍保存</div>
+      <div class="foot-actions">
+        <button class="btn ghost done">取消</button>
+        <button class="btn primary done">完成</button>
+      </div>
+    </footer>
+  </section>
+</div>
+<script>
+  const params = new URLSearchParams(location.search);
+  const tab = params.get('tab') || 'crop';
+  document.querySelectorAll('.tab-btn').forEach(el => el.classList.toggle('active', el.dataset.tab === tab));
+  document.querySelectorAll('.tab-pane').forEach(el => el.classList.toggle('active', el.dataset.pane === tab));
+</script>
+</body>
+</html>

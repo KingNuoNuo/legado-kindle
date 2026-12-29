@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>目录层级 · 全格式设计稿</title>
+<style>
+  :root {
+    --ink: #111; --ink2: #2d2d2b; --muted: #6c6c66; --soft: #999992;
+    --line: #c9c9c1; --line2: #deded7; --surface: #f3f3ef; --surface2: #e9e9e3;
+    --paper: #fbfbf7; --bg: #d9d9d3; --black: #0e0e0d; --white: #fff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); }
+  body {
+    width: 1272px; height: 1696px; overflow: hidden;
+    font-family: "Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased;
+  }
+  .screen { position: relative; width: 1272px; height: 1696px; background: var(--paper); padding: 34px 40px 24px; overflow: hidden; }
+  .head h1 { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: 1px; white-space: nowrap; }
+  .head .sub { margin-top: 8px; font-size: 20px; color: var(--muted); }
+  .grid { margin-top: 20px; display: grid; grid-template-columns: 584px 584px; gap: 22px; }
+  .card {
+    height: 690px; background: var(--white); border: 3px solid var(--black); border-radius: 20px;
+    box-shadow: 6px 7px 0 rgba(0,0,0,.10); overflow: hidden; display: flex; flex-direction: column;
+  }
+  .card-head { padding: 16px 24px 12px; border-bottom: 2px solid var(--surface2); min-height: 112px; }
+  .card-head .fmt { font-size: 26px; font-weight: 800; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+  .fmt .badge {
+    font-size: 15px; font-weight: 700; padding: 3px 11px; border-radius: 999px;
+    border: 2px solid var(--black); background: var(--surface);
+  }
+  .fmt .badge.solid { background: var(--black); color: var(--white); }
+  .card-head .src { margin-top: 7px; font-size: 17px; color: var(--muted); line-height: 1.4; }
+  .toc { flex: 1; padding: 8px 16px; position: relative; }
+  .row { position: relative; height: 52px; display: flex; align-items: center; border-radius: 9px; }
+  .row .num { position: absolute; left: 6px; font-size: 17px; color: var(--muted); width: 38px; letter-spacing: .5px; }
+  .row .guide { position: absolute; top: 25px; width: 11px; height: 3px; background: var(--line); border-radius: 2px; }
+  .row .title { position: absolute; font-size: 22px; white-space: nowrap; color: var(--ink); }
+  .row.l0 .title { font-weight: 800; }
+  .row.l1 .title { font-weight: 600; }
+  .row.l2 .title { font-weight: 500; }
+  .row.l3 .title { font-weight: 400; color: var(--ink2); }
+  .row.cur { background: var(--surface2); }
+  .row.cur .title { font-weight: 700; }
+  .row.cur::before { content: ""; position: absolute; left: -5px; top: 10px; width: 5px; height: 32px; background: var(--black); border-radius: 3px; }
+  .row .pill {
+    position: absolute; right: 6px; width: 56px; height: 28px; border-radius: 7px; background: var(--black); color: var(--white);
+    font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+  }
+  .row .sep { position: absolute; left: 0; bottom: 0; width: 100%; height: 1px; background: var(--surface2); }
+  .legend {
+    margin-top: 18px; border: 2px dashed var(--line); background: var(--surface); border-radius: 16px;
+    padding: 14px 22px; font-size: 18px; color: var(--muted); display: flex; gap: 26px; align-items: center; line-height: 1.5;
+  }
+  .legend b { color: var(--ink); }
+  .swatch { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch i { display: inline-block; width: 11px; height: 3px; background: var(--line); border-radius: 2px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="head">
+    <h1>目录层级 · 适配所有格式</h1>
+    <div class="sub">统一规则：子级标题按层级右移 44px，并在标题前画引导短线；目录点击仍整行命中</div>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="legend">
+    <span class="swatch"><i></i><i></i><i></i> <b>缩进规则</b> L0 0px · L1 44px · L2 88px · L3 132px · 最多 L4</span>
+    <span><b>兼容旧缓存</b> 缺 level 按 L0 显示；PDF 旧大纲缓存自动重新提取</span>
+  </div>
+</div>
+<script>
+  const cards = [
+    {
+      fmt: "PDF", badge: "书签大纲", solid: true,
+      src: "按书签嵌套深度写入 level：卷 → 章 → 节 → 小节",
+      rows: [
+        ["封面", 0], ["目录", 0], ["第一卷 古都", 0], ["第一章 京城初雪", 1],
+        ["第一节 车马入城", 2], ["城门下的旧约", 3], ["第二节 城墙与钟声", 2],
+        ["第二章 运河春色", 1], ["第一节 码头晨雾", 2], ["运河水声", 3]
+      ],
+      cur: 8
+    },
+    {
+      fmt: "EPUB", badge: "NCX / nav / 标题", solid: false,
+      src: "优先 NCX navPoint 或 nav 嵌套深度；无嵌套时按正文 h1~h6 分级",
+      rows: [
+        ["版权页", 0], ["序言", 0], ["第一部 风起", 0], ["第一章 归途", 1],
+        ["一、旧站台", 2], ["二、雨夜", 2], ["1. 屋檐下", 3], ["第二章 重逢", 1],
+        ["尾声", 0], ["后记", 0]
+      ],
+      cur: 5
+    },
+    {
+      fmt: "TXT", badge: "卷章启发式", solid: false,
+      src: "“第X卷 / 部 / 篇” → L0；“第X章 / 回” → L1；“第X节” → L2",
+      rows: [
+        ["第一卷 少年游", 0], ["第一章 山门", 1], ["第二章 试剑", 1],
+        ["第三章 夜行", 1], ["第一节 驿站", 2], ["第二节 荒庙", 2],
+        ["第二卷 江湖远", 0], ["第一章 渡口", 1], ["第二章 旧友", 1],
+        ["第三章 长安", 1]
+      ],
+      cur: 7
+    },
+    {
+      fmt: "在线书", badge: "书源卷项", solid: false,
+      src: "书源标记 isVolume 的卷项 → L0；卷内章节缩进一级 → L1",
+      rows: [
+        ["第一卷 初入宗门", 0], ["第1章 灵根测试", 1], ["第2章 外门弟子", 1],
+        ["第3章 后山采药", 1], ["第二卷 内门风云", 0], ["第4章 挑战擂台", 1],
+        ["第5章 长老收徒", 1], ["第6章 闭关三年", 1], ["第三卷 下山历练", 0],
+        ["第7章 初到凡城", 1]
+      ],
+      cur: 4
+    }
+  ];
+  const grid = document.getElementById('grid');
+  cards.forEach(c => {
+    const el = document.createElement('div');
+    el.className = 'card';
+    let h = '<div class="card-head"><div class="fmt"><span class="badge ' + (c.solid ? 'solid' : '') + '">' + c.fmt + '</span>' + c.badge + '</div>'
+      + '<div class="src">' + c.src + '</div></div><div class="toc">';
+    c.rows.forEach(([title, lv], i) => {
+      let row = '<div class="row l' + lv + (i === c.cur ? ' cur' : '') + '">';
+      row += '<div class="num">' + String(i + 1).padStart(3, '0') + '</div>';
+      if (lv > 0) row += '<div class="guide" style="left:' + (64 + (lv - 1) * 44) + 'px"></div>';
+      row += '<div class="title" style="left:' + (64 + lv * 44) + 'px">' + title + '</div>';
+      if (i === c.cur) row += '<div class="pill">当前</div>';
+      if (i < c.rows.length - 1) row += '<div class="sep"></div>';
+      row += '</div>';
+      h += row;
+    });
+    h += '</div>';
+    el.innerHTML = h;
+    grid.appendChild(el);
+  });
+</script>
+</body>
+</html>

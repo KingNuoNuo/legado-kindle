@@ -5,7 +5,7 @@ use crate::image::{self, GrayImage};
 use crate::ime::Ime;
 use crate::input::UiEvent;
 use crate::keyboard::{self, KeyboardAction, PopupKeyboard};
-use crate::model::{Book, Bookmark, BookNote, Chapter, DictRecord, DictRule, HlRange, HlSpan, HighlightRule, ReadConfig, ReadSession, ReadingProgress, ReplaceRule, TxtTocRule};
+use crate::model::{Book, Bookmark, BookNote, Chapter, DictRecord, DictRule, HlRange, HlSpan, HighlightRule, PdfBookConfig, PdfSettings, PdfTheme, ReadConfig, ReadSession, ReadingProgress, ReplaceRule, TxtTocRule};
 use crate::storage::{now_ts, CacheRecord, Store};
 use crate::worker::WorkerClient;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,8 @@ mod notes;
 mod records;
 mod reader;
 mod reader_more;
+mod pdf_panel;
+mod pdf_more;
 mod auto_turn;
 mod render;
 mod settings;
@@ -52,7 +54,7 @@ pub const APP_VERSION: &str = "0.4.2";
 use std::fs;
 use std::time::Duration;
 use legado_ipc::{
-    absolute_url, local_book::ImportedBook, BookChapterLite, BookInfo, BookSource, ExploreKind, ExploreKindType,
+    absolute_url, local_book::{ImportedBook, PdfOutlineItem, PdfRenderOptions}, BookChapterLite, BookInfo, BookSource, ExploreKind, ExploreKindType,
     ReplaceRuleStep, SearchBook as OnlineSearchBook, WorkerRequest,
 };
 
@@ -531,6 +533,8 @@ pub struct ReaderState {
     pub bookmark_page: usize,
     /// 切换导航栏时的另一套分页缓存：(章号, chrome 状态, 缓存键, 页面)
     pub alt_pages: Option<(usize, bool, String, Vec<Page>)>,
+    /// PDF 内嵌书签大纲目录（标题, 0 基页索引）；为空时目录沿用 chapters 按页列表
+    pub outline: Vec<PdfOutlineItem>,
 }
 
 pub enum DialogAction {
@@ -808,6 +812,19 @@ struct ImageJob {
     prefetch: bool,
 }
 
+/// 后台按目标尺寸重渲染 PDF 单页（A）：与图片提取分开，避免阻塞占位补图
+struct PdfRenderJob {
+    rx: Receiver<Result<Option<(usize, usize)>, String>>,
+    book_id: String,
+    hash: String,
+}
+
+/// 旧 PDF 懒补大纲目录（缺失 pdf_toc.json 时解析源文件书签）
+struct PdfOutlineJob {
+    rx: Receiver<Result<(), String>>,
+    book_id: String,
+}
+
 /// 单次 worker 图片提取批大小：小批量先显示首屏，剩余在后台继续分批补齐
 const IMAGE_EXTRACT_BATCH: usize = 4;
 /// 当前章保护列表上限，避免异常大章把 IPC 消息撑大
@@ -931,6 +948,17 @@ pub struct App {
     import_job: Option<ImportJob>,
     open_job: Option<OpenJob>,
     image_job: Option<ImageJob>,
+    pdf_render_job: Option<PdfRenderJob>,
+    pdf_outline_job: Option<PdfOutlineJob>,
+    /// 当前打开 PDF 的排版设置与已保存主题（按书籍落盘）
+    pub(crate) pdf_cfg: PdfSettings,
+    pub(crate) pdf_themes: Vec<PdfTheme>,
+    /// 画面/裁切设置变化时若后台正在渲染，完成后按最新设置再刷一次当前页
+    pdf_rerender_pending: bool,
+    /// PDF 翻页后的页码浮层（仅渲染一帧）
+    pub(crate) pdf_turn_overlay: bool,
+    /// 已请求过的 PDF 重渲染目标尺寸（键 book_id/hash），避免渲染尺寸受上限钳制后反复触发
+    pdf_rerender_tried: HashMap<String, (u32, u32)>,
     /// 最近预取请求时间表：避免同一章节失败/排队期间重复请求
     prefetch_recent: HashMap<(String, usize), std::time::Instant>,
     pub message: String,
@@ -1830,7 +1858,7 @@ impl App {
             src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_failed: HashSet::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false, px_input_field: 0, px_test_result: String::new(), px_test_ok: false, fnreader: FnReaderState::default(), opds: OpdsState::default(), bookorbit: BookOrbitState::default(),
             lib_status: 0, lib_format: 0, lib_page: 0, lib_manage: false, lib_selected: HashSet::new(), lib_files: None,
             shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, settings_panel: None, update_state: update::UpdateState::Idle, backup_view: 1, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
-            import_job: None, open_job: None, image_job: None, prefetch_recent: HashMap::new(),
+            import_job: None, open_job: None, image_job: None, pdf_render_job: None, pdf_outline_job: None, pdf_cfg: PdfSettings::default(), pdf_themes: Vec::new(), pdf_rerender_pending: false, pdf_turn_overlay: false, pdf_rerender_tried: HashMap::new(), prefetch_recent: HashMap::new(),
             message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, font_picker: false, font_items: Vec::new(), font_previews: HashMap::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, auto_turn_panel: false, auto_reminder_since: None, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None, load_modal: None,
             client,
             pending: None,
@@ -2508,7 +2536,7 @@ impl App {
     pub fn import_active(&self) -> bool { self.import_job.is_some() || self.open_job.is_some() || self.image_job.is_some() }
 
     /// 后台图片提取/预取进行中：主循环需要短间隔唤醒及时处理结果
-    pub fn image_job_active(&self) -> bool { self.image_job.is_some() }
+    pub fn image_job_active(&self) -> bool { self.image_job.is_some() || self.pdf_render_job.is_some() || self.pdf_outline_job.is_some() }
 
     pub fn import_label(&self) -> Option<String> {
         let j = self.import_job.as_ref()?;
@@ -2578,6 +2606,9 @@ impl App {
     pub fn poll_import(&mut self) -> bool {
         if self.poll_open_job() { return true; }
         let img_changed = self.poll_image_job();
+        let pdf_changed = self.poll_pdf_render_job();
+        let outline_changed = self.poll_pdf_outline_job();
+        let img_changed = img_changed || pdf_changed || outline_changed;
         let mut msgs: Vec<ImportMsg> = Vec::new();
         let mut disconnected = false;
         if let Some(job) = self.import_job.as_ref() {
@@ -2700,7 +2731,10 @@ impl App {
         let need_upgrade = !book.is_online && book.format.eq_ignore_ascii_case("epub") && !book.source_path.is_empty()
             && (!self.store.images_dir(&book.id).exists() || !self.store.images_are_current(&book.id));
         let need_migration = !book.is_online && self.store.needs_chapter_migration(&book.id);
-        if need_upgrade || need_migration { self.open_book(id); return; }
+        let need_toc_levels = !book.is_online && !book.format.eq_ignore_ascii_case("pdf")
+            && !book.source_path.is_empty() && std::path::Path::new(&book.source_path).is_file()
+            && self.store.toc_needs_levels(&book.id);
+        if need_upgrade || need_migration || need_toc_levels { self.open_book(id); return; }
         let loaded = if book.is_online { self.store.load_chapters(&book.id) } else { self.store.load_chapters_lazy(&book.id) };
         let chapters = match loaded { Ok(c) if !c.is_empty() => c, _ => { self.open_book(id); return; } };
         let ch = chapter.min(chapters.len().saturating_sub(1));
@@ -2721,7 +2755,10 @@ impl App {
         let need_upgrade = !book.is_online && book.format.eq_ignore_ascii_case("epub") && !book.source_path.is_empty()
             && (!self.store.images_dir(&book.id).exists() || !self.store.images_are_current(&book.id));
         let need_migration = !book.is_online && self.store.needs_chapter_migration(&book.id);
-        if need_upgrade || need_migration {
+        let need_toc_levels = !book.is_online && !book.format.eq_ignore_ascii_case("pdf")
+            && !book.source_path.is_empty() && std::path::Path::new(&book.source_path).is_file()
+            && self.store.toc_needs_levels(&book.id);
+        if need_upgrade || need_migration || need_toc_levels {
             let (tx, rx) = mpsc::channel::<Result<OpenReady, String>>();
             let store = Store::new(self.store.root.clone());
             let book_t = book.clone();
@@ -2748,6 +2785,10 @@ impl App {
                             Err(e) => { let _ = tx.send(Err(format!("升级书籍失败: {}", e))); return; }
                         }
                     }
+                }
+                // 旧目录缓存缺层级：重解析本地书补齐 toc.json（仅一次，成功后不再触发）
+                if need_toc_levels && store.toc_needs_levels(&result_book.id) {
+                    let _ = store.reimport_local_book(&result_book, &result_book.charset);
                 }
                 let loaded = if result_book.is_online { store.load_chapters(&result_book.id) } else { store.load_chapters_lazy(&result_book.id) };
                 match loaded {
@@ -2785,11 +2826,23 @@ impl App {
         }
         let chapter = book.progress.chapter.min(chapters.len().saturating_sub(1));
         let offset = book.progress.char_offset;
-        self.reader = Some(ReaderState { book_id: book.id.clone(), title: book.title.clone(), chapters, chapter, pages: Vec::new(), page: 0, menu: false, toc_page: 0, bookmark_page: 0, alt_pages: None });
+        let is_pdf = book.format.eq_ignore_ascii_case("pdf");
+        let pdf_book_cfg = if is_pdf { self.store.load_pdf_book_config(&book.id) } else { PdfBookConfig::default() };
+        self.pdf_cfg = pdf_book_cfg.settings;
+        self.pdf_themes = pdf_book_cfg.themes;
+        self.pdf_rerender_pending = false;
+        self.pdf_turn_overlay = false;
+        let pdf_outline = if is_pdf { self.store.load_pdf_outline(&book.id) } else { Vec::new() };
+        let need_pdf_outline = is_pdf && !self.store.pdf_outline_cached(&book.id)
+            && !book.source_path.is_empty() && std::path::Path::new(&book.source_path).is_file();
+        let outline_job = if need_pdf_outline { Some((book.id.clone(), book.source_path.clone())) } else { None };
+        self.reader = Some(ReaderState { book_id: book.id.clone(), title: book.title.clone(), chapters, chapter, pages: Vec::new(), page: 0, menu: false, toc_page: 0, bookmark_page: 0, alt_pages: None, outline: pdf_outline });
         self.scaled_images.clear();
         self.chapter_image_lru.clear();
         self.scaled_image_lru.clear();
         self.image_job = None;
+        self.pdf_render_job = None;
+        self.pdf_outline_job = None;
         self.layout_panel = false;
         self.bright_toolbar = false;
         self.reader_chrome = false;
@@ -2797,7 +2850,11 @@ impl App {
         self.message.clear();
         if auto_was_on { self.message = "已切换书籍，自动翻页已停止".to_string(); }
         self.stats_enter_book();
+        if is_pdf { self.store.migrate_pdf_image_crop(&book.id); }
         self.ensure_chapter(chapter, ChapterLoad::Open { offset });
+        if let Some((id, src)) = outline_job {
+            self.start_pdf_outline_job(&id, &src);
+        }
         self.flash = true;
     }
 
@@ -2938,6 +2995,10 @@ impl App {
 
     fn next_page(&mut self) {
         self.message.clear();
+        if self.reader_book_is_pdf() {
+            self.pdf_turn_overlay = self.pdf_cfg.page_overlay;
+            if self.pdf_cfg.hide_toolbar { self.reader_chrome = false; self.layout_panel = false; self.bright_toolbar = false; }
+        }
         self.stats_on_page_turn(true);
         let step = if crate::fb::is_landscape() && self.config.landscape_page_mode == 1 { 2 } else { 1 };
         let need_next_chapter = match &mut self.reader {
@@ -2954,6 +3015,10 @@ impl App {
 
     fn prev_page(&mut self) {
         self.message.clear();
+        if self.reader_book_is_pdf() {
+            self.pdf_turn_overlay = self.pdf_cfg.page_overlay;
+            if self.pdf_cfg.hide_toolbar { self.reader_chrome = false; self.layout_panel = false; self.bright_toolbar = false; }
+        }
         self.stats_on_page_turn(false);
         let step = if crate::fb::is_landscape() && self.config.landscape_page_mode == 1 { 2 } else { 1 };
         let need_prev_chapter = match &mut self.reader {
@@ -3769,8 +3834,9 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
         let store = Store::new(self.store.root.clone());
         let path = book.source_path.clone();
         let id = book_id.to_string();
+        let pdf_options = if book.format.eq_ignore_ascii_case("pdf") { Some(self.pdf_render_options()) } else { None };
         thread::spawn(move || {
-            let req = WorkerRequest::ExtractBookImages { path, book_id: id, hashes, protect };
+            let req = WorkerRequest::ExtractBookImages { path, book_id: id, hashes, protect, pdf_options };
             let res = match crate::worker::pooled_request(&store.root, req, Duration::from_secs(120)) {
                 Ok(v) => Ok(v.get("extracted").and_then(|x| x.as_array())
                     .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
@@ -3782,10 +3848,103 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
         self.image_job = Some(ImageJob { rx, book_id: book_id.to_string(), chapter, prefetch });
     }
 
+    /// A：目标绘制尺寸明显大于缓存位图时，请求后台按目标尺寸重渲染 PDF 页（沿用裁剪框）。
+    /// 同一 hash 已按相近目标请求过或正在渲染则跳过，避免取整误差/失败反复触发。
+    pub(crate) fn maybe_request_pdf_rerender(&mut self, book_id: &str, hash: &str, target_w: i32, target_h: i32, have_w: f32, have_h: f32) {
+        if self.pdf_render_job.is_some() || target_w <= 0 || target_h <= 0 { return; }
+        let (source_path, is_pdf) = match self.books.iter().find(|b| b.id == book_id) {
+            Some(b) => (b.source_path.clone(), b.format.eq_ignore_ascii_case("pdf")),
+            None => return,
+        };
+        if !is_pdf || source_path.is_empty() || !std::path::Path::new(&source_path).is_file() { return; }
+        // 仅当目标比现有图像明显更大（>6%）才值得重渲染，避免 1~2px 取整抖动
+        let gain = (target_w as f32 / have_w.max(1.0)).max(target_h as f32 / have_h.max(1.0));
+        if gain <= 1.06 { return; }
+        let key = format!("{}/{}", book_id, hash);
+        if let Some(&(tw, th)) = self.pdf_rerender_tried.get(&key) {
+            if target_w as f32 <= tw as f32 * 1.06 && target_h as f32 <= th as f32 * 1.06 { return; }
+        }
+        let max_side = legado_ipc::image::PDF_RENDER_MAX_SIDE;
+        let width = (target_w as u32).clamp(16, max_side);
+        let height = (target_h as u32).clamp(16, max_side);
+        if self.pdf_rerender_tried.len() > 512 { self.pdf_rerender_tried.clear(); }
+        self.pdf_rerender_tried.insert(key, (width, height));
+        let (tx, rx) = mpsc::channel::<Result<Option<(usize, usize)>, String>>();
+        let store = Store::new(self.store.root.clone());
+        let id = book_id.to_string();
+        let hash_s = hash.to_string();
+        let pdf_options = Some(self.pdf_render_options());
+        thread::spawn(move || {
+            let req = WorkerRequest::RenderPdfPage { path: source_path, book_id: id, hash: hash_s, width, height, pdf_options };
+            let res = match crate::worker::pooled_request(&store.root, req, Duration::from_secs(120)) {
+                Ok(v) => Ok(Some((
+                    v.get("w").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
+                    v.get("h").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
+                ))),
+                Err(e) => Err(format!("PDF 重渲染失败: {}", e)),
+            };
+            let _ = tx.send(res);
+        });
+        self.pdf_render_job = Some(PdfRenderJob { rx, book_id: book_id.to_string(), hash: hash.to_string() });
+    }
+
+    /// 轮询后台 PDF 重渲染：文件覆写后清图片缓存，当前页用到该图时触发重绘。
+    fn poll_pdf_render_job(&mut self) -> bool {
+        let res = match self.pdf_render_job.as_ref() {
+            Some(j) => match j.rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some(Err("PDF 重渲染中断".to_string())),
+            },
+            None => return false,
+        };
+        let Some(res) = res else { return false; };
+        let job = self.pdf_render_job.take().unwrap();
+        match res {
+            Ok(_) => {
+                self.chapter_images.clear();
+                self.scaled_images.clear();
+                self.chapter_image_lru.clear();
+                self.scaled_image_lru.clear();
+                if self.current_page_uses_hashes(&job.book_id, std::slice::from_ref(&job.hash)) {
+                    self.reader_body_cache = None;
+                    self.flash = true;
+                    return true;
+                }
+                false
+            }
+            Err(e) => {
+                eprintln!("render pdf page failed {}: {}", job.book_id, e);
+                false
+            }
+        }
+    }
+
     /// 后台预取下一章（最多向后找 3 个有缺图的章节）的正文图片，读到该章时首屏无需等待。
     fn prefetch_next_chapter_images(&mut self, book_id: &str, book: &Book) {
         let Some(r) = self.reader.as_ref() else { return; };
         if r.book_id != book_id { return; }
+        if self.reader_book_is_pdf() {
+            if !self.pdf_cfg.prefetch_enabled { return; }
+            let pages = self.pdf_cfg.prefetch_pages.clamp(1, 5) as usize;
+            let cur = r.chapter;
+            let len = r.chapters.len();
+            let start = cur.saturating_sub(pages);
+            let end = (cur + pages + 1).min(len);
+            let (mut hashes, mut protect) = (Vec::new(), Vec::new());
+            for idx in start..end {
+                if idx == cur { continue; }
+                let Some(text) = self.store.load_chapter_text(book_id, idx) else { continue };
+                let (h, p) = self.chapter_image_hashes(book_id, &text);
+                for x in h { if !hashes.contains(&x) { hashes.push(x); } }
+                for x in p { if !protect.contains(&x) { protect.push(x); } }
+            }
+            if !hashes.is_empty() {
+                let ch = cur;
+                self.start_image_job(book_id, book, hashes, protect, ch, true);
+            }
+            return;
+        }
         let start = r.chapter + 1;
         let end = (start + 3).min(r.chapters.len());
         for idx in start..end {
@@ -3793,6 +3952,54 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
             if let Some((hashes, protect)) = self.next_missing_batch(book_id, &text) {
                 self.start_image_job(book_id, book, hashes, protect, idx, true);
                 return;
+            }
+        }
+    }
+
+    /// 旧 PDF 懒补大纲：后台调用 worker 解析源 PDF 书签并写入 pdf_toc.json。
+    fn start_pdf_outline_job(&mut self, book_id: &str, source_path: &str) {
+        let (tx, rx) = mpsc::channel::<Result<(), String>>();
+        let store = Store::new(self.store.root.clone());
+        let id = book_id.to_string();
+        let path = source_path.to_string();
+        thread::spawn(move || {
+            let req = WorkerRequest::ExtractPdfOutline { path, book_id: id };
+            let res = crate::worker::pooled_request(&store.root, req, Duration::from_secs(60)).map(|_| ());
+            let _ = tx.send(res);
+        });
+        self.pdf_outline_job = Some(PdfOutlineJob { rx, book_id: book_id.to_string() });
+    }
+
+    /// 轮询 PDF 大纲懒补结果：完成后回填当前阅读器目录并触发重绘。
+    fn poll_pdf_outline_job(&mut self) -> bool {
+        let res = match self.pdf_outline_job.as_ref() {
+            Some(j) => match j.rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some(Err("PDF 大纲提取中断".to_string())),
+            },
+            None => return false,
+        };
+        let Some(res) = res else { return false; };
+        let job = self.pdf_outline_job.take().unwrap();
+        match res {
+            Ok(()) => {
+                let outline = self.store.load_pdf_outline(&job.book_id);
+                let mut changed = false;
+                if let Some(r) = self.reader.as_mut() {
+                    if r.book_id == job.book_id {
+                        r.outline = outline;
+                        let pages = ((r.outline.len() + TOC_ROWS - 1) / TOC_ROWS).max(1);
+                        if r.toc_page >= pages { r.toc_page = pages - 1; }
+                        changed = true;
+                    }
+                }
+                if changed { self.flash = true; }
+                changed
+            }
+            Err(e) => {
+                eprintln!("extract pdf outline failed {}: {}", job.book_id, e);
+                false
             }
         }
     }
@@ -3850,6 +4057,18 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
                 }
                 let cur = self.reader.as_ref().map(|r| (r.book_id.clone(), r.chapter, r.chapters.get(r.chapter).map(|c| c.text.clone()).unwrap_or_default()));
                 let Some((cur_book, cur_ch, cur_text)) = cur else { return redraw; };
+                if self.pdf_rerender_pending && cur_book == job.book_id {
+                    self.pdf_rerender_pending = false;
+                    self.store.clear_book_image_cache(&job.book_id);
+                    self.chapter_images.clear();
+                    self.scaled_images.clear();
+                    self.chapter_image_lru.clear();
+                    self.scaled_image_lru.clear();
+                    self.reader_body_cache = None;
+                    self.ensure_chapter_images(&cur_book, &cur_text);
+                    self.flash = true;
+                    return true;
+                }
                 if cur_book != job.book_id {
                     // 期间切到别的书：丢弃旧任务，为当前章补发
                     self.ensure_chapter_images(&cur_book, &cur_text);

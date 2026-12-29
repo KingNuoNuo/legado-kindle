@@ -2811,15 +2811,35 @@ impl App {
             }
             let page_avail_h = lines_per_page.max(1) as f32 * line_h as f32;
             let mut cacheable = true;
-            if let Some((hash, iw, ih)) = &fixed_image {
-                // 固定版式整页图：等比适配整屏居中，不裁切、不加页边距
-                let iw = (*iw).max(1) as f32;
-                let ih = (*ih).max(1) as f32;
-                let scale = (sw() as f32 / iw).min(sh() as f32 / ih);
-                let dw = (iw * scale).round().max(1.0) as i32;
-                let dh = (ih * scale).round().max(1.0) as i32;
-                let img_x = (sw() - dw) / 2;
-                let img_y = (sh() - dh) / 2;
+            if let Some((hash, marker_w, marker_h)) = &fixed_image {
+                // 固定版式整页图：等比适配整屏居中，不裁切、不加页边距；
+                // 优先用缓存图实际尺寸（PDF 裁白边后会小于标记尺寸），缺失时回退标记尺寸
+                let (src_w, src_h) = self.store.image_dimensions(&book_id, hash).unwrap_or((*marker_w, *marker_h));
+                let iw = src_w.max(1) as f32;
+                let ih = src_h.max(1) as f32;
+                let fit_mode = if self.reader_book_is_pdf() { self.pdf_cfg.fit_mode } else { 0 };
+                let (dw, dh, img_x, img_y) = match fit_mode {
+                    // 适合宽度：左右铺满屏幕，高度超出则从页顶开始显示
+                    1 => {
+                        let dw = sw();
+                        let dh = (ih * (sw() as f32 / iw)).round().max(1.0) as i32;
+                        (dw, dh, 0, if dh >= sh() { 0 } else { (sh() - dh) / 2 })
+                    }
+                    // 原始尺寸：按渲染像素 1:1 呈现
+                    2 => {
+                        let dw = iw.round().max(1.0) as i32;
+                        let dh = ih.round().max(1.0) as i32;
+                        (dw, dh, ((sw() - dw) / 2).max(0), ((sh() - dh) / 2).max(0))
+                    }
+                    _ => {
+                        let scale = (sw() as f32 / iw).min(sh() as f32 / ih);
+                        let dw = (iw * scale).round().max(1.0) as i32;
+                        let dh = (ih * scale).round().max(1.0) as i32;
+                        (dw, dh, (sw() - dw) / 2, (sh() - dh) / 2)
+                    }
+                };
+                // A：目标绘制尺寸明显大于已缓存位图时，请求按目标尺寸重渲染（仅 PDF）
+                self.maybe_request_pdf_rerender(&book_id, hash, dw, dh, iw, ih);
                 if !self.draw_chapter_image(&mut tmp, &book_id, hash, img_x, img_y, dw, dh) { cacheable = false; }
             } else {
             let mut y = top + title_h;
@@ -3005,8 +3025,12 @@ impl App {
         }
         if chrome {
             if self.layout_panel {
-                self.render_layout_panel(canvas);
-                if self.font_picker { self.render_font_picker(canvas); }
+                if self.reader_book_is_pdf() {
+                    self.render_pdf_layout_panel(canvas);
+                } else {
+                    self.render_layout_panel(canvas);
+                    if self.font_picker { self.render_font_picker(canvas); }
+                }
             } else if self.sim_panel {
                 self.render_sim_panel(canvas);
             } else if menu {
@@ -3055,6 +3079,19 @@ impl App {
                     self.ui_draw_text(canvas, px + (pw - tw) / 2, py + 7, &txt, FS_META, G_INK2);
                 }
             }
+        }
+        // PDF 翻页页码浮层：翻页后短暂显示当前页码（仅绘制一帧）
+        if self.pdf_turn_overlay {
+            if self.reader_book_is_pdf() && self.pdf_cfg.page_overlay && !chrome_bars {
+                let label = format!("{} / {}", chapter_idx + 1, chapter_cnt);
+                let tw = self.ui_text_width(&label, 22) as i32;
+                let pw = (tw + 44).max(120);
+                let px = (sw() - pw) / 2;
+                let py = (sh() - 96).max(12);
+                canvas.fill_round_rect(px, py, pw, 44, 22, 0);
+                self.draw_centered_text(canvas, px, py, pw, 44, &label, 22, 255);
+            }
+            self.pdf_turn_overlay = false;
         }
         // 自动翻页底部细进度条：沉浸阅读时贴屏幕底部，随停留时间填充
         if self.auto_turn_bar_visible() {
@@ -3540,16 +3577,23 @@ impl App {
     }
 
     fn render_toc(&mut self, canvas: &mut Canvas) {
-        let (chapter_idx, toc_page0, chapters) = match &self.reader {
-            Some(r) => (r.chapter, r.toc_page, r.chapters.clone()),
+        let (chapter_idx, toc_page0, entries): (usize, usize, Vec<(String, usize, u8)>) = match &self.reader {
+            Some(r) => {
+                if !r.outline.is_empty() {
+                    (r.chapter, r.toc_page, r.outline.iter().map(|e| (e.title.clone(), e.page, e.level.min(4))).collect())
+                } else {
+                    (r.chapter, r.toc_page, r.chapters.iter().enumerate().map(|(i, c)| (c.title.clone(), i, c.level.min(4))).collect())
+                }
+            }
             None => return,
         };
-        let total = chapters.len();
+        let total = entries.len();
         let pages = ((total + TOC_ROWS - 1) / TOC_ROWS).max(1);
         let toc_page = toc_page0.min(pages.saturating_sub(1));
+        let cur_entry = entries.iter().rposition(|(_, page, _)| *page <= chapter_idx);
         // 顶部：目录 + 当前章节信息（返回统一在底部）
         self.ui_font.draw_text_ink_left_center_y(canvas, 56, READER_TOP / 2, "目录", 34, G_INK);
-        let meta = if total == 0 { "暂无章节".to_string() } else { format!("共 {} 章 · 当前第 {} 章", total, (chapter_idx + 1).min(total)) };
+        let meta = if total == 0 { "暂无章节".to_string() } else if let Some(i) = cur_entry { format!("共 {} 章 · 当前第 {} 章", total, i + 1) } else { format!("共 {} 章", total) };
         let mw = self.ui_font.text_width(&meta, 24) as i32;
         self.ui_font.draw_text_ink_left_center_y(canvas, sw() - 56 - mw, READER_TOP / 2, &meta, 24, G_MUTED);
         canvas.fill_rect(56, READER_TOP - 2, sw() - 112, 2, G_SUNK);
@@ -3557,12 +3601,12 @@ impl App {
         if total == 0 {
             self.ui_font.draw_text_box_centered(canvas, 56, READER_TOP + 10, sw() - 112, (TOC_PAGER_Y - READER_TOP - 20).max(120), "暂无章节", FS_H1, G_MUTED);
         } else {
-            let title_max = 1136 - 16 - 132;
+            // 标题区域右界固定在当前页标牌左侧，子级条目按 level 向右缩进体现目录层级
             for i in 0..TOC_ROWS {
                 let idx = toc_page * TOC_ROWS + i;
                 if idx >= total { break; }
                 let y = TOC_TOP + i as i32 * TOC_ROW_H;
-                let cur = idx == chapter_idx;
+                let cur = cur_entry == Some(idx);
                 if cur {
                     canvas.fill_round_rect(40, y + 4, sw() - 80, TOC_ROW_H - 8, 14, G_SURFACE_ALT);
                     canvas.fill_rect(40, y + 18, 6, TOC_ROW_H - 36, 0);
@@ -3571,8 +3615,15 @@ impl App {
                 }
                 let num = format!("{:03}", idx + 1);
                 self.ui_font.draw_text_ink_left_center_y(canvas, 56, y + TOC_ROW_H / 2, &num, 24, if cur { G_INK } else { G_MUTED });
-                let title = self.ui_fit_text(&chapters[idx].title, FS_ITEM, title_max);
-                self.ui_draw_text_ink(canvas, 132, y + TOC_ROW_H / 2, &title, FS_ITEM, G_INK);
+                let level = entries[idx].2.min(4) as i32;
+                let title_x = 132 + level * 44;
+                let title_max = (sw() - 136 - 16 - title_x).max(160);
+                if level > 0 {
+                    // 子级条目前画短横线作为层级引导
+                    canvas.fill_rect(132 + (level - 1) * 44 + 12, y + TOC_ROW_H / 2 - 1, 14, 3, G_BORDER);
+                }
+                let title = self.ui_fit_text(&entries[idx].0, FS_ITEM, title_max);
+                self.ui_draw_text_ink(canvas, title_x, y + TOC_ROW_H / 2, &title, FS_ITEM, G_INK);
                 if cur {
                     let pill_w = 80; let pill_h = 40;
                     let px = sw() - 56 - pill_w;

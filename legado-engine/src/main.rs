@@ -655,7 +655,26 @@ fn handle(client: &LegadoClient, req: &Value, root_dir: &Path, prefetch_tx: &Sen
             };
             let hashes = list("hashes");
             let protect = list("protect");
-            legado_core::local_book::extract_book_images(&cache_dir, Path::new(&path), &book_id, &hashes, &protect)
+            let pdf_opts: legado_core::local_book::PdfRenderOptions = req.get("pdf_options").cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            legado_core::local_book::extract_book_images_opts(&cache_dir, Path::new(&path), &book_id, &hashes, &protect, &pdf_opts)
+        }
+        "render_pdf_page" => {
+            let path = need_str(req, "path")?;
+            let book_id = need_str(req, "book_id")?;
+            let hash = need_str(req, "hash")?;
+            let width = req.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let height = req.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let pdf_opts: legado_core::local_book::PdfRenderOptions = req.get("pdf_options").cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            legado_core::local_book::render_pdf_page_opts(&cache_dir, Path::new(&path), &book_id, &hash, width, height, &pdf_opts)
+        }
+        "extract_pdf_outline" => {
+            let path = need_str(req, "path")?;
+            let book_id = need_str(req, "book_id")?;
+            legado_core::local_book::extract_pdf_outline_file(&cache_dir, Path::new(&path), &book_id)
         }
         "cover_from_file" => {
             let book_id = need_str(req, "book_id")?;

@@ -140,6 +140,9 @@ impl App {
 
     /// 当前弹层实际分段几何：返回 (面板矩形, 左列项矩形, 右列项矩形)
     pub(super) fn more_popup_layout(&mut self) -> ((i32, i32, i32, i32), Vec<(i32, i32, i32, i32)>, Vec<(i32, i32, i32, i32)>) {
+        if self.reader_book_is_pdf() {
+            return (self.pdf_more_rect(), Vec::new(), Vec::new());
+        }
         let n_left = self.more_switch_items().len();
         let n_right = self.more_action_items().len();
         let (px, py, pw, ph) = popup_rect(n_left, n_right);
@@ -161,6 +164,10 @@ impl App {
 
     /// 渲染新版「更多」弹层（非全屏，覆盖在正文右下角不重排正文）
     pub(super) fn render_reader_more_popup(&mut self, canvas: &mut Canvas) {
+        if self.reader_book_is_pdf() {
+            self.render_pdf_more_popup(canvas);
+            return;
+        }
         let ((px, py, pw, ph), left_rects, right_rects) = self.more_popup_layout();
         let switches = self.more_switch_items();
         let actions = self.more_action_items();
@@ -196,6 +203,10 @@ impl App {
 
     /// 弹层命中：点在弹层内走对应项动作，点在弹层外关闭菜单（返回 true 已消费）
     pub(super) fn tap_reader_more_popup(&mut self, x: i32, y: i32) -> bool {
+        if self.reader_book_is_pdf() {
+            if self.tap_pdf_more_popup(x, y) { return true; }
+        }
+        if self.reader_book_is_pdf() { return false; }
         let ((px, py, pw, ph), left_rects, right_rects) = self.more_popup_layout();
         let in_popup = x >= px && x < px + pw && y >= py && y < py + ph;
         if in_popup {
@@ -735,7 +746,8 @@ impl App {
                 };
                 match res {
                     Ok(v) => {
-                        let chapters: Vec<Chapter> = v.get("chapters").cloned().and_then(|c| serde_json::from_value(c).ok()).unwrap_or_default();
+                        let toc_lite: Vec<BookChapterLite> = v.get("chapters").cloned().and_then(|c| serde_json::from_value(c).ok()).unwrap_or_default();
+                        let chapters: Vec<Chapter> = Self::chapters_from_toc(toc_lite);
                         if chapters.is_empty() {
                             self.message = "更新目录失败：未获取到章节".to_string();
                         } else {
@@ -744,7 +756,7 @@ impl App {
                             if let Some(b) = self.books.iter_mut().find(|b| b.id == book_id) { b.chapter_count = n; }
                             self.store.save_library(&self.books);
                             if let Some(r) = self.reader.as_mut() {
-                                r.chapters = chapters.into_iter().map(|c| Chapter { title: c.title, text: String::new(), url: c.url }).collect();
+                                r.chapters = chapters.into_iter().map(|c| Chapter { title: c.title, text: String::new(), url: c.url, level: c.level }).collect();
                                 if r.chapter >= r.chapters.len() { r.chapter = r.chapters.len().saturating_sub(1); }
                             }
                             self.layout_keep_offset(None);

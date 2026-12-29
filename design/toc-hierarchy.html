@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>目录层级显示设计稿</title>
+<style>
+  :root {
+    --ink: #111; --ink2: #2d2d2b; --muted: #6c6c66; --soft: #999992;
+    --line: #c9c9c1; --line2: #deded7; --surface: #f3f3ef; --surface2: #e9e9e3;
+    --paper: #fbfbf7; --bg: #d9d9d3; --black: #0e0e0d; --white: #fff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); }
+  body {
+    width: 1272px; height: 1696px; overflow: hidden;
+    font-family: "Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased;
+  }
+  .screen { position: relative; width: 1272px; height: 1696px; background: var(--paper); overflow: hidden; }
+  .toc-head { position: absolute; left: 0; top: 0; width: 1272px; height: 96px; }
+  .toc-title { position: absolute; left: 56px; top: 30px; font-size: 34px; font-weight: 800; line-height: 1; }
+  .toc-meta { position: absolute; right: 56px; top: 36px; font-size: 24px; color: var(--muted); }
+  .toc-rule { position: absolute; left: 56px; top: 94px; width: 1160px; height: 2px; background: var(--surface2); }
+  .row { position: absolute; left: 0; width: 1272px; height: 80px; }
+  .row .num {
+    position: absolute; left: 56px; top: 0; height: 80px; display: flex; align-items: center;
+    font-size: 24px; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 1px;
+  }
+  .row .guide { position: absolute; top: 38px; width: 14px; height: 3px; background: var(--line); border-radius: 2px; }
+  .row .title { position: absolute; top: 0; height: 80px; display: flex; align-items: center; font-size: 32px; color: var(--ink); white-space: nowrap; }
+  .row.l0 .title { font-weight: 800; }
+  .row.l1 .title { font-weight: 600; }
+  .row.cur .bg {
+    position: absolute; left: 40px; top: 4px; width: 1192px; height: 72px; border-radius: 14px; background: var(--surface2);
+  }
+  .row.cur .bar { position: absolute; left: 40px; top: 18px; width: 6px; height: 44px; background: var(--black); border-radius: 3px; }
+  .row.cur .title { font-weight: 700; }
+  .row .pill {
+    position: absolute; left: 1136px; top: 20px; width: 80px; height: 40px; border-radius: 10px;
+    background: var(--black); color: var(--white); font-size: 22px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .row .sep { position: absolute; left: 56px; bottom: 0; width: 1160px; height: 2px; background: var(--surface2); }
+  .pager-rule { position: absolute; left: 56px; top: 1554px; width: 1160px; height: 2px; background: #d7d7cf; }
+  .back-btn {
+    position: absolute; left: 56px; top: 1592px; width: 260px; height: 80px; border-radius: 16px;
+    border: 2px solid var(--line); background: var(--white); display: flex; align-items: center; justify-content: center;
+    font-size: 28px; font-weight: 600; color: var(--ink);
+  }
+  .pager-info {
+    position: absolute; left: 600px; top: 1592px; width: 260px; height: 80px; display: flex; align-items: center; justify-content: center;
+    font-size: 28px; color: var(--ink2);
+  }
+  .pager-btn {
+    position: absolute; top: 1592px; width: 192px; height: 80px; border: 2px solid var(--line); border-radius: 16px;
+    display: flex; align-items: center; justify-content: center; font-size: 28px; color: var(--ink2); background: var(--white);
+  }
+  .pager-btn.off { background: var(--surface2); border-color: var(--line2); color: var(--soft); }
+  .pager-btn.prev { left: 816px; }
+  .pager-btn.next { left: 1008px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="toc-head">
+    <div class="toc-title">目录</div>
+    <div class="toc-meta">共 18 章 · 当前第 8 章</div>
+  </div>
+  <div class="toc-rule"></div>
+  <div id="rows"></div>
+  <div class="pager-rule"></div>
+  <div class="back-btn">返回</div>
+  <div class="pager-info">第 1 / 1 页</div>
+  <div class="pager-btn prev off">上一页</div>
+  <div class="pager-btn next off">下一页</div>
+</div>
+<script>
+  const entries = [
+    ["卷一 · 春之卷", 0],
+    ["第一章 京城初雪", 1],
+    ["第一节 车马入城", 2],
+    ["城门下的旧约", 3],
+    ["第二节 城墙与钟声", 2],
+    ["第二章 运河春色", 1],
+    ["第一节 码头晨雾", 2],
+    ["运河水声", 3],
+    ["第二节 灯市口", 2],
+    ["卷二 · 夏之卷", 0],
+    ["第三章 江南驿站", 1],
+    ["第一节 梅雨时节", 2],
+    ["雨巷里的脚步", 3],
+    ["第二节 驿路长亭", 2],
+    ["第四章 湖畔书院", 1],
+    ["第一节 讲经堂", 2],
+    ["第二节 抄书人", 2],
+    ["卷三 · 秋之卷", 0]
+  ];
+  const cur = 7;
+  const rows = document.getElementById('rows');
+  entries.forEach(([title, lv], i) => {
+    const row = document.createElement('div');
+    row.className = 'row l' + lv + (i === cur ? ' cur' : '');
+    row.style.top = (108 + i * 80) + 'px';
+    const titleX = 132 + lv * 44;
+    let html = '';
+    if (i === cur) html += '<div class="bg"></div><div class="bar"></div>';
+    html += '<div class="num">' + String(i + 1).padStart(3, '0') + '</div>';
+    if (lv > 0) {
+      const gx = 132 + (lv - 1) * 44 + 12;
+      html += '<div class="guide" style="left:' + gx + 'px"></div>';
+    }
+    html += '<div class="title" style="left:' + titleX + 'px">' + title + '</div>';
+    if (i === cur) html += '<div class="pill">当前</div>';
+    if (i < entries.length - 1 && i !== cur && i + 1 !== cur) html += '<div class="sep"></div>';
+    row.innerHTML = html;
+    rows.appendChild(row);
+  });
+</script>
+</body>
+</html>

@@ -762,20 +762,31 @@ fn offline_chapters(store: &Store, key: &str) -> Option<(Book, Vec<Chapter>)> {
     Some((b, chapters))
 }
 
+/// 在线书目录 JSON（引擎 BookChapter）转章节：isVolume 卷项为顶层，卷内章节缩进一级。
+fn chapters_from_toc_json(arr: &[Value]) -> Vec<Chapter> {
+    let mut items: Vec<(String, String, bool)> = Vec::new();
+    for c in arr {
+        let title = c.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        if title.is_empty() { continue; }
+        let url = c.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let is_volume = c.get("isVolume").and_then(|x| x.as_bool()).unwrap_or(false);
+        items.push((title, url, is_volume));
+    }
+    let has_volume = items.iter().any(|x| x.2);
+    let mut in_volume = false;
+    items.into_iter().map(|(title, url, is_volume)| {
+        let level = if is_volume { in_volume = true; 0 } else if has_volume && in_volume { 1 } else { 0 };
+        Chapter { title, text: String::new(), url, level }
+    }).collect()
+}
+
 fn online_toc(store: &Store, b: &Book, src: &Value) -> Result<Vec<Chapter>, String> {
     let toc_url = if b.toc_url.trim().is_empty() { b.book_url.clone() } else { b.toc_url.clone() };
     let val = worker_sync(store, WorkerRequest::ChapterList {
         source: src.clone(), toc_url, book_url: b.book_url.clone(),
     }, Duration::from_secs(45))?;
     let arr = val.as_array().cloned().unwrap_or_default();
-    let mut out = Vec::new();
-    for v in arr {
-        let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-        if title.is_empty() { continue; }
-        let url = v.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string();
-        out.push(Chapter { title, text: String::new(), url });
-    }
-    Ok(out)
+    Ok(chapters_from_toc_json(&arr))
 }
 
 fn add_book_by_url(store: &Store, url: &str, hint_origin: Option<&str>) -> Result<Value, String> {
@@ -819,12 +830,7 @@ fn add_book_by_url(store: &Store, url: &str, hint_origin: Option<&str>) -> Resul
                 info_fetched = !author.is_empty();
             }
             if let Some(arr) = v.get("chapters").and_then(|x| x.as_array()) {
-                for c in arr {
-                    let title = c.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-                    if title.is_empty() { continue; }
-                    let cu = c.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    chapters.push(Chapter { title, text: String::new(), url: cu });
-                }
+                chapters = chapters_from_toc_json(arr);
             }
         }
     }

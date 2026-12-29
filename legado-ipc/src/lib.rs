@@ -91,6 +91,9 @@ pub struct BookInfo {
 pub struct BookChapterLite {
     pub title: String,
     pub url: String,
+    /// 书源目录规则标记的卷/分卷项，用于生成目录层级
+    #[serde(default)]
+    pub is_volume: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -259,6 +262,26 @@ pub enum WorkerRequest {
         /// 当前章节已引用的全部 hash：缓存淘汰时保护它们不被误删
         #[serde(default)]
         protect: Vec<String>,
+        /// PDF 页渲染选项（裁边/画面调整/旋转）；非 PDF 忽略
+        #[serde(default)]
+        pdf_options: Option<local_book::PdfRenderOptions>,
+    },
+    /// 按目标视口像素尺寸重渲染 PDF 单页（沿用 images.idx 中已缓存的裁剪框），
+    /// 覆盖 cache/books/<book_id>/images/<hash>.bin，返回实际渲染宽高。
+    RenderPdfPage {
+        path: String,
+        book_id: String,
+        hash: String,
+        width: u32,
+        height: u32,
+        /// PDF 页渲染选项（裁边/画面调整/旋转）
+        #[serde(default)]
+        pdf_options: Option<local_book::PdfRenderOptions>,
+    },
+    /// 旧 PDF 懒补内嵌大纲目录：解析源 PDF 书签并写入 cache/books/<book_id>/pdf_toc.json。
+    ExtractPdfOutline {
+        path: String,
+        book_id: String,
     },
     /// 远程封面：下载并解码缩放后直接写入 cover.bin / cover.v2。
     CoverFromUrl {
@@ -418,6 +441,8 @@ impl WorkerRequest {
             WorkerRequest::UpgradeLocalBook { .. } => "upgrade_local_book",
             WorkerRequest::ExtractEpubCover { .. } => "extract_epub_cover",
             WorkerRequest::ExtractBookImages { .. } => "extract_book_images",
+            WorkerRequest::RenderPdfPage { .. } => "render_pdf_page",
+            WorkerRequest::ExtractPdfOutline { .. } => "extract_pdf_outline",
             WorkerRequest::CoverFromUrl { .. } => "cover_from_url",
             WorkerRequest::CoverFromFile { .. } => "cover_from_file",
             WorkerRequest::CoverOnline { .. } => "cover_online",

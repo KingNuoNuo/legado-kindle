@@ -1,6 +1,6 @@
-use crate::model::{Book, Chapter, DictRule, HighlightRule, ReadConfig, ReadSession, ReadingProgress, ReplaceRule, TxtTocRule};
+use crate::model::{Book, Chapter, DictRule, HighlightRule, PdfBookConfig, ReadConfig, ReadSession, ReadingProgress, ReplaceRule, TxtTocRule};
 use serde::{Deserialize, Serialize};
-use legado_ipc::local_book::{clean_book_title, ImportedBook};
+use legado_ipc::local_book::{clean_book_title, ImportedBook, PdfOutlineItem};
 use legado_ipc::WorkerRequest;
 use std::collections::HashMap;
 use std::fs;
@@ -21,6 +21,9 @@ struct TocEntry {
     off: u64,
     #[serde(default)]
     len: u64,
+    /// 目录层级（0 顶层；旧缓存缺省为 0）
+    #[serde(default)]
+    level: u8,
 }
 
 pub const DEFAULT_SOURCES: &str = include_str!("../assets/default_sources.json");
@@ -339,12 +342,202 @@ impl Store {
     fn cover_marker(&self, id: &str) -> PathBuf { self.cache_dir.join("books").join(id).join("cover.v2") }
     pub fn cover_is_current(&self, id: &str) -> bool { self.cover_marker(id).is_file() }
     pub fn images_dir(&self, id: &str) -> PathBuf { self.cache_dir.join("books").join(id).join("images") }
+
+    /// 旧 PDF 图片缓存迁移（按页裁白边上线前生成的整页图）：清一次旧图并落标记，
+    /// 后续懒提取按新流程检测白边并缓存裁剪框。
+    pub fn migrate_pdf_image_crop(&self, id: &str) {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return; }
+        let dir = self.images_dir(id);
+        let marker = dir.join(".pdfcrop1");
+        if marker.is_file() { return; }
+        if let Ok(rd) = fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                if e.file_name().to_string_lossy().ends_with(".bin") {
+                    let _ = fs::remove_file(e.path());
+                }
+            }
+        }
+        let _ = fs::create_dir_all(&dir);
+        let _ = crate::fsutil::write_atomic(&marker, b"1");
+    }
+
+
+    fn pdf_config_path(&self, id: &str) -> PathBuf {
+        self.cache_dir.join("books").join(id).join("pdf_config.json")
+    }
+
+    /// 读取单书 PDF 排版配置（当前设置 + 已保存主题）；缺失时返回默认配置。
+    pub fn load_pdf_book_config(&self, id: &str) -> PdfBookConfig {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return PdfBookConfig::default(); }
+        let path = self.pdf_config_path(id);
+        fs::read_to_string(&path).ok()
+            .and_then(|s| serde_json::from_str::<PdfBookConfig>(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_pdf_book_config(&self, id: &str, cfg: &PdfBookConfig) {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return; }
+        let d = self.cache_dir.join("books").join(id);
+        let _ = fs::create_dir_all(&d);
+        if let Ok(s) = serde_json::to_string_pretty(cfg) {
+            let _ = crate::fsutil::write_atomic_str(&self.pdf_config_path(id), &s);
+        }
+    }
+
+    /// 删除 PDF 大纲缓存（「重新提取书签目录」用，下次解析重新写入）。
+    pub fn remove_pdf_outline_cache(&self, id: &str) {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return; }
+        let _ = fs::remove_file(self.cache_dir.join("books").join(id).join("pdf_toc.json"));
+    }
+
+    /// 单本书正文图像缓存字节数（images/*.bin）。
+    pub fn book_image_cache_bytes(&self, id: &str) -> u64 {
+        let dir = self.images_dir(id);
+        let mut total = 0u64;
+        if let Ok(rd) = fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                if e.file_name().to_string_lossy().ends_with(".bin") {
+                    if let Ok(m) = e.metadata() { total = total.saturating_add(m.len()); }
+                }
+            }
+        }
+        total
+    }
+
+    /// 全部书籍正文图像缓存字节数。
+    pub fn all_image_cache_bytes(&self) -> u64 {
+        let books = self.cache_dir.join("books");
+        let mut total = 0u64;
+        if let Ok(rd) = fs::read_dir(&books) {
+            for e in rd.flatten() {
+                let dir = e.path().join("images");
+                if let Ok(inner) = fs::read_dir(&dir) {
+                    for f in inner.flatten() {
+                        if f.file_name().to_string_lossy().ends_with(".bin") {
+                            if let Ok(m) = f.metadata() { total = total.saturating_add(m.len()); }
+                        }
+                    }
+                }
+            }
+        }
+        total
+    }
+
+    /// 清理单本书 images/*.bin，保留 images.idx 与目录索引，返回释放字节数。
+    pub fn clear_book_image_cache(&self, id: &str) -> u64 {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return 0; }
+        let dir = self.images_dir(id);
+        let mut freed = 0u64;
+        if let Ok(rd) = fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                if e.file_name().to_string_lossy().ends_with(".bin") {
+                    let len = e.metadata().map(|m| m.len()).unwrap_or(0);
+                    if fs::remove_file(e.path()).is_ok() { freed = freed.saturating_add(len); }
+                }
+            }
+        }
+        freed
+    }
+
+    /// 清理全库正文图像缓存，返回释放字节数。
+    pub fn clear_all_image_cache(&self) -> u64 {
+        let books = self.cache_dir.join("books");
+        let mut freed = 0u64;
+        if let Ok(rd) = fs::read_dir(&books) {
+            for e in rd.flatten() {
+                let dir = e.path().join("images");
+                if let Ok(inner) = fs::read_dir(&dir) {
+                    for f in inner.flatten() {
+                        if f.file_name().to_string_lossy().ends_with(".bin") {
+                            let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+                            if fs::remove_file(f.path()).is_ok() { freed = freed.saturating_add(len); }
+                        }
+                    }
+                }
+            }
+        }
+        freed
+    }
+
+    /// 读取某页在 images.idx 中的规格字符串。
+    pub fn pdf_page_spec(&self, id: &str, hash: &str) -> Option<String> {
+        if id.is_empty() || id.contains('/') || id.contains('\\') || hash.is_empty() || hash.contains('/') { return None; }
+        let idx_path = self.cache_dir.join("books").join(id).join("images.idx");
+        let text = fs::read_to_string(idx_path).ok()?;
+        let map: HashMap<String, String> = serde_json::from_str(&text).ok()?;
+        map.get(hash).cloned()
+    }
+
+    /// 去掉全书 PDF 页规格里的裁剪框（重新检测白边用），保留基准宽高。
+    pub fn reset_pdf_crop_specs(&self, id: &str) -> bool {
+        self.edit_pdf_crop_specs(id, None)
+    }
+
+    /// 去掉单页裁剪框（「重新检测本页」用）。
+    pub fn reset_pdf_crop_for_hash(&self, id: &str, hash: &str) -> bool {
+        if hash.is_empty() || hash.contains('/') || hash.contains('\\') { return false; }
+        self.edit_pdf_crop_specs(id, Some(hash))
+    }
+
+    fn edit_pdf_crop_specs(&self, id: &str, only_hash: Option<&str>) -> bool {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return false; }
+        let idx_path = self.cache_dir.join("books").join(id).join("images.idx");
+        let Ok(text) = fs::read_to_string(&idx_path) else { return false; };
+        let Ok(mut map) = serde_json::from_str::<HashMap<String, String>>(&text) else { return false; };
+        let mut changed = false;
+        for (h, spec) in map.iter_mut() {
+            if let Some(only) = only_hash { if h != only { continue; } }
+            if !spec.starts_with("page:") { continue; }
+            let base: Vec<&str> = spec.split(':').take(3).collect();
+            if base.len() == 3 {
+                let ns = base.join(":");
+                if ns != *spec { *spec = ns; changed = true; }
+            }
+        }
+        if changed {
+            if let Ok(json) = serde_json::to_string(&map) {
+                let _ = crate::fsutil::write_atomic_str(&idx_path, &json);
+            }
+        }
+        changed
+    }
+    /// 是否已有 PDF 大纲缓存（用于旧书懒补提取：缺失时触发一次解析并落盘，即使结果为空）。
+    pub fn pdf_outline_cached(&self, id: &str) -> bool {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return false; }
+        let path = self.cache_dir.join("books").join(id).join("pdf_toc.json");
+        // 旧缓存缺少 level 字段，视为未缓存，打开时懒补一次层级目录；空目录 [] 视为已缓存避免每次打开都重提取
+        fs::read_to_string(&path).map(|s| {
+            let t = s.trim();
+            t == "[]" || t.contains("\"level\"")
+        }).unwrap_or(false)
+    }
+
+    /// 读取 PDF 内嵌书签大纲目录（导入时由引擎写入 pdf_toc.json）；无大纲或缺失返回空。
+    pub fn load_pdf_outline(&self, id: &str) -> Vec<PdfOutlineItem> {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return Vec::new(); }
+        let path = self.cache_dir.join("books").join(id).join("pdf_toc.json");
+        let Ok(text) = fs::read_to_string(&path) else { return Vec::new(); };
+        serde_json::from_str::<Vec<PdfOutlineItem>>(&text).unwrap_or_default()
+    }
     pub fn images_are_current(&self, id: &str) -> bool { self.images_dir(id).join(".v3").is_file() }
     pub fn mark_images_current(&self, id: &str) {
         let dir = self.images_dir(id);
         if fs::create_dir_all(&dir).is_ok() { let _ = crate::fsutil::write_atomic(&dir.join(".v3"), b"3"); }
     }
     pub fn image_path(&self, id: &str, hash: &str) -> PathBuf { self.images_dir(id).join(format!("{}.bin", hash)) }
+
+    /// 只读 YDR1 灰度 raw 头部获取宽高（不解码整图；供 PDF 整页图按裁剪后的实际尺寸适配屏幕与判断是否重渲染）。
+    pub fn image_dimensions(&self, id: &str, hash: &str) -> Option<(usize, usize)> {
+        if hash.is_empty() || hash.contains('/') || hash.contains('\\') { return None; }
+        let mut f = fs::File::open(self.image_path(id, hash)).ok()?;
+        let mut head = [0u8; 12];
+        f.read_exact(&mut head).ok()?;
+        if &head[0..4] != b"YDR1" { return None; }
+        let w = u32::from_le_bytes(head[4..8].try_into().ok()?) as usize;
+        let h = u32::from_le_bytes(head[8..12].try_into().ok()?) as usize;
+        if w == 0 || h == 0 { return None; }
+        Some((w, h))
+    }
 
     /// 将导入时已解码的正文图片 raw 写入书籍目录（按 hash 命名）。
     pub fn save_chapter_images(&self, id: &str, images: &[(String, Vec<u8>)]) -> Result<(), String> {
@@ -391,7 +584,7 @@ impl Store {
         for c in chapters {
             let off = body.len() as u64;
             body.extend_from_slice(c.text.as_bytes());
-            toc.push(TocEntry { title: c.title.clone(), url: c.url.clone(), off, len: c.text.len() as u64 });
+            toc.push(TocEntry { title: c.title.clone(), url: c.url.clone(), off, len: c.text.len() as u64, level: c.level });
         }
         let toc_json = serde_json::to_string(&toc).map_err(|e| e.to_string())?;
         // 先写临时文件再改名，避免写入中途断电留下半个文件
@@ -414,7 +607,7 @@ impl Store {
                 let start = (t.off as usize).min(data.len());
                 let end = (start + t.len as usize).min(data.len());
                 let text = String::from_utf8_lossy(&data[start..end]).into_owned();
-                out.push(Chapter { title: t.title, text, url: t.url });
+                out.push(Chapter { title: t.title, text, url: t.url, level: t.level });
             }
             return Ok(out);
         }
@@ -426,7 +619,7 @@ impl Store {
         let toc_path = self.cache_dir.join("books").join(id).join("toc.json");
         let toc: Vec<TocEntry> = serde_json::from_str(&fs::read_to_string(&toc_path).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
-        Ok(toc.into_iter().map(|t| Chapter { title: t.title, text: String::new(), url: t.url }).collect())
+        Ok(toc.into_iter().map(|t| Chapter { title: t.title, text: String::new(), url: t.url, level: t.level }).collect())
     }
 
     /// 只读目录、不读正文（本地书打开时用）：首次遇到旧版 chapters.json 时迁移为新格式。
@@ -437,7 +630,7 @@ impl Store {
         }
         let legacy = self.load_chapters(id)?;
         self.save_chapters(id, &legacy)?;
-        Ok(legacy.into_iter().map(|c| Chapter { title: c.title, text: String::new(), url: c.url }).collect())
+        Ok(legacy.into_iter().map(|c| Chapter { title: c.title, text: String::new(), url: c.url, level: c.level }).collect())
     }
 
     /// 按章读取正文（只读 toc.json + chapters.txt 对应区间）。
@@ -618,8 +811,8 @@ impl Store {
             .map(|b| b.charset.trim().to_string()).unwrap_or_default()
     }
 
-    /// 按指定编码重新解析本地 TXT 并覆盖该书的章节缓存（用于「更多 → 设置编码」）。
-    pub fn reimport_with_charset(&self, book: &Book, charset: &str) -> Result<Vec<Chapter>, String> {
+    /// 按当前目录规则与指定编码重新解析本地书籍并覆盖章节缓存（不读回正文）。
+    pub fn reimport_local_book(&self, book: &Book, charset: &str) -> Result<(), String> {
         let path = Path::new(&book.source_path);
         if !path.is_file() { return Err("源文件不存在".to_string()); }
         let txt_rules: Vec<String> = self.load_txt_toc_rules().into_iter()
@@ -630,8 +823,21 @@ impl Store {
             path: book.source_path.clone(), txt_rules, charset: charset.to_string(),
         };
         crate::worker::pooled_request(&self.root, req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
+        Ok(())
+    }
+
+    /// 按指定编码重新解析本地 TXT 并覆盖该书的章节缓存（用于「更多 → 设置编码」）。
+    pub fn reimport_with_charset(&self, book: &Book, charset: &str) -> Result<Vec<Chapter>, String> {
+        self.reimport_local_book(book, charset)?;
         let chapters = self.load_chapters(&book.id)?;
         Ok(chapters)
+    }
+
+    /// 旧版 toc.json 缺少 level 字段（本地书目录层级未落盘），需要重解析一次补齐。
+    pub fn toc_needs_levels(&self, id: &str) -> bool {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return false; }
+        let p = self.cache_dir.join("books").join(id).join("toc.json");
+        fs::read_to_string(&p).map(|s| !s.contains("\"level\"")).unwrap_or(false)
     }
 
     /// 解析文件并生成书籍数据（章节/图片/封面），不修改 library.json；可在后台线程调用。

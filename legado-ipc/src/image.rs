@@ -6,6 +6,8 @@ pub const IMG_MARK_START: char = '\u{FFFC}';
 /// 正文图片缓存配额：每本 128MB，全库 512MB；超限按 mtime（访问时间）LRU 淘汰。
 pub const BOOK_IMAGE_CACHE_CAP_BYTES: u64 = 128 * 1024 * 1024;
 pub const GLOBAL_IMAGE_CACHE_CAP_BYTES: u64 = 512 * 1024 * 1024;
+/// PDF 单页渲染单边像素硬上限（引擎渲染与 UI 重渲染请求共用）
+pub const PDF_RENDER_MAX_SIDE: u32 = 2400;
 
 /// sRGB 8 位值 → 线性光强度（0.0–1.0）查找表。灰度缩放与彩色转灰度都在线性光下计算，
 /// 避免直接在 sRGB 空间平均导致的暗部发闷、亮部发灰。
@@ -163,6 +165,23 @@ impl GrayImage {
         }
         GrayImage { w: nw, h: nh, px: out }
     }
+
+    /// 像素域裁剪（x0/y0 为左上角源像素，w/h 为目标宽高）。越界自动收敛。
+    pub fn crop(&self, x0: usize, y0: usize, w: usize, h: usize) -> GrayImage {
+        let x0 = x0.min(self.w);
+        let y0 = y0.min(self.h);
+        let w = w.min(self.w.saturating_sub(x0));
+        let h = h.min(self.h.saturating_sub(y0));
+        if w == 0 || h == 0 || self.px.len() < self.w * self.h {
+            return GrayImage::new(1, 1, vec![255]);
+        }
+        let mut px = Vec::with_capacity(w * h);
+        for y in 0..h {
+            let src = (y0 + y) * self.w + x0;
+            px.extend_from_slice(&self.px[src..src + w]);
+        }
+        GrayImage::new(w, h, px)
+    }
 }
 
 /// 计算 resize_fit 后的目标尺寸（不分配像素）：懒加载时无需解码整张图即可生成同样的宽高标记。
@@ -219,6 +238,17 @@ pub fn image_layout(w: usize, h: usize, max_w: i32, avail_h: f32, line_h: i32) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crop_clamps_to_bounds() {
+        let img = GrayImage::new(4, 3, (0..12).collect());
+        let c = img.crop(1, 1, 2, 2);
+        assert_eq!((c.w, c.h), (2, 2));
+        assert_eq!(c.px, vec![5, 6, 9, 10]);
+        let oob = img.crop(10, 10, 5, 5);
+        assert_eq!((oob.w, oob.h), (1, 1));
+        assert_eq!(oob.px, vec![255]);
+    }
 
     #[test]
     fn srgb_linear_roundtrip_is_stable() {

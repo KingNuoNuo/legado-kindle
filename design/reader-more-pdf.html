@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PDF 阅读页 · 更多菜单独立设计</title>
+<style>
+  :root {
+    --ink: #111; --ink2: #2d2d2b; --muted: #6c6c66; --line: #c9c9c1; --line2: #deded7;
+    --surface: #f3f3ef; --surface2: #e9e9e3; --paper: #fbfbf7; --bg: #d9d9d3; --black: #0e0e0d; --white: #fff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 1272px; height: 1696px; overflow: hidden; background: var(--bg); }
+  body { font-family: "Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .screen { position: relative; width: 1272px; height: 1696px; overflow: hidden; background: var(--paper); }
+  .page-sheet { position: absolute; inset: 0; padding: 58px 92px 54px; display: flex; flex-direction: column; background: var(--paper); }
+  .page-sheet::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.012) 0 1px, transparent 1px 4px); }
+  .page-head { display: flex; justify-content: space-between; align-items: center; font-family: "SimSun", "Songti SC", serif; font-size: 20px; color: #77776f; border-bottom: 1px solid #d4d4cc; padding-bottom: 14px; }
+  .page-body { margin-top: 42px; flex: 1; font-family: "SimSun", "Songti SC", serif; font-size: 31px; line-height: 1.78; color: #1d1d1b; text-align: justify; letter-spacing: .5px; }
+  .page-body h2 { font-size: 42px; margin: 0 0 24px; letter-spacing: 1px; font-weight: 700; text-align: left; }
+  .page-body p { margin: 0 0 18px; text-indent: 2em; }
+  .hud-pill { position: absolute; left: 34px; top: 26px; z-index: 5; display: inline-flex; align-items: center; gap: 12px; background: rgba(255,255,255,.95); border: 2px solid #1b1b19; border-radius: 999px; padding: 10px 22px; font-size: 21px; font-weight: 700; box-shadow: 0 4px 0 rgba(0,0,0,.08); }
+  .hud-pill .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--black); }
+  .hud-pill .sub { font-weight: 500; color: var(--muted); }
+
+  /* ===== 底部阅读工具栏 ===== */
+  .bar { position: absolute; left: 0; top: 1548px; width: 1272px; height: 148px; background: #fff; border-top: 3px solid #d9d9d9; z-index: 20; }
+  .tool { position: absolute; top: 1578px; width: 138px; height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #222; z-index: 21; }
+  .tool .ic { width: 36px; height: 36px; }
+  .tool .lb { font-size: 24px; }
+  .tool.sel { background: #f1f1f1; border-radius: 14px; }
+
+  /* ===== PDF 更多弹层 ===== */
+  .pop {
+    position: absolute; right: 56px; bottom: 156px; width: 728px; z-index: 30;
+    background: var(--white); border: 2px solid #9f9f97; border-radius: 18px;
+    box-shadow: 7px 9px 0 rgba(0,0,0,.14); padding: 18px 18px 16px;
+  }
+  .pop-head { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 4px 12px; }
+  .pop-title { font-size: 28px; font-weight: 800; letter-spacing: .5px; }
+  .pop-meta { font-size: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .quick-card {
+    height: 86px; border: 2px solid #d2d2ca; border-radius: 14px; padding: 0 18px;
+    display: flex; align-items: center; gap: 12px; background: var(--white);
+  }
+  .quick-card .txt { flex: 1; min-width: 0; }
+  .quick-card b { display: block; font-size: 24px; font-weight: 700; line-height: 1.15; }
+  .quick-card span { display: block; font-size: 16px; color: var(--muted); margin-top: 5px; }
+  .switch { width: 68px; height: 38px; border-radius: 999px; border: 2px solid var(--ink2); background: var(--white); position: relative; flex: none; }
+  .switch::after { content: ""; position: absolute; width: 26px; height: 26px; border-radius: 50%; background: var(--ink2); top: 4px; left: 4px; }
+  .switch.on { background: var(--black); border-color: var(--black); }
+  .switch.on::after { background: var(--white); left: 34px; }
+  .sec-label { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; color: var(--muted); letter-spacing: 1.5px; padding: 16px 4px 8px; }
+  .sec-label::after { content: ""; flex: 1; height: 2px; background: var(--surface2); }
+  .act {
+    height: 70px; border: 2px solid #d2d2ca; border-radius: 14px; padding: 0 20px;
+    display: flex; align-items: center; gap: 14px; background: var(--white); margin-top: 8px;
+  }
+  .act .name { font-size: 24px; font-weight: 700; line-height: 1.15; }
+  .act .sub { font-size: 15px; color: var(--muted); margin-top: 4px; line-height: 1.2; }
+  .act .txt { flex: 1; min-width: 0; }
+  .act .val { font-size: 19px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .act .chev { font-size: 28px; color: #8a8a82; line-height: 1; }
+  .act.danger .name { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="screen">
+  <!-- 背景 PDF 页面 -->
+  <div class="page-sheet">
+    <div class="page-head"><span>智器阅读 · 卷三</span><span>第三编　文献与考据</span></div>
+    <div class="page-body">
+      <h2>第十二章　古籍版刻的流变</h2>
+      <p>雕版印刷初兴于唐代，至两宋而极盛。其间刻书之地，以汴京、杭州、建阳、蜀中最为著称。版式行款，因时因地而各异，字画刀法亦各具面目。</p>
+      <p>宋时刻书，多由官学、坊肆与私家合力而成。官刻重校勘，字大行疏，纸墨精良；坊刻则务求速售，往往删节原文，别立名目。然其流布之功，亦不可尽没。</p>
+      <p>及至元明，书坊林立，插图、评点、套印诸法相继而起。读者但观其行款疏密、鱼尾黑白，便可知其大略年代与刊刻源流。</p>
+      <p>官刻之书，多由国子监、秘书省及诸路儒学主持，校勘精审，版式宏阔，然工料既费，印行有限，故流传至今者反不如坊本之多。坊本则随市井需求而作，话本、类书、日用杂纂，往往仓促成刻，讹字错简在所不免。</p>
+      <p>私家刻书，自南宋以后渐盛。藏书家既富，遂以刻书为乐事，影宋、覆宋之风由是而起。其字体行款一依旧本，摹写精工者几可乱真。</p>
+      <p>插图文饰之变，亦足见一时风尚。早期插图多置于卷首，至明中叶以后，书中插图渐与正文相间，版画线条由粗犷趋于细密，构图亦由简朴转为繁复。</p>
+    </div>
+  </div>
+  <div class="hud-pill"><span class="dot"></span><span>PDF</span><span class="sub">第 128 / 356 页</span></div>
+
+  <!-- 底栏：更多高亮 -->
+  <div class="bar"></div>
+  <div class="tool" style="left:526px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class="lb">目录</span></div>
+  <div class="tool" style="left:664px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M5 4h14v16H5zM8 8h8M8 12h8"/></svg><span class="lb">记录</span></div>
+  <div class="tool" style="left:802px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><span class="lb">排版</span></div>
+  <div class="tool" style="left:940px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span class="lb">亮度</span></div>
+  <div class="tool sel" style="left:1078px"><svg class="ic" viewBox="0 0 24 24" fill="#222"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg><span class="lb">更多</span></div>
+
+  <!-- PDF 专用更多菜单 -->
+  <div class="pop">
+    <div class="quick">
+      <div class="quick-card">
+        <div class="txt"><b>自动翻页</b><span>15 秒 · 每页停留</span></div><div class="switch on"></div>
+      </div>
+      <div class="quick-card">
+        <div class="txt"><b>夜间模式</b><span>黑底白字 · 关</span></div><div class="switch"></div>
+      </div>
+      <div class="quick-card">
+        <div class="txt"><b>无线网络</b><span>Wi-Fi · 已连接</span></div><div class="switch on"></div>
+      </div>
+      <div class="quick-card">
+        <div class="txt"><b>蓝牙</b><span>Bluetooth · 关</span></div><div class="switch"></div>
+      </div>
+    </div>
+    <div class="sec-label">缓存与目录</div>
+    <div class="act">
+      <div class="txt"><div class="name">重新提取书签目录</div></div>
+      <div class="val">2 章</div><div class="chev">›</div>
+    </div>
+    <div class="act">
+      <div class="txt"><div class="name">清理本书图像缓存</div></div>
+      <div class="val">42 MB</div><div class="chev">›</div>
+    </div>
+    <div class="act">
+      <div class="txt"><div class="name">清理全库图像缓存</div></div>
+      <div class="val">318 MB</div><div class="chev">›</div>
+    </div>
+    <div class="sec-label" style="padding-top:14px;">页面与重置</div>
+    <div class="act">
+      <div class="txt"><div class="name">重置全书白边裁剪</div></div>
+      <div class="chev">›</div>
+    </div>
+    <div class="act">
+      <div class="txt"><div class="name">恢复 PDF 默认排版</div></div>
+      <div class="chev">›</div>
+    </div>
+    <div class="act danger">
+      <div class="txt"><div class="name">退出软件</div></div>
+      <div class="chev">›</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

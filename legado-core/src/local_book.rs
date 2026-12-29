@@ -7,7 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use legado_ipc::local_book::{analyze_name_author, clean_book_title, Chapter, ImportedBook};
+use legado_ipc::local_book::{analyze_name_author, clean_book_title, Chapter, ImportedBook, PdfOutlineItem};
+pub use legado_ipc::local_book::PdfRenderOptions;
 use legado_parse::image::{decode_bytes, GrayImage};
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -56,6 +57,9 @@ struct TocEntry {
     off: u64,
     #[serde(default)]
     len: u64,
+    /// 目录层级（0 顶层；旧缓存缺省为 0）
+    #[serde(default)]
+    level: u8,
 }
 
 fn save_chapters(data_dir: &Path, id: &str, chapters: &[Chapter]) -> anyhow::Result<()> {
@@ -66,7 +70,7 @@ fn save_chapters(data_dir: &Path, id: &str, chapters: &[Chapter]) -> anyhow::Res
     for c in chapters {
         let off = body.len() as u64;
         body.extend_from_slice(c.text.as_bytes());
-        toc.push(TocEntry { title: c.title.clone(), url: c.url.clone(), off, len: c.text.len() as u64 });
+        toc.push(TocEntry { title: c.title.clone(), url: c.url.clone(), off, len: c.text.len() as u64, level: c.level });
     }
     let toc_json = serde_json::to_string(&toc)?;
     write_atomic(&d.join("chapters.txt"), &body)?;
@@ -94,6 +98,15 @@ fn save_image_index(data_dir: &Path, id: &str, index: &[(String, String)]) -> an
     let map: std::collections::HashMap<&str, &str> = index.iter().map(|(h, p)| (h.as_str(), p.as_str())).collect();
     let json = serde_json::to_string(&map)?;
     write_atomic(&d.join("images.idx"), json.as_bytes())?;
+    Ok(())
+}
+
+/// 写 PDF 内嵌大纲目录：JSON 数组 [{title, page}]，主程序阅读器目录使用。
+fn save_pdf_outline(data_dir: &Path, id: &str, outline: &[PdfOutlineItem]) -> anyhow::Result<()> {
+    let d = books_dir(data_dir).join(id);
+    fs::create_dir_all(&d).with_context(|| format!("创建书籍目录失败: {}", d.display()))?;
+    let json = serde_json::to_string(outline)?;
+    write_atomic(&d.join("pdf_toc.json"), json.as_bytes())?;
     Ok(())
 }
 
@@ -151,6 +164,7 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
     let mut ep_image_index: Vec<(String, String)> = Vec::new();
     let mut ep_cover: Option<Vec<u8>> = None;
     let mut ep_cover_gray: Option<GrayImage> = None;
+    let mut pdf_outline: Vec<PdfOutlineItem> = Vec::new();
     let (title, author, chapters, format) = match ext.as_str() {
         "txt" => {
             let bytes = fs::read(path).with_context(|| format!("读取失败: {}", path.display()))?;
@@ -196,6 +210,7 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
             let parsed = crate::pdf::parse_pdf_lazy(path, data_dir)?;
             ep_cover_gray = parsed.cover;
             ep_image_index = parsed.image_index;
+            pdf_outline = parsed.outline;
             let (t, a) = analyze_name_author(path);
             (t, a, parsed.chapters, "pdf")
         }
@@ -208,6 +223,9 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
         save_image_index(data_dir, &id, &ep_image_index)?;
         // 图片目录先建空目录并写 .v2 标记：懒提取随后按 images.idx 往里写 <hash>.bin
         save_chapter_images(data_dir, &id, &[])?;
+    }
+    if format == "pdf" {
+        save_pdf_outline(data_dir, &id, &pdf_outline)?;
     }
     let cover_bytes = ep_cover.or_else(|| sidecar_cover(path));
     let cover_saved = if let Some(img) = ep_cover_gray {
@@ -302,6 +320,11 @@ fn enforce_global_image_cache_cap(data_dir: &Path, protect_book: &str, protect: 
 /// 已存在的跳过；源文件缺失/被替换导致 hash 不符的跳过，由主程序继续显示占位。
 /// 每本缓存总量控制在 IMAGE_CACHE_CAP_BYTES 内，超限淘汰最久未访问且不在 protect 中的图片。
 pub fn extract_book_images(data_dir: &Path, path: &Path, book_id: &str, hashes: &[String], protect: &[String]) -> anyhow::Result<Value> {
+    extract_book_images_opts(data_dir, path, book_id, hashes, protect, &legado_ipc::local_book::PdfRenderOptions::default())
+}
+
+/// 同 extract_book_images，可按书籍 PDF 排版参数渲染页面（裁边/画面调整/旋转）。
+pub fn extract_book_images_opts(data_dir: &Path, path: &Path, book_id: &str, hashes: &[String], protect: &[String], pdf_opts: &legado_ipc::local_book::PdfRenderOptions) -> anyhow::Result<Value> {
     if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
     if hashes.is_empty() { return Ok(json!({ "extracted": [] })); }
     // 源文件已被删除/移走时无法再提取，静默返回空让正文继续显示占位
@@ -310,7 +333,7 @@ pub fn extract_book_images(data_dir: &Path, path: &Path, book_id: &str, hashes: 
     let Ok(idx_text) = fs::read_to_string(book_dir.join("images.idx")) else {
         return Ok(json!({ "extracted": [] }));
     };
-    let index: std::collections::HashMap<String, String> = serde_json::from_str(&idx_text).unwrap_or_default();
+    let mut index: std::collections::HashMap<String, String> = serde_json::from_str(&idx_text).unwrap_or_default();
     let images_dir = book_dir.join("images");
     fs::create_dir_all(&images_dir)?;
     let mut targets: Vec<(String, String)> = Vec::new();
@@ -327,18 +350,78 @@ pub fn extract_book_images(data_dir: &Path, path: &Path, book_id: &str, hashes: 
         write_atomic(&images_dir.join(format!("{}.bin", hash)), raw).map_err(|e| e.to_string())
     };
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let mut updated_specs: Vec<(String, String)> = Vec::new();
     let done = match ext.as_str() {
         "epub" => legado_parse::epub::extract_epub_images(path, &targets, &mut sink),
         "mobi" | "azw" | "prc" | "azw3" => legado_parse::mobi::extract_mobi_images(path, &targets, &mut sink),
-        "pdf" => crate::pdf::extract_pdf_pages(path, data_dir, &targets, &mut sink).map_err(|e| format!("{:#}", e)),
+        "pdf" => crate::pdf::extract_pdf_pages_opts(path, data_dir, &targets, &mut updated_specs, &mut sink, pdf_opts).map_err(|e| format!("{:#}", e)),
         _ => Ok(Vec::new()),
     }.map_err(|e| anyhow::anyhow!(e))?;
+    // PDF 首次渲染检测出的白边裁剪框回写 images.idx，后续重渲染/缓存淘汰后再提取直接复用
+    if !updated_specs.is_empty() {
+        for (h, spec) in updated_specs { index.insert(h, spec); }
+        let json = serde_json::to_string(&index)?;
+        write_atomic(&book_dir.join("images.idx"), json.as_bytes())?;
+    }
     // 本次新提取的与当前章引用的图片都视为热数据，优先淘汰其它最久未访问的旧图
     let mut keep: Vec<String> = protect.to_vec();
     keep.extend(done.iter().cloned());
     enforce_image_cache_cap(&images_dir, IMAGE_CACHE_CAP_BYTES, &keep);
     enforce_global_image_cache_cap(data_dir, book_id, &keep);
     Ok(json!({ "extracted": done }))
+}
+
+/// 按目标视口像素尺寸重渲染 PDF 单页（沿用 images.idx 中缓存的裁剪框），覆盖 images/<hash>.bin。
+/// 规格尚无裁剪框时（旧数据）本次渲染后检测白边并回写 images.idx。
+pub fn render_pdf_page(data_dir: &Path, path: &Path, book_id: &str, hash: &str, width: u32, height: u32) -> anyhow::Result<Value> {
+    render_pdf_page_opts(data_dir, path, book_id, hash, width, height, &legado_ipc::local_book::PdfRenderOptions::default())
+}
+
+pub fn render_pdf_page_opts(data_dir: &Path, path: &Path, book_id: &str, hash: &str, width: u32, height: u32, pdf_opts: &legado_ipc::local_book::PdfRenderOptions) -> anyhow::Result<Value> {
+    if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
+    if hash.is_empty() || hash.len() > 64 || !hash.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        anyhow::bail!("invalid hash");
+    }
+    if !path.is_file() { anyhow::bail!("PDF 源文件不存在"); }
+    let book_dir = books_dir(data_dir).join(book_id);
+    let idx_path = book_dir.join("images.idx");
+    let idx_text = fs::read_to_string(&idx_path).with_context(|| "读取图像索引失败")?;
+    let mut index: std::collections::HashMap<String, String> = serde_json::from_str(&idx_text).unwrap_or_default();
+    let spec_str = index.get(hash).cloned().ok_or_else(|| anyhow::anyhow!("图像索引中没有该页"))?;
+    let spec = crate::pdf::parse_page_spec(&spec_str).ok_or_else(|| anyhow::anyhow!("不是 PDF 页规格"))?;
+    let doc = crate::pdf::PdfDoc::open(path, data_dir, None)?;
+    let max_side = legado_ipc::image::PDF_RENDER_MAX_SIDE;
+    let width = width.clamp(16, max_side);
+    let height = height.clamp(16, max_side);
+    let (img, new_spec) = crate::pdf::render_spec_page_opts(&doc, &spec, width, height, pdf_opts)?;
+    let images_dir = book_dir.join("images");
+    fs::create_dir_all(&images_dir)?;
+    write_atomic(&images_dir.join(format!("{}.bin", hash)), &img.encode_raw())?;
+    if let Some(ns) = new_spec {
+        index.insert(hash.to_string(), ns);
+        let json = serde_json::to_string(&index)?;
+        write_atomic(&idx_path, json.as_bytes())?;
+    }
+    Ok(json!({ "rendered": true, "w": img.w, "h": img.h }))
+}
+
+/// 旧 PDF 懒补大纲目录：pdf_toc.json 缺失时解析源 PDF 书签并写入缓存。
+pub fn extract_pdf_outline_file(data_dir: &Path, path: &Path, book_id: &str) -> anyhow::Result<Value> {
+    if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
+    if !path.is_file() { anyhow::bail!("PDF 源文件不存在"); }
+    let book_dir = books_dir(data_dir).join(book_id);
+    let toc_path = book_dir.join("pdf_toc.json");
+    if toc_path.is_file() {
+        let raw = fs::read_to_string(&toc_path).unwrap_or_default();
+        // 旧缓存不含层级字段（level），重新解析一次以补齐层级信息
+        if raw.contains("\"level\"") {
+            let items: Vec<PdfOutlineItem> = serde_json::from_str(&raw).unwrap_or_default();
+            return Ok(serde_json::to_value(items)?);
+        }
+    }
+    let outline = crate::pdf::extract_pdf_outline_from_path(path)?;
+    save_pdf_outline(data_dir, book_id, &outline)?;
+    Ok(serde_json::to_value(outline)?)
 }
 
 /// 旧 EPUB 懒升级：有正文图片（含固定版式整页图）则重新导入；否则只写 images/.v3 标记完成升级。
@@ -399,6 +482,29 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn pdf_import_writes_outline_and_lazy_extracts_for_legacy_cache() {
+        let root = temp_dir("pdf_outline");
+        let data_dir = root.join("data");
+        let path = root.join("outline.pdf");
+        fs::write(&path, crate::pdf::tests::outline_pdf()).unwrap();
+        let book = import_book(&data_dir, &path, &[]).unwrap();
+        assert_eq!(book.format, "pdf");
+        let toc = data_dir.join("books").join(&book.id).join("pdf_toc.json");
+        let items: Vec<PdfOutlineItem> = serde_json::from_str(&fs::read_to_string(&toc).unwrap()).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].title, "第一章");
+        assert_eq!(items[0].page, 0);
+        assert_eq!(items[1].title, "第二章");
+        assert_eq!(items[1].page, 1);
+        // 模拟旧书缓存没有大纲文件：懒补应重新解析并落盘
+        let _ = fs::remove_file(&toc);
+        let v = extract_pdf_outline_file(&data_dir, &path, &book.id).unwrap();
+        assert_eq!(v.as_array().map(|a| a.len()), Some(2));
+        assert!(toc.is_file());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
