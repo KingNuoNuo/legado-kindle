@@ -40,6 +40,7 @@ axum + SQLite 实现的多应用反馈服务，配套 legado-kindle Web `/bug` �
 - `GET /api/v1/feedback/{id}`：请求头 `X-Feedback-Token`
 - `GET /api/v1/feedback/{id}/images/{idx}`：读取附件图片；请求头 `X-Feedback-Token` 或查询参数 `?token=`（供浏览器 `<img>` 直接加载）
 - `GET /api/v1/feedback?limit=20&app_id=`：请求头 `X-Feedback-Device`（8–128 位）
+- `GET /api/v1/feedback/open?limit=50&app_id=`：公开未解决列表（无需设备标识）。仅返回未删除且状态为 `new` / `triaged` / `in_progress` 的摘要字段：`id`、`app_id`、`category`、`description`、`status`、`admin_note`（客服回复）、`created_at`、`updated_at`；不返回联系方式、复现步骤、日志、附件与设备标识。
 - `DELETE /api/v1/feedback/{id}`：设备端删除（软删除）。请求头 `X-Feedback-Device` + `X-Feedback-Token`（或 `?token=`），仅本人设备且凭证匹配可删。服务端保留记录并写入 `deleted_at`，此后设备列表、状态查询、管理列表/详情均返回 `deleted: true` 与 `deleted_at`；重复删除幂等。
 
 附件图片访问说明：管理端详情返回的 `images[].url` 带 1 小时有效的临时签名（`?exp=&sig=`），可直接在浏览器新标签页打开，无需携带 `Authorization` 头；管理接口仍支持 `Authorization: Bearer` 直接读取。

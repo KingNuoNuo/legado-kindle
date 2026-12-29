@@ -536,6 +536,25 @@ pub fn list_admin(
     Ok(rows.filter_map(|r| r.ok()).collect())
 }
 
+/// 公开未解决列表：仅未删除且状态为 new / triaged / in_progress 的记录，按最近更新倒序。
+pub fn list_open(conn: &Connection, app_id: Option<&str>, limit: i64) -> rusqlite::Result<Vec<FeedbackRow>> {
+    let mut sql = format!(
+        "SELECT {} FROM feedback WHERE deleted_at IS NULL AND status IN ('new','triaged','in_progress')",
+        FB_COLS
+    );
+    let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+    if let Some(a) = app_id {
+        args.push(Box::new(a.to_string()));
+        sql.push_str(&format!(" AND app_id = ?{}", args.len()));
+    }
+    args.push(Box::new(limit));
+    sql.push_str(&format!(" ORDER BY updated_at DESC, created_at DESC LIMIT ?{}", args.len()));
+    let mut stmt = conn.prepare(&sql)?;
+    let refs: Vec<&dyn rusqlite::ToSql> = args.iter().map(|b| b.as_ref()).collect();
+    let rows = stmt.query_map(refs.as_slice(), row_to_feedback)?;
+    Ok(rows.filter_map(|r| r.ok()).collect())
+}
+
 pub fn update_feedback_admin(conn: &Connection, id: &str, status: Option<&str>, admin_note: Option<&str>) -> rusqlite::Result<bool> {
     update_feedback_admin_ext(conn, id, status, admin_note, None, None)
 }
@@ -621,6 +640,20 @@ pub fn device_item_json(f: &FeedbackRow, image_count: i64) -> Value {
         "image_count": image_count,
         "deleted": f.deleted_at.is_some(),
         "deleted_at": f.deleted_at,
+    })
+}
+
+/// 公开未解决列表项：只暴露摘要与客服回复，不含联系方式、复现步骤、日志、附件、设备哈希等详情。
+pub fn open_item_json(f: &FeedbackRow) -> Value {
+    json!({
+        "id": f.id,
+        "app_id": f.app_id,
+        "category": f.category,
+        "description": f.description,
+        "status": f.status,
+        "admin_note": f.admin_note,
+        "created_at": f.created_at,
+        "updated_at": f.updated_at,
     })
 }
 
@@ -750,5 +783,34 @@ mod tests {
 
         // 无任何变更时返回 false
         assert!(!update_feedback_admin_ext(&conn, "FB-TEST-1", None, None, None, None).unwrap());
+    }
+
+    #[test]
+    fn open_list_excludes_resolved_and_deleted_and_hides_details() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        seed_default_app(&conn).unwrap();
+        insert_sample(&conn, "FB-OPEN-1", "ok1");
+        insert_sample(&conn, "FB-OPEN-2", "ok2");
+        insert_sample(&conn, "FB-OPEN-3", "ok3");
+
+        assert!(update_feedback_admin_ext(&conn, "FB-OPEN-2", Some("resolved"), None, None, None).unwrap());
+        assert!(update_feedback_admin_ext(&conn, "FB-OPEN-3", Some("in_progress"), Some("已定位，正在修复"), None, None).unwrap());
+        assert!(update_feedback_admin_ext(&conn, "FB-OPEN-1", None, None, Some(true), None).unwrap());
+
+        let rows = list_open(&conn, Some(DEFAULT_APP_ID), 50).unwrap();
+        let ids: Vec<&str> = rows.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, vec!["FB-OPEN-3"], "仅未解决且未删除的记录");
+        assert_eq!(rows[0].admin_note, "已定位，正在修复");
+
+        let item = open_item_json(&rows[0]);
+        let obj = item.as_object().unwrap();
+        let allowed = ["id", "app_id", "category", "description", "status", "admin_note", "created_at", "updated_at"];
+        for k in obj.keys() {
+            assert!(allowed.contains(&k.as_str()), "unexpected field: {k}");
+        }
+        for hidden in ["contact", "steps", "log_text", "images", "device_hash", "ip_hash", "user_agent"] {
+            assert!(item.get(hidden).is_none(), "公开列表不应包含 {hidden}");
+        }
     }
 }

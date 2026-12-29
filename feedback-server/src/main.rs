@@ -517,6 +517,24 @@ async fn list_device_feedback(
     json_resp(StatusCode::OK, json!({"items": items}))
 }
 
+/// 公开未解决反馈列表：供设备端与安装器反馈页展示「所有人未解决的问题」摘要与客服回复。
+/// 仅返回 id / 分类 / 描述 / 状态 / 客服回复 / 时间，不提供详情、联系方式、步骤、日志与附件。
+async fn list_open_feedback(
+    State(state): State<AppState>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let app_id = q.get("app_id").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    if let Some(a) = app_id.as_deref() {
+        if !valid_app_id(a) {
+            return err_resp(StatusCode::BAD_REQUEST, "INVALID_APP_ID", "app_id", "应用标识格式不合法");
+        }
+    }
+    let limit = q.get("limit").and_then(|s| s.parse::<i64>().ok()).unwrap_or(50).clamp(1, 100);
+    let rows = with_db(&state, |c| list_open(c, app_id.as_deref(), limit).unwrap_or_default());
+    let items: Vec<Value> = rows.iter().map(open_item_json).collect();
+    json_resp(StatusCode::OK, json!({ "items": items, "limit": limit }))
+}
+
 // ---------- 管理接口 ----------
 
 enum AdminScope { Global, App(String) }
@@ -995,6 +1013,7 @@ async fn main() {
         .route("/api/v1/apps", get(api_apps))
         .route("/api/v1/apps/:app_id", get(api_app_detail))
         .route("/api/v1/feedback/meta", get(api_meta))
+        .route("/api/v1/feedback/open", get(list_open_feedback))
         .route("/api/v1/feedback", post(submit_feedback).get(list_device_feedback))
         .route("/api/v1/feedback/:id", get(get_feedback_status).delete(delete_feedback))
         .route("/api/v1/feedback/:id/images/:idx", get(get_feedback_image))
