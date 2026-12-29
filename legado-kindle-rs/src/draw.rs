@@ -161,6 +161,18 @@ impl Canvas {
         self.fill_round_rect(x, y, w, h, r, gray);
     }
 
+    /// 像素对齐的实心细条（下划线/删除线/分隔线等）：
+    /// 线宽按物理像素独立取整，位置也取整到单个像素，避免小数缩放时同一线宽
+    /// 随 y 坐标相位在相邻像素间跳变（表现为不同行下划线粗细不一），同时保持直角端头。
+    pub fn fill_bar(&mut self, x: i32, y: i32, w: i32, h: i32, gray: u8) {
+        if w <= 0 || h <= 0 { return; }
+        let x0 = self.px(x as f32).round() as i32;
+        let x1 = self.px((x + w) as f32).round() as i32;
+        let y0 = self.py(y as f32).round() as i32;
+        let ph = ((h as f32) * self.scale).round().max(1.0) as i32;
+        self.raw_fill_phys(x0, y0, (x1 - x0).max(1), ph, gray);
+    }
+
     pub fn frame_rect(&mut self, x: i32, y: i32, w: i32, h: i32, thickness: i32, gray: u8) {
         if w <= 0 || h <= 0 { return; }
         if self.touches_edge(x, y, w, h) {
@@ -1013,8 +1025,8 @@ impl FontCtx {
                 match kind.as_str() {
                     "DOUBLE" => {
                         let sep = width + 2;
-                        canvas.fill_rect(x0, y - sep / 2, x1 - x0, width, gray);
-                        canvas.fill_rect(x0, y + (sep - sep / 2), x1 - x0, width, gray);
+                        canvas.fill_bar(x0, y - sep / 2, x1 - x0, width, gray);
+                        canvas.fill_bar(x0, y + (sep - sep / 2), x1 - x0, width, gray);
                     }
                     "DASHED" => {
                         let dash = (size_px as f32 * 0.22).round().max(4.0) as i32;
@@ -1022,7 +1034,7 @@ impl FontCtx {
                         let mut xx = x0;
                         while xx < x1 {
                             let w = dash.min(x1 - xx);
-                            canvas.fill_rect(xx, y, w, width, gray);
+                            canvas.fill_bar(xx, y, w, width, gray);
                             xx += dash + gap;
                         }
                     }
@@ -1032,7 +1044,7 @@ impl FontCtx {
                         let mut xx = x0;
                         while xx < x1 {
                             let w = dot.min(x1 - xx);
-                            canvas.fill_rect(xx, y, w, width, gray);
+                            canvas.fill_bar(xx, y, w, width, gray);
                             xx += step;
                         }
                     }
@@ -1044,19 +1056,19 @@ impl FontCtx {
                         while xx < x1 {
                             let dy = match k % 4 { 0 => 0, 1 => amp, 2 => 0, _ => -amp };
                             let w = step.min(x1 - xx);
-                            canvas.fill_rect(xx, y + dy, w, width, gray);
+                            canvas.fill_bar(xx, y + dy, w, width, gray);
                             xx += step;
                             k += 1;
                         }
                     }
-                    _ => { canvas.fill_rect(x0, y, x1 - x0, width, gray); }
+                    _ => { canvas.fill_bar(x0, y, x1 - x0, width, gray); }
                 }
             }
             if let Some(d) = &style.strike {
                 let gray = deco_color(d.color);
                 let sy = baseline - (size_px as f32 * 0.28).round() as i32;
                 let width = ((size_px as f32 / 28.0).round() as i32).max(1);
-                canvas.fill_rect(x0, sy, x1 - x0, width, gray);
+                canvas.fill_bar(x0, sy, x1 - x0, width, gray);
             }
             if let Some(d) = &style.box_deco {
                 let gray = deco_color(d.color);
@@ -1105,7 +1117,7 @@ impl FontCtx {
                         let mut xx = x0;
                         while xx < x1 {
                             let w = dash.min(x1 - xx);
-                            canvas.fill_rect(xx, y, w, width, color);
+                            canvas.fill_bar(xx, y, w, width, color);
                             xx += dash + gap;
                         }
                     }
@@ -1115,14 +1127,14 @@ impl FontCtx {
                         let mut xx = x0;
                         while xx < x1 {
                             let w = dot.min(x1 - xx);
-                            canvas.fill_rect(xx, y, w, width, color);
+                            canvas.fill_bar(xx, y, w, width, color);
                             xx += step;
                         }
                     }
                     4 => {
                         let sep = width + 2;
-                        canvas.fill_rect(x0, y - sep / 2, x1 - x0, width, color);
-                        canvas.fill_rect(x0, y + (sep - sep / 2), x1 - x0, width, color);
+                        canvas.fill_bar(x0, y - sep / 2, x1 - x0, width, color);
+                        canvas.fill_bar(x0, y + (sep - sep / 2), x1 - x0, width, color);
                     }
                     5 => {
                         let amp = ((size_px as f32 * 0.045).round() as i32).clamp(1, 3);
@@ -1131,7 +1143,7 @@ impl FontCtx {
                         while xx < x1 {
                             let dy = match k % 4 { 0 => 0, 1 => amp, 2 => 0, _ => -amp };
                             let w = 3.min(x1 - xx);
-                            canvas.fill_rect(xx, y + dy, w, width, color);
+                            canvas.fill_bar(xx, y + dy, w, width, color);
                             xx += 3;
                             k += 1;
                         }
@@ -1144,12 +1156,12 @@ impl FontCtx {
                             let mut xx = x0;
                             while xx < x1 {
                                 let w = dash.min(x1 - xx);
-                                canvas.fill_rect(xx, yy, w, width, color);
+                                canvas.fill_bar(xx, yy, w, width, color);
                                 xx += dash + gap;
                             }
                         }
                     }
-                    _ => { canvas.fill_rect(x0, y, x1 - x0, width, color); }
+                    _ => { canvas.fill_bar(x0, y, x1 - x0, width, color); }
                 }
             }
         }
@@ -1291,5 +1303,23 @@ mod tests {
         // 横屏逻辑 (x,y) 映射到横屏物理缓冲同比例坐标（不再固定 1:1）
         assert!((c.px(100.0) - 100.0 * c.scale).abs() < 1e-3);
         assert!((c.py(100.0) - 100.0 * c.scale).abs() < 1e-3);
+    }
+
+    #[test]
+    fn underline_bar_keeps_constant_physical_thickness() {
+        // 非整数缩放设备上，同一逻辑线宽在任意 y 位置都应呈现相同的物理像素粗细
+        for (pw, ph) in [(1072usize, 1448usize), (1236, 1648), (1860, 2480)] {
+            let v = uniform_view_transform(pw, ph);
+            let mut c = Canvas::from_view(v);
+            let expected = ((3.0f32 * c.scale).round() as i32).max(1);
+            let xp = c.px(300.0).round() as i32 as usize;
+            for k in 0..24 {
+                c.clear(255);
+                let y = 60 + k * 67;
+                c.fill_bar(80, y, 400, 3, 0);
+                let th = (0..c.phys_h).filter(|&yy| c.buf[yy * c.phys_w + xp] == 0).count();
+                assert_eq!(th, expected as usize, "{}x{} y={} 下划线粗细跳变", pw, ph, y);
+            }
+        }
     }
 }

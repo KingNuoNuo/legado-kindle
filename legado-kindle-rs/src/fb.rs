@@ -517,6 +517,7 @@ fn build_uniform_map(dst: usize, src: usize, scale: f32, offset: f32) -> Vec<(us
 const WAVEFORM_DU: u32 = 1;
 const WAVEFORM_GC16: u32 = 2;
 const WAVEFORM_GC16_FAST: u32 = 3;
+const WAVEFORM_GL16_MTK: u32 = 3; // MTK_WAVEFORM_MODE_GL16
 const WAVEFORM_GLR16: u32 = 4; // MTK_WAVEFORM_MODE_GLR16 / REAGL（也用于 Zelda/Rex 的 GLR16）
 const WAVEFORM_REAGL_K51: u32 = 8; // i.MX6SL 的 WAVEFORM_MODE_REAGL
 const WAVEFORM_AUTO: u32 = 257; // Zelda/Rex/MTK 驱动的 AUTO 波形
@@ -534,6 +535,20 @@ const SWIPE_STEPS: u32 = 12;
 /// hwtcon_core_trigger_pipeline 等待 WB 超时并触发内核 panic，必须禁用并回退普通刷新。
 fn fb_native_swipe_supported(backend: Backend, fb_name: &str) -> bool {
     backend.supports_swipe() && fb_name.contains("hwtcon_v2")
+}
+
+/// 翻页动画路径：MTK hwtcon_v2 原生支持 swipe 时走硬件 swipe，其余走软件模拟擦除渐显。
+fn mtk_native_swipe_supported(backend: Backend, swipe_supported: bool) -> bool {
+    backend == Backend::MtkEbc && swipe_supported
+}
+
+/// MTK 软件翻页动画条带波形：清晰/均衡用 GL16 局部保留灰阶，极速用 DU 局部 + 强制黑白。
+fn mtk_wipe_waveform_for(refresh_mode: u8) -> (u32, u32, u32) {
+    if refresh_mode == 2 {
+        (WAVEFORM_DU, UPDATE_MODE_PARTIAL, EPDC_FLAG_FORCE_MONOCHROME)
+    } else {
+        (WAVEFORM_GL16_MTK, UPDATE_MODE_PARTIAL, 0)
+    }
 }
 
 /// 软件翻页动画的竖向条带边界（参考 KOReader Swipe Animation 的 buildStripEdges）：
@@ -602,6 +617,13 @@ fn mtk_waveform_for(refresh_mode: u8, full: bool, allow_du: bool) -> (u32, u32, 
     }
 }
 
+/// PW3（i.MX6SL classic EPDC）正文翻页可延迟等待波形完成：
+/// 提交后先返回以响应输入/渲染，下一次覆盖显存前再统一等待 marker。
+/// 与参考实现 Legado-plus-for-Kindle 的 defer_text 策略一致。
+fn defer_text_wait_supported(profile_id: &str, backend: Backend) -> bool {
+    backend == Backend::Mxcfb && profile_id == "pw3"
+}
+
 pub struct Framebuffer {
     fd: c_int,
     mem: *mut u8,
@@ -621,6 +643,12 @@ pub struct Framebuffer {
     pub skip_wait: bool,
     /// 环境变量 LEGADO_WAIT 的缓存值（避免每次局部刷新都读 env）
     wait_env: Option<bool>,
+    /// 是否允许正文翻页延迟等待（仅 PW3）
+    defer_text: bool,
+    /// 本次呈现是否为可延迟等待的正文翻页
+    defer_text_page: bool,
+    /// 已提交但尚未等待完成的 update marker，覆盖显存/关屏/退出前统一 drain
+    pending_markers: Vec<u32>,
     /// 16 级硬件灰阶上通过 4×4 Bayer 有序抖动模拟 256 级灰阶
     pub dither_256: bool,
     /// 上一次提交的原始画布，用于计算脏矩形
@@ -718,7 +746,8 @@ impl Framebuffer {
         let mut fb = Framebuffer {
             fd, mem: ptr as *mut u8, len, marker: 0, partial_count: 0, reader_page_count: 0,
             accrued_changed: 0, last_full: None, partial_refresh: false, refresh_mode: 0, allow_du_partial: false, skip_wait: false,
-            wait_env, dither_256: false, prev, has_prev: false, swipe_on, swipe_env, prev_overlay: false, swipe_supported: supports_swipe,
+            wait_env, defer_text: defer_text_wait_supported(&profile.id, backend), defer_text_page: false, pending_markers: Vec::new(),
+            dither_256: false, prev, has_prev: false, swipe_on, swipe_env, prev_overlay: false, swipe_supported: supports_swipe,
             mtk_fast_mode: false,
             phys_w, phys_h, stride, xoff, yoff, backend, frame, xmap, ymap, view,
         };
@@ -849,6 +878,8 @@ impl Framebuffer {
         const FULL_DEBOUNCE_MS: u64 = 1200;
         let skip_wait = self.skip_wait;
         self.skip_wait = false;
+        // 仅 PW3 正文翻页允许提交后先不等波形完成；整屏清理、浮层、动画仍同步等待
+        self.defer_text_page = self.defer_text && reader_page && !clean && !overlay && !self.swipe_on;
         let was_overlay = self.prev_overlay;
         self.prev_overlay = overlay;
         let (w, h) = (self.phys_w, self.phys_h);
@@ -874,12 +905,8 @@ impl Framebuffer {
                 }
             }
             if reader_page {
-                if self.backend == Backend::MtkEbc && !self.swipe_supported {
-                    // plain hwtcon（Scribe 3）等不支持 swipe 的新驱动：回退安全的整屏 GC16
-                    self.force_gc16(canvas, now);
-                } else {
-                    self.swipe_update(canvas, page_dir, now);
-                }
+                // 两种路径：MTK hwtcon_v2 原生硬件 swipe；其余（i.MX / 无原生 swipe 的 MTK）走软件模拟
+                self.swipe_update(canvas, page_dir, now);
                 return;
             }
             if self.refresh_mode == 3 {
@@ -1076,12 +1103,19 @@ impl Framebuffer {
         self.send_update(0, 0, w as u32, h as u32, true, false);
     }
 
-    /// 阅读翻页：MTK 使用原生硬件 swipe；无原生翻页动画的 i.MX 后端使用软件擦除渐显动画。
+    /// 阅读翻页两条路径：
+    /// - MTK 原生支持：`mtk_native_swipe_update`（hwtcon_v2 硬件 swipe）；
+    /// - 软件模拟：`wipe_animation_update`（i.MX 与无原生 swipe 的 MTK 等）。
     fn swipe_update(&mut self, canvas: &[u8], page_dir: i8, now: std::time::Instant) {
-        if self.backend != Backend::MtkEbc && self.backend != Backend::FbOnly {
+        if mtk_native_swipe_supported(self.backend, self.swipe_supported) {
+            self.mtk_native_swipe_update(canvas, page_dir, now);
+        } else {
             self.wipe_animation_update(canvas, page_dir, now);
-            return;
         }
+    }
+
+    /// MTK 原生硬件翻页动画（hwtcon_v2）：整屏一次提交，由驱动完成 swipe 扫描。
+    fn mtk_native_swipe_update(&mut self, canvas: &[u8], page_dir: i8, now: std::time::Instant) {
         self.partial_count = 0;
         self.reader_page_count = 0;
         self.accrued_changed = 0;
@@ -1093,14 +1127,8 @@ impl Framebuffer {
             unsafe { dither_16_region(self.mem, self.stride, self.xoff, self.yoff, w, h); }
         }
         self.msync_full();
-        match self.backend {
-            Backend::MtkEbc => {
-                let dir = if page_dir < 0 { SWIPE_RIGHT } else { SWIPE_LEFT };
-                self.send_update_swipe(0, 0, w as u32, h as u32, dir);
-            }
-            Backend::FbOnly => {}
-            _ => {}
-        }
+        let dir = if page_dir < 0 { SWIPE_RIGHT } else { SWIPE_LEFT };
+        self.send_update_swipe(0, 0, w as u32, h as u32, dir);
     }
 
     /// i.MX（Voyage/PW3/Oasis/PW4 等无原生翻页动画机型）软件翻页动画：
@@ -1124,20 +1152,31 @@ impl Framebuffer {
             unsafe { dither_16_region(self.mem, self.stride, self.xoff, self.yoff, w, h); }
         }
         self.msync_full();
+        if self.backend == Backend::FbOnly { return; }
         let steps = if w > h { 6 } else { 8 };
         let edges = wipe_edges(w, steps, 8);
         let nslots = edges.len().saturating_sub(1);
         if nslots < 2 {
-            let wfm = match self.backend { Backend::Mxcfb => WAVEFORM_REAGL_K51, _ => WAVEFORM_GLR16 };
-            self.send_update_mxcfb(0, 0, w as u32, h as u32, wfm, UPDATE_MODE_FULL, wfm, wfm, 0, true, true);
+            if self.backend == Backend::MtkEbc {
+                self.send_update_mtk_raw(0, 0, w as u32, h as u32, WAVEFORM_GC16, UPDATE_MODE_FULL, 0, true, false);
+            } else {
+                let wfm = match self.backend { Backend::Mxcfb => WAVEFORM_REAGL_K51, _ => WAVEFORM_GLR16 };
+                self.send_update_mxcfb(0, 0, w as u32, h as u32, wfm, UPDATE_MODE_FULL, wfm, wfm, 0, true, true);
+            }
             return;
         }
-        let (wfm, mode, hbw, hgray, flags) = mxcfb_wipe_waveform_for(self.backend, self.refresh_mode);
-        let old_wait = self.wait_env;
-        self.wait_env = Some(true);
+        let mtk = self.backend == Backend::MtkEbc;
+        let (wfm, mode, hbw, hgray, flags) = if mtk {
+            let (wfm, mode, flags) = mtk_wipe_waveform_for(self.refresh_mode);
+            (wfm, mode, 0, 0, flags)
+        } else {
+            mxcfb_wipe_waveform_for(self.backend, self.refresh_mode)
+        };
         let t0 = std::time::Instant::now();
         let mut ok = true;
         let forward = page_dir >= 0;
+        // 条带互不重叠，异步排队揭示，不再逐条同步等待波形完成；
+        // 下一次覆盖显存前由 flush_pending_markers 统一等待（参考 Legado-plus 的动画提交方式）。
         for i in 1..=nslots {
             let idx = if forward { nslots - i } else { i - 1 };
             let left = edges[idx];
@@ -1145,12 +1184,16 @@ impl Framebuffer {
             if right <= left { continue; }
             let sw = right - left;
             self.msync_region(left, 0, sw, h);
-            let sent = self.send_update_mxcfb(left as u32, 0, sw as u32, h as u32, wfm, mode, hbw, hgray, flags, false, false);
+            let sent = if mtk {
+                self.send_update_mtk_raw(left as u32, 0, sw as u32, h as u32, wfm, mode, flags, false, true)
+            } else {
+                self.send_update_mxcfb(left as u32, 0, sw as u32, h as u32, wfm, mode, hbw, hgray, flags, false, true)
+            };
             if !sent { ok = false; break; }
+            if i < nslots { std::thread::sleep(std::time::Duration::from_millis(20)); }
         }
-        self.wait_env = old_wait;
-        eprintln!("fb wipe dir={} steps={} strips={} wfm={} mode={} time={}ms ok={}",
-            if forward { 1 } else { -1 }, steps, nslots, wfm, mode, t0.elapsed().as_millis(), ok);
+        eprintln!("fb wipe dir={} steps={} strips={} wfm={} mode={} time={}ms ok={} pending={}",
+            if forward { 1 } else { -1 }, steps, nslots, wfm, mode, t0.elapsed().as_millis(), ok, self.pending_markers.len());
         if !ok && self.backend != Backend::FbOnly {
             self.restore_full(canvas, now);
         }
@@ -1257,11 +1300,17 @@ impl Framebuffer {
             return;
         }
         let t1 = std::time::Instant::now();
-        let mut md = MarkerData { update_marker: self.marker, collision_test: 0 };
-        let rv = unsafe { ioctl_mut(self.fd, IOCTL_WAIT_COMPLETE, &mut md as *mut MarkerData) };
-        let err = if rv < 0 { format!(" err={}", std::io::Error::last_os_error()) } else { String::new() };
-        eprintln!("fb swipe dir={} steps={} rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us wait={}ms rv={}{}",
-            direction, SWIPE_STEPS, left, top, w, h, update.waveform_mode, update.update_mode, update.flags, send_us, t1.elapsed().as_millis(), rv, err);
+        if self.wait_env == Some(true) {
+            let mut md = MarkerData { update_marker: self.marker, collision_test: 0 };
+            let rv = unsafe { ioctl_mut(self.fd, IOCTL_WAIT_COMPLETE, &mut md as *mut MarkerData) };
+            let err = if rv < 0 { format!(" err={}", std::io::Error::last_os_error()) } else { String::new() };
+            eprintln!("fb swipe dir={} steps={} rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us wait={}ms rv={}{}",
+                direction, SWIPE_STEPS, left, top, w, h, update.waveform_mode, update.update_mode, update.flags, send_us, t1.elapsed().as_millis(), rv, err);
+        } else {
+            self.pending_markers.push(self.marker);
+            eprintln!("fb swipe dir={} steps={} rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us deferred pending={}",
+                direction, SWIPE_STEPS, left, top, w, h, update.waveform_mode, update.update_mode, update.flags, send_us, self.pending_markers.len());
+        }
     }
 
     fn send_update(&mut self, left: u32, top: u32, w: u32, h: u32, full: bool, skip_wait: bool) {
@@ -1284,7 +1333,13 @@ impl Framebuffer {
     }
 
     fn send_update_mtk(&mut self, left: u32, top: u32, w: u32, h: u32, full: bool, skip_wait: bool) {
-        let (mut wfm, mut update_mode, mut flags) = self.mtk_waveform(full);
+        let (wfm, update_mode, flags) = self.mtk_waveform(full);
+        let _ = self.send_update_mtk_raw(left, top, w, h, wfm, update_mode, flags, full, skip_wait);
+    }
+
+    /// MTK 底层更新提交：可指定波形/模式/标志（供普通刷新与软件翻页动画条带复用）。
+    #[allow(clippy::too_many_arguments)]
+    fn send_update_mtk_raw(&mut self, left: u32, top: u32, w: u32, h: u32, mut wfm: u32, mut update_mode: u32, mut flags: u32, full: bool, skip_wait: bool) -> bool {
         let mut hist_bw = if wfm == WAVEFORM_GLR16 || wfm == 5 { wfm } else { WAVEFORM_DU };
         let mut hist_gray = if wfm == WAVEFORM_GLR16 || wfm == 5 { wfm } else { WAVEFORM_GC16 };
         let default_wait = self.refresh_mode != 2 || !self.allow_du_partial;
@@ -1317,7 +1372,7 @@ impl Framebuffer {
                 if errno == Some(libc::ENOTTY) || errno == Some(libc::ENOSYS) {
                     self.backend = Backend::FbOnly;
                     eprintln!("fb: refresh ioctl unavailable, fallback to fb-only");
-                    return;
+                    return false;
                 }
                 if !fallback_tried && (wfm != WAVEFORM_GC16 || flags != 0)
                     && (errno == Some(libc::EINVAL) || errno == Some(libc::EOPNOTSUPP)) {
@@ -1337,20 +1392,31 @@ impl Framebuffer {
                     continue;
                 }
                 eprintln!("SEND_UPDATE_MTK failed: {}", e);
-                return;
+                return false;
             }
             let t1 = std::time::Instant::now();
-            if update_mode == UPDATE_MODE_FULL || wait_partial {
+            let force_wait = self.wait_env == Some(true);
+            let should_wait = update_mode == UPDATE_MODE_FULL || wait_partial || force_wait;
+            let defer = !full && !force_wait
+                && (skip_wait || self.wait_env == Some(false) || !should_wait);
+            if defer {
+                self.pending_markers.push(self.marker);
+                eprintln!("fb mtk partial deferred rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
+                    left, top, w, h, wfm, update_mode, flags, send_us, self.pending_markers.len());
+                return true;
+            }
+            if should_wait {
                 let mut md = MarkerData { update_marker: self.marker, collision_test: 0 };
                 let rv = unsafe { ioctl_mut(self.fd, IOCTL_WAIT_COMPLETE, &mut md as *mut MarkerData) };
                 let err = if rv < 0 { format!(" err={}", std::io::Error::last_os_error()) } else { String::new() };
                 eprintln!("fb update full={} mode={} rect={},{} {}x{} wfm={} flags=0x{:x} send={}us wait={}ms rv={}{}",
                     full, update_mode, left, top, w, h, wfm, flags, send_us, t1.elapsed().as_millis(), rv, err);
             } else {
-                eprintln!("fb partial async rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us",
-                    left, top, w, h, wfm, update_mode, flags, send_us);
+                self.pending_markers.push(self.marker);
+                eprintln!("fb partial async rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
+                    left, top, w, h, wfm, update_mode, flags, send_us, self.pending_markers.len());
             }
-            return;
+            return true;
         }
     }
 
@@ -1433,21 +1499,51 @@ impl Framebuffer {
                 return false;
             }
             let t1 = std::time::Instant::now();
-            if mode == UPDATE_MODE_FULL || wait_partial {
+            let force_wait = self.wait_env == Some(true);
+            let should_wait = mode == UPDATE_MODE_FULL || wait_partial || force_wait;
+            // 延迟等待：PW3 正文翻页 / 显式 skip_wait / LEGADO_WAIT=0；非 FULL 的自动异步也纳入栅栏
+            let defer = !full && !force_wait
+                && (skip_wait || self.defer_text_page || self.wait_env == Some(false) || !should_wait);
+            if defer {
+                self.pending_markers.push(marker);
+                eprintln!("fb partial deferred rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
+                    left, top, w, h, wfm, mode, fl, send_us, self.pending_markers.len());
+                return true;
+            }
+            if should_wait {
                 let mut md = MarkerData { update_marker: marker, collision_test: 0 };
                 let rv = unsafe { ioctl_mut(self.fd, IOCTL_WAIT_COMPLETE, &mut md as *mut MarkerData) };
                 let err = if rv < 0 { format!(" err={}", std::io::Error::last_os_error()) } else { String::new() };
                 eprintln!("fb update full={} rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us wait={}ms rv={}{}",
                     full, left, top, w, h, wfm, mode, fl, send_us, t1.elapsed().as_millis(), rv, err);
             } else {
-                eprintln!("fb partial async rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us",
-                    left, top, w, h, wfm, mode, fl, send_us);
+                self.pending_markers.push(marker);
+                eprintln!("fb partial async rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
+                    left, top, w, h, wfm, mode, fl, send_us, self.pending_markers.len());
             }
             return true;
         }
     }
 
+    /// 等待所有延迟提交的 EPDC 更新完成；覆盖显存、重新提交或退出前调用。
+    fn flush_pending_markers(&mut self) {
+        if self.pending_markers.is_empty() { return; }
+        let markers = std::mem::take(&mut self.pending_markers);
+        let t0 = std::time::Instant::now();
+        let mut failed = 0usize;
+        for marker in &markers {
+            let mut md = MarkerData { update_marker: *marker, collision_test: 0 };
+            let rv = unsafe { ioctl_mut(self.fd, IOCTL_WAIT_COMPLETE, &mut md as *mut MarkerData) };
+            if rv < 0 {
+                failed += 1;
+                eprintln!("fb deferred wait failed marker={} err={}", marker, std::io::Error::last_os_error());
+            }
+        }
+        eprintln!("fb deferred drain markers={} wait={}ms failed={}", markers.len(), t0.elapsed().as_millis(), failed);
+    }
+
     unsafe fn copy_full_to_mem(&mut self, frame: &[u8]) {
+        self.flush_pending_markers();
         let (w, h) = (self.phys_w, self.phys_h);
         for y in 0..h {
             let src = y * w;
@@ -1458,6 +1554,7 @@ impl Framebuffer {
     }
 
     unsafe fn copy_region_to_mem(&mut self, frame: &[u8], x0: usize, y0: usize, w: usize, h: usize) {
+        self.flush_pending_markers();
         let fw = self.phys_w;
         for y in 0..h {
             let src = (y0 + y) * fw + x0;
@@ -1495,6 +1592,7 @@ impl Framebuffer {
 
 impl Drop for Framebuffer {
     fn drop(&mut self) {
+        self.flush_pending_markers();
         if self.mtk_fast_mode { self.set_mtk_fast_mode(false); }
         unsafe { let _ = libc::munmap(self.mem as *mut c_void, self.len); libc::close(self.fd); }
     }
@@ -1788,5 +1886,37 @@ mod tests {
             let w = mxcfb_wipe_waveform_for(b, 2);
             assert_eq!((w.0, w.1, w.4), (WAVEFORM_DU, UPDATE_MODE_PARTIAL, EPDC_FLAG_FORCE_MONOCHROME));
         }
+    }
+
+    #[test]
+    fn animation_paths_split_mtk_native_and_software() {
+        // MTK hwtcon_v2 原生 swipe
+        assert!(mtk_native_swipe_supported(Backend::MtkEbc, true));
+        // 无原生 swipe 的 MTK（plain hwtcon 等）走软件模拟
+        assert!(!mtk_native_swipe_supported(Backend::MtkEbc, false));
+        // i.MX 系列一律软件模拟
+        assert!(!mtk_native_swipe_supported(Backend::Mxcfb, true));
+        assert!(!mtk_native_swipe_supported(Backend::MxcfbRex, true));
+        assert!(!mtk_native_swipe_supported(Backend::MxcfbZelda, false));
+    }
+
+    #[test]
+    fn mtk_wipe_waveform_uses_partial_gl16_or_du() {
+        for mode in [0u8, 1] {
+            let w = mtk_wipe_waveform_for(mode);
+            assert_eq!((w.0, w.1, w.2), (WAVEFORM_GL16_MTK, UPDATE_MODE_PARTIAL, 0));
+        }
+        let fast = mtk_wipe_waveform_for(2);
+        assert_eq!((fast.0, fast.1, fast.2), (WAVEFORM_DU, UPDATE_MODE_PARTIAL, EPDC_FLAG_FORCE_MONOCHROME));
+    }
+
+    #[test]
+    fn defer_text_wait_only_enabled_for_pw3_classic() {
+        assert!(defer_text_wait_supported("pw3", Backend::Mxcfb));
+        assert!(!defer_text_wait_supported("voyage", Backend::Mxcfb));
+        assert!(!defer_text_wait_supported("oasis1", Backend::Mxcfb));
+        assert!(!defer_text_wait_supported("pw4", Backend::MxcfbRex));
+        assert!(!defer_text_wait_supported("pw3", Backend::MtkEbc));
+        assert!(!defer_text_wait_supported("pw3", Backend::FbOnly));
     }
 }
