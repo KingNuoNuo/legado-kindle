@@ -505,6 +505,29 @@ impl RuleEngine {
         base_url: &str,
         book_url: Option<&str>,
     ) -> (Vec<BookChapter>, Vec<String>) {
+        let (mut chapters, next_urls, reverse) =
+            self.chapter_list_page(source, body, base_url, book_url);
+        if reverse {
+            chapters.reverse();
+        }
+        for (index, chapter) in chapters.iter_mut().enumerate() {
+            chapter.index = index as i32;
+        }
+        (chapters, next_urls)
+    }
+
+    /// 解析单页目录，返回 (章节, 下一页地址, 是否整表反转)。
+    ///
+    /// chapterList 以 - 开头表示站点目录是倒序，需在所有分页合并完成后
+    /// 对整份目录反转一次（与 legado BookChapterList 一致）；不能在每页内各自
+    /// 反转，否则多页目录的页顺序仍然是反的。调用方负责合并与最终反转。
+    pub(crate) fn chapter_list_page(
+        &self,
+        source: &BookSource,
+        body: &str,
+        base_url: &str,
+        book_url: Option<&str>,
+    ) -> (Vec<BookChapter>, Vec<String>, bool) {
         with_source(source,|| {
             with_book_url(book_url, || {
                 let rule = source.rule_toc.clone().unwrap_or_default();
@@ -516,13 +539,10 @@ impl RuleEngine {
                 &prepared_body, base_url, &rule, list_rule, &mut context,
             );
                 apply_toc_format_js(&mut chapters, rule.format_js.as_deref(), base_url);
-                if reverse {
-                    chapters.reverse();
-                }
                 for (index, chapter) in chapters.iter_mut().enumerate() {
                     chapter.index = index as i32;
                 }
-                (chapters, next_urls)
+                (chapters, next_urls, reverse)
             })
         })
     }

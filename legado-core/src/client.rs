@@ -9,7 +9,7 @@ use crate::model::search::SearchBook;
 use crate::parser::js::{self, JsBookContext};
 use crate::parser::rule_engine::RuleEngine;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::time::Duration;
 
@@ -311,12 +311,20 @@ impl LegadoClient {
     }
 
     pub fn chapter_list(&self, source: &BookSource, toc_url: &str, book_url: &str) -> anyhow::Result<Vec<BookChapter>> {
+        // 分页目录最多解析的页数。仅作防失控保护：正常目录靠 visited_pages 去重，
+        // 不再像旧实现那样固定 20 页（50 章/页时会把 1000 章以上的书截断）。
+        const MAX_TOC_PAGES: usize = 200;
         let mut all: Vec<BookChapter> = Vec::new();
         let mut seen_urls: HashSet<String> = HashSet::new();
-        let mut queue: Vec<String> = vec![toc_url.to_string()];
+        // 分页目录必须按页顺序合并：nextTocUrl 返回的是按页码升序的地址列表，
+        // 用栈（pop 尾部）会把最后一页最先处理，整本目录倒序。
+        let mut queue: VecDeque<String> = VecDeque::from([toc_url.to_string()]);
         let mut visited_pages: HashSet<String> = HashSet::new();
-        for _ in 0..20 {
-            let current = match queue.pop() { Some(u) if !u.trim().is_empty() => u, _ => break };
+        // chapterList 规则以 - 开头（站点目录倒序）时，整份目录合并完成后统一反转一次，
+        // 与 legado BookChapterList 一致；不能每页各自反转。
+        let mut reverse_all = false;
+        for _ in 0..MAX_TOC_PAGES {
+            let current = match queue.pop_front() { Some(u) if !u.trim().is_empty() => u, _ => break };
             if !visited_pages.insert(current.clone()) { continue; }
             let res = self.fetch_rule(source, &current, "", 1, &source.book_source_url)?;
             if res.body.trim().is_empty() { break; }
@@ -325,14 +333,15 @@ impl LegadoClient {
                 book: json!({ "bookUrl": book_url, "tocUrl": toc_url }),
                 chapter: json!({}),
             };
-            let (chapters, next_urls) = js::with_http_context(http_ctx, || {
+            let (chapters, next_urls, reverse) = js::with_http_context(http_ctx, || {
                 js::with_book_context(Some(book_ctx), || {
                     js::with_source(source, || {
-                        js::with_book_url(Some(book_url), || self.parser.chapter_list(source, &res.body, &res.url, Some(book_url)))
+                        js::with_book_url(Some(book_url), || self.parser.chapter_list_page(source, &res.body, &res.url, Some(book_url)))
                     })
                 })
             });
             self.drain_logs();
+            if reverse { reverse_all = true; }
             for ch in chapters {
                 let key = if ch.url.trim().is_empty() { format!("{}#{}", current, ch.index) } else { ch.url.clone() };
                 if seen_urls.insert(key) {
@@ -344,8 +353,14 @@ impl LegadoClient {
             for n in next_urls {
                 let abs = absolute_url(&res.url, &n);
                 if !abs.trim().is_empty() && !visited_pages.contains(&abs) {
-                    queue.push(abs);
+                    queue.push_back(abs);
                 }
+            }
+        }
+        if reverse_all {
+            all.reverse();
+            for (index, c) in all.iter_mut().enumerate() {
+                c.index = index as i32;
             }
         }
         Ok(all)
@@ -746,5 +761,181 @@ mod tests {
         ).unwrap_err().to_string();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(err.contains("HTTP 502"), "应报 HTTP 状态而不是解析为空，实际: {err}");
+    }
+
+    /// 分页目录要按页码顺序合并（1 → 2 → 3），不能把后续页倒着拼到前面。
+    #[test]
+    fn chapter_list_merges_paginated_toc_in_page_order() {
+        let _guard = crate::crawler::reverse_proxy::TEST_STATE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::crawler::reverse_proxy::set_reverse_proxy(None, None);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let pages = [
+                ("/toc/", vec![("第1章", "/c/1.html"), ("第2章", "/c/2.html")]),
+                ("/toc/2/", vec![("第3章", "/c/3.html"), ("第4章", "/c/4.html")]),
+                ("/toc/3/", vec![("第5章", "/c/5.html"), ("第6章", "/c/6.html")]),
+            ];
+            for stream in listener.incoming() {
+                let Ok(mut sock) = stream else { break };
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let items = pages.iter().find(|(p, _)| *p == path).map(|(_, v)| v.clone()).unwrap_or_default();
+                let mut html = String::from("<html><body><div id=\"alllist\"><ul class=\"last9\"><li class=\"title\">x</li>");
+                for (t, u) in items {
+                    html.push_str(&format!("<li><a href=\"{u}\">{t}</a></li>"));
+                }
+                html.push_str("</ul></div><select id=\"indexselect\"><option value=\"/toc/\">1</option><option value=\"/toc/2/\">2</option><option value=\"/toc/3/\">3</option></select></body></html>");
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(), html
+                );
+                let _ = sock.write_all(resp.as_bytes());
+                let _ = sock.flush();
+            }
+        });
+        let http = HttpClient::new(20, None).unwrap();
+        let rt = std::sync::Arc::new(
+            tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap(),
+        );
+        let client = LegadoClient { http, parser: RuleEngine::new().unwrap(), rt, user_ns: "local".to_string() };
+        let source: BookSource = serde_json::from_value(json!({
+            "bookSourceName": "Mock",
+            "bookSourceUrl": format!("http://{addr}"),
+            "ruleToc": {
+                "chapterList": "@css:ul.last9>li:not(.title)",
+                "chapterName": "@css:a@text",
+                "chapterUrl": "@css:a@href",
+                "nextTocUrl": "@css:select#indexselect>option@value"
+            }
+        })).unwrap();
+        let chapters = client.chapter_list(&source, &format!("http://{addr}/toc/"), &format!("http://{addr}/book")).unwrap();
+        let titles: Vec<String> = chapters.iter().map(|c| c.title.clone()).collect();
+        assert_eq!(titles, vec!["第1章", "第2章", "第3章", "第4章", "第5章", "第6章"], "分页目录顺序错误: {titles:?}");
+        let urls: Vec<String> = chapters.iter().map(|c| c.url.clone()).collect();
+        assert_eq!(urls, vec![
+            format!("http://{addr}/c/1.html"), format!("http://{addr}/c/2.html"),
+            format!("http://{addr}/c/3.html"), format!("http://{addr}/c/4.html"),
+            format!("http://{addr}/c/5.html"), format!("http://{addr}/c/6.html"),
+        ]);
+    }
+
+    /// chapterList 以 - 开头（站点目录倒序）时：先按页合并，最后整表反转一次，
+    /// 而不是每页各自反转（否则页顺序仍是反的）。
+    #[test]
+    fn chapter_list_reverses_whole_toc_for_minus_prefix() {
+        let _guard = crate::crawler::reverse_proxy::TEST_STATE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::crawler::reverse_proxy::set_reverse_proxy(None, None);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let pages = [
+                ("/toc/", vec![("第6章", "/c/6.html"), ("第5章", "/c/5.html")]),
+                ("/toc/2/", vec![("第4章", "/c/4.html"), ("第3章", "/c/3.html")]),
+                ("/toc/3/", vec![("第2章", "/c/2.html"), ("第1章", "/c/1.html")]),
+            ];
+            for stream in listener.incoming() {
+                let Ok(mut sock) = stream else { break };
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let items = pages.iter().find(|(p, _)| *p == path).map(|(_, v)| v.clone()).unwrap_or_default();
+                let mut html = String::from("<html><body><div id=\"alllist\"><ul class=\"last9\"><li class=\"title\">x</li>");
+                for (t, u) in items {
+                    html.push_str(&format!("<li><a href=\"{u}\">{t}</a></li>"));
+                }
+                html.push_str("</ul></div><select id=\"indexselect\"><option value=\"/toc/\">1</option><option value=\"/toc/2/\">2</option><option value=\"/toc/3/\">3</option></select></body></html>");
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(), html
+                );
+                let _ = sock.write_all(resp.as_bytes());
+                let _ = sock.flush();
+            }
+        });
+        let http = HttpClient::new(20, None).unwrap();
+        let rt = std::sync::Arc::new(
+            tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap(),
+        );
+        let client = LegadoClient { http, parser: RuleEngine::new().unwrap(), rt, user_ns: "local".to_string() };
+        let source: BookSource = serde_json::from_value(json!({
+            "bookSourceName": "MockMinus",
+            "bookSourceUrl": format!("http://{addr}"),
+            "ruleToc": {
+                "chapterList": "-@css:ul.last9>li:not(.title)",
+                "chapterName": "@css:a@text",
+                "chapterUrl": "@css:a@href",
+                "nextTocUrl": "@css:select#indexselect>option@value"
+            }
+        })).unwrap();
+        let chapters = client.chapter_list(&source, &format!("http://{addr}/toc/"), &format!("http://{addr}/book")).unwrap();
+        let titles: Vec<String> = chapters.iter().map(|c| c.title.clone()).collect();
+        assert_eq!(titles, vec!["第1章", "第2章", "第3章", "第4章", "第5章", "第6章"], "整表反转顺序错误: {titles:?}");
+        assert!(chapters.iter().enumerate().all(|(i, c)| c.index == i as i32), "index 应重新编号");
+    }
+
+    /// 分页目录超过 20 页也要全部解析（旧实现固定 20 页会把 1000 章以上的书截断）。
+    #[test]
+    fn chapter_list_reads_more_than_twenty_pages() {
+        let _guard = crate::crawler::reverse_proxy::TEST_STATE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::crawler::reverse_proxy::set_reverse_proxy(None, None);
+        const PAGES: usize = 25;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut sock) = stream else { break };
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let page = path.trim_matches('/').strip_prefix("toc").and_then(|r| r.strip_prefix('/')).and_then(|r| r.parse::<usize>().ok()).unwrap_or(1);
+                let mut html = String::from("<html><body><div id=\"alllist\"><ul class=\"last9\"><li class=\"title\">x</li>");
+                for k in 0..2 {
+                    let num = (page - 1) * 2 + k + 1;
+                    html.push_str(&format!("<li><a href=\"/c/{num}.html\">第{num}章</a></li>"));
+                }
+                html.push_str("</ul></div><select id=\"indexselect\">");
+                for p in 1..=PAGES {
+                    let v = if p == 1 { "/toc/".to_string() } else { format!("/toc/{p}/") };
+                    html.push_str(&format!("<option value=\"{v}\">{p}</option>"));
+                }
+                html.push_str("</select></body></html>");
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(), html
+                );
+                let _ = sock.write_all(resp.as_bytes());
+                let _ = sock.flush();
+            }
+        });
+        let http = HttpClient::new(20, None).unwrap();
+        let rt = std::sync::Arc::new(
+            tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap(),
+        );
+        let client = LegadoClient { http, parser: RuleEngine::new().unwrap(), rt, user_ns: "local".to_string() };
+        let source: BookSource = serde_json::from_value(json!({
+            "bookSourceName": "MockManyPages",
+            "bookSourceUrl": format!("http://{addr}"),
+            "ruleToc": {
+                "chapterList": "@css:ul.last9>li:not(.title)",
+                "chapterName": "@css:a@text",
+                "chapterUrl": "@css:a@href",
+                "nextTocUrl": "@css:select#indexselect>option@value"
+            }
+        })).unwrap();
+        let chapters = client.chapter_list(&source, &format!("http://{addr}/toc/"), &format!("http://{addr}/book")).unwrap();
+        assert_eq!(chapters.len(), PAGES * 2, "超过 20 页的目录不能被截断");
+        assert_eq!(chapters.first().map(|c| c.title.as_str()), Some("第1章"));
+        assert_eq!(chapters.last().map(|c| c.title.as_str()), Some("第50章"));
     }
 }
