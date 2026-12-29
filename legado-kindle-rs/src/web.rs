@@ -64,6 +64,8 @@ pub struct WebHandle {
     pub write_fd: RawFd,
     pub dirty: Arc<AtomicBool>,
     pub port: u16,
+    /// 本次启动是否临时插入了 wlan0 防火墙放行规则（停止时撤销）
+    firewall_inserted: bool,
     stop: Arc<AtomicBool>,
     join: Option<thread::JoinHandle<()>>,
     /// 最近一次请求/连接活动时间（Unix 毫秒），用于空闲自动关闭
@@ -100,6 +102,7 @@ impl WebHandle {
         let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
         let _ = TcpStream::connect_timeout(&addr, Duration::from_millis(250));
         if let Some(j) = self.join.take() { let _ = j.join(); }
+        if self.firewall_inserted { firewall_close(self.port); self.firewall_inserted = false; }
     }
     /// 主循环收到管道可读后调用：排空通知字节并返回是否需要刷新界面。
     pub fn take_dirty(&self) -> bool {
@@ -118,6 +121,60 @@ impl Drop for WebHandle {
     }
 }
 
+/// Kindle 固件 iptables INPUT 默认策略为 DROP，wlan0 只放行 22 端口；Web 服务启动时临时放行监听端口，停止时撤销。
+/// 只改内存中的运行时规则，不改 /etc/sysconfig/iptables 等系统分区文件；无 iptables 或非 Linux 环境静默跳过。
+#[cfg(target_os = "linux")]
+fn iptables_bin() -> &'static str {
+    for p in ["/usr/sbin/iptables", "/sbin/iptables", "/usr/bin/iptables", "/bin/iptables"] {
+        if std::path::Path::new(p).exists() { return p; }
+    }
+    "iptables"
+}
+
+#[cfg(target_os = "linux")]
+fn iptables_run(args: &[&str]) -> bool {
+    std::process::Command::new(iptables_bin())
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn firewall_open(port: u16) -> bool {
+    let port_s = port.to_string();
+    let rule = ["-i", "wlan0", "-p", "tcp", "--dport", port_s.as_str(), "-j", "ACCEPT"];
+    let mut check = vec!["-C", "INPUT"];
+    check.extend_from_slice(&rule);
+    if iptables_run(&check) { return false; }
+    let mut add = vec!["-I", "INPUT", "1"];
+    add.extend_from_slice(&rule);
+    if iptables_run(&add) {
+        eprintln!("web: firewall allowed tcp {} on wlan0", port);
+        true
+    } else {
+        false
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn firewall_close(port: u16) {
+    let port_s = port.to_string();
+    for _ in 0..4 {
+        let args = ["-D", "INPUT", "-i", "wlan0", "-p", "tcp", "--dport", port_s.as_str(), "-j", "ACCEPT"];
+        if !iptables_run(&args) { break; }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn firewall_open(_port: u16) -> bool { false }
+
+#[cfg(not(target_os = "linux"))]
+fn firewall_close(_port: u16) {}
+
 pub fn start(store: &Store, port: u16) -> Option<WebHandle> {
     let mut fds = [0 as libc::c_int; 2];
     if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
@@ -133,6 +190,7 @@ pub fn start(store: &Store, port: u16) -> Option<WebHandle> {
             return None;
         }
     };
+    let firewall_inserted = firewall_open(port);
     let dirty = Arc::new(AtomicBool::new(false));
     let resource_dirty = Arc::new(AtomicBool::new(false));
     let resource_dirty_clone = resource_dirty.clone();
@@ -192,12 +250,13 @@ pub fn start(store: &Store, port: u16) -> Option<WebHandle> {
         Ok(j) => j,
         Err(e) => {
             eprintln!("web: spawn thread failed: {}", e);
+            if firewall_inserted { firewall_close(port); }
             unsafe { libc::close(fds[0]); libc::close(fds[1]); }
             return None;
         }
     };
     eprintln!("web: listening on http://0.0.0.0:{}", port);
-    Some(WebHandle { read_fd: fds[0], write_fd: fds[1], dirty, port, stop, join: Some(join), last_req_ms, active, resource_dirty, network_dirty })
+    Some(WebHandle { read_fd: fds[0], write_fd: fds[1], dirty, port, firewall_inserted, stop, join: Some(join), last_req_ms, active, resource_dirty, network_dirty })
 }
 
 fn notify(write_fd: RawFd, dirty: &Arc<AtomicBool>) {
