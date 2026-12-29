@@ -3,13 +3,20 @@ name = "legado-engine"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = ["local-import", "services"]
+# 本地书籍导入 / EPUB-MOBI 解析 / 图片封面 / 备份（含 legado-parse 与 zip）
+local-import = ["legado-core/local-import"]
+# 低频外部服务：更新 / WebDAV / 反馈 / OPDS / FNReader / BookOrbit / 在线封面
+services = ["legado-core/services", "local-import"]
+
 [profile.release]
 opt-level = "s"
 lto = true
 strip = true
 
 [dependencies]
-legado-core = { path = "../legado-core" }
+legado-core = { path = "../legado-core", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
