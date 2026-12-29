@@ -287,10 +287,10 @@ impl App {
 
     fn render_click_base(&mut self, canvas: &mut Canvas) {
         let custom = self.config.click_customized_count();
-        self.ui_font.draw_text(canvas, 56, 22, "点击区域设置", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, "点击区域设置", FS_TITLE, G_INK);
         let meta = if custom > 0 { format!("已自定义 · {} 处", custom) } else { "默认配置".to_string() };
-        let mw = self.ui_text_width(&meta, FS_META) as i32;
-        self.ui_draw_text(canvas, sw() - 56 - mw, 32, &meta, FS_META, if custom > 0 { G_INK } else { G_MUTED });
+        let mw = self.ui_text_width(&meta, FS_SECONDARY) as i32;
+        self.ui_draw_text(canvas, sw() - 56 - mw, 32, &meta, FS_SECONDARY, if custom > 0 { G_INK } else { G_MUTED });
         canvas.fill_rect(56, 94, sw() - 112, 2, G_SUNK);
 
         self.ui_draw_text_ink(canvas, 56, 138, "将阅读页等分为 3×3 区域，轻点格子修改动作", 24, G_MUTED);
@@ -351,7 +351,7 @@ impl App {
         canvas.stroke_round_rect(g.x, g.y, g.w, g.h, 20, 2.0, G_BORDER);
 
         let cur_action = self.config.click_actions.get(zone).copied().unwrap_or(-1);
-        self.ui_draw_text(canvas, g.x + SHEET_PAD_X, g.y + 20, "选择操作", FS_H2, G_INK);
+        self.ui_draw_text(canvas, g.x + SHEET_PAD_X, g.y + 20, "选择操作", FS_TITLE, G_INK);
         let sub = format!("点击「{}」格子 · 当前：{}", ZONE_NAMES[zone], action_label(cur_action));
         self.ui_draw_text(canvas, g.x + SHEET_PAD_X, g.y + 68, &sub, 22, G_MUTED);
         self.draw_button(canvas, g.close.0, g.close.1, g.close.2, g.close.3, "关闭", 24, false);
@@ -424,7 +424,7 @@ impl App {
         canvas.fill_round_rect(x + 8, y + 10, w, h, 20, 80);
         canvas.fill_round_rect(x, y, w, h, 20, 255);
         canvas.stroke_round_rect(x, y, w, h, 20, 2.0, G_BORDER);
-        self.ui_draw_text(canvas, x + 32, y + 28, "恢复默认点击区域？", FS_H2, G_INK);
+        self.ui_draw_text(canvas, x + 32, y + 28, "恢复默认点击区域？", FS_TITLE, G_INK);
         let n = self.config.click_customized_count();
         let body = format!("将恢复 legado 默认的九宫格映射，并清除全部 {} 处自定义修改。", n);
         self.ui_draw_text(canvas, x + 32, y + 92, &body, FS_BODY, G_INK2);

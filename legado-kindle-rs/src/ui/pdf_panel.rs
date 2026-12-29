@@ -199,6 +199,10 @@ impl App {
         let Some(r) = self.reader.as_ref() else { return };
         let book_id = r.book_id.clone();
         let chapter = r.chapter;
+        let text = r.chapters.get(chapter).map(|c| c.text.clone())
+            .filter(|t| !t.trim().is_empty())
+            .or_else(|| self.store.load_chapter_text(&book_id, chapter))
+            .unwrap_or_default();
         if reset_crop { self.store.reset_pdf_crop_specs(&book_id); }
         self.store.clear_book_image_cache(&book_id);
         self.chapter_images.clear();
@@ -207,10 +211,6 @@ impl App {
         self.scaled_image_lru.clear();
         self.reader_body_cache = None;
         self.reset_pdf_pan();
-        let text = r.chapters.get(chapter).map(|c| c.text.clone())
-            .filter(|t| !t.trim().is_empty())
-            .or_else(|| self.store.load_chapter_text(&book_id, chapter))
-            .unwrap_or_default();
         if self.image_job.is_some() {
             self.pdf_rerender_pending = true;
         } else {
