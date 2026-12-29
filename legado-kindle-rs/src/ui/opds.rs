@@ -578,9 +578,9 @@ impl App {
         let title = "连接 OPDS 书库";
         let tw = self.ui_font.text_width(title, 36) as i32;
         self.ui_font.draw_text(canvas, cx - tw / 2, 486, title, 36, G_INK);
-        self.ui_draw_text_centered(canvas, GX, 540, GW, 40, "填入 OPDS 目录地址，把远端书目、封面和下载带到书库。", 24, G_MUTED);
+        self.ui_draw_text_centered(canvas, GX, 540, GW, 40, "填入 OPDS 目录地址，把远端书目、封面和下载带到书库。", FS_META, G_MUTED);
         self.draw_button(canvas, 566, 630, 408, 84, "测试并连接", 30, true);
-        self.ui_draw_text_centered(canvas, GX, 760, GW, 40, "也可从「我的 → OPDS 书库」进入设置子页", 22, G_MUTED);
+        self.ui_draw_text_centered(canvas, GX, 760, GW, 40, "也可从「我的 → OPDS 书库」进入设置子页", FS_NOTE, G_MUTED);
     }
 
     fn opds_status_title(&self) -> &'static str {
@@ -593,16 +593,16 @@ impl App {
 
     fn opds_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str, toggle: Option<bool>) {
         draw_ui_card(canvas, 56, y, 1160, 104, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, 84, y + 16, label, 27, G_INK);
+        self.ui_font.draw_text(canvas, 84, y + 18, label, FS_META, G_INK);
         if !value.is_empty() {
             let max_w = if toggle.is_some() { 760 } else { 620 };
-            let val = self.ui_fit_text(value, 25, max_w);
-            let vw = self.ui_text_width(&val, 25) as i32;
-            self.ui_draw_text(canvas, 56 + 1160 - 28 - vw, y + 20, &val, 25, G_INK2);
+            let val = self.ui_fit_text(value, FS_META, max_w);
+            let vw = self.ui_text_width(&val, FS_META) as i32;
+            self.ui_draw_text(canvas, 56 + 1160 - 28 - vw, y + 18, &val, FS_META, G_INK2);
         }
         if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, 20, 1100);
-            self.ui_draw_text(canvas, 84, y + 62, &s, 20, G_MUTED_SOFT);
+            let s = self.ui_fit_text(sub, FS_NOTE, 1100);
+            self.ui_draw_text(canvas, 84, y + 62, &s, FS_NOTE, G_MUTED_SOFT);
         }
         if let Some(on) = toggle {
             self.draw_toggle_switch(canvas, 56 + 1160 - 28 - 92, y + (104 - 48) / 2, on);
@@ -623,7 +623,7 @@ impl App {
         let name = "OPDS 书库";
         self.ui_font.draw_text(canvas, 84, 142, name, 34, G_INK);
         let nw = self.ui_font.text_width(name, 34) as i32;
-        self.ui_font.draw_text(canvas, 84 + nw + 18, 148, status_title, 26, if status == 2 { G_INK } else { G_MUTED });
+        self.ui_font.draw_text(canvas, 84 + nw + 18, 150, status_title, FS_META, if status == 2 { G_INK } else { G_MUTED });
         let err = self.opds.error.clone();
         let dir_title = self.opds.title.clone();
         let base: String = self.opds.config.base_url.trim().to_string();
@@ -637,8 +637,8 @@ impl App {
         } else {
             "填写 OPDS 地址后点「测试连接」".to_string()
         };
-        let d = self.ui_fit_text(&detail, 24, 900);
-        self.ui_draw_text(canvas, 84, 196, &d, 24, G_MUTED);
+        let d = self.ui_fit_text(&detail, FS_META, 900);
+        self.ui_draw_text(canvas, 84, 196, &d, FS_META, G_MUTED);
         // 顶部状态卡：胶囊开关
         self.draw_toggle_switch(canvas, 56 + 1160 - 28 - 92, 118 + (140 - 48) / 2, enabled);
 
@@ -667,9 +667,9 @@ impl App {
             let value = if i == 3 && value.starts_with("失败") { truncate(value, 34) } else { value.clone() };
             self.opds_row(canvas, y, label, &value, sub, *tg);
         }
-        self.ui_draw_text(canvas, 56, 1130, "账号密码只保存在本机配置（opds.json）；书目点「阅读」时下载到 import/opds。", 22, G_MUTED);
-        self.ui_draw_text(canvas, 56, 1168, "封面沿用飞牛书库策略：记录远端封面链接，无图使用同款占位封面。", 22, G_MUTED);
-        self.ui_draw_text(canvas, 56, 1206, "也可在网页端「在线资源」填写 OPDS 地址与账号。", 22, G_MUTED);
+        self.ui_draw_text(canvas, 56, 1130, "账号密码只保存在本机配置（opds.json）；书目点「阅读」时下载到 import/opds。", FS_NOTE, G_MUTED);
+        self.ui_draw_text(canvas, 56, 1168, "封面沿用飞牛书库策略：记录远端封面链接，无图使用同款占位封面。", FS_NOTE, G_MUTED);
+        self.ui_draw_text(canvas, 56, 1206, "也可在网页端「在线资源」填写 OPDS 地址与账号。", FS_NOTE, G_MUTED);
 
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
@@ -798,8 +798,8 @@ impl App {
                 let shown = self.ui_fit_text(&q0, FS_BODY, max_w.max(80));
                 self.ui_draw_text_ink(canvas, SHELF_MAIN_X + 64, 158, &shown, FS_BODY, G_INK);
             }
-            let cw = self.ui_text_width("清空", 24) as i32;
-            self.ui_draw_text_ink(canvas, SHELF_MAIN_R - 20 - cw, 158, "清空", 24, G_MUTED);
+            let cw = self.ui_text_width("清空", FS_META) as i32;
+            self.ui_draw_text_ink(canvas, SHELF_MAIN_R - 20 - cw, 158, "清空", FS_META, G_MUTED);
         }
 
         let connected = self.opds_configured() && self.opds.status != 2;
@@ -814,22 +814,22 @@ impl App {
             } else { format!("{} 本", n) }
         };
         let sync_label = if self.opds.loading { "同步中" } else { "同步" };
-        self.draw_button(canvas, SHELF_MAIN_X, 208, 150, 64, sync_label, 24, false);
-        self.draw_button(canvas, SHELF_MAIN_X + 166, 208, 150, 64, "设置", 24, false);
+        self.draw_button(canvas, SHELF_MAIN_X, 208, 150, 64, sync_label, FS_META, false);
+        self.draw_button(canvas, SHELF_MAIN_X + 166, 208, 150, 64, "设置", FS_META, false);
         let icon_size = 30i32;
         let icon_x = SHELF_MAIN_X + 338;
         self.draw_conn_icon(canvas, icon_x, 208 + (64 - icon_size) / 2, icon_size, connected, G_INK, 255);
-        let txt = self.ui_fit_text(&status_txt, 23, 330);
-        self.ui_draw_text(canvas, icon_x + icon_size + 10, 226, &txt, 23, G_MUTED);
+        let txt = self.ui_fit_text(&status_txt, FS_NOTE, 330);
+        self.ui_draw_text(canvas, icon_x + icon_size + 10, 226, &txt, FS_NOTE, G_MUTED);
         let manage_label = if self.shelf_manage { "完成" } else { "管理" };
-        self.draw_button(canvas, SHELF_MAIN_R - 160, 208, 160, 64, manage_label, 24, self.shelf_manage);
+        self.draw_button(canvas, SHELF_MAIN_R - 160, 208, 160, 64, manage_label, FS_META, self.shelf_manage);
 
         if books.is_empty() {
             let msg = if !self.shelf_search.trim().is_empty() { "没有找到匹配的书籍" } else { "OPDS 书库还没有书" };
             let area_h = (BOTTOM_ROW_Y - 16 - 280).max(80);
             self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280, SHELF_MAIN_R - SHELF_MAIN_X, area_h, msg, 34, 85);
             if self.shelf_search.trim().is_empty() && !self.opds.loading {
-                self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280 + area_h / 2 + 40, SHELF_MAIN_R - SHELF_MAIN_X, 40, "确认 OPDS 目录可访问后点「同步」", 24, G_MUTED);
+                self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280 + area_h / 2 + 40, SHELF_MAIN_R - SHELF_MAIN_X, 40, "确认 OPDS 目录可访问后点「同步」", FS_META, G_MUTED);
             }
         } else {
             for i in 0..SHELF_LIB_ROWS {
@@ -905,7 +905,7 @@ impl App {
             self.draw_button(canvas, prev_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "上一页", FS_META, false);
             self.draw_button(canvas, next_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "下一页", FS_META, false);
             let info = format!("第 {} / {} 页", self.shelf_page + 1, pages);
-            self.draw_bottom_info(canvas, &info, 24, G_MUTED, SHELF_MAIN_X + 216, prev_x, BOTTOM_ROW_Y, BOTTOM_ROW_H);
+            self.draw_bottom_info(canvas, &info, FS_META, G_MUTED, SHELF_MAIN_X + 216, prev_x, BOTTOM_ROW_Y, BOTTOM_ROW_H);
         }
     }
 

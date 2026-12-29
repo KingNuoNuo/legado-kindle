@@ -157,6 +157,8 @@ const FS_ITEM: u32 = 32;
 const FS_BUTTON: u32 = 32;
 const FS_BODY: u32 = 28;
 const FS_META: u32 = 24;
+/// 说明 / 提示 / 次要值（原 21–23 号小字统一为 20）
+const FS_NOTE: u32 = 20;
 /// 统一页签按钮尺寸（页面顶部筛选页签与弹出面板页签共用）
 const TAB_BTN_W: i32 = 160;
 const TAB_BTN_H: i32 = 64;
