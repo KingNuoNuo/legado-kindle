@@ -802,9 +802,9 @@ impl App {
                         canvas.stroke_round_rect(bx, by, 40, 40, 8, 2.5, G_BORDER);
                     }
                 }
-                self.draw_cover_box(canvas, SHELF_MAIN_X + 24 + shift, y + 32, 84, 116, &b);
-                let tx = SHELF_MAIN_X + 128 + shift;
-                let text_max = if manage { 636 } else { 590 };
+                self.draw_cover_box(canvas, SHELF_MAIN_X + SHELF_LIB_COVER_X + shift, y + SHELF_LIB_COVER_Y, SHELF_LIB_COVER_W, SHELF_LIB_COVER_H, &b);
+                let tx = SHELF_MAIN_X + SHELF_LIB_TEXT_DX + shift;
+                let text_max = if manage { SHELF_LIB_TEXT_MAX_MANAGE } else { SHELF_LIB_TEXT_MAX };
                 let bt = clean_book_title(&b.title);
                 let title = self.ui_fit_text(&bt, FS_ITEM_TITLE, text_max);
                 let title_col = if manage && !selected { G_MUTED } else { G_INK };

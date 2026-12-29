@@ -490,7 +490,7 @@ impl App {
     /// 书架卡片文字区内容驱动布局：按当前档位的实际字形墨迹高度堆叠两行书名、作者/百分比与进度条；
     /// 空间不足时先压缩行间距（不缩小字号），返回的坐标均相对卡片顶边，供渲染与自动化测试共用。
     pub(crate) fn shelf_card_text_layout(&mut self, title: &str, author: &str, pct: i32) -> ShelfCardText {
-        let max_w = 230i32;
+        let max_w = 240i32;
         let lines = self.ui_wrap_title_2(title, FS_BODY, max_w);
         let mut title_lines: Vec<String> = Vec::with_capacity(lines.len());
         let mut line_hs: Vec<i32> = Vec::with_capacity(lines.len());
@@ -511,15 +511,15 @@ impl App {
         }
         let pct_text = format!("{}%", pct);
         let pw = self.ui_text_width(&pct_text, FS_SECONDARY) as i32;
-        let author_fit = self.ui_fit_text(author, FS_SECONDARY, (max_w - pw - 14).max(40));
+        let author_fit = self.ui_fit_text(author, FS_AUTHOR, (max_w - pw - 8).max(40));
         let pct_h = {
             let (_, _, mn, mx) = self.ui_measure_ink(&pct_text, FS_SECONDARY);
             (mx - mn).max(1)
         };
         let author_h = if author_fit.trim().is_empty() {
-            self.ui_line_box(FS_SECONDARY).height
+            self.ui_line_box(FS_AUTHOR).height
         } else {
-            let (_, _, mn, mx) = self.ui_measure_ink(&author_fit, FS_SECONDARY);
+            let (_, _, mn, mx) = self.ui_measure_ink(&author_fit, FS_AUTHOR);
             (mx - mn).max(1)
         };
         let row_h = author_h.max(pct_h);
@@ -573,16 +573,16 @@ impl App {
         let lay = self.shelf_card_text_layout(&title_clean, &author, pct);
         for (line, (band_top, band_h)) in lay.title_lines.iter().zip(lay.title_bands.iter()) {
             if line.trim().is_empty() { continue; }
-            self.ui_draw_text_ink(canvas, x + 21, y + *band_top + *band_h / 2, line, FS_BODY, 0);
+            self.ui_draw_text_ink(canvas, x + 16, y + *band_top + *band_h / 2, line, FS_BODY, 0);
         }
         let (ab_top, ab_h) = lay.author_band;
         let row_cy = y + ab_top + ab_h / 2;
-        self.ui_draw_text_ink(canvas, x + 21, row_cy, &lay.author, FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, x + 16, row_cy, &lay.author, FS_AUTHOR, G_MUTED);
         let (_, pct_ink_w, _, _) = self.ui_measure_ink(&lay.pct_text, FS_SECONDARY);
-        self.ui_draw_text_ink(canvas, x + cw - 21 - pct_ink_w, row_cy, &lay.pct_text, FS_SECONDARY, 0);
+        self.ui_draw_text_ink(canvas, x + cw - 16 - pct_ink_w, row_cy, &lay.pct_text, FS_SECONDARY, 0);
         let bar_y = y + lay.bar_y;
-        canvas.fill_rect(x + 21, bar_y, 230, 4, G_SUNK);
-        let fw = (230.0 * pct as f32 / 100.0).round() as i32;
+        canvas.fill_rect(x + 16, bar_y, 240, 4, G_SUNK);
+        let fw = (240.0 * pct as f32 / 100.0).round() as i32;
         if fw > 0 { canvas.fill_rect(x + 21, bar_y, fw, 4, 0); }
     }
 
@@ -1121,9 +1121,9 @@ impl App {
                         canvas.stroke_round_rect(bx, by, 40, 40, 8, 2.5, G_BORDER);
                     }
                 }
-                self.draw_cover_box(canvas, SHELF_MAIN_X + 24 + shift, y + 32, 84, 116, &b);
-                let tx = SHELF_MAIN_X + 128 + shift;
-                let text_max = if manage { 636 } else { 590 };
+                self.draw_cover_box(canvas, SHELF_MAIN_X + SHELF_LIB_COVER_X + shift, y + SHELF_LIB_COVER_Y, SHELF_LIB_COVER_W, SHELF_LIB_COVER_H, &b);
+                let tx = SHELF_MAIN_X + SHELF_LIB_TEXT_DX + shift;
+                let text_max = if manage { SHELF_LIB_TEXT_MAX_MANAGE } else { SHELF_LIB_TEXT_MAX };
                 let fnr_b = self.is_fnreader_book(&b);
                 let opds_b = self.is_opds_book(&b);
                 let bo_b = self.is_bookorbit_book(&b);
@@ -1721,7 +1721,12 @@ impl App {
             let grid_books = &books[1..];
             let max_page = if grid_books.is_empty() { 0 } else { (grid_books.len() - 1) / per_page };
             if self.shelf_page > max_page { self.shelf_page = max_page; }
-            self.ui_font.draw_text(canvas, 56, SHELF_SECTION_Y, "最近阅读", FS_TITLE, 0);
+            // 分区标题在标题行空白区域水平居中
+            let sec_title = "最近阅读";
+            let sec_tw = self.ui_font.text_width(sec_title, FS_TITLE) as i32;
+            let sec_tx = (sw() - sec_tw) / 2;
+            self.ui_font.draw_text(canvas, sec_tx, SHELF_SECTION_Y, sec_title, FS_TITLE, 0);
+            let sec_title_right = sec_tx + sec_tw;
             // 页码靠右；有导入/缓存状态时把状态放在页码左侧（网格卡片加高后底部不再留状态行）
             let mut sec_right = sw() - 56;
             if max_page > 0 {
@@ -1732,7 +1737,7 @@ impl App {
             }
             let sec_status = self.import_label().unwrap_or_else(|| if self.message.is_empty() { String::new() } else { truncate(&self.message, 40) });
             if !sec_status.is_empty() {
-                let st = self.ui_fit_text(&sec_status, FS_CAPTION, (sec_right - 240).max(120));
+                let st = self.ui_fit_text(&sec_status, FS_CAPTION, (sec_right - sec_title_right - 24).max(120));
                 let sw_ = self.ui_font.text_width(&st, FS_CAPTION) as i32;
                 self.ui_font.draw_text(canvas, sec_right - sw_, SHELF_SECTION_Y + 6, &st, FS_CAPTION, G_MUTED_SOFT);
             }
@@ -1742,9 +1747,12 @@ impl App {
                 self.ui_font.draw_text_box_centered(canvas, 56, SHELF_GRID_TOP, sw() - 112, area_h, "暂无其他书籍，可通过下方快捷入口导入或传书", FS_BODY, G_MUTED);
             } else {
                 // 4 列 × 2 行卡片式网格：浅灰圆角卡片（170 灰 3px 描边 + 白色封面衬底 + 封面右下角格式徽标 + 两行书名 + 细进度条）
-                for (i, b) in grid_books.iter().skip(self.shelf_page * per_page).take(per_page).enumerate() {
+                let page_books: Vec<&Book> = grid_books.iter().skip(self.shelf_page * per_page).take(per_page).collect();
+                for (i, b) in page_books.iter().enumerate() {
                     let col = (i % SHELF_COLS) as i32; let row = (i / SHELF_COLS) as i32;
-                    let x = SHELF_MARGIN_X + col * (SHELF_COVER_W + SHELF_GAP_X);
+                    let row_start = row as usize * SHELF_COLS;
+                    let row_count = (page_books.len() - row_start).min(SHELF_COLS);
+                    let x = shelf_grid_row_x0(row_count) + col * (SHELF_COVER_W + SHELF_GAP_X);
                     let y = SHELF_GRID_TOP + row * SHELF_ROW_H;
                     self.render_shelf_card(canvas, x, y, b);
                 }
@@ -1792,9 +1800,12 @@ impl App {
         canvas.fill_round_rect(hx, hy, hw, hh, Canvas::ui_radius(hw, hh), G_SURFACE_ALT);
         canvas.stroke_round_rect(hx, hy, hw, hh, Canvas::ui_radius(hw, hh), 3.0, 170);
         let base_y = hy + hh - 26;
-        let cover_top = base_y - 166;
-        self.draw_hero_cover(canvas, hx + 26, cover_top, 118, 166, hero);
-        let tx = hx + 26 + 118 + 26;
+        // 封面尽量放大：与最近阅读卡片一致，四周仅留少量白边（衬底 148×204 / 封面 136×192）
+        let hero_cov_h = 192i32;
+        let hero_cov_w = ((hero_cov_h as f32) * 118.0 / 166.0).round() as i32;
+        let cover_top = hy + 16;
+        self.draw_hero_cover(canvas, hx + 16, cover_top, hero_cov_w, hero_cov_h, hero);
+        let tx = hx + 10 + (hero_cov_w + 12) + 20;
         let pbx = hx + hw - 26 - 240;
         let pby = base_y - 62;
         let text_w = (pbx - 26 - tx).max(200);
@@ -1880,7 +1891,7 @@ impl App {
         for (i, b) in books.iter().skip(self.shelf_page * per_page).take(per_page).enumerate() {
             let y = SHELF_LIST_TOP + i as i32 * SHELF_LIST_STEP;
             draw_ui_card(canvas, 56, y, sw() - 112, SHELF_LIST_ROW_H, G_BORDER, 2.0);
-            self.draw_cover_box(canvas, 76, y + 18, 84, 112, b);
+            self.draw_cover_box(canvas, 72, y + 12, 94, 124, b);
             let tx = 184;
             let bt = clean_book_title(&b.title);
             let title = self.ui_fit_text(&bt, FS_ITEM_TITLE, 760);
@@ -2716,7 +2727,9 @@ impl App {
         } else {
             "未连接".to_string()
         };
-        (p.name.to_string(), firmware_display(&p.firmware), batt_s, addr, wifi_on, wifi_conn, bt_on)
+        // 设备信息卡首行型号去掉「Kindle」前缀，让后续型号文字更靠前、显示更完整
+        let model = p.name.strip_prefix("Kindle").map(|v| v.trim()).filter(|v| !v.is_empty()).unwrap_or(p.name).to_string();
+        (model, firmware_display(&p.firmware), batt_s, addr, wifi_on, wifi_conn, bt_on)
     }
 
     /// 设备信息卡（三行版 · 方案 A）：x=40、y=138，三张 364×104 卡片（间距 6），
@@ -2821,20 +2834,28 @@ impl App {
         let (wifi_on, wifi_conn) = self.wifi_status_cached();
         let bt_on = self.bluetooth_enabled();
         let wifi_sub = if wifi_on { if wifi_conn { "已连接" } else { "已开启" } } else { "已关闭" };
-        let toggles: [(&str, bool, &str); 5] = [
-            ("夜间模式", self.config.dark_mode, if self.config.dark_mode { "已开启" } else { "已关闭" }),
-            ("无线网络", wifi_on, wifi_sub),
-            ("蓝牙", bt_on, if bt_on { "已开启" } else { "已关闭" }),
-            ("SSH 服务", ssh_on, if ssh_on { "已开启" } else { "已关闭" }),
-            ("Web 服务", web_on, if web_on { "已开启" } else { "已关闭" }),
+        let toggles: [(Icon, &str, bool, &str); 5] = [
+            (Icon::Moon, "夜间模式", self.config.dark_mode, if self.config.dark_mode { "已开启" } else { "已关闭" }),
+            (if wifi_on { Icon::WifiOn } else { Icon::WifiOff }, "无线网络", wifi_on, wifi_sub),
+            (if bt_on { Icon::BluetoothOn } else { Icon::BluetoothOff }, "蓝牙", bt_on, if bt_on { "已开启" } else { "已关闭" }),
+            (Icon::Terminal, "SSH 服务", ssh_on, if ssh_on { "已开启" } else { "已关闭" }),
+            (Icon::Globe, "Web 服务", web_on, if web_on { "已开启" } else { "已关闭" }),
         ];
         // 快捷开关：5 行与右栏「内容与资源」5 张卡片逐一对齐
         self.ui_draw_text(canvas, lx + 2, layout.header_content_y, "快捷开关", FS_SECONDARY, G_MUTED);
-        for (i, (label, on, sub)) in toggles.iter().enumerate() {
+        for (i, (icon, label, on, sub)) in toggles.iter().enumerate() {
             let slot = layout.content[i];
+            let icon_sz = 34i32;
+            let icon_x = lx + 18;
+            draw_icon(canvas, *icon, icon_x, slot.y + (slot.h - icon_sz) / 2, icon_sz, G_INK);
+            let tx = icon_x + icon_sz + 10;
+            let toggle_x = lx + lw - 18 - 92;
+            let max_text_w = (toggle_x - 14 - tx).max(80);
+            let label_fit = self.ui_fit_text(label, FS_BODY, max_text_w);
+            let sub_fit = self.ui_fit_text(sub, FS_SECONDARY, max_text_w);
             // 与卡片内“大字+小字”一致：按实际墨迹高度整体垂直居中，间距统一为 UI_TEXT_PAIR_GAP
-            self.ui_draw_pair_lines(canvas, lx + 18, slot.y, slot.h, label, FS_BODY, G_INK, sub, FS_SECONDARY, G_MUTED);
-            self.draw_toggle_switch(canvas, lx + lw - 18 - 92, slot.y + (slot.h - 48) / 2, *on);
+            self.ui_draw_pair_lines(canvas, tx, slot.y, slot.h, &label_fit, FS_BODY, G_INK, &sub_fit, FS_SECONDARY, G_MUTED);
+            self.draw_toggle_switch(canvas, toggle_x, slot.y + (slot.h - 48) / 2, *on);
             if i < 4 { canvas.fill_rect(lx, slot.y + slot.h - 1, lw, 1, G_BORDER_SOFT); }
         }
         // 远程书库：与右栏「系统」前 3 张卡片逐一对齐

@@ -37,6 +37,8 @@ pub enum Icon {
     WifiOff,
     BluetoothOn,
     BluetoothOff,
+    Terminal,
+    Globe,
 }
 
 /// 以 (x, y) 为左上角、边长 size 的方框绘制图标，gray 为墨色（0 = 纯黑）。
@@ -256,6 +258,17 @@ pub fn draw(canvas: &mut Canvas, icon: Icon, x: i32, y: i32, size: i32, gray: u8
             if matches!(icon, Icon::BluetoothOff) {
                 line!(3.5, 3.5, 20.5, 20.5);
             }
+        }
+        Icon::Terminal => {
+            rrect!(3.5, 4.5, 17.0, 15.0, 2.2);
+            poly!([(7.0, 9.5), (10.0, 12.0), (7.0, 14.5)], false);
+            line!(12.5, 14.5, 17.0, 14.5);
+        }
+        Icon::Globe => {
+            circle!(12.0, 12.0, 8.2);
+            line!(3.8, 12.0, 20.2, 12.0);
+            poly!([(12.0, 3.8), (14.6, 6.4), (15.8, 12.0), (14.6, 17.6), (12.0, 20.2)], false);
+            poly!([(12.0, 3.8), (9.4, 6.4), (8.2, 12.0), (9.4, 17.6), (12.0, 20.2)], false);
         }
     }
 }

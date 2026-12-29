@@ -825,7 +825,7 @@ impl App {
             c.text_darken = t.text_darken;
             c.font_path.clone()
         };
-        if let Ok(f) = FontCtx::load(&fp) { self.font = f; }
+        if let Ok(mut f) = FontCtx::load(&fp) { f.scale = self.ui_font.scale; self.font = f; }
         self.layout_after_change(true);
     }
 
@@ -865,7 +865,7 @@ impl App {
             c.text_darken = d.text_darken;
             c.font_path.clone()
         };
-        if let Ok(f) = FontCtx::load(&font_path) { self.font = f; }
+        if let Ok(mut f) = FontCtx::load(&font_path) { f.scale = self.ui_font.scale; self.font = f; }
         self.store.save_config(&self.config);
         if self.reader.is_some() { self.layout_keep_offset(None); }
         self.message.clear();

@@ -97,6 +97,8 @@ pub const FS_BODY: u32 = 28;
 pub const FS_CONTROL: u32 = 28;
 /// Secondary：作者、注释、辅助说明、弱化信息
 pub const FS_SECONDARY: u32 = 20;
+/// Author：卡片作者/进度行（介于 ItemTitle 与 Secondary 之间）
+pub const FS_AUTHOR: u32 = 22;
 /// Caption：标签、页码、状态信息、角标、密集小标注
 pub const FS_CAPTION: u32 = 16;
 

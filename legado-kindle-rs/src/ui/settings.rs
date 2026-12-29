@@ -414,7 +414,8 @@ impl App {
 
     pub(super) fn select_font_path(&mut self, path: &str) {
         match FontCtx::load(path) {
-            Ok(f) => {
+            Ok(mut f) => {
+                f.scale = self.ui_font.scale;
                 self.font = f;
                 self.config.font_path = path.to_string();
                 for fam in 0..4u8 {

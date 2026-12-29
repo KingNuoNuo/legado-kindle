@@ -82,9 +82,9 @@ const SHELF_PER_PAGE: usize = SHELF_COLS * SHELF_ROWS;
 const SHELF_MARGIN_X: i32 = 56;
 const SHELF_GAP_X: i32 = 24;
 const SHELF_COVER_W: i32 = (SCREEN_W as i32 - 2 * SHELF_MARGIN_X - SHELF_GAP_X * (SHELF_COLS as i32 - 1)) / SHELF_COLS as i32;
-/// 卡片式书架：卡片 272×540，行间距 18；网格从分区标题下方开始，最下排底边 1522 距导航栏 1540 同为 18
-const SHELF_CARD_H: i32 = 540;
-const SHELF_ROW_GAP: i32 = 18;
+/// 卡片式书架：卡片 272×548，行间距 12；网格从分区标题下方开始，最下排底边 1532 距导航栏 1540 为 8
+const SHELF_CARD_H: i32 = 548;
+const SHELF_ROW_GAP: i32 = 12;
 const SHELF_GRID_TOP: i32 = 424;
 const SHELF_ROW_H: i32 = SHELF_CARD_H + SHELF_ROW_GAP;
 const SHELF_CHIP_Y: i32 = 30;
@@ -118,6 +118,21 @@ const SHELF_LIB_Y0: i32 = 288;
 const SHELF_LIB_STEP: i32 = 226;
 const SHELF_LIB_ROW_H: i32 = 212;
 const SHELF_LIB_ROWS: usize = 5;
+/// 书库列表行内大封面与文字偏移（封面尽量大，仅留 14px 上下边距）
+const SHELF_LIB_COVER_X: i32 = 20;
+const SHELF_LIB_COVER_Y: i32 = 14;
+const SHELF_LIB_COVER_W: i32 = 133;
+const SHELF_LIB_COVER_H: i32 = 184;
+const SHELF_LIB_TEXT_DX: i32 = 171;
+const SHELF_LIB_TEXT_MAX: i32 = 530;
+const SHELF_LIB_TEXT_MAX_MANAGE: i32 = 620;
+
+/// 书架网格某一行卡片（不足 4 张时整行水平居中）的左起点
+pub(super) fn shelf_grid_row_x0(row_count: usize) -> i32 {
+    let n = row_count.clamp(1, SHELF_COLS) as i32;
+    let total_w = n * SHELF_COVER_W + (n - 1) * SHELF_GAP_X;
+    (sw() - total_w) / 2
+}
 const SHELF_SHEET_TOP: i32 = 430;
 const SHELF_SHEET_HEAD: i32 = 96;
 const SHELF_SHEET_ROW: i32 = 96;
@@ -4297,7 +4312,7 @@ mod tests {
                 prev_bottom = band.0 + band.1;
                 if !line.trim().is_empty() {
                     let tw = app.ui_text_width(line, FS_BODY) as i32;
-                    assert!(tw <= 230, "tier={:?} 标题行不应超出卡片宽度: {} > 230 ({})", tier, tw, line);
+                    assert!(tw <= 240, "tier={:?} 标题行不应超出卡片宽度: {} > 240 ({})", tier, tw, line);
                 }
             }
             let (ab_top, ab_h) = lay.author_band;
@@ -4306,9 +4321,9 @@ mod tests {
             assert!(lay.bar_y >= ab_top + ab_h + 2, "tier={:?} 进度条与作者行不应重叠", tier);
             assert_eq!(lay.bar_y, SHELF_CARD_H - 16, "tier={:?} 进度条应固定在底部以便同排卡片对齐", tier);
             assert!(lay.bar_y + 4 <= SHELF_CARD_H - 4, "tier={:?} 进度条不应超出卡片底部: {}", tier, lay.bar_y + 4);
-            let aw = app.ui_text_width(&lay.author, FS_SECONDARY) as i32;
+            let aw = app.ui_text_width(&lay.author, FS_AUTHOR) as i32;
             let pw = app.ui_text_width(&lay.pct_text, FS_SECONDARY) as i32;
-            assert!(aw + 14 + pw <= 230, "tier={:?} 作者与百分比不应横向重叠", tier);
+            assert!(aw + 8 + pw <= 240, "tier={:?} 作者与百分比不应横向重叠", tier);
 
             // 书籍操作行：标题 + 副标题的实际墨迹高度（含 2px 间距）应能放入 84px 行高
             let (_, _, tmn, tmx) = app.ui_measure_ink("更换封面", FS_BODY);
@@ -4373,10 +4388,11 @@ mod tests {
         app.src_login_url = seed_url;
         app.src_login_cookie = "sessionid=9f2c7a1e4b8d3c6f; uid=1234567890; token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo".to_string();
         app.open_rule_new(1);
-        let screens: [(&str, Screen); 28] = [
+        let screens: [(&str, Screen); 29] = [
             ("settings", Screen::Settings),
             ("about", Screen::Settings),
             ("shelf", Screen::Shelf),
+            ("shelf_lib", Screen::Shelf),
             ("stats", Screen::Stats),
             ("sources", Screen::Sources),
             ("source_groups", Screen::SourceGroups),
@@ -4416,6 +4432,11 @@ mod tests {
                     app.open_file_manage_at(Screen::Settings, fm_dir.clone());
                 } else {
                     app.screen = screen;
+                }
+                app.shelf_filter = if name == "shelf_lib" { 0 } else { 1 };
+                if name == "shelf_lib" {
+                    app.shelf_cat_kind = 0; app.shelf_local_cat = 0; app.shelf_page = 0;
+                    app.shelf_manage = false; app.shelf_search.clear();
                 }
                 if name == "about" { app.settings_panel = Some(1); }
                 if name == "backup_webdav" { app.backup_view = 4; }
