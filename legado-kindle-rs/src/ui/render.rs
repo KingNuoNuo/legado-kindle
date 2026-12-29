@@ -3082,9 +3082,10 @@ impl App {
             let slot = layout.system[i];
             let y = slot.y;
             draw_ui_card(canvas, lx, y, lw, slot.h, G_INK, 2.0);
-            // 方案 A：状态云图标（30px）置于 44px 图标槽中心，与快捷开关图标中线对齐；文字左缘共用 text_x
+            // 连接状态图标（书 + 信号）放大到与快捷开关图标同尺寸（44px 槽），
+            // 与上方图标中线对齐；文字左缘共用 text_x
             let cy = y + slot.h / 2;
-            let icon_size = 30i32;
+            let icon_size = icon_slot;
             let tx = text_x;
             let chev_fs: u32 = FS_CONTROL;
             let chev_w = self.ui_text_width("›", chev_fs) as i32;
