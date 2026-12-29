@@ -8,11 +8,12 @@ const SEL_CHIPS: [(&str, i32, i32, u8); 4] = [
     ("波浪线", 472, 140, 2),
     ("清除标记", 628, 160, 3),
 ];
-const SEL_ACTIONS: [(&str, i32, i32, bool); 4] = [
-    ("写想法", 56, 320, true),
-    ("查词", 392, 260, false),
-    ("复制", 668, 260, false),
-    ("取消", 944, 260, false),
+const SEL_ACTIONS: [(&str, i32, i32, bool); 5] = [
+    ("写想法", 56, 280, true),
+    ("查词", 352, 200, false),
+    ("复制", 568, 200, false),
+    ("替换", 784, 200, false),
+    ("取消", 1000, 216, false),
 ];
 
 /// 选区手柄（图钉）下方圆点的垂直偏移与半径（按字号缩放）
@@ -393,7 +394,7 @@ impl App {
             }
             return;
         }
-        // 第二行：写想法 / 查词 / 复制 / 取消
+        // 第二行：写想法 / 查词 / 复制 / 替换 / 取消
         if y >= top + 96 && y < top + 176 {
             for (label, bx, bw, _) in SEL_ACTIONS {
                 if x >= bx && x < bx + bw {
@@ -414,6 +415,7 @@ impl App {
                             self.start_dict_lookup(&sel);
                         }
                         "复制" => { self.message = "已复制选中文本".to_string(); self.sel = None; self.flash = true; }
+                        "替换" => self.open_replace_rule_from_selection(),
                         _ => { self.sel = None; self.flash = true; }
                     }
                     return;
@@ -580,7 +582,7 @@ impl App {
         let hint = format!("已选 {} 字 · 拖动两端调整范围", sel.len);
         let hint = self.ui_fit_text(&hint, FS_SECONDARY, 380);
         self.ui_draw_text_ink_right(canvas, sw() - 56, first_cy, &hint, FS_SECONDARY, G_MUTED_SOFT);
-        // 第二行：写想法 / 查词 / 复制 / 取消
+        // 第二行：写想法 / 查词 / 复制 / 替换 / 取消
         for (label, bx, bw, primary) in SEL_ACTIONS {
             self.draw_sel_sheet_btn(canvas, bx, top + 96, bw, 80, label, primary);
         }

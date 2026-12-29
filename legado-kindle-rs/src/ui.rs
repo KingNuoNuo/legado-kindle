@@ -52,7 +52,7 @@ use bookorbit::BookOrbitState;
 use bookactions::BookActionsState;
 
 /// 应用版本号（与 KPM manifest 保持一致）
-pub const APP_VERSION: &str = "0.5.0";
+pub const APP_VERSION: &str = "0.5.1";
 
 use std::fs;
 use std::time::Duration;
@@ -465,6 +465,8 @@ pub struct RuleEditState {
     /// Some(i) 编辑已有规则，None 新建规则
     pub index: Option<usize>,
     pub draft: RuleDraft,
+    /// 保存或返回后回到的页面（默认替换净化页；从阅读页选区进入时为阅读页）
+    pub back: Screen,
 }
 
 /// 书库（首页「书库」模式）底部弹出面板

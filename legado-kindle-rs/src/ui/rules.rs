@@ -222,7 +222,7 @@ impl App {
                 serial_number: -1, enable: true,
             }),
         };
-        self.rule_edit = Some(RuleEditState { kind, index: None, draft });
+        self.rule_edit = Some(RuleEditState { kind, index: None, draft, back: Screen::Replace });
         self.rule_field_idx = 0;
         self.message.clear();
         self.keyboard.close();
@@ -238,10 +238,48 @@ impl App {
             2 => match self.dict_rules.get(idx) { Some(r) => RuleDraft::Dict(r.clone()), None => return },
             _ => match self.txt_toc_rules.get(idx) { Some(r) => RuleDraft::TxtToc(r.clone()), None => return },
         };
-        self.rule_edit = Some(RuleEditState { kind, index: Some(idx), draft });
+        self.rule_edit = Some(RuleEditState { kind, index: Some(idx), draft, back: Screen::Replace });
         self.rule_field_idx = 0;
         self.message.clear();
         self.keyboard.close();
+        self.screen = Screen::RuleEdit;
+        self.flash = true;
+    }
+
+    /// 从阅读页选区工具栏「替换」进入：按当前选中文本新建或编辑替换规则，
+    /// 保存或返回后回到阅读页并立即刷新分页。
+    pub(super) fn open_replace_rule_from_selection(&mut self) {
+        let Some(sel) = self.sel.clone() else { return };
+        let pattern = sel.quote.trim().to_string();
+        if pattern.is_empty() {
+            self.message = "请先选择要替换的文本".to_string();
+            self.flash = true;
+            return;
+        }
+        let existing = self.replace_rules.iter().position(|r| r.pattern.trim() == pattern);
+        let draft = match existing {
+            Some(idx) => RuleDraft::Replace(self.replace_rules[idx].clone()),
+            None => {
+                let flat: String = pattern.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).collect();
+                let name = truncate(flat.trim(), 10);
+                RuleDraft::Replace(ReplaceRule {
+                    name: if name.is_empty() { "自定义净化".to_string() } else { name },
+                    group: String::new(),
+                    pattern,
+                    replacement: String::new(),
+                    is_regex: false,
+                    is_enabled: true,
+                    order: 0,
+                })
+            }
+        };
+        self.rule_edit = Some(RuleEditState { kind: 0, index: existing, draft, back: Screen::Reader });
+        self.rule_field_idx = 0;
+        self.sel = None;
+        self.note_editor = None;
+        self.message.clear();
+        self.keyboard.close();
+        self.ime.clear();
         self.screen = Screen::RuleEdit;
         self.flash = true;
     }
@@ -340,6 +378,7 @@ impl App {
     pub(super) fn save_rule_edit(&mut self) -> bool {
         let Some(st) = self.rule_edit.clone() else { return false };
         let kind = st.kind.min(3);
+        let back = st.back;
         let page_rows = self.rule_page_layout(kind).rows.max(1);
         let new_page: usize;
         let saved_name: String;
@@ -454,8 +493,8 @@ impl App {
         self.rule_edit = None;
         self.keyboard.close();
         self.ime.clear();
-        self.replace_tab = kind;
-        self.screen = Screen::Replace;
+        if back == Screen::Replace { self.replace_tab = kind; }
+        self.screen = back;
         self.message = format!("已保存{} {}", Self::rule_kind_name(kind), truncate(&saved_name, 16));
         self.flash = true;
         true
@@ -499,7 +538,11 @@ impl App {
             }
         }
         let msg = if self.message.is_empty() {
-            "点击文本字段编辑 · 点击开关字段切换".to_string()
+            if st.back == Screen::Reader {
+                "已按选中文本填入匹配内容 · 可修改替换为后保存".to_string()
+            } else {
+                "点击文本字段编辑 · 点击开关字段切换".to_string()
+            }
         } else {
             truncate(&self.message, 54)
         };
@@ -510,11 +553,12 @@ impl App {
 
     pub(super) fn tap_rule_edit(&mut self, x: i32, y: i32) {
         if self.bottom_back_hit(x, y) {
+            let back = self.rule_edit.as_ref().map(|s| s.back).unwrap_or(Screen::Replace);
             self.rule_edit = None;
             self.keyboard.close();
             self.ime.clear();
             self.message.clear();
-            self.screen = Screen::Replace;
+            self.screen = back;
             self.flash = true;
             return;
         }

@@ -7,8 +7,8 @@ ASSETS = os.path.join(HERE, "assets")
 OUT_HTML = os.path.join(HERE, "guide.html")
 OUT_DOCX = os.path.join(HERE, "yiyu-reading-install-guide.docx")
 
-VERSION = "0.5.0"
-PKG = "yiyu-reader_0.5.0_kindlehf-kindlepw2.kpkg"
+VERSION = "0.5.1"
+PKG = "yiyu-reader_0.5.1_kindlehf-kindlepw2.kpkg"
 TITLE = "一隅阅读 安装教程"
 SUBTITLE = "Kindle 原生阅读器 · 安装器安装 / 手动安装"
 LEAD = "两种方式任选其一：有 Windows 电脑推荐用安装器，在线获取最新安装包并一键写入校验；能在电脑上看到 Kindle 盘符的旧款，也可以手动复制文件安装。"
@@ -248,7 +248,7 @@ def build_html():
 <div class="steps2">
   <div class="step">
     <div class="hd"><span class="num">1</span><div class="ttl">在线获取最新安装包</div></div>
-    <div class="txt">双击 <code>yiyu-reader-installer.exe</code>（YIYU READER 安装器），启动弹窗选 <b>「是，继续安装」</b>。在「安装包」页保持默认 <b>「官方最新版」</b>，确认地址为 <code>releases/latest/download/manifest.json</code>，点 <b>「获取最新版」</b> 在线拉取并校验最新安装包（当前 0.5.0）；也可切「本地文件」选已下载的 .kpkg，或用「仓库地址」换源。</div>
+    <div class="txt">双击 <code>yiyu-reader-installer.exe</code>（YIYU READER 安装器），启动弹窗选 <b>「是，继续安装」</b>。在「安装包」页保持默认 <b>「官方最新版」</b>，确认地址为 <code>releases/latest/download/manifest.json</code>，点 <b>「获取最新版」</b> 在线拉取并校验最新安装包（当前 0.5.1）；也可切「本地文件」选已下载的 .kpkg，或用「仓库地址」换源。</div>
     <img class="shot" src="assets/installer-01-package.png" alt="在线获取最新安装包">
     <div class="cap">①「官方最新版」一键在线获取并校验，显示名称、版本与文件清单</div>
   </div>
@@ -570,7 +570,7 @@ def build_docx():
     # Section 1
     sec_head(doc, "一", "安装器安装")
     para(doc, "安装器为绿色软件：双击 exe 即用，不装系统服务、不写注册表。通过 USB 直接写入 /mnt/us，完成后重新打开设备通道回读校验。", 9, False, INK2, space_after=3)
-    step(doc, 1, "在线获取最新安装包", "双击 yiyu-reader-installer.exe（YIYU READER 安装器），启动弹窗选「是，继续安装」。在「安装包」页保持默认「官方最新版」，确认地址为 releases/latest/download/manifest.json，点「获取最新版」在线拉取并校验最新安装包（当前 0.5.0）；也可切「本地文件」选已下载的 .kpkg（如 " + PKG + "），或用「仓库地址」换源。")
+    step(doc, 1, "在线获取最新安装包", "双击 yiyu-reader-installer.exe（YIYU READER 安装器），启动弹窗选「是，继续安装」。在「安装包」页保持默认「官方最新版」，确认地址为 releases/latest/download/manifest.json，点「获取最新版」在线拉取并校验最新安装包（当前 0.5.1）；也可切「本地文件」选已下载的 .kpkg（如 " + PKG + "），或用「仓库地址」换源。")
     step(doc, 2, "用 USB 连接 Kindle", "连接数据线并解锁屏幕，安装器自动识别设备与已装版本；识别不到或盘符不对时，在下方选择 Kindle 盘符再点「使用此盘符」。2024 款（含 PW6）以 MTP 连接，没有盘符属于正常现象。")
     add_figure_row(doc, [
         ("installer-01-package.png", 82, "①「官方最新版」一键在线获取并校验，显示名称、版本与文件清单"),

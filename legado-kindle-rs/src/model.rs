@@ -257,7 +257,7 @@ pub struct ReadConfig {
     /// 反馈服务端地址（多 APP 综合反馈入口），设备端 /bug 提交经 worker 转发到此地址
     #[serde(default = "default_feedback_server_url")]
     pub feedback_server_url: String,
-    /// 应用内更新清单地址；为空时使用内置默认地址（与 PC 安装器默认 KPM 软件源同源）
+    /// 应用内更新清单地址；为空时使用内置默认地址（GitHub Release 最新更新清单）
     #[serde(default)]
     pub update_url: String,
     /// 应用内更新加速服务 id（direct / gh-proxy / fastgit / tvv / imciel），空或未知按 direct

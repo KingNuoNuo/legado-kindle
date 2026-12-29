@@ -107,7 +107,7 @@ body { font-family:var(--sans); color:var(--ink); font-size:9.4pt; line-height:1
 .dev { display:flex; align-items:baseline; gap:1.2mm; font-size:6.9pt; color:var(--ink); line-height:1.35; background:var(--paper); border:1px solid var(--line); border-radius:1.7mm; padding:.62mm 1.6mm; white-space:nowrap; }
 .dev i { font-style:normal; font-family:var(--mono); font-size:6pt; color:var(--muted); flex:none; }
 .devs-note { margin-top:1.25mm; font-size:7pt; color:var(--ink2); line-height:1.45; }
-</style></head><body><div class="page"><div class="top"><div class="brand"><img src="assets/icon.svg" alt="">一隅阅读 · Kindle 安装教程</div><div>v0.5.0</div></div>
+</style></head><body><div class="page"><div class="top"><div class="brand"><img src="assets/icon.svg" alt="">一隅阅读 · Kindle 安装教程</div><div>v0.5.1</div></div>
 <div class="hero">
   <div class="txt">
     <div class="kicker">YIYU READING · KINDLE</div>
@@ -165,7 +165,7 @@ body { font-family:var(--sans); color:var(--ink); font-size:9.4pt; line-height:1
 <div class="steps2">
   <div class="step">
     <div class="hd"><span class="num">1</span><div class="ttl">在线获取最新安装包</div></div>
-    <div class="txt">双击 <code>yiyu-reader-installer.exe</code>（YIYU READER 安装器），启动弹窗选 <b>「是，继续安装」</b>。在「安装包」页保持默认 <b>「官方最新版」</b>，确认地址为 <code>releases/latest/download/manifest.json</code>，点 <b>「获取最新版」</b> 在线拉取并校验最新安装包（当前 0.5.0）；也可切「本地文件」选已下载的 .kpkg，或用「仓库地址」换源。</div>
+    <div class="txt">双击 <code>yiyu-reader-installer.exe</code>（YIYU READER 安装器），启动弹窗选 <b>「是，继续安装」</b>。在「安装包」页保持默认 <b>「官方最新版」</b>，确认地址为 <code>releases/latest/download/manifest.json</code>，点 <b>「获取最新版」</b> 在线拉取并校验最新安装包（当前 0.5.1）；也可切「本地文件」选已下载的 .kpkg，或用「仓库地址」换源。</div>
     <img class="shot" src="assets/installer-01-package.png" alt="在线获取最新安装包">
     <div class="cap">①「官方最新版」一键在线获取并校验，显示名称、版本与文件清单</div>
   </div>
@@ -176,7 +176,7 @@ body { font-family:var(--sans); color:var(--ink); font-size:9.4pt; line-height:1
     <div class="cap">② 自动识别设备；旧款可手动选择 W: 等 Kindle 盘符</div>
   </div>
 </div>
-<div class="foot"><span>一隅阅读 · Kindle 安装教程 · v0.5.0</span><span>1 / 4</span></div></div><div class="page"><div class="top"><div class="brand"><img src="assets/icon.svg" alt="">一隅阅读 · Kindle 安装教程</div><div>v0.5.0</div></div>
+<div class="foot"><span>一隅阅读 · Kindle 安装教程 · v0.5.1</span><span>1 / 4</span></div></div><div class="page"><div class="top"><div class="brand"><img src="assets/icon.svg" alt="">一隅阅读 · Kindle 安装教程</div><div>v0.5.1</div></div>
 <div class="block">
   <div class="step3grid">
     <div>
@@ -220,13 +220,13 @@ body { font-family:var(--sans); color:var(--ink); font-size:9.4pt; line-height:1
   <div class="deploy"><b>安装失败</b><p>停在步骤 4 并列出差异组件，可「重新校验 MD5」或「重新写入并重试」。</p></div>
   <div class="deploy"><b>日志位置</b><p>安装器 exe 同级的 <code>logs/install.log</code>，完成页可点「打开日志文件夹」。</p></div>
 </div>
-<div class="foot"><span>一隅阅读 · Kindle 安装教程 · v0.5.0</span><span>2 / 4</span></div></div><div class="page"><div class="top"><div class="brand"><img src="assets/icon.svg" alt="">一隅阅读 · Kindle 安装教程</div><div>v0.5.0</div></div>
+<div class="foot"><span>一隅阅读 · Kindle 安装教程 · v0.5.1</span><span>2 / 4</span></div></div><div class="page"><div class="top"><div class="brand"><img src="assets/icon.svg" alt="">一隅阅读 · Kindle 安装教程</div><div>v0.5.1</div></div>
 <div class="sec"><span class="no">二</span><h2>手动安装（USB 复制）</h2><span class="tag">适合能看到 Kindle 盘符的旧款</span></div>
 <div class="callout warn" style="margin-bottom:2.4mm"><b>适用与限制：</b>已越狱且能在电脑上显示为 USB 盘符的 Kindle（多数旧款）。<b>2024 款 MTP 机型（如 PW6）没有盘符，无法用这种方式</b>，请使用上方的安装器安装。</div>
 <div class="block" style="margin-bottom:2.4mm;padding:2.4mm 3mm">
   <div style="font-size:8.6pt;font-weight:800;margin-bottom:1mm">第 0 步 · 解压安装包</div>
-  <div style="font-size:7.8pt;color:var(--ink2);line-height:1.58;margin-bottom:1.3mm"><code>.kpkg</code> 本质是 tar.gz 压缩包：Windows 用 7-Zip 打开 <code>yiyu-reader_0.5.0_kindlehf-kindlepw2.kpkg</code>，先解压出 <code>.tar</code>，再解压一次；macOS / Linux 可在终端执行：</div>
-  <div class="code" style="font-size:7pt;padding:1.4mm 2.4mm">tar -xzf yiyu-reader_0.5.0_kindlehf-kindlepw2.kpkg</div>
+  <div style="font-size:7.8pt;color:var(--ink2);line-height:1.58;margin-bottom:1.3mm"><code>.kpkg</code> 本质是 tar.gz 压缩包：Windows 用 7-Zip 打开 <code>yiyu-reader_0.5.1_kindlehf-kindlepw2.kpkg</code>，先解压出 <code>.tar</code>，再解压一次；macOS / Linux 可在终端执行：</div>
+  <div class="code" style="font-size:7pt;padding:1.4mm 2.4mm">tar -xzf yiyu-reader_0.5.1_kindlehf-kindlepw2.kpkg</div>
   <div style="font-size:7.3pt;color:var(--muted);margin-top:1.1mm">解压后应看到 app/、assets/、manifest.json、md5sums.txt；install.sh、uninstall.sh、launch.sh 无需复制。</div>
 </div>
 <div class="minis">
@@ -241,7 +241,7 @@ body { font-family:var(--sans); color:var(--ink); font-size:9.4pt; line-height:1
   <div style="font-size:7.45pt;color:#6F2E25;line-height:1.55"><b>LanguageBreak / KUAL 用户：</b>不要放书库入口；把 <code>data/launchers/extensions/legado-kindle/</code> 整个文件夹复制到 Kindle 根目录的 <code>extensions/</code> 下（4 个文件已生成，无需手写）。</div>
 </div>
 <div class="callout"><b>提示：</b>TXT / EPUB 可直接放进 Kindle 的 <code>documents/</code>，或启动后用内置 Web 传书导入；放完文件先别拔线，下一页先安全弹出再启动。</div>
-<div class="foot"><span>一隅阅读 · Kindle 安装教程 · v0.5.0</span><span>3 / 4</span></div></div><div class="page"><div class="top"><div class="brand"><img src="assets/icon.svg" alt="">一隅阅读 · Kindle 安装教程</div><div>v0.5.0</div></div>
+<div class="foot"><span>一隅阅读 · Kindle 安装教程 · v0.5.1</span><span>3 / 4</span></div></div><div class="page"><div class="top"><div class="brand"><img src="assets/icon.svg" alt="">一隅阅读 · Kindle 安装教程</div><div>v0.5.1</div></div>
 <div class="block" style="margin-bottom:3mm;padding:2.6mm 3.2mm">
   <div style="display:flex;gap:1.9mm;align-items:flex-start;margin-bottom:1.1mm"><span class="num" style="flex:none;width:5.3mm;height:5.3mm;border-radius:50%;background:var(--ink);color:#F6F2E8;font-size:8.2pt;font-weight:800;display:flex;align-items:center;justify-content:center;margin-top:.25mm">4</span><div style="font-size:9.9pt;font-weight:800;line-height:1.32">安全弹出，然后启动</div></div>
   <div style="font-size:7.9pt;color:var(--ink2);line-height:1.62">在电脑上安全弹出 Kindle 并拔掉 USB。书库入口：在 Kindle 书库点击《一隅阅读》；KUAL：打开 KUAL → 点击「启动 一隅阅读」。首次启动会自动创建 <code>data</code>、<code>cache</code>、<code>logs</code> 等目录。</div>
@@ -258,4 +258,4 @@ body { font-family:var(--sans); color:var(--ink); font-size:9.4pt; line-height:1
 <div style="font-size:9.5pt;font-weight:800;margin:3mm 0 1.1mm;display:flex;align-items:center;gap:1.8mm">附：启动脚本已内置在安装器里 <span style="font-size:7pt;font-weight:400;color:var(--muted)">安装时自动静默写入；手动复制时从 data/launchers/ 取现成文件</span></div>
 <img class="diagram" src="assets/launcher-export.png" alt="安装器内置启动脚本">
 <div class="cap" style="text-align:center;margin-top:1.2mm">data/launchers/ 里的现成脚本与 Kindle 目标目录对照</div>
-<div class="foot"><span>一隅阅读 · Kindle 安装教程 · v0.5.0</span><span>4 / 4</span></div></div></body></html>
+<div class="foot"><span>一隅阅读 · Kindle 安装教程 · v0.5.1</span><span>4 / 4</span></div></div></body></html>

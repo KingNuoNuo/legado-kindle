@@ -4,10 +4,11 @@
 use super::*;
 use serde_json::Value;
 
-/// 更新清单默认地址：与 PC 安装器默认 KPM 软件源同源，可在 config.json 用 update_url
-/// 或环境变量 LEGADO_UPDATE_URL 覆盖（可填仓库目录地址或完整 manifest.json 地址）。
+/// 更新清单默认地址：指向 GitHub Release 最新更新清单，发布新版本后自动生效，
+/// 可在 config.json 用 update_url 或环境变量 LEGADO_UPDATE_URL 覆盖
+/// （可填仓库目录地址或完整 manifest.json 地址）。
 pub const DEFAULT_UPDATE_MANIFEST_URL: &str =
-    "https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json";
+    "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json";
 
 const UPDATE_BTN_W: i32 = 220;
 const UPDATE_BTN_H: i32 = 64;
@@ -730,6 +731,7 @@ mod tests {
         assert!(!version_gt(&[0, 3, 9], &[0, 3, 140]));
         assert_eq!(format_size(8707489), "8.3 MB");
         assert_eq!(normalize_update_url(""), DEFAULT_UPDATE_MANIFEST_URL);
+        assert_eq!(DEFAULT_UPDATE_MANIFEST_URL, "https://github.com/KingNuoNuo/legado-kindle/releases/latest/download/manifest.json");
         assert_eq!(normalize_update_url("https://h/kpm-repo/"), "https://h/kpm-repo/manifest.json");
         assert_eq!(normalize_update_url("https://h/m.json"), "https://h/m.json");
     }
