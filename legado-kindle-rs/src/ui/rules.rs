@@ -351,7 +351,7 @@ impl App {
         for (i, f) in fields.iter().enumerate().take(RULE_EDIT_ROWS) {
             let y = RULE_EDIT_TOP + i as i32 * RULE_EDIT_STEP;
             draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, RULE_EDIT_H, G_BORDER, 2.0);
-            self.ui_draw_text(canvas, 80, y + 14, &f.label, 22, G_MUTED);
+            self.ui_draw_text(canvas, 80, y + 16, &f.label, FS_NOTE, G_MUTED);
             if f.kind == 1 {
                 let on = f.value == "开";
                 let sx = sw() - 56 - 24 - 92;

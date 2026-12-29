@@ -29,17 +29,17 @@ impl App {
 
         // 地址卡片：未开启时在地址位置直接显示「开启 Web 服务」；开启后同位置显示反馈地址，按钮消失
         draw_ui_card(canvas, 56, 124, sw() - 112, 268, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, 84, 146, "反馈页面地址", 22, G_MUTED);
+        self.ui_font.draw_text(canvas, 84, 146, "反馈页面地址", FS_NOTE, G_MUTED);
         if web_on {
             let url = self.feedback_url();
             self.ui_font.draw_text(canvas, 84, 186, &url, 40, G_INK);
-            self.ui_font.draw_text(canvas, 84, 254, "手机或电脑需与 Kindle 连接同一个 WiFi，再在浏览器打开此地址", 20, G_MUTED_SOFT);
+            self.ui_font.draw_text(canvas, 84, 254, "手机或电脑需与 Kindle 连接同一个 WiFi，再在浏览器打开此地址", FS_NOTE, G_MUTED_SOFT);
         } else {
             fb_btn(canvas, &mut self.ui_font, 84, 180, 360, 84, "开启 Web 服务", 32, true);
-            self.ui_font.draw_text(canvas, 84, 278, "开启后才能通过浏览器访问反馈页面；端口可能被占用，失败会提示。", 20, G_MUTED_SOFT);
+            self.ui_font.draw_text(canvas, 84, 278, "开启后才能通过浏览器访问反馈页面；端口可能被占用，失败会提示。", FS_NOTE, G_MUTED_SOFT);
         }
         canvas.fill_round_rect(84, 312, sw() - 168, 52, 12, G_SURFACE_ALT);
-        self.ui_font.draw_text(canvas, 102, 326, "反馈在网页中填写和提交；本页仅用于提示操作步骤", 20, G_MUTED);
+        self.ui_font.draw_text(canvas, 102, 326, "反馈在网页中填写和提交；本页仅用于提示操作步骤", FS_NOTE, G_MUTED);
 
         // 操作步骤：按剩余高度铺满（时间线 + 均分槽位）
         let steps_y = 416;
@@ -70,7 +70,7 @@ impl App {
             let num = (i + 1).to_string();
             self.ui_font.draw_text_box_centered(canvas, cx, row_top, circle, circle, &num, 28, if web_on { 255 } else { G_MUTED });
             self.ui_font.draw_text(canvas, cx + circle + 20, row_top - 4, title, 30, if web_on { G_INK } else { G_MUTED });
-            self.ui_font.draw_text(canvas, cx + circle + 20, row_top + 40, desc, 22, G_MUTED_SOFT);
+            self.ui_font.draw_text(canvas, cx + circle + 20, row_top + 42, desc, FS_NOTE, G_MUTED_SOFT);
         }
 
         // 底部：仅保留「返回」

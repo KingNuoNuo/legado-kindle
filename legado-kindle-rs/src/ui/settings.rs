@@ -843,9 +843,9 @@ impl App {
         // 应用信息：版本 / 描述 / 开发者（应用目录、字体、书架行已移除）
         self.ui_draw_text(canvas, 56, top + 112, "一隅阅读", 40, G_INK);
         let name_w = self.ui_text_width("一隅阅读", 40) as i32;
-        self.ui_draw_text(canvas, 56 + name_w + 16, top + 128, &format!("v{}", APP_VERSION), 24, G_MUTED);
-        self.ui_draw_text(canvas, 56, top + 172, "Rust 原生版 · 墨水屏直绘", 24, G_MUTED);
-        self.ui_draw_text(canvas, 56, top + 218, "开发者：KingNuoNuo（小红书同名 ID）", 26, G_INK);
+        self.ui_draw_text(canvas, 56 + name_w + 16, top + 128, &format!("v{}", APP_VERSION), FS_META, G_MUTED);
+        self.ui_draw_text(canvas, 56, top + 172, "Rust 原生版 · 墨水屏直绘", FS_META, G_MUTED);
+        self.ui_draw_text(canvas, 56, top + 220, "开发者：KingNuoNuo（小红书同名 ID）", FS_META, G_INK);
         canvas.fill_rect(56, top + 268, sw() - 112, 1, G_SUNK);
 
         // 软件更新（update.rs：UPDATE_SECTION_TOP 与 top+286 对应）
@@ -855,8 +855,8 @@ impl App {
         canvas.fill_rect(56, top + 526, sw() - 112, 1, G_SUNK);
         self.ui_draw_text(canvas, 56, top + 544, "感谢名单", 28, G_INK);
         let note = "排名不分先后";
-        let note_w = self.ui_text_width(note, 20) as i32;
-        self.ui_draw_text(canvas, sw() - 56 - note_w, top + 552, note, 20, G_MUTED_SOFT);
+        let note_w = self.ui_text_width(note, FS_NOTE) as i32;
+        self.ui_draw_text(canvas, sw() - 56 - note_w, top + 552, note, FS_NOTE, G_MUTED_SOFT);
         let entries: [(&str, &str); 5] = [
             ("开源阅读", "github.com/gedoor/legado"),
             ("OPDS 书库项目", "github.com/opds-community/specs"),
@@ -874,14 +874,14 @@ impl App {
             self.ui_draw_text_ink(canvas, 84, cy, name, 28, G_INK);
             let name_w = self.ui_text_width(name, 28) as i32;
             let max_url_w = (right - 84 - name_w - 24).max(160);
-            let url_fit = self.ui_fit_text(url, 22, max_url_w);
-            let url_w = self.ui_text_width(&url_fit, 22) as i32;
-            self.ui_draw_text_ink(canvas, right - url_w, cy, &url_fit, 22, G_MUTED);
+            let url_fit = self.ui_fit_text(url, FS_NOTE, max_url_w);
+            let url_w = self.ui_text_width(&url_fit, FS_NOTE) as i32;
+            self.ui_draw_text_ink(canvas, right - url_w, cy, &url_fit, FS_NOTE, G_MUTED);
             if i + 1 < entries.len() {
                 canvas.fill_rect(84, row_y + row_h - 1, sw() - 168, 1, G_SUNK);
             }
         }
-        self.ui_draw_text(canvas, 56, top + 954, "感谢以上项目及其作者的开源贡献", 20, G_MUTED_SOFT);
+        self.ui_draw_text(canvas, 56, top + 954, "感谢以上项目及其作者的开源贡献", FS_NOTE, G_MUTED_SOFT);
     }
 
     pub(super) fn tap_settings_panel(&mut self, x: i32, y: i32) {
@@ -923,15 +923,15 @@ impl App {
         const BR_W: i32 = SCREEN_W as i32 - 112;
         const BR_H: i32 = 100;
         draw_ui_card(canvas, BR_X, y, BR_W, BR_H, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, BR_X + 28, y + 20, label, 27, G_INK);
+        self.ui_font.draw_text(canvas, BR_X + 28, y + 23, label, FS_META, G_INK);
         if !value.is_empty() {
-            let val = self.ui_fit_text(value, 25, 560);
-            let vw = self.ui_text_width(&val, 25) as i32;
-            self.ui_draw_text(canvas, BR_X + BR_W - 28 - vw, y + 22, &val, 25, G_INK2);
+            let val = self.ui_fit_text(value, FS_META, 560);
+            let vw = self.ui_text_width(&val, FS_META) as i32;
+            self.ui_draw_text(canvas, BR_X + BR_W - 28 - vw, y + 23, &val, FS_META, G_INK2);
         }
         if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, 20, BR_W - 56);
-            self.ui_draw_text(canvas, BR_X + 28, y + 62, &s, 20, G_MUTED_SOFT);
+            let s = self.ui_fit_text(sub, FS_NOTE, BR_W - 56);
+            self.ui_draw_text(canvas, BR_X + 28, y + 62, &s, FS_NOTE, G_MUTED_SOFT);
         }
     }
 
@@ -940,10 +940,10 @@ impl App {
         const BR_W: i32 = SCREEN_W as i32 - 112;
         const BR_H: i32 = 100;
         draw_ui_card(canvas, BR_X, y, BR_W, BR_H, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, BR_X + 28, y + 20, label, 27, G_INK);
+        self.ui_font.draw_text(canvas, BR_X + 28, y + 23, label, FS_META, G_INK);
         if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, 20, BR_W - 56 - 120);
-            self.ui_draw_text(canvas, BR_X + 28, y + 62, &s, 20, G_MUTED_SOFT);
+            let s = self.ui_fit_text(sub, FS_NOTE, BR_W - 56 - 120);
+            self.ui_draw_text(canvas, BR_X + 28, y + 62, &s, FS_NOTE, G_MUTED_SOFT);
         }
         self.draw_toggle_switch(canvas, BR_X + BR_W - 28 - 92, y + (BR_H - 48) / 2, on);
     }
@@ -1046,7 +1046,7 @@ impl App {
         }
         self.draw_bottom_back(canvas);
         let hint = if self.backup_view == 1 { "备份保存在本机 · 开启 WebDAV 可同时上传" } else { "点任意一项查看或操作" };
-        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, 24, G_MUTED);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, FS_META, G_MUTED);
     }
 
     pub(super) fn tap_backup_restore(&mut self, x: i32, y: i32) {
