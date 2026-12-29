@@ -198,7 +198,114 @@ fn font_display_name(path: &std::path::Path) -> String {
     name
 }
 
+/// 设置页行槽位（y 为行顶部，h 为根据字体度量算出的行高）
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct SettingsRowSlot {
+    pub y: i32,
+    pub h: i32,
+}
+
+/// 设置页两栏的响应式布局：由 Typography 档位与字体行度量推导，渲染与点击共用同一份坐标。
+#[derive(Clone, Debug, Default)]
+pub(super) struct SettingsLayout {
+    pub row_h: i32,
+    pub row_gap: i32,
+    pub header_display_y: i32,
+    pub header_content_y: i32,
+    pub header_system_y: i32,
+    pub display: [SettingsRowSlot; 3],
+    pub content: [SettingsRowSlot; 5],
+    /// 系统分组：网络设置 / 问题反馈 / 关于 / 界面字号
+    pub system: [SettingsRowSlot; 4],
+}
+
 impl App {
+    /// 计算设置页行高：按当前 UI 档位下「主文字 + 次要文字」的实际行度量（ascent/descent/line_gap）得出；
+    /// 默认不小于 104（保持既有视觉密度），字体度量变大时自动增高。
+    pub(super) fn settings_row_want_height(&self) -> i32 {
+        let lb_label = self.ui_font.line_box(FS_BODY);
+        let lb_value = self.ui_font.line_box(FS_SECONDARY);
+        (lb_label.height + 2 + lb_value.height + 14).max(104)
+    }
+
+    /// 生成设置页两栏统一布局：空间不足时先压缩行间距（6→4→2），再按需压缩行高（不低于 84），
+    /// 保证所有行 + 分组标题都落在底部导航栏上方。
+    pub(super) fn settings_layout(&self) -> SettingsLayout {
+        let top = 138i32;
+        let bottom_limit = NAV_Y - 8;
+        let header_span = 2 * 50; // 两个分组标题额外占用的纵向高度（16 + 34）
+        let group_gaps = 2 + 4 + 3; // 3/5/4 行分组内部行间距数量
+        let mut h = self.settings_row_want_height();
+        let mut gap = 6i32;
+        loop {
+            let total = 12 * h + group_gaps * gap + header_span;
+            if top + total <= bottom_limit { break; }
+            if gap > 2 {
+                gap -= 2;
+                continue;
+            }
+            if h > 84 {
+                h -= 1;
+                continue;
+            }
+            break;
+        }
+        let slot = |y: i32| SettingsRowSlot { y, h };
+        let g1 = top;
+        let display = [slot(g1), slot(g1 + h + gap), slot(g1 + 2 * (h + gap))];
+        let g1_end = g1 + 3 * h + 2 * gap;
+        let header_content_y = g1_end + 16;
+        let g2 = header_content_y + 34;
+        let content = [
+            slot(g2), slot(g2 + h + gap), slot(g2 + 2 * (h + gap)),
+            slot(g2 + 3 * (h + gap)), slot(g2 + 4 * (h + gap)),
+        ];
+        let g2_end = g2 + 5 * h + 4 * gap;
+        let header_system_y = g2_end + 16;
+        let g3 = header_system_y + 34;
+        let system = [
+            slot(g3), slot(g3 + h + gap), slot(g3 + 2 * (h + gap)), slot(g3 + 3 * (h + gap)),
+        ];
+        SettingsLayout {
+            row_h: h, row_gap: gap,
+            header_display_y: 104, header_content_y, header_system_y,
+            display, content, system,
+        }
+    }
+
+    /// 「界面字号」行内 5 个档位 chip 的命中/绘制矩形：按文案实测宽度布局，右对齐；
+    /// 空间不足时压缩内边距而不是缩小字号。
+    pub(super) fn settings_tier_chips(&mut self, rx: i32, rw: i32, y: i32, h: i32) -> Vec<(crate::typography::FontTier, i32, i32, i32, i32)> {
+        let tiers = crate::typography::FontTier::ALL;
+        let right = rx + rw - 24;
+        let left = rx + 102;
+        let label_w = self.ui_text_width("界面字号", FS_BODY) as i32;
+        let avail_left = left + label_w + 16;
+        let gap = 6i32;
+        let mut pad = 14i32;
+        let mut widths: Vec<i32> = Vec::new();
+        loop {
+            widths.clear();
+            for t in tiers.iter() {
+                let tw = self.ui_text_width(t.label(), FS_BODY) as i32;
+                widths.push((tw + pad * 2).max(56));
+            }
+            let total: i32 = widths.iter().sum::<i32>() + gap * (tiers.len() as i32 - 1);
+            if avail_left + total <= right || pad <= 6 { break; }
+            pad -= 2;
+        }
+        let total: i32 = widths.iter().sum::<i32>() + gap * (tiers.len() as i32 - 1);
+        let mut x = (right - total).max(avail_left);
+        let ch = (h - 32).clamp(48, 64);
+        let cy = y + (h - ch) / 2;
+        let mut out = Vec::new();
+        for (i, t) in tiers.iter().enumerate() {
+            out.push((*t, x, cy, widths[i], ch));
+            x += widths[i] + gap;
+        }
+        out
+    }
+
     pub fn ssh_running() -> bool {
         if let Ok(s) = fs::read_to_string("/tmp/legado-dropbear.pid") {
             if let Ok(pid) = s.trim().parse::<i32>() {
@@ -307,7 +414,8 @@ impl App {
 
     pub(super) fn select_font_path(&mut self, path: &str) {
         match FontCtx::load(path) {
-            Ok(f) => {
+            Ok(mut f) => {
+                f.scale = self.ui_font.scale;
                 self.font = f;
                 self.config.font_path = path.to_string();
                 for fam in 0..4u8 {
@@ -391,12 +499,12 @@ impl App {
     pub(super) fn render_font_picker(&mut self, canvas: &mut Canvas) {
         draw_ui_card(canvas, FONT_PICKER_X, FONT_PICKER_Y, FONT_PICKER_W, FONT_PICKER_H, G_BORDER, 2.0);
         let x0 = FONT_PICKER_X + 40;
-        self.ui_font.draw_text(canvas, x0, FONT_PICKER_Y + 42, "正文字体", FS_H1, 0);
+        self.ui_font.draw_text(canvas, x0, FONT_PICKER_Y + 42, "正文字体", FS_TITLE, 0);
         let custom_n = self.font_items.iter().filter(|it| !it.builtin).count();
         let sub = format!("选择正文字体 · /mnt/us/fonts 下 {} 个字体", custom_n);
-        self.ui_font.draw_text(canvas, x0, FONT_PICKER_Y + 104, &sub, FS_META, G_MUTED);
-        self.draw_button(canvas, 760, FONT_PICKER_Y + 40, 180, 64, "刷新", FS_BODY, false);
-        self.draw_button(canvas, 956, FONT_PICKER_Y + 40, 180, 64, "关闭", FS_BODY, false);
+        self.ui_font.draw_text(canvas, x0, FONT_PICKER_Y + 104, &sub, FS_SECONDARY, G_MUTED);
+        self.draw_button(canvas, 760, FONT_PICKER_Y + 40, 180, 64, "刷新", FS_CONTROL, false);
+        self.draw_button(canvas, 956, FONT_PICKER_Y + 40, 180, 64, "关闭", FS_CONTROL, false);
         canvas.fill_rect(x0, FONT_PICKER_Y + 150, FONT_PICKER_W - 80, 2, G_BORDER_SOFT);
         let pages = ((self.font_items.len() + FONT_ROWS - 1) / FONT_ROWS).max(1);
         if self.font_page >= pages { self.font_page = pages - 1; }
@@ -418,33 +526,33 @@ impl App {
             self.ensure_font_preview(&item.path, ui_scale);
             let mut drew = false;
             if let Some(Some(f)) = self.font_previews.get_mut(&item.path) {
-                let shown = fit_text(f, &item.name, 32, 700);
+                let shown = fit_text(f, &item.name, FS_ITEM_TITLE, 700);
                 if !shown.is_empty() && f.supports_all(&shown) {
-                    f.draw_text(canvas, 160, y + 34, &shown, 32, name_color);
+                    f.draw_text(canvas, 160, y + 34, &shown, FS_ITEM_TITLE, name_color);
                     drew = true;
                 }
             }
             if !drew {
-                let shown = self.ui_fit_text(&item.name, 32, 700);
-                self.ui_draw_text(canvas, 160, y + 34, &shown, 32, name_color);
+                let shown = self.ui_fit_text(&item.name, FS_ITEM_TITLE, 700);
+                self.ui_draw_text(canvas, 160, y + 34, &shown, FS_ITEM_TITLE, name_color);
             }
             let tag = if current { "当前使用" } else if item.builtin { "内置字体" } else { "字体目录" };
-            let tw = self.ui_font.text_width(tag, FS_META) as i32;
-            self.ui_font.draw_text(canvas, 1144 - 28 - tw, y + 38, tag, FS_META, if current { 255 } else { G_MUTED });
+            let tw = self.ui_font.text_width(tag, FS_SECONDARY) as i32;
+            self.ui_font.draw_text(canvas, 1144 - 28 - tw, y + 38, tag, FS_SECONDARY, if current { 255 } else { G_MUTED });
         }
-        self.draw_button(canvas, 524, FONT_PAGER_Y, 300, 88, "上一页", FS_BUTTON, false);
-        self.draw_button(canvas, 844, FONT_PAGER_Y, 300, 88, "下一页", FS_BUTTON, false);
+        self.draw_button(canvas, 524, FONT_PAGER_Y, 300, 88, "上一页", FS_CONTROL, false);
+        self.draw_button(canvas, 844, FONT_PAGER_Y, 300, 88, "下一页", FS_CONTROL, false);
         let info = format!("{} / {} 页 · 共 {} 项", self.font_page + 1, pages, self.font_items.len());
-        self.ui_font.draw_text(canvas, 136, FONT_PAGER_Y + 28, &info, FS_META, G_MUTED);
+        self.ui_font.draw_text(canvas, 136, FONT_PAGER_Y + 28, &info, FS_SECONDARY, G_MUTED);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 46);
             self.ui_draw_text(canvas, 136, FONT_PICKER_Y + 1236, &m, FS_BODY, 0);
         } else {
-            self.ui_font.draw_text(canvas, 136, FONT_PICKER_Y + 1240, "把 .ttf / .otf / .ttc 字体放到 /mnt/us/fonts，点「刷新」", FS_META, G_MUTED);
+            self.ui_font.draw_text(canvas, 136, FONT_PICKER_Y + 1240, "把 .ttf / .otf / .ttc 字体放到 /mnt/us/fonts，点「刷新」", FS_CONTROL, G_MUTED);
         }
         let cur_path = format!("当前字体：{}", self.config.font_path);
         let cur = truncate(&cur_path, 60);
-        self.ui_draw_text(canvas, 136, FONT_PICKER_Y + 1292, &cur, FS_META, G_MUTED_SOFT);
+        self.ui_draw_text(canvas, 136, FONT_PICKER_Y + 1292, &cur, FS_SECONDARY, G_MUTED_SOFT);
     }
 
     pub(super) fn tap_settings(&mut self, x: i32, y: i32) {
@@ -454,11 +562,12 @@ impl App {
             self.flash = false;
             return;
         }
+        let layout = self.settings_layout();
         let lx = 40i32; let lw = 364i32;
         // 左栏（方案 B）：快捷开关是无边框列表行，整行只切换开关
-        for i in 0..5i32 {
-            let ry = 512 + i * 110;
-            if x >= lx && x <= lx + lw && y >= ry && y < ry + 104 {
+        for i in 0..5usize {
+            let slot = layout.content[i];
+            if x >= lx && x <= lx + lw && y >= slot.y && y < slot.y + slot.h {
                 match i {
                     0 => {
                         self.config.dark_mode = !self.config.dark_mode;
@@ -474,11 +583,12 @@ impl App {
             }
         }
         // 左栏服务卡片：开关区只切换启用；点卡片其余区域进入配置子页（开关列与上方对齐）
-        for i in 0..3i32 {
-            let ry = 1106 + i * 110;
-            if x >= lx && x <= lx + lw && y >= ry && y < ry + 104 {
+        for i in 0..3usize {
+            let slot = layout.system[i];
+            if x >= lx && x <= lx + lw && y >= slot.y && y < slot.y + slot.h {
                 let tx = lx + lw - 18 - 92;
-                let on_toggle = x >= tx && x <= tx + 92 && y >= ry + 28 && y <= ry + 76;
+                let ty = slot.y + (slot.h - 48) / 2;
+                let on_toggle = x >= tx && x <= tx + 92 && y >= ty && y <= ty + 48;
                 if i == 0 {
                     if on_toggle { self.toggle_fnreader_enabled(); } else { self.open_fnreader_settings(); }
                 } else if i == 1 {
@@ -497,14 +607,15 @@ impl App {
         if x < rx || x > rx + rw { return; }
         let right = rx + rw - 24;
         // 阅读与显示：屏幕亮度 / 暖光调节（一键开关 + 减 / 加）
-        for (i, ry) in [138i32, 248].iter().enumerate() {
-            if y >= *ry && y < *ry + 104 {
+        for (i, slot) in layout.display[..2].iter().enumerate() {
+            if y >= slot.y && y < slot.y + slot.h {
                 let sw_x = right - 212 - 16 - 92;
                 let minus_x = right - 212;
                 let plus_x = right - 100;
                 let bh = 64i32;
-                let bby = *ry + (104 - bh) / 2;
-                if x >= sw_x && x <= sw_x + 92 && y >= *ry + 28 && y <= *ry + 76 {
+                let bby = slot.y + (slot.h - bh) / 2;
+                let swy = slot.y + (slot.h - 48) / 2;
+                if x >= sw_x && x <= sw_x + 92 && y >= swy && y <= swy + 48 {
                     if i == 0 { self.toggle_brightness_quick(); } else { self.toggle_amber_quick(); }
                 } else if x >= minus_x && x < minus_x + 100 && y >= bby && y < bby + bh {
                     if i == 0 { self.adjust_brightness(-1); } else { self.adjust_amber(-1); }
@@ -515,20 +626,23 @@ impl App {
             }
         }
         // 刷新模式
-        if y >= 358 && y < 462 {
-            let minus = x >= right - 212 && x < right - 112;
-            let plus = x >= right - 100 && x <= right;
-            if minus || plus {
-                self.config.refresh_mode = (self.config.refresh_mode + if plus { 1 } else { 3 }) % 4;
-                self.store.save_config(&self.config);
-                self.message = format!("刷新模式：{}", refresh_mode_name(self.config.refresh_mode));
-                self.flash = false;
+        {
+            let slot = layout.display[2];
+            if y >= slot.y && y < slot.y + slot.h {
+                let minus = x >= right - 212 && x < right - 112;
+                let plus = x >= right - 100 && x <= right;
+                if minus || plus {
+                    self.config.refresh_mode = (self.config.refresh_mode + if plus { 1 } else { 3 }) % 4;
+                    self.store.save_config(&self.config);
+                    self.message = format!("刷新模式：{}", refresh_mode_name(self.config.refresh_mode));
+                    self.flash = false;
+                }
+                return;
             }
-            return;
         }
         // 内容与资源：书源管理 / 规则设置 / 文件管理 / 备份与恢复 / 阅读统计（飞牛/OPDS 配置入口在左栏服务卡片）
-        for (i, ry) in [512i32, 622, 732, 842, 952].iter().enumerate() {
-            if y >= *ry && y < *ry + 104 {
+        for (i, slot) in layout.content.iter().enumerate() {
+            if y >= slot.y && y < slot.y + slot.h {
                 match i {
                     0 => { self.open_sources_screen(); }
                     1 => { self.open_replace_screen(0, Screen::Settings); }
@@ -539,13 +653,22 @@ impl App {
                 return;
             }
         }
-        // 系统：网络设置 / 问题反馈 / 关于
-        for (i, ry) in [1106i32, 1216, 1326].iter().enumerate() {
-            if y >= *ry && y < *ry + 104 {
+        // 系统：网络设置 / 问题反馈 / 关于 / 界面字号
+        for (i, slot) in layout.system.iter().enumerate() {
+            if y >= slot.y && y < slot.y + slot.h {
                 match i {
                     0 => self.open_network_settings(),
                     1 => { self.screen = Screen::FeedbackHint; self.flash = true; }
-                    _ => { self.settings_panel = Some(2); self.flash = true; }
+                    2 => { self.settings_panel = Some(2); self.flash = true; }
+                    _ => {
+                        let chips = self.settings_tier_chips(rx, rw, slot.y, slot.h);
+                        for (tier, cx, cy, cw, ch) in chips {
+                            if x >= cx && x < cx + cw && y >= cy && y < cy + ch {
+                                self.apply_ui_font_tier(tier, true);
+                                return;
+                            }
+                        }
+                    }
                 }
                 return;
             }
@@ -838,32 +961,28 @@ impl App {
     pub(super) fn render_settings_panel(&mut self, canvas: &mut Canvas) {
         // 仅「关于」保留底部面板（备份与恢复已改为整屏页 Screen::BackupRestore）
         let Some(_panel) = self.settings_panel else { return; };
-        // 面板高度按内容固定，顶部由底栏上沿反推（1272×1696 下 TOP=548）
-        const PANEL_H: i32 = 992;
-        let top = NAV_Y - PANEL_H;
+        let L = self.about_panel_layout();
+        let top = L.panel_top;
         canvas.fill_rect(0, top, SCREEN_W as i32, NAV_Y - top, 255);
         canvas.fill_rect(0, top, SCREEN_W as i32, 3, 170);
-        self.ui_draw_text(canvas, 56, top + 24, "关于", 34, G_INK);
-        self.draw_button(canvas, SCREEN_W as i32 - 56 - 160, top + 16, 160, 60, "关闭", FS_META, false);
-        canvas.fill_rect(56, top + 92, sw() - 112, 2, G_SUNK);
+        self.ui_draw_text_ink(canvas, 56, L.title_cy, "关于", FS_TITLE, G_INK);
+        let (cx, cy, cw, ch) = L.close;
+        self.draw_button(canvas, cx, cy, cw, ch, "关闭", FS_CONTROL, false);
+        canvas.fill_rect(56, L.rule1_y, sw() - 112, 2, G_SUNK);
 
-        // 应用信息：版本 / 描述 / 开发者（应用目录、字体、书架行已移除）
-        self.ui_draw_text(canvas, 56, top + 112, "一隅阅读", 40, G_INK);
-        let name_w = self.ui_text_width("一隅阅读", 40) as i32;
-        self.ui_draw_text(canvas, 56 + name_w + 16, top + 128, &format!("v{}", APP_VERSION), 24, G_MUTED);
-        self.ui_draw_text(canvas, 56, top + 172, "Rust 原生版 · 墨水屏直绘", 24, G_MUTED);
-        self.ui_draw_text(canvas, 56, top + 218, "开发者：KingNuoNuo（小红书同名 ID）", 26, G_INK);
-        canvas.fill_rect(56, top + 268, sw() - 112, 1, G_SUNK);
+        // 应用信息：名称与版本同一行按墨迹中心线对齐
+        self.ui_draw_text_ink(canvas, 56, L.app_cy, "一隅阅读", FS_TITLE, G_INK);
+        self.ui_draw_text_ink(canvas, L.version_x, L.app_cy, &format!("v{}", APP_VERSION), FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_baseline(canvas, 56, L.subtitle_base, "Rust 原生版 · 墨水屏直绘", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_baseline(canvas, 56, L.dev_base, "开发者：KingNuoNuo（小红书同名 ID）", FS_BODY, G_INK);
+        canvas.fill_rect(56, L.rule2_y, sw() - 112, 1, G_SUNK);
 
-        // 软件更新（update.rs：UPDATE_SECTION_TOP 与 top+286 对应）
+        // 软件更新（update.rs：几何由 about_panel_layout 统一提供）
         self.render_update_section(canvas);
 
         // 感谢名单
-        canvas.fill_rect(56, top + 526, sw() - 112, 1, G_SUNK);
-        self.ui_draw_text(canvas, 56, top + 544, "感谢名单", 28, G_INK);
-        let note = "排名不分先后";
-        let note_w = self.ui_text_width(note, 20) as i32;
-        self.ui_draw_text(canvas, sw() - 56 - note_w, top + 552, note, 20, G_MUTED_SOFT);
+        canvas.fill_rect(56, L.thanks_rule_y, sw() - 112, 1, G_SUNK);
+        let _ = self.draw_pair_row(canvas, 56, sw() - 56, L.thanks_title_cy, "感谢名单", FS_BODY, G_INK, "排名不分先后", FS_SECONDARY, G_MUTED_SOFT, 24);
         let entries: [(&str, &str); 5] = [
             ("开源阅读", "github.com/gedoor/legado"),
             ("OPDS 书库项目", "github.com/opds-community/specs"),
@@ -871,37 +990,37 @@ impl App {
             ("BookOrbit", "github.com/bookorbit/bookorbit"),
             ("KOReader", "github.com/koreader/koreader"),
         ];
-        let card_y = top + 584;
-        let row_h = 72i32;
+        let card_y = L.thanks_card_y;
+        let row_h = L.thanks_row_h;
         let right = sw() - 56 - 28;
         draw_ui_card(canvas, 56, card_y, sw() - 112, row_h * entries.len() as i32, G_BORDER, 2.0);
         for (i, (name, url)) in entries.iter().enumerate() {
             let row_y = card_y + i as i32 * row_h;
             let cy = row_y + row_h / 2;
-            self.ui_draw_text_ink(canvas, 84, cy, name, 28, G_INK);
-            let name_w = self.ui_text_width(name, 28) as i32;
-            let max_url_w = (right - 84 - name_w - 24).max(160);
-            let url_fit = self.ui_fit_text(url, 22, max_url_w);
-            let url_w = self.ui_text_width(&url_fit, 22) as i32;
-            self.ui_draw_text_ink(canvas, right - url_w, cy, &url_fit, 22, G_MUTED);
+            self.ui_draw_text_ink(canvas, 84, cy, name, FS_BODY, G_INK);
+            let name_w = self.ui_ink_width(name, FS_BODY);
+            let max_url_w = (right - 84 - name_w - 24).max(120);
+            let url_fit = self.ui_fit_text(url, FS_SECONDARY, max_url_w);
+            self.ui_draw_text_ink_right(canvas, right, cy, &url_fit, FS_SECONDARY, G_MUTED);
             if i + 1 < entries.len() {
                 canvas.fill_rect(84, row_y + row_h - 1, sw() - 168, 1, G_SUNK);
             }
         }
-        self.ui_draw_text(canvas, 56, top + 954, "感谢以上项目及其作者的开源贡献", 20, G_MUTED_SOFT);
+        let footer = self.ui_fit_text("感谢以上项目及其作者的开源贡献", FS_SECONDARY, sw() - 112);
+        self.ui_draw_text_ink(canvas, 56, L.footer_cy, &footer, FS_SECONDARY, G_MUTED_SOFT);
     }
 
     pub(super) fn tap_settings_panel(&mut self, x: i32, y: i32) {
         let Some(_panel) = self.settings_panel else { return; };
-        const PANEL_H: i32 = 992;
-        let top = NAV_Y - PANEL_H;
-        if y < top
-            || (y >= top + 16 && y < top + 76 && x >= SCREEN_W as i32 - 56 - 160 && x <= SCREEN_W as i32 - 56) {
+        let L = self.about_panel_layout();
+        let top = L.panel_top;
+        let (cx, cy, cw, ch) = L.close;
+        if y < top || (x >= cx && x < cx + cw && y >= cy && y < cy + ch) {
             self.settings_panel = None;
             self.flash = true;
             return;
         }
-        let (bx, by, bw, bh) = Self::update_button_rect();
+        let (bx, by, bw, bh) = L.btn;
         if x >= bx && x < bx + bw && y >= by && y < by + bh {
             self.tap_update_button();
             return;
@@ -925,49 +1044,62 @@ impl App {
         self.flash = true;
     }
 
+    fn br_row_h(&self) -> i32 {
+        let lb_l = self.ui_line_box(FS_BODY);
+        let lb_s = self.ui_line_box(FS_SECONDARY);
+        (lb_l.height + 2 + lb_s.height + 20).max(100)
+    }
+
+    fn br_step(&self) -> i32 { self.br_row_h() + 8 }
+
     fn draw_br_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str) {
         const BR_X: i32 = 56;
-        const BR_W: i32 = SCREEN_W as i32 - 112;
-        const BR_H: i32 = 100;
-        draw_ui_card(canvas, BR_X, y, BR_W, BR_H, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, BR_X + 28, y + 20, label, 27, G_INK);
-        if !value.is_empty() {
-            let val = self.ui_fit_text(value, 25, 560);
-            let vw = self.ui_text_width(&val, 25) as i32;
-            self.ui_draw_text(canvas, BR_X + BR_W - 28 - vw, y + 22, &val, 25, G_INK2);
+        let br_w = SCREEN_W as i32 - 112;
+        let row_h = self.br_row_h();
+        draw_ui_card(canvas, BR_X, y, br_w, row_h, G_BORDER, 2.0);
+        let label_fit = self.ui_fit_text(label, FS_BODY, 500);
+        let lw = self.ui_ink_width(&label_fit, FS_BODY);
+        let maxw = if value.is_empty() { 0 } else { (br_w - 28 - 28 - lw - 24).max(120) };
+        let val = if value.is_empty() { String::new() } else { self.ui_fit_text(value, FS_BODY, maxw) };
+        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_SECONDARY, br_w - 56) };
+        let mut h1 = self.ui_ink_height(&label_fit, FS_BODY);
+        if !val.is_empty() { h1 = h1.max(self.ui_ink_height(&val, FS_BODY)); }
+        let (cy, sub_cy) = self.ui_pair_centers_first_h(y, row_h, h1, &s, FS_SECONDARY);
+        self.ui_draw_text_ink(canvas, BR_X + 28, cy, &label_fit, FS_BODY, G_INK);
+        if !val.is_empty() {
+            self.ui_draw_text_ink_right(canvas, BR_X + br_w - 28, cy, &val, FS_BODY, G_INK2);
         }
-        if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, 20, BR_W - 56);
-            self.ui_draw_text(canvas, BR_X + 28, y + 62, &s, 20, G_MUTED_SOFT);
+        if !s.is_empty() {
+            self.ui_draw_text_ink(canvas, BR_X + 28, sub_cy, &s, FS_SECONDARY, G_MUTED_SOFT);
         }
     }
 
     fn draw_br_toggle_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, sub: &str, on: bool) {
         const BR_X: i32 = 56;
-        const BR_W: i32 = SCREEN_W as i32 - 112;
-        const BR_H: i32 = 100;
-        draw_ui_card(canvas, BR_X, y, BR_W, BR_H, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, BR_X + 28, y + 20, label, 27, G_INK);
-        if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, 20, BR_W - 56 - 120);
-            self.ui_draw_text(canvas, BR_X + 28, y + 62, &s, 20, G_MUTED_SOFT);
+        let br_w = SCREEN_W as i32 - 112;
+        let row_h = self.br_row_h();
+        draw_ui_card(canvas, BR_X, y, br_w, row_h, G_BORDER, 2.0);
+        let label_fit = self.ui_fit_text(label, FS_BODY, br_w - 56 - 120);
+        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_SECONDARY, br_w - 56 - 120) };
+        let (cy1, cy2) = self.ui_pair_centers(y, row_h, &label_fit, FS_BODY, &s, FS_SECONDARY);
+        self.ui_draw_text_ink(canvas, BR_X + 28, cy1, &label_fit, FS_BODY, G_INK);
+        if !s.is_empty() {
+            self.ui_draw_text_ink(canvas, BR_X + 28, cy2, &s, FS_SECONDARY, G_MUTED_SOFT);
         }
-        self.draw_toggle_switch(canvas, BR_X + BR_W - 28 - 92, y + (BR_H - 48) / 2, on);
+        self.draw_toggle_switch(canvas, BR_X + br_w - 28 - 92, y + (row_h - 48) / 2, on);
     }
 
     pub(super) fn render_backup_restore(&mut self, canvas: &mut Canvas) {
         const BR_X: i32 = 56;
-        const BR_W: i32 = SCREEN_W as i32 - 112;
-        const BR_STEP: i32 = 108;
-        const BR_Y0: i32 = 124;
+        let br_w = SCREEN_W as i32 - 112;
+        let br_y0: i32 = 124;
+        let step = self.br_step();
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
         let backups = crate::backup::list_backups(&self.store);
         let wd_state = if self.webdav_configured() { "已配置" } else { "未配置" };
         let title = match self.backup_view { 3 => "从备份恢复", 4 => "WebDAV 设置", _ => "备份与恢复" };
-        self.ui_font.draw_text(canvas, 56, 22, title, FS_H1, G_INK);
         let meta = format!("本地 {} 份 · WebDAV {}", backups.len(), wd_state);
-        let mw = self.ui_font.text_width(&meta, FS_META) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
-        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+        self.render_header(canvas, title, &meta);
 
         if self.backup_view == 3 {
             let remotes = self.webdav_backups.clone();
@@ -977,12 +1109,12 @@ impl App {
             let pages = ((total + PER - 1) / PER).max(1);
             if self.backup_page >= pages { self.backup_page = pages - 1; }
             if total == 0 {
-                self.ui_draw_text_centered(canvas, BR_X, BR_Y0, BR_W, 260, "还没有备份文件，先点「立即备份」", FS_BODY, G_MUTED);
+                self.ui_draw_text_centered(canvas, BR_X, br_y0, br_w, 260, "还没有备份文件，先点「立即备份」", FS_BODY, G_MUTED);
             }
             for i in 0..PER {
                 let idx = self.backup_page * PER + i;
                 if idx >= total { break; }
-                let y = BR_Y0 + i as i32 * BR_STEP;
+                let y = br_y0 + i as i32 * step;
                 if idx < remotes.len() {
                     let (name, size) = &remotes[idx];
                     let meta = format!("WebDAV · {} KB", (size / 1024).max(1));
@@ -996,11 +1128,11 @@ impl App {
                 }
             }
             if pages > 1 {
-                let py = 1268;
-                self.draw_button(canvas, BR_X + BR_W - 620, py, 300, 76, "上一页", FS_BODY, false);
-                self.draw_button(canvas, BR_X + BR_W - 300, py, 300, 76, "下一页", FS_BODY, false);
+                let py = (br_y0 + PER as i32 * step + 8).min(BACK_BTN_Y - 84);
+                self.draw_button(canvas, BR_X + br_w - 620, py, 300, 76, "上一页", FS_CONTROL, false);
+                self.draw_button(canvas, BR_X + br_w - 300, py, 300, 76, "下一页", FS_CONTROL, false);
                 let info = format!("第 {} / {} 页 · 共 {} 份", self.backup_page + 1, pages, total);
-                self.ui_draw_text(canvas, BR_X, py + 26, &info, FS_META, G_MUTED);
+                self.ui_draw_text_ink(canvas, BR_X, py + 38, &info, FS_SECONDARY, G_MUTED);
             }
         } else if self.backup_view == 4 {
             let fields: [(&str, String); 5] = [
@@ -1011,23 +1143,25 @@ impl App {
                 ("设备名", self.webdav_device()),
             ];
             for (i, (lab, val)) in fields.iter().enumerate() {
-                let y = BR_Y0 + i as i32 * BR_STEP;
+                let y = br_y0 + i as i32 * step;
                 self.draw_br_row(canvas, y, lab, &truncate(val, 26), "");
             }
-            let y5 = BR_Y0 + 5 * BR_STEP;
+            let y5 = br_y0 + 5 * step;
             self.draw_br_row(canvas, y5, "测试连接", "", "点击测试 WebDAV 连接是否可用");
-            let info_y = y5 + BR_STEP + 6;
+            let info_y = y5 + step + 4;
             let lines = [
                 "点上面各行可编辑（英文/符号键盘）；默认地址为坚果云 WebDAV",
                 "「备份到 WebDAV」打开后，立即备份会同时上传到该目录",
                 "也可在网页端「在线资源 → WebDAV」填写（需开启 Web 服务）",
             ];
+            let lstep = lb_sec.height + 4;
             for (i, line) in lines.iter().enumerate() {
-                self.ui_draw_text(canvas, BR_X + 8, info_y + i as i32 * 46, line, FS_META, G_MUTED_SOFT);
+                let t = self.ui_fit_text(line, FS_SECONDARY, br_w - 16);
+                self.ui_draw_text_baseline(canvas, BR_X + 8, info_y + i as i32 * lstep + lb_sec.ascent, &t, FS_SECONDARY, G_MUTED_SOFT);
             }
         } else {
             let latest = backups.first().and_then(|p| p.file_name()).and_then(|s| s.to_str()).unwrap_or("暂无").to_string();
-            let ry = |i: i32| BR_Y0 + i * BR_STEP;
+            let ry = |i: i32| br_y0 + i * step;
             self.draw_br_row(canvas, ry(0), "立即备份", &truncate(&latest, 24), "打包书架、书源、规则与配置到本地备份目录");
             self.draw_br_row(canvas, ry(1), "从备份恢复…", &format!("{} 份", backups.len()), "选择一份本地或 WebDAV 备份覆盖恢复");
             self.draw_br_toggle_row(canvas, ry(2), "只保留最新备份", "开启后新备份会删除旧备份", self.config.backup_only_latest);
@@ -1042,18 +1176,19 @@ impl App {
                 "备份内容：书架与进度、书源、规则设置（净化/高亮/字典/TXT目录）、朗读引擎、配置".to_string(),
                 "WebDAV：开启后立即备份会同时上传 backup日期-设备名.zip，恢复列表会列出云端备份".to_string(),
             ];
+            let lstep = lb_sec.height + 4;
             for (i, line) in lines.iter().enumerate() {
-                let t = self.ui_fit_text(line, FS_META, BR_W - 16);
-                self.ui_draw_text(canvas, BR_X + 8, info_y + i as i32 * 42, &t, FS_META, G_MUTED_SOFT);
+                let t = self.ui_fit_text(line, FS_SECONDARY, br_w - 16);
+                self.ui_draw_text_baseline(canvas, BR_X + 8, info_y + i as i32 * lstep + lb_sec.ascent, &t, FS_SECONDARY, G_MUTED_SOFT);
             }
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 56);
-            self.ui_draw_text_centered(canvas, 56, 1528, SCREEN_W as i32 - 112, 40, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1528, SCREEN_W as i32 - 112, 40, &m, FS_SECONDARY, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         let hint = if self.backup_view == 1 { "备份保存在本机 · 开启 WebDAV 可同时上传" } else { "点任意一项查看或操作" };
-        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, 24, G_MUTED);
+        self.ui_draw_text_ink(canvas, 336, BACK_BTN_Y + 40, hint, FS_SECONDARY, G_MUTED);
     }
 
     pub(super) fn tap_backup_restore(&mut self, x: i32, y: i32) {
@@ -1069,25 +1204,27 @@ impl App {
             return;
         }
         const BR_X: i32 = 56;
-        const BR_W: i32 = SCREEN_W as i32 - 112;
-        const BR_STEP: i32 = 108;
+        let br_w = SCREEN_W as i32 - 112;
+        let br_step = self.br_step();
+        let br_row_h = self.br_row_h();
         const BR_Y0: i32 = 124;
-        if x < BR_X || x > BR_X + BR_W || y < BR_Y0 { return; }
-        let row = ((y - BR_Y0) / BR_STEP) as usize;
-        let ry = BR_Y0 + row as i32 * BR_STEP;
-        if y > ry + 100 { return; }
+        if x < BR_X || x > BR_X + br_w || y < BR_Y0 { return; }
+        let row = ((y - BR_Y0) / br_step) as usize;
+        let ry = BR_Y0 + row as i32 * br_step;
+        if y > ry + br_row_h { return; }
         if self.backup_view == 3 {
             let remotes = self.webdav_backups.clone();
             let locals = crate::backup::list_backups(&self.store);
             const PER: usize = 10;
             let total = remotes.len() + locals.len();
             let pages = ((total + PER - 1) / PER).max(1);
-            if pages > 1 && y >= 1268 && y <= 1344 {
-                if x >= BR_X + BR_W - 620 && x <= BR_X + BR_W - 320 {
+            let pager_y = (BR_Y0 + 10 * br_step + 8).min(BACK_BTN_Y - 84);
+            if pages > 1 && y >= pager_y && y <= pager_y + 76 {
+                if x >= BR_X + br_w - 620 && x <= BR_X + br_w - 320 {
                     if self.backup_page > 0 { self.backup_page -= 1; self.flash = true; }
                     return;
                 }
-                if x >= BR_X + BR_W - 300 && x <= BR_X + BR_W {
+                if x >= BR_X + br_w - 300 && x <= BR_X + br_w {
                     if self.backup_page + 1 < pages { self.backup_page += 1; self.flash = true; }
                     return;
                 }

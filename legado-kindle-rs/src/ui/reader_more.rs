@@ -175,27 +175,27 @@ impl App {
         canvas.stroke_round_rect(px, py, pw, ph, 18, 2.0, G_BORDER);
         // 标题在独立标题带内按字形墨迹垂直居中，避免被首行卡片裁切遮挡
         let head_cy = py + POP_PAD + POP_HEAD_H / 2;
-        self.ui_draw_text_ink(canvas, px + POP_PAD + 4, head_cy, "开关", 22, G_MUTED);
-        self.ui_draw_text_ink(canvas, px + POP_PAD + POP_COL_W + POP_COL_GAP + 4, head_cy, "操作", 22, G_MUTED);
+        self.ui_draw_text_ink(canvas, px + POP_PAD + 4, head_cy, "开关", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, px + POP_PAD + POP_COL_W + POP_COL_GAP + 4, head_cy, "操作", FS_SECONDARY, G_MUTED);
         for (i, (_, label, on)) in switches.iter().enumerate() {
             let Some(&(rx, ry, rw, rh)) = left_rects.get(i) else { continue; };
             draw_ui_card(canvas, rx, ry, rw, rh, G_BORDER_SOFT, 2.0);
-            self.ui_draw_text(canvas, rx + 20, ry + (rh - 27) / 2, label, 27, G_INK);
+            self.ui_draw_text(canvas, rx + 20, ry + (rh - 24) / 2, label, FS_BODY, G_INK);
             self.draw_toggle_switch(canvas, rx + rw - 14 - SW, ry + (rh - SW_H) / 2, *on);
         }
         for (i, item) in actions.iter().enumerate() {
             let Some(&(rx, ry, rw, rh)) = right_rects.get(i) else { continue; };
             draw_ui_card(canvas, rx, ry, rw, rh, G_BORDER_SOFT, 2.0);
-            self.ui_draw_text(canvas, rx + 20, ry + (rh - 27) / 2, &item.label, 27, G_INK);
+            self.ui_draw_text(canvas, rx + 20, ry + (rh - 24) / 2, &item.label, FS_BODY, G_INK);
             if item.chev {
-                let aw = self.ui_text_width(">", 30) as i32;
-                self.ui_draw_text(canvas, rx + rw - 22 - aw, ry + (rh - 36) / 2, ">", 30, G_MUTED_SOFT);
+                let aw = self.ui_text_width(">", FS_CONTROL ) as i32;
+                self.ui_draw_text(canvas, rx + rw - 22 - aw, ry + (rh - 36) / 2, ">", FS_CONTROL, G_MUTED_SOFT);
             } else if !item.value.is_empty() {
-                let vw = self.ui_text_width(&item.value, 22) as i32;
+                let vw = self.ui_text_width(&item.value, FS_SECONDARY) as i32;
                 let vx = rx + rw - 20 - vw;
-                let lw = self.ui_text_width(&item.label, 27) as i32;
+                let lw = self.ui_text_width(&item.label, FS_BODY) as i32;
                 if vx > rx + 20 + lw + 8 {
-                    self.ui_draw_text(canvas, vx, ry + (rh - 24) / 2, &item.value, 22, G_MUTED);
+                    self.ui_draw_text(canvas, vx, ry + (rh - 22) / 2, &item.value, FS_SECONDARY, G_MUTED);
                 }
             }
         }
@@ -351,36 +351,36 @@ impl App {
 
     pub(super) fn render_reader_charset(&mut self, canvas: &mut Canvas) {
         let book_t = self.more_book().map(|b| truncate(&b.title, 18)).unwrap_or_default();
-        self.ui_font.draw_text(canvas, 56, 22, "编码设置", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, "编码设置", FS_TITLE, G_INK);
         let meta = format!("当前选择：{}", Self::charset_options().get(self.reader_charset_sel as usize).map(|x| x.0).unwrap_or("自动"));
-        let mw = self.ui_text_width(&meta, FS_META) as i32;
-        self.ui_draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        let mw = self.ui_text_width(&meta, FS_SECONDARY) as i32;
+        self.ui_draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_SECONDARY, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
         // 书籍信息
-        self.ui_draw_text(canvas, 72, 122, &format!("本书：{}", if book_t.is_empty() { "（未打开书籍）" } else { &book_t }), 26, G_INK2);
-        self.ui_draw_text(canvas, 72, 166, "重选编码后会按新编码重新读取本地 TXT 并重新分页；仅对本地 TXT 有效。", 22, G_MUTED);
+        self.ui_draw_text(canvas, 72, 124, &format!("本书：{}", if book_t.is_empty() { "（未打开书籍）" } else { &book_t }), FS_BODY, G_INK2);
+        self.ui_draw_text(canvas, 72, 168, "重选编码后会按新编码重新读取本地 TXT 并重新分页；仅对本地 TXT 有效。", FS_SECONDARY, G_MUTED);
         let opts = Self::charset_options();
         for (i, (name, _, desc)) in opts.iter().enumerate() {
             let y = 220 + i as i32 * 112;
             let selected = self.reader_charset_sel as usize == i;
             draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, 100, if selected { G_INK } else { G_BORDER }, if selected { 3.0 } else { 2.0 });
-            self.ui_draw_text(canvas, 84, y + 18, name, 30, G_INK);
-            let d = self.ui_fit_text(desc, 22, SCREEN_W as i32 - 112 - 120);
-            self.ui_draw_text(canvas, 84, y + 60, &d, 22, G_MUTED);
+            self.ui_draw_text(canvas, 84, y + 18, name, FS_CONTROL, G_INK);
+            let d = self.ui_fit_text(desc, FS_SECONDARY, SCREEN_W as i32 - 112 - 120);
+            self.ui_draw_text(canvas, 84, y + 62, &d, FS_SECONDARY, G_MUTED);
             if selected {
                 let tag = "当前";
-                let tw = self.ui_text_width(tag, 22) as i32 + 28;
+                let tw = self.ui_text_width(tag, FS_SECONDARY) as i32 + 28;
                 canvas.fill_round_rect(SCREEN_W as i32 - 56 - 24 - tw, y + 32, tw, 40, 20, G_INK);
-                self.ui_draw_text_centered(canvas, SCREEN_W as i32 - 56 - 24 - tw, y + 32, tw, 40, tag, 22, 255);
+                self.ui_draw_text_centered(canvas, SCREEN_W as i32 - 56 - 24 - tw, y + 32, tw, 40, tag, FS_SECONDARY, 255);
             }
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 56);
-            self.ui_draw_text_centered(canvas, 56, PAGE_BTN_Y - 48, SCREEN_W as i32 - 112, 40, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, PAGE_BTN_Y - 48, SCREEN_W as i32 - 112, 40, &m, FS_SECONDARY, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         let hint = "点击一种编码立即重读本章；返回保留当前正文";
-        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, 24, G_MUTED);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, FS_SECONDARY, G_MUTED);
     }
 
     pub(super) fn tap_reader_charset(&mut self, x: i32, y: i32) {
@@ -468,17 +468,18 @@ impl App {
             }
             None => { self.screen = Screen::Reader; return; }
         };
-        self.ui_font.draw_text(canvas, 56, 22, "编辑内容", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, "编辑内容", FS_TITLE, G_INK);
         let meta = format!("第 {} 章 · {}", chapter + 1, truncate(&ch_title, 20));
-        let mw = self.ui_text_width(&meta, FS_META) as i32;
-        self.ui_draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        let mw = self.ui_text_width(&meta, FS_SECONDARY) as i32;
+        self.ui_draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_SECONDARY, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
         // 正文区：整屏滚动文本框（按行绘制，支持键盘打开时呈现输入态）
         let box_x = 56; let box_y = 112; let box_w = SCREEN_W as i32 - 112; let box_h = 1412;
         canvas.fill_round_rect(box_x, box_y, box_w, box_h, 16, 255);
         canvas.stroke_round_rect(box_x, box_y, box_w, box_h, 16, 2.0, if self.keyboard.open { G_INK } else { G_BORDER });
         let pad_x = 36; let pad_y = 28;
-        let fs = 32u32; let line_h = 56i32;
+        let fs = FS_ITEM_TITLE;
+        let line_h = (self.ui_font.line_height(fs) + 8).max(56);
         let text_w = box_w - pad_x * 2;
         // 用 ui_font 折行：每段按宽度折行，段落间加小间距；滚动到光标所在位置
         let lines: Vec<(String, bool)> = {
@@ -555,12 +556,12 @@ impl App {
         // 底部信息/按钮：取消 / 保存
         if !self.message.is_empty() {
             let m = truncate(&self.message, 56);
-            self.ui_draw_text_centered(canvas, 56, PAGE_BTN_Y - 48, SCREEN_W as i32 - 112, 40, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, PAGE_BTN_Y - 48, SCREEN_W as i32 - 112, 40, &m, FS_SECONDARY, G_MUTED);
         }
-        self.draw_button(canvas, 56, PAGE_BTN_Y, PAGE_BTN_W, PAGE_BTN_H, "取消", FS_BODY, false);
-        self.draw_button(canvas, SCREEN_W as i32 - 56 - PAGE_BTN_W, PAGE_BTN_Y, PAGE_BTN_W, PAGE_BTN_H, "保存", FS_BODY, true);
+        self.draw_button(canvas, 56, PAGE_BTN_Y, PAGE_BTN_W, PAGE_BTN_H, "取消", FS_CONTROL, false);
+        self.draw_button(canvas, SCREEN_W as i32 - 56 - PAGE_BTN_W, PAGE_BTN_Y, PAGE_BTN_W, PAGE_BTN_H, "保存", FS_CONTROL, true);
         let hint = if self.keyboard.open { "点击正文移动光标 · 点键盘收起" } else { "点击正文进入编辑 · 只保存本章到本机" };
-        self.ui_font.draw_text_ink_left_center_y(canvas, 340, PAGE_BTN_Y + PAGE_BTN_H / 2, hint, 22, G_MUTED);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 340, PAGE_BTN_Y + PAGE_BTN_H / 2, hint, FS_SECONDARY, G_MUTED);
     }
 
     pub(super) fn tap_reader_edit(&mut self, x: i32, y: i32) {
@@ -811,10 +812,10 @@ impl App {
     pub(super) fn render_reader_effective_replace(&mut self, canvas: &mut Canvas) {
         let idxs = self.effective_replace_rules();
         let total = idxs.len();
-        self.ui_font.draw_text(canvas, 56, 22, "生效的替换规则", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, "生效的替换规则", FS_TITLE, G_INK);
         let meta = format!("{} 条生效", total);
-        let mw = self.ui_text_width(&meta, FS_META) as i32;
-        self.ui_draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        let mw = self.ui_text_width(&meta, FS_SECONDARY) as i32;
+        self.ui_draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_SECONDARY, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
         let per = 9usize;
         let pages = ((total + per - 1) / per).max(1);
@@ -834,25 +835,25 @@ impl App {
             let y = ROW_Y0 + i as i32 * ROW_STEP;
             draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, ROW_H, G_BORDER, 2.0);
             let name = if r_name.trim().is_empty() { "（未命名规则）".to_string() } else { truncate(&r_name, 24) };
-            self.ui_draw_text(canvas, 84, y + 16, &name, 26, G_INK);
+            self.ui_draw_text(canvas, 84, y + 18, &name, FS_BODY, G_INK);
             let kind = if r_is_regex { "正则" } else { "普通" };
             let repl: String = if r_replacement.trim().is_empty() { "（空）".to_string() } else { truncate(r_replacement.trim(), 14) };
             let sub = format!("{} · {} → {}", kind, truncate(r_pattern.trim(), 28), repl);
-            let s = self.ui_fit_text(&sub, 20, SCREEN_W as i32 - 112 - 120);
-            self.ui_draw_text(canvas, 84, y + 58, &s, 20, G_MUTED);
-            let aw = self.ui_text_width(">", 28) as i32;
-            self.ui_draw_text(canvas, SCREEN_W as i32 - 56 - 28 - aw, y + (ROW_H - 34) / 2, ">", 28, G_MUTED_SOFT);
+            let s = self.ui_fit_text(&sub, FS_SECONDARY, SCREEN_W as i32 - 112 - 120);
+            self.ui_draw_text(canvas, 84, y + 58, &s, FS_SECONDARY, G_MUTED);
+            let aw = self.ui_text_width(">", FS_BODY ) as i32;
+            self.ui_draw_text(canvas, SCREEN_W as i32 - 56 - 28 - aw, y + (ROW_H - 34) / 2, ">", FS_BODY, G_MUTED_SOFT);
         }
         if pages > 1 {
             let py = BACK_BTN_Y - 96;
-            self.draw_button(canvas, 800, py, 200, 72, "上一页", FS_BODY, false);
-            self.draw_button(canvas, 1016, py, 200, 72, "下一页", FS_BODY, false);
+            self.draw_button(canvas, 800, py, 200, 72, "上一页", FS_CONTROL, false);
+            self.draw_button(canvas, 1016, py, 200, 72, "下一页", FS_CONTROL, false);
             let info = format!("第 {} / {} 页 · 共 {} 条", self.reader_eff_page + 1, pages, total);
-            self.ui_draw_text(canvas, 56, py + 24, &info, FS_META, G_MUTED);
+            self.ui_draw_text(canvas, 56, py + 24, &info, FS_SECONDARY, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         let hint = "只列出当前启用的净化规则 · 点一条去编辑";
-        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, 24, G_MUTED);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, FS_SECONDARY, G_MUTED);
     }
 
     pub(super) fn tap_reader_effective_replace(&mut self, x: i32, y: i32) {
@@ -910,20 +911,20 @@ impl App {
 
     pub(super) fn render_reader_log(&mut self, canvas: &mut Canvas) {
         let total = self.reader_log_lines.len();
-        self.ui_font.draw_text(canvas, 56, 22, "运行日志", FS_H1, G_INK);
+        self.ui_font.draw_text(canvas, 56, 22, "运行日志", FS_TITLE, G_INK);
         let meta = format!("最近 {} 行", total);
-        let mw = self.ui_text_width(&meta, FS_META) as i32;
-        self.ui_draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_META, G_MUTED);
+        let mw = self.ui_text_width(&meta, FS_SECONDARY) as i32;
+        self.ui_draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_SECONDARY, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
         let path = self.store.root.join("logs").join("legado.log").display().to_string();
-        let path_s = self.ui_fit_text(&format!("日志文件：{}", path), 20, SCREEN_W as i32 - 112);
-        self.ui_draw_text(canvas, 72, 120, &path_s, 20, G_MUTED);
+        let path_s = self.ui_fit_text(&format!("日志文件：{}", path), FS_SECONDARY, SCREEN_W as i32 - 112);
+        self.ui_draw_text(canvas, 72, 120, &path_s, FS_SECONDARY, G_MUTED);
         let per = LOG_ROWS_PER_PAGE;
         let pages = ((total + per - 1) / per).max(1);
         if self.reader_log_page >= pages { self.reader_log_page = pages - 1; }
         if total == 0 {
             self.ui_draw_text_centered(canvas, 56, 360, SCREEN_W as i32 - 112, 80, "暂无运行日志", FS_BODY, G_MUTED);
-            self.ui_draw_text_centered(canvas, 56, 460, SCREEN_W as i32 - 112, 60, "程序运行写入的日志会显示在这里", FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 460, SCREEN_W as i32 - 112, 60, "程序运行写入的日志会显示在这里", FS_SECONDARY, G_MUTED);
         } else {
             let start = self.reader_log_page * per;
             let max_w = SCREEN_W as i32 - 112 - 32;
@@ -932,22 +933,22 @@ impl App {
                 if idx >= total { break; }
                 let raw = self.reader_log_lines[idx].replace('\t', "    ");
                 if raw.trim().is_empty() { continue; }
-                let s = self.ui_fit_text(&raw, 20, max_w);
+                let s = self.ui_fit_text(&raw, FS_SECONDARY, max_w);
                 let is_err = raw.contains("ERROR") || raw.contains("panic") || raw.to_lowercase().contains("error:");
-                self.ui_draw_text(canvas, 72, LOG_ROW_Y0 + row as i32 * LOG_ROW_H, &s, 20, if is_err { G_INK } else { G_INK2 });
+                self.ui_draw_text(canvas, 72, LOG_ROW_Y0 + row as i32 * LOG_ROW_H, &s, FS_SECONDARY, if is_err { G_INK } else { G_INK2 });
             }
         }
         if pages > 1 {
             let py = LOG_PAGE_BTN_Y;
-            self.draw_button(canvas, 800, py, 200, 72, "上一页", FS_BODY, false);
-            self.draw_button(canvas, 1016, py, 200, 72, "下一页", FS_BODY, false);
+            self.draw_button(canvas, 800, py, 200, 72, "上一页", FS_CONTROL, false);
+            self.draw_button(canvas, 1016, py, 200, 72, "下一页", FS_CONTROL, false);
             let info = format!("第 {} / {} 页 · 共 {} 行", self.reader_log_page + 1, pages, total);
-            self.ui_draw_text(canvas, 56, py + 24, &info, FS_META, G_MUTED);
+            self.ui_draw_text(canvas, 56, py + 24, &info, FS_SECONDARY, G_MUTED);
         }
         self.draw_bottom_back(canvas);
-        self.draw_button(canvas, LOG_REFRESH_X, BACK_BTN_Y, 260, PAGE_BTN_H, "刷新", FS_BODY, false);
+        self.draw_button(canvas, LOG_REFRESH_X, BACK_BTN_Y, 260, PAGE_BTN_H, "刷新", FS_CONTROL, false);
         let hint = "只读最近 200 行 · 已自动脱敏";
-        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, 24, G_MUTED);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, FS_SECONDARY, G_MUTED);
     }
 
     pub(super) fn tap_reader_log(&mut self, x: i32, y: i32) {

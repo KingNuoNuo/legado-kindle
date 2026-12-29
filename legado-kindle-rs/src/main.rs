@@ -15,6 +15,7 @@ mod input;
 mod model;
 mod power;
 mod storage;
+mod typography;
 mod ui;
 mod web;
 mod worker;
@@ -655,12 +656,9 @@ fn main() {
         }
     };
     eprintln!("boot: ui font {}ms", boot_t0.elapsed().as_millis());
-    // UI 文字统一放大系数（不影响正文阅读排版，正文走 draw_reading_line 原始尺寸）
-    let ui_scale: f32 = std::env::var("LEGADO_UI_SCALE").ok().and_then(|v| v.parse::<f32>().ok())
-        .filter(|v| (0.8..=1.6).contains(v)).unwrap_or(1.15);
-    font.scale = ui_scale;
-    ui_font.scale = ui_scale;
-    eprintln!("ui text scale: {:.2}", ui_scale);
+    // UI 字号由全局 Typography 统一管理（档位来自 config.ui_font_tier，随 App::new 应用；
+    // 仍可用 LEGADO_UI_SCALE 做临时调试覆盖）。正文/PDF 排版不读取该系数。
+    eprintln!("ui font tier configured: {} ({})", config.ui_font_tier, crate::typography::FontTier::from_u8(config.ui_font_tier).label());
     // 封面宋体（约 13MB）不在启动时解析，由 App 在首次绘制无封面占位时按需加载，
     // 启动阶段只决定路径（实测可省 80–340ms 与十余 MB 内存）。
     let cover_font_path = {

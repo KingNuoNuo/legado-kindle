@@ -7,6 +7,7 @@ use crate::input::UiEvent;
 use crate::keyboard::{self, KeyboardAction, PopupKeyboard};
 use crate::model::{Book, Bookmark, BookNote, Chapter, DictRecord, DictRule, HlRange, HlSpan, HighlightRule, PdfBookConfig, PdfSettings, PdfTheme, ReadConfig, ReadSession, ReadingProgress, ReplaceRule, TxtTocRule};
 use crate::storage::{now_ts, CacheRecord, Store};
+use crate::typography::*;
 use crate::worker::WorkerClient;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -83,9 +84,9 @@ const SHELF_PER_PAGE: usize = SHELF_COLS * SHELF_ROWS;
 const SHELF_MARGIN_X: i32 = 56;
 const SHELF_GAP_X: i32 = 24;
 const SHELF_COVER_W: i32 = (SCREEN_W as i32 - 2 * SHELF_MARGIN_X - SHELF_GAP_X * (SHELF_COLS as i32 - 1)) / SHELF_COLS as i32;
-/// 卡片式书架：卡片 272×540，行间距 18；网格从分区标题下方开始，最下排底边 1522 距导航栏 1540 同为 18
-const SHELF_CARD_H: i32 = 540;
-const SHELF_ROW_GAP: i32 = 18;
+/// 卡片式书架：卡片 272×548，行间距 12；网格从分区标题下方开始，最下排底边 1532 距导航栏 1540 为 8
+const SHELF_CARD_H: i32 = 548;
+const SHELF_ROW_GAP: i32 = 12;
 const SHELF_GRID_TOP: i32 = 424;
 const SHELF_ROW_H: i32 = SHELF_CARD_H + SHELF_ROW_GAP;
 const SHELF_CHIP_Y: i32 = 30;
@@ -119,6 +120,15 @@ const SHELF_LIB_Y0: i32 = 288;
 const SHELF_LIB_STEP: i32 = 226;
 const SHELF_LIB_ROW_H: i32 = 212;
 const SHELF_LIB_ROWS: usize = 5;
+/// 书库列表行内大封面与文字偏移（封面尽量大，仅留 14px 上下边距）
+const SHELF_LIB_COVER_X: i32 = 20;
+const SHELF_LIB_COVER_Y: i32 = 14;
+const SHELF_LIB_COVER_W: i32 = 133;
+const SHELF_LIB_COVER_H: i32 = 184;
+const SHELF_LIB_TEXT_DX: i32 = 171;
+const SHELF_LIB_TEXT_MAX: i32 = 530;
+const SHELF_LIB_TEXT_MAX_MANAGE: i32 = 620;
+
 const SHELF_SHEET_TOP: i32 = 430;
 const SHELF_SHEET_HEAD: i32 = 96;
 const SHELF_SHEET_ROW: i32 = 96;
@@ -150,26 +160,20 @@ const G_BORDER_SOFT: u8 = 187;
 const G_SURFACE_ALT: u8 = 238;
 const G_SUNK: u8 = 221;
 const G_SHADOW: u8 = 204;
-// 统一字号层级：展示 / 页面标题 / 区块标题 / 输入 / 列表项 / 按钮 / 键盘字符 / 正文 / 辅助信息
-#[allow(dead_code)]
-const FS_DISPLAY: u32 = 56;
-const FS_H1: u32 = 44;
-const FS_H2: u32 = 36;
-const FS_ITEM: u32 = 32;
-const FS_BUTTON: u32 = 32;
-const FS_BODY: u32 = 28;
-const FS_META: u32 = 24;
+// 语义字号 token 统一由 crate::typography 提供：FS_DISPLAY / FS_HERO / FS_TITLE /
+// FS_ITEM_TITLE / FS_BODY / FS_CONTROL / FS_SECONDARY / FS_CAPTION；
+// 运行时档位由 Typography 统一缩放，布局通过 FontCtx 字体度量自适应。
 /// 统一页签按钮尺寸（页面顶部筛选页签与弹出面板页签共用）
 const TAB_BTN_W: i32 = 160;
 const TAB_BTN_H: i32 = 64;
 const TAB_BTN_GAP: i32 = 8;
-const TAB_BTN_FONT: u32 = 26;
+const TAB_BTN_FONT: u32 = FS_CONTROL;
 const READER_TOP: i32 = 96;
 /// 阅读页常显页眉/页脚高度（未展开导航/工具栏时）
 const PAGE_HEADER_H: i32 = 76;
 const PAGE_FOOTER_H: i32 = 64;
 /// 右上角状态区：时间 + 蓝牙 + WiFi + 电池（方案 D 原厂极简，三图标墨迹等高，电池不显示百分比）
-const STATUS_TIME_SIZE: u32 = 28;
+const STATUS_TIME_SIZE: u32 = FS_BODY;
 const STATUS_ICON_H: i32 = 24;
 const STATUS_ICON_STROKE: f32 = 2.1;
 const STATUS_BATTERY_W: i32 = 42;
@@ -297,7 +301,7 @@ const DISC_CHIP_Y: i32 = 116;
 const DISC_CHIP_H: i32 = 64;
 const DISC_CHIP_GAP: i32 = 12;
 const DISC_CHIP_VISIBLE: usize = 6;
-const DISC_CHIP_FONT: u32 = FS_BUTTON;
+const DISC_CHIP_FONT: u32 = FS_CONTROL;
 const DISC_CHIP_PAD: i32 = 28;
 const DISC_CHIP_MAX_W: i32 = 320;
 const DISC_CARD_X: i32 = 56;
@@ -1816,7 +1820,16 @@ const COVER_CACHE_CAP: usize = 32;
 const COVER_BLIT_CAP: usize = 48;
 
 impl App {
-    pub fn new(store: Store, config: ReadConfig, font: FontCtx, ui_font: FontCtx, cover_font_path: String) -> Self {
+    pub fn new(store: Store, mut config: ReadConfig, mut font: FontCtx, mut ui_font: FontCtx, cover_font_path: String) -> Self {
+        // 全局 Typography：档位来自已持久化配置，首帧前把缩放系数下发给 UI 字体
+        // （正文字体仅 draw_text 等 UI 路径读取 scale；正文分页/draw_reading_line 使用原始尺寸）
+        let tier = crate::typography::FontTier::from_u8(config.ui_font_tier);
+        crate::typography::set_tier(tier);
+        config.ui_font_tier = tier.as_u8();
+        let ui_scale = std::env::var("LEGADO_UI_SCALE").ok().and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| (0.8..=1.6).contains(v)).unwrap_or_else(crate::typography::scale);
+        font.scale = ui_scale;
+        ui_font.scale = ui_scale;
         // 启动即后台预读前置灯状态，首次打开亮度面板/设置页不再同步等待 LIPC
         crate::frontlight::start_preload();
         let bt0 = std::time::Instant::now();
@@ -3379,6 +3392,24 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
             || (self.screen == Screen::Discover && (self.discover_source_picker || self.discover_kind_picker))
     }
 
+    /// 运行时切换 UI 字号档位：更新全局 Typography、下发字体缩放、持久化并整屏重绘。
+    /// 只清理由 UI 字号派生的缓存（字体预览/标题高亮缓存等），不清正文页缓存/图片缓存，
+    /// 避免切档位触发昂贵的 PDF/正文渲染或图片重解码。
+    pub fn apply_ui_font_tier(&mut self, tier: crate::typography::FontTier, persist: bool) {
+        self.config.ui_font_tier = tier.as_u8();
+        crate::typography::set_tier(tier);
+        let s = tier.scale();
+        self.font.scale = s;
+        self.ui_font.scale = s;
+        if let Some(f) = self.stats_serif.as_mut() { f.scale = s; }
+        if let Some(f) = self.cover_font.as_mut() { f.scale = s; }
+        self.font_previews.clear();
+        self.title_hl_cache = None;
+        // 档位切换属于低频关键设置，直接同步落盘，避免异步合并在退出/断电前丢档位
+        if persist { self.store.save_config_now(&self.config); }
+        self.flash = true;
+    }
+
     /// 远程书籍加载弹窗是否显示（主循环据此提高唤醒频率）。
     pub fn load_modal_active(&self) -> bool {
         self.load_modal.is_some()
@@ -4372,6 +4403,310 @@ mod tests {
             write!(f, "P5\n{} {}\n255\n", w, h).unwrap();
             f.write_all(&c.buf[..w * h]).unwrap();
         }
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn typography_metrics_and_wrapped_centered_text() {
+        let mut f = test_font();
+        let prev_tier = crate::typography::tier();
+        crate::typography::set_tier(crate::typography::FontTier::Standard);
+        f.scale = crate::typography::FontTier::Standard.scale();
+        let lb = f.line_box(FS_SECONDARY);
+        assert!(lb.ascent > 0 && lb.descent > 0, "字体应提供有效 ascent/descent: {:?}", lb);
+        assert!(lb.height >= lb.ascent + lb.descent, "行高应不小于 ascent+descent+line_gap");
+        let unit_w = f.text_width("自", FS_SECONDARY) as i32;
+        assert!(unit_w > 0);
+        let text = "自动翻页设置与定时提醒说明文字";
+        let lines = f.wrap_text(text, FS_SECONDARY, (unit_w * 4).max(20) as usize);
+        assert!(lines.len() >= 2, "长文本应能换行: {:?}", lines);
+        let block_h = f.text_block_height(text, FS_SECONDARY, (unit_w * 4).max(20));
+        assert!(block_h >= lb.height * lines.len() as i32);
+
+        // 居中绘制：宽度不够时优先换行而不是缩小字号，且墨迹不越出给定盒子
+        let mut c = Canvas::new_scaled(320, 180, 1.0);
+        f.draw_text_box_centered(&mut c, 60, 30, unit_w * 4, 120, text, FS_SECONDARY, 0);
+        let dark_in_box = |x0: usize, y0: usize, x1: usize, y1: usize| -> usize {
+            let mut n = 0;
+            for y in y0..y1 { for x in x0..x1 { if c.buf[y * 320 + x] < 128 { n += 1; } } }
+            n
+        };
+        let top_line = dark_in_box(60, 30, 60 + unit_w as usize * 4, 90);
+        let bottom_line = dark_in_box(60, 90, 60 + unit_w as usize * 4, 150);
+        let outside_left = dark_in_box(0, 0, 60, 180);
+        let outside_right = dark_in_box(60 + unit_w as usize * 4, 0, 320, 180);
+        let outside_top = dark_in_box(0, 0, 320, 30);
+        let outside_bottom = dark_in_box(0, 150, 320, 180);
+        assert!(top_line > 0 && bottom_line > 0, "换行后两行都应有墨迹: top={} bottom={}", top_line, bottom_line);
+        assert_eq!(outside_left + outside_right + outside_top + outside_bottom, 0, "居中换行文字不应溢出盒子");
+
+        // 档位放大后度量随之增大
+        let small_h = f.line_box(FS_SECONDARY).height;
+        crate::typography::set_tier(crate::typography::FontTier::XLarge);
+        f.scale = crate::typography::FontTier::XLarge.scale();
+        assert!(f.line_box(FS_SECONDARY).height > small_h, "大档位行度量应增大");
+        crate::typography::set_tier(prev_tier);
+    }
+
+    #[test]
+    fn settings_layout_and_tier_switch_persist_across_tiers() {
+        let data = std::env::temp_dir().join(format!("legado-typo-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let _ = std::fs::create_dir_all(&data);
+        let store = Store::new(data.clone());
+        let config = ReadConfig::default();
+        let font = test_font();
+        let ui_font = test_font();
+        let mut app = App::new(store, config, font, ui_font, String::new());
+        let prev_tier = crate::typography::tier();
+        let rx = 420i32;
+        let rw = sw() - 40 - rx;
+        let mut last_h = 0i32;
+        for tier in crate::typography::FontTier::ALL {
+            app.apply_ui_font_tier(tier, true);
+            let lb = app.settings_layout();
+            assert!(lb.row_h >= 84, "行高不应压缩到不可读");
+            let last = lb.system[3];
+            assert!(last.y >= lb.system[2].y + lb.system[2].h, "行之间不应重叠");
+            assert!(last.y + last.h <= NAV_Y, "最后一双行应在底部导航之上: {} + {} > {}", last.y, last.h, NAV_Y);
+            assert!(lb.row_h >= last_h, "更大档位行高不应变小");
+            last_h = lb.row_h;
+            let chips = app.settings_tier_chips(rx, rw, last.y, last.h);
+            assert_eq!(chips.len(), 5);
+            let mut prev_right = i32::MIN;
+            for (t, cx, cy, cw, ch) in &chips {
+                assert!(*cx >= prev_right + 4, "档位 chip 不应重叠: {:?}", t.label());
+                assert!(*cx + *cw <= rx + rw - 16, "chip 不应超出右侧卡片: {:?}", t.label());
+                assert!(*cy >= last.y && *cy + *ch <= last.y + last.h, "chip 应位于行内");
+                let tw = app.ui_text_width(t.label(), FS_BODY) as i32;
+                assert!(tw <= *cw, "字号不应被压缩，chip 宽度需容纳文字: {:?}", t.label());
+                prev_right = *cx + *cw;
+            }
+            // 持久化：重新从磁盘读取配置应保存所选档位
+            let saved = app.store.load_config();
+            assert_eq!(saved.ui_font_tier, tier.as_u8());
+        }
+        // 重启恢复：用保存的配置构造新 App，字体缩放应与档位一致
+        let saved = app.store.load_config();
+        let font2 = test_font();
+        let ui_font2 = test_font();
+        let app2 = App::new(Store::new(data.clone()), saved, font2, ui_font2, String::new());
+        let expect = crate::typography::FontTier::from_u8(app2.config.ui_font_tier).scale();
+        assert!((app2.ui_font.scale - expect).abs() < 1e-6);
+        crate::typography::set_tier(prev_tier);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn shelf_card_and_action_row_fit_all_font_tiers() {
+        let data = std::env::temp_dir().join(format!("legado-layout-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let _ = std::fs::create_dir_all(&data);
+        let store = Store::new(data.clone());
+        let mut app = App::new(store, ReadConfig::default(), test_font(), test_font(), String::new());
+        for tier in crate::typography::FontTier::ALL {
+            let s = tier.scale();
+            app.font.scale = s;
+            app.ui_font.scale = s;
+            // 封面内部尺寸固定为标准档物理尺寸，不随档位放大
+            let cover_title = crate::typography::cover::TITLE_LARGE;
+            let cs = app.cover_size(cover_title);
+            let phys = cs as f32 * s;
+            let expect = cover_title as f32 * crate::typography::STANDARD_SCALE;
+            assert!((phys - expect).abs() <= 1.0, "tier={:?} cover size {} * {} != {}", tier, cs, s, expect);
+
+            let lay = app.shelf_card_text_layout("自动翻页设置与定时提醒说明文字", "测试作者·很长的作者名字", 66);
+            assert!(!lay.title_lines.is_empty() && lay.title_lines.len() <= 2);
+            assert_eq!(lay.title_bands.len(), lay.title_lines.len());
+            let mut prev_bottom = 413i32;
+            for (band, line) in lay.title_bands.iter().zip(lay.title_lines.iter()) {
+                assert!(band.0 >= prev_bottom + 2, "tier={:?} 标题行不应重叠且应在封面下方: {:?}", tier, band);
+                assert!(band.1 > 0);
+                prev_bottom = band.0 + band.1;
+                if !line.trim().is_empty() {
+                    let tw = app.ui_text_width(line, FS_BODY) as i32;
+                    assert!(tw <= 240, "tier={:?} 标题行不应超出卡片宽度: {} > 240 ({})", tier, tw, line);
+                }
+            }
+            let (ab_top, ab_h) = lay.author_band;
+            assert!(ab_top >= prev_bottom + 2, "tier={:?} 作者行与标题不应重叠: {} < {}", tier, ab_top, prev_bottom);
+            assert!(ab_h > 0);
+            assert!(lay.bar_y >= ab_top + ab_h + 2, "tier={:?} 进度条与作者行不应重叠", tier);
+            assert_eq!(lay.bar_y, SHELF_CARD_H - 16, "tier={:?} 进度条应固定在底部以便同排卡片对齐", tier);
+            assert!(lay.bar_y + 4 <= SHELF_CARD_H - 4, "tier={:?} 进度条不应超出卡片底部: {}", tier, lay.bar_y + 4);
+            let aw = app.ui_text_width(&lay.author, FS_AUTHOR) as i32;
+            let pw = app.ui_text_width(&lay.pct_text, FS_SECONDARY) as i32;
+            assert!(aw + 8 + pw <= 240, "tier={:?} 作者与百分比不应横向重叠", tier);
+
+            // 书籍操作行：标题 + 副标题的实际墨迹高度（含 2px 间距）应能放入 84px 行高
+            let (_, _, tmn, tmx) = app.ui_measure_ink("更换封面", FS_BODY);
+            let (_, _, smn, smx) = app.ui_measure_ink("自动搜索网络封面 · 本地图片 · 恢复默认", FS_SECONDARY);
+            let th = (tmx - tmn).max(1);
+            let sh = (smx - smn).max(1);
+            assert!(th + 2 + sh <= 84, "tier={:?} 操作行内容高 {} 超出 84", tier, th + 2 + sh);
+            // 较长副标题 fit 后宽度不超过箭头保留区
+            let (_, chev_w, _, _) = app.ui_measure_ink("›", FS_CONTROL);
+            let max_w = 646 - 18 - 16 - chev_w - 12;
+            let sub_fit = app.ui_fit_text("删除本地文件与缓存，需二次确认，不可恢复", FS_SECONDARY, max_w);
+            assert!(app.ui_text_width(&sub_fit, FS_SECONDARY) as i32 <= max_w);
+        }
+        let _ = std::fs::remove_dir_all(&data);
+    }
+    #[test]
+    fn dump_typography_tier_snapshots() {
+        let Ok(dir) = std::env::var("LEGADO_TYPO_SHOT") else { return; };
+        let dir = std::path::PathBuf::from(dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let data = std::env::temp_dir().join(format!("legado-typo-shot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let _ = std::fs::create_dir_all(&data);
+        let store = Store::new(data.clone());
+        let mut app = App::new(store, ReadConfig::default(), test_font(), test_font(), String::new());
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let books: Vec<Book> = serde_json::from_value(serde_json::json!([
+            {"id":"b1","title":"自动翻页设置与定时提醒说明文字（长书名测试）","author":"测试作者·很长的作者名字","format":"EPUB","chapter_count":120,"last_read":now,"progress":{"chapter":12,"char_offset":0}},
+            {"id":"b2","title":"诡秘之主","author":"爱潜水的乌贼","format":"TXT","chapter_count":1400,"last_read":now-3600,"progress":{"chapter":300,"char_offset":0}},
+            {"id":"b3","title":"异常生物见闻录","author":"远瞳","format":"PDF","chapter_count":88,"last_read":now-7200,"progress":{"chapter":5,"char_offset":0}},
+            {"id":"b4","title":"Book Orbit 远程书库测试书名","author":"Author Name","format":"MOBI","chapter_count":40,"last_read":now-10000,"progress":{"chapter":1,"char_offset":0}}
+        ])).unwrap();
+        app.books = books;
+        app.read_sessions = vec![
+            ReadSession { start: now - 4200, end: now - 600, book_id: "b1".into(), book_title: "自动翻页设置与定时提醒说明文字".into(), author: "测试作者".into(), chapter: 3, chapter_title: "第三章".into(), chars: 18650 },
+            ReadSession { start: now - 86400 - 3000, end: now - 86400, book_id: "b2".into(), book_title: "诡秘之主".into(), author: "爱潜水的乌贼".into(), chapter: 12, chapter_title: "第十二章".into(), chars: 9200 },
+            ReadSession { start: now - 3 * 86400, end: now - 3 * 86400 + 2400, book_id: "b3".into(), book_title: "异常生物见闻录".into(), author: "远瞳".into(), chapter: 8, chapter_title: "第八章".into(), chars: 4300 },
+        ];
+        let fm_dir = data.join("books");
+        let _ = std::fs::create_dir_all(&fm_dir);
+        for (name, content) in [("自动翻页设置与定时提醒说明文字.txt", "hello"), ("诡秘之主.epub", "x"), ("Book Orbit 测试.pdf", "pdf")] {
+            let _ = std::fs::write(fm_dir.join(name), content);
+        }
+        // 额外构造规则编辑 / 书源编辑 / 书源登录三种带数据状态
+        let seed_src = app.sources.first().cloned().unwrap_or_else(|| serde_json::json!({
+            "bookSourceUrl": "https://example.com/src1",
+            "bookSourceName": "示例书源 · 长篇名称测试",
+            "bookSourceGroup": "听书",
+            "bookSourceType": 0,
+            "enabled": true,
+            "enabledExplore": true,
+            "enabledCookieJar": true,
+            "reverseProxy": false,
+            "searchUrl": "https://example.com/search?q={{key}}",
+            "loginUrl": "https://example.com/login?redirect=/shelf",
+            "header": "User-Agent: Mozilla/5.0 (Kindle)\nReferer: https://example.com/",
+            "ruleSearch": {"bookList": "//div[@class=book]", "name": "//h2/text()", "author": "//span[@class=author]/text()"}
+        }));
+        let seed_url = seed_src.get("bookSourceUrl").and_then(|v| v.as_str()).unwrap_or("https://example.com/src1").to_string();
+        if app.sources.is_empty() { app.sources.push(seed_src.clone()); }
+        app.src_edit = Some(SourceEditState { value: seed_src, is_new: false, orig_url: seed_url.clone(), tab: 0, page: 0 });
+        app.src_login_url = seed_url;
+        app.src_login_cookie = "sessionid=9f2c7a1e4b8d3c6f; uid=1234567890; token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo".to_string();
+        app.open_rule_new(1);
+        let screens: [(&str, Screen); 29] = [
+            ("settings", Screen::Settings),
+            ("about", Screen::Settings),
+            ("shelf", Screen::Shelf),
+            ("shelf_lib", Screen::Shelf),
+            ("stats", Screen::Stats),
+            ("sources", Screen::Sources),
+            ("source_groups", Screen::SourceGroups),
+            ("source_import", Screen::SourceImport),
+            ("source_debug", Screen::SourceDebug),
+            ("records", Screen::Records),
+            ("records_export", Screen::RecordsExport),
+            ("notes", Screen::Notes),
+            ("discover", Screen::Discover),
+            ("library", Screen::Library),
+            ("explore", Screen::Explore),
+            ("replace", Screen::Replace),
+            ("filemanage", Screen::FileManage),
+            ("network", Screen::NetworkSettings),
+            ("proxy", Screen::ProxySettings),
+            ("feedback", Screen::FeedbackHint),
+            ("backup", Screen::BackupRestore),
+            ("backup_webdav", Screen::BackupRestore),
+            ("categories", Screen::CategoryManage),
+            ("fnreader", Screen::FnReaderSettings),
+            ("opds", Screen::OpdsSettings),
+            ("bookorbit", Screen::BookOrbitSettings),
+            ("rule_edit", Screen::RuleEdit),
+            ("source_edit", Screen::SourceEdit),
+            ("source_login", Screen::SourceLogin),
+        ];
+        let prev_tier = crate::typography::tier();
+        for tier in crate::typography::FontTier::ALL {
+            app.apply_ui_font_tier(tier, false);
+            app.message.clear();
+            for (name, screen) in screens {
+                app.settings_panel = None;
+                app.backup_view = 1;
+                app.backup_page = 0;
+                app.records_export_result = None;
+                if screen == Screen::FileManage {
+                    app.open_file_manage_at(Screen::Settings, fm_dir.clone());
+                } else {
+                    app.screen = screen;
+                }
+                app.shelf_filter = if name == "shelf_lib" { 0 } else { 1 };
+                if name == "shelf_lib" {
+                    app.shelf_cat_kind = 0; app.shelf_local_cat = 0; app.shelf_page = 0;
+                    app.shelf_manage = false; app.shelf_search.clear();
+                }
+                if name == "about" { app.settings_panel = Some(1); }
+                if name == "backup_webdav" { app.backup_view = 4; }
+                let mut c = Canvas::new();
+                app.render(&mut c);
+                let (w, h) = (c.phys_w, c.phys_h);
+                let mut f = std::fs::File::create(dir.join(format!("{}_{}.pgm", name, tier.as_u8()))).unwrap();
+                use std::io::Write as _;
+                write!(f, "P5\n{} {}\n255\n", w, h).unwrap();
+                f.write_all(&c.buf[..w * h]).unwrap();
+            }
+            // 软键盘 + 输入弹窗 + 候选栏
+            app.screen = Screen::Settings;
+            app.keyboard.open();
+            app.keyboard_target = KeyboardTarget::BookTitle;
+            app.ime.set_text("自动翻页 English 123 长文本");
+            let mut c = Canvas::new();
+            app.render(&mut c);
+            let (w, h) = (c.phys_w, c.phys_h);
+            let mut f = std::fs::File::create(dir.join(format!("keyboard_{}.pgm", tier.as_u8()))).unwrap();
+            use std::io::Write as _;
+            write!(f, "P5\n{} {}\n255\n", w, h).unwrap();
+            f.write_all(&c.buf[..w * h]).unwrap();
+            app.keyboard.close();
+        }
+        crate::typography::set_tier(prev_tier);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+    #[test]
+    fn stats_header_columns_and_settings_exit_fit_all_tiers() {
+        let data = std::env::temp_dir().join(format!("legado-layout2-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let _ = std::fs::create_dir_all(&data);
+        let store = Store::new(data.clone());
+        let mut app = App::new(store, ReadConfig::default(), test_font(), test_font(), String::new());
+        let prev_tier = crate::typography::tier();
+        for tier in crate::typography::FontTier::ALL {
+            app.apply_ui_font_tier(tier, false);
+            // 年份与箭头不侵入右侧三列（首列起点 548）
+            let year_w = app.ui_text_width("2026", FS_HERO) as i32;
+            let arrow_x = (42 + year_w + 24).max(352);
+            assert!(arrow_x + 72 + 56 <= 548, "tier={:?} 年份箭头与统计列重叠: arrow_x={} year_w={}", tier, arrow_x, year_w);
+            // 统计三列数值在列宽内
+            for (val, max_w) in [("2 时 30 分", 224), ("3.2 万字", 232), ("214 字/分", 206)] {
+                let w = app.ui_text_width(val, FS_ITEM_TITLE) as i32;
+                assert!(w <= max_w, "tier={:?} 统计数值 {} 超列宽: {} > {}", tier, val, w, max_w);
+            }
+            // 底栏日期不压按钮
+            let date_px = (FS_DISPLAY as f32 * app.ui_font.scale).round() as i32;
+            let date_top = SUB_BOTTOM_Y80 - 10 - date_px;
+            assert!(date_top >= 1494 && date_top + date_px <= SUB_BOTTOM_Y80 - 10, "tier={:?} 底栏日期越界: top={} px={}", tier, date_top, date_px);
+            // 设置页退出按钮可容纳文字（不省略）
+            let exit_w = (app.ui_text_width("退出软件", FS_CONTROL) as i32 + 40).max(148);
+            assert!(exit_w <= 260, "tier={:?} 退出按钮过宽: {}", tier, exit_w);
+            assert!(app.ui_text_width("退出软件", FS_CONTROL) as i32 <= exit_w - 24, "tier={:?} 退出按钮文字放不下", tier);
+        }
+        crate::typography::set_tier(prev_tier);
         let _ = std::fs::remove_dir_all(&data);
     }
 }

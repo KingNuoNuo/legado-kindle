@@ -445,63 +445,63 @@ impl App {
 
     pub(super) fn tap_replace(&mut self, x: i32, y: i32) {
         let tab = (self.replace_tab as usize).min(3);
+        let L = self.rule_page_layout(tab as u8);
         // 左侧分类栏
-        if x >= 12 && x < 288 && y >= 120 && y < 120 + 4 * 124 {
-            let i = ((y - 120) / 124) as usize;
-            if i < 4 && y < 120 + i as i32 * 124 + 112 {
+        if x >= 12 && x < 288 && y >= L.cat_top && y < L.cat_top + 4 * L.cat_step {
+            let i = ((y - L.cat_top) / L.cat_step) as usize;
+            if i < 4 && y < L.cat_top + i as i32 * L.cat_step + L.cat_h {
                 self.replace_tab = i as u8;
                 self.message.clear();
                 self.flash = true;
             }
             return;
         }
-        let rx = 324i32;
-        let rw = sw() - 40 - rx;
+        let rx = L.rx;
+        let rw = L.rw;
         // 右侧顶部操作按钮：新建 / 导入具体规则文件 / 本地词典 / 全部启停
-        if y >= 116 && y < 196 {
-            for (_label, action, bx, bw) in super::rules::rule_top_buttons(tab as u8, rx) {
-                if x >= bx && x < bx + bw {
-                    match action {
-                        0 => self.open_rule_new(tab as u8),
-                        1 => {
-                            let kind = match tab {
-                                0 => PickKind::Replace,
-                                1 => PickKind::Highlight,
-                                2 => PickKind::Dict,
-                                _ => PickKind::TxtToc,
-                            };
-                            self.open_file_picker(kind, Screen::Replace);
-                        }
-                        2 => { self.open_file_picker(PickKind::LocalDict, Screen::Replace); }
-                        3 => {
-                            match tab {
-                                0 => { for r in self.replace_rules.iter_mut() { r.is_enabled = true; } self.store.save_replace_rules(&self.replace_rules); }
-                                1 => { for r in self.highlight_rules.iter_mut() { r.is_enabled = true; } self.store.save_highlight_rules(&self.highlight_rules); }
-                                2 => { for r in self.dict_rules.iter_mut() { r.enabled = true; } self.store.save_dict_rules(&self.dict_rules); }
-                                _ => { for r in self.txt_toc_rules.iter_mut() { r.enable = true; } self.store.save_txt_toc_rules(&self.txt_toc_rules); }
-                            }
-                            if tab <= 1 { self.refresh_reader_after_rule_change(); }
-                            self.message = "已全部启用".to_string();
-                            self.flash = true;
-                        }
-                        4 => {
-                            match tab {
-                                0 => { for r in self.replace_rules.iter_mut() { r.is_enabled = false; } self.store.save_replace_rules(&self.replace_rules); }
-                                1 => { for r in self.highlight_rules.iter_mut() { r.is_enabled = false; } self.store.save_highlight_rules(&self.highlight_rules); }
-                                2 => { for r in self.dict_rules.iter_mut() { r.enabled = false; } self.store.save_dict_rules(&self.dict_rules); }
-                                _ => { for r in self.txt_toc_rules.iter_mut() { r.enable = false; } self.store.save_txt_toc_rules(&self.txt_toc_rules); }
-                            }
-                            if tab <= 1 { self.refresh_reader_after_rule_change(); }
-                            self.message = "已全部停用".to_string();
-                            self.flash = true;
-                        }
-                        _ => {}
+        let btns = L.btns.clone();
+        for b in &btns {
+            if x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h {
+                match b.action {
+                    0 => self.open_rule_new(tab as u8),
+                    1 => {
+                        let kind = match tab {
+                            0 => PickKind::Replace,
+                            1 => PickKind::Highlight,
+                            2 => PickKind::Dict,
+                            _ => PickKind::TxtToc,
+                        };
+                        self.open_file_picker(kind, Screen::Replace);
                     }
-                    return;
+                    2 => { self.open_file_picker(PickKind::LocalDict, Screen::Replace); }
+                    3 => {
+                        match tab {
+                            0 => { for r in self.replace_rules.iter_mut() { r.is_enabled = true; } self.store.save_replace_rules(&self.replace_rules); }
+                            1 => { for r in self.highlight_rules.iter_mut() { r.is_enabled = true; } self.store.save_highlight_rules(&self.highlight_rules); }
+                            2 => { for r in self.dict_rules.iter_mut() { r.enabled = true; } self.store.save_dict_rules(&self.dict_rules); }
+                            _ => { for r in self.txt_toc_rules.iter_mut() { r.enable = true; } self.store.save_txt_toc_rules(&self.txt_toc_rules); }
+                        }
+                        if tab <= 1 { self.refresh_reader_after_rule_change(); }
+                        self.message = "已全部启用".to_string();
+                        self.flash = true;
+                    }
+                    4 => {
+                        match tab {
+                            0 => { for r in self.replace_rules.iter_mut() { r.is_enabled = false; } self.store.save_replace_rules(&self.replace_rules); }
+                            1 => { for r in self.highlight_rules.iter_mut() { r.is_enabled = false; } self.store.save_highlight_rules(&self.highlight_rules); }
+                            2 => { for r in self.dict_rules.iter_mut() { r.enabled = false; } self.store.save_dict_rules(&self.dict_rules); }
+                            _ => { for r in self.txt_toc_rules.iter_mut() { r.enable = false; } self.store.save_txt_toc_rules(&self.txt_toc_rules); }
+                        }
+                        if tab <= 1 { self.refresh_reader_after_rule_change(); }
+                        self.message = "已全部停用".to_string();
+                        self.flash = true;
+                    }
+                    _ => {}
                 }
+                return;
             }
         }
-        let rows = 7usize;
+        let rows = L.rows;
         let (total, page) = match tab {
             0 => (self.replace_rules.len(), self.replace_page),
             1 => (self.highlight_rules.len(), self.highlight_page),
@@ -511,14 +511,17 @@ impl App {
         let pages = ((total + rows - 1) / rows).max(1);
         let page = page.min(pages - 1);
         // 规则卡片：点右侧状态胶囊切换启用/停用；点卡片其余区域进入自定义编辑
-        if y >= 280 && y < 280 + rows as i32 * 150 && x >= rx && x < rx + rw {
-            let i = ((y - 280) / 150) as usize;
-            let ry = 280 + i as i32 * 150;
-            if i < rows && y < ry + 138 {
+        if y >= L.list_top && y < L.list_top + rows as i32 * L.card_step && x >= rx && x < rx + rw {
+            let i = ((y - L.list_top) / L.card_step) as usize;
+            let ry = L.list_top + i as i32 * L.card_step;
+            if i < rows && y < ry + L.card_h {
                 let idx = page * rows + i;
                 if idx >= total { return; }
-                let pill_x = rx + rw - 24 - 120;
-                if x >= pill_x && x < rx + rw - 24 {
+                let tag: Option<&'static str> = if tab == 2 {
+                    Some(if self.dict_rules[idx].is_local() { "本地" } else { "网络" })
+                } else { None };
+                let bits = self.rule_card_bits(rx, ry, rw, L.card_h, tag);
+                if x >= bits.pill_x && x < bits.pill_x + bits.pill_w && y >= bits.pill_y && y < bits.pill_y + bits.pill_h {
                     match tab {
                         0 => { self.replace_rules[idx].is_enabled = !self.replace_rules[idx].is_enabled; self.store.save_replace_rules(&self.replace_rules); }
                         1 => { self.highlight_rules[idx].is_enabled = !self.highlight_rules[idx].is_enabled; self.store.save_highlight_rules(&self.highlight_rules); }
@@ -813,12 +816,12 @@ impl App {
                     self.search_keyword.clear();
                     return true;
                 }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, 32);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, FS_ITEM_TITLE );
                 true
             }
             (Screen::ReaderSearch, KeyboardTarget::ReaderSearch) => {
                 if y < 104 || y > 188 || x < 40 || x > 944 { return false; }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, 32);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, FS_ITEM_TITLE );
                 true
             }
             (Screen::Shelf, KeyboardTarget::ShelfSearch) => {
@@ -843,12 +846,12 @@ impl App {
                     self.src_page = 0;
                     return true;
                 }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 412, 650, 28);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 412, 650, FS_BODY );
                 true
             }
             (Screen::SourceDebug, KeyboardTarget::SourceDebug) => {
                 if y < 112 || y > 192 || x < 56 || x > 916 { return false; }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 780, 28);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 780, FS_BODY );
                 true
             }
             (Screen::Records, KeyboardTarget::RecordsSearch) => {
@@ -860,7 +863,7 @@ impl App {
                     self.records_page = 0;
                     return true;
                 }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 630, 26);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 630, FS_BODY );
                 true
             }
             (Screen::Cache, KeyboardTarget::CacheStart) | (Screen::Cache, KeyboardTarget::CacheEnd) => {
@@ -868,7 +871,7 @@ impl App {
                 let bx = CACHE_STEP_X[2];
                 let bw = CACHE_STEP_W[2];
                 if y < row_y || y >= row_y + CACHE_ROW_H || x < bx || x >= bx + bw { return false; }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.cache_ime, x, bx + 12, bw - 24, FS_BUTTON);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.cache_ime, x, bx + 12, bw - 24, FS_CONTROL);
                 true
             }
             _ => false,
@@ -1212,19 +1215,23 @@ impl App {
         if x >= 56 && x <= sw() - 56 && y >= SHELF_HERO_Y && y <= SHELF_HERO_Y + SHELF_HERO_H {
             return books.get(0).cloned();
         }
-        if y < SHELF_GRID_TOP || y >= NAV_Y { return None; }
-        let grid_w = SHELF_COLS as i32 * SHELF_COVER_W + (SHELF_COLS as i32 - 1) * SHELF_GAP_X;
-        if x < SHELF_MARGIN_X || x >= SHELF_MARGIN_X + grid_w { return None; }
-        let row = ((y - SHELF_GRID_TOP) / SHELF_ROW_H) as usize;
+        let grid_books = if books.len() > 1 { &books[1..] } else { &books[books.len()..] };
+        let page_start = self.shelf_page * SHELF_PER_PAGE;
+        if page_start >= grid_books.len() { return None; }
+        let grid_top = SHELF_GRID_TOP;
+        if y < grid_top || y >= NAV_Y { return None; }
+        let row = ((y - grid_top) / SHELF_ROW_H) as usize;
         if row >= SHELF_ROWS { return None; }
+        let page_count = (grid_books.len() - page_start).min(SHELF_PER_PAGE);
+        if row * SHELF_COLS >= page_count { return None; }
+        if x < SHELF_MARGIN_X { return None; }
         let col = ((x - SHELF_MARGIN_X) / (SHELF_COVER_W + SHELF_GAP_X)) as usize;
         if col >= SHELF_COLS { return None; }
         let cx = SHELF_MARGIN_X + col as i32 * (SHELF_COVER_W + SHELF_GAP_X);
         if x > cx + SHELF_COVER_W { return None; }
-        let row_top = SHELF_GRID_TOP + row as i32 * SHELF_ROW_H;
+        let row_top = grid_top + row as i32 * SHELF_ROW_H;
         if y < row_top || y > row_top + SHELF_CARD_H { return None; }
-        let grid_books = if books.len() > 1 { &books[1..] } else { &books[books.len()..] };
-        let idx = self.shelf_page * SHELF_PER_PAGE + row * SHELF_COLS + col;
+        let idx = page_start + row * SHELF_COLS + col;
         grid_books.get(idx).cloned()
     }
 
@@ -1240,7 +1247,7 @@ impl App {
         if y >= SHELF_CHIP_Y - 6 && y <= SHELF_CHIP_Y + SHELF_CHIP_H + 6 {
             let mut cx = 56i32;
             for (label, filter) in SHELF_FILTERS.iter() {
-                let tw = self.ui_font.text_width(label, FS_ITEM) as i32;
+                let tw = self.ui_font.text_width(label, FS_ITEM_TITLE) as i32;
                 let cw = tw + 56;
                 if x >= cx && x <= cx + cw {
                     self.shelf_filter = *filter;
@@ -1290,7 +1297,7 @@ impl App {
         if y < y0 || y > y0 + LIB_CHIP_H { return None; }
         let mut cx = 56i32;
         for (label, val) in labels.iter() {
-            let tw = self.ui_font.text_width(label, FS_ITEM) as i32;
+            let tw = self.ui_font.text_width(label, FS_ITEM_TITLE) as i32;
             let cw = tw + 48;
             if x >= cx && x < cx + cw { return Some(*val); }
             cx += cw + LIB_CHIP_GAP;
@@ -1301,17 +1308,17 @@ impl App {
     pub(super) fn draw_lib_chips(&mut self, canvas: &mut Canvas, labels: &[(&str, u8)], y: i32, active: u8) {
         let mut cx = 56i32;
         for (label, val) in labels.iter() {
-            let tw = self.ui_font.text_width(label, FS_ITEM) as i32;
+            let tw = self.ui_font.text_width(label, FS_ITEM_TITLE) as i32;
             let cw = tw + 48;
             let on = active == *val;
             let cr = Canvas::ui_radius(cw, LIB_CHIP_H);
             if on {
                 canvas.fill_round_rect(cx, y, cw, LIB_CHIP_H, cr, 0);
-                self.draw_centered_text(canvas, cx, y, cw, LIB_CHIP_H, label, FS_BUTTON, 255);
+                self.draw_centered_text(canvas, cx, y, cw, LIB_CHIP_H, label, FS_CONTROL, 255);
             } else {
                 canvas.fill_round_rect(cx, y, cw, LIB_CHIP_H, cr, G_SURFACE_ALT);
                 canvas.stroke_round_rect(cx, y, cw, LIB_CHIP_H, cr, 2.0, G_BORDER_SOFT);
-                self.draw_centered_text(canvas, cx, y, cw, LIB_CHIP_H, label, FS_BUTTON, 68);
+                self.draw_centered_text(canvas, cx, y, cw, LIB_CHIP_H, label, FS_CONTROL, 68);
             }
             cx += cw + LIB_CHIP_GAP;
         }

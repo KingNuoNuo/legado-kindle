@@ -13,6 +13,24 @@ impl App {
         self.config.lib_categories.iter().filter(|c| !c.trim().is_empty()).cloned().collect()
     }
 
+    fn cat_hint_lines(&mut self) -> Vec<String> {
+        let hint = "点分类行或「重命名」修改名称，点「删除」移除分类；删除后书籍归入未分类";
+        let mut lines = self.ui_wrap_text(hint, FS_BODY, (sw() - 112) as usize);
+        if lines.len() > 2 {
+            lines.truncate(2);
+            if let Some(last) = lines.last_mut() {
+                *last = self.ui_fit_text(&format!("{}…", last), FS_BODY, sw() - 112);
+            }
+        }
+        lines
+    }
+
+    fn cat_list_top(&mut self) -> i32 {
+        let lb_body = self.ui_line_box(FS_BODY);
+        let n = self.cat_hint_lines().len().max(1) as i32;
+        112 + n * lb_body.height + 12
+    }
+
     pub(super) fn category_manage_focus_last(&mut self) {
         let n = self.category_list().len();
         if n > 0 { self.cat_manage_page = (n - 1) / CAT_ROWS; }
@@ -90,41 +108,48 @@ impl App {
         if self.cat_manage_page >= pages { self.cat_manage_page = pages - 1; }
         let page = self.cat_manage_page;
         self.render_header(canvas, "分类管理", &format!("{} 个分类", total));
-        self.ui_draw_text(canvas, 56, 112, "点分类行或「重命名」修改名称，点「删除」移除分类；删除后书籍归入未分类", FS_BODY, G_MUTED);
+        let lb_body = self.ui_line_box(FS_BODY);
+        let lb_item = self.ui_line_box(FS_ITEM_TITLE);
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let hint_lines = self.cat_hint_lines();
+        for (i, line) in hint_lines.iter().enumerate() {
+            self.ui_draw_text_baseline(canvas, 56, 112 + i as i32 * lb_body.height + lb_body.ascent, line, FS_BODY, G_MUTED);
+        }
+        let list_top = self.cat_list_top();
         if total == 0 {
-            let area_h = (SUB_BOTTOM_Y80 - 170 - 24).max(200);
-            self.draw_empty_state(canvas, 56, 170, sw() - 112, area_h, "暂无分类", "点下方「新建分类」添加；创建后可在书库中给书籍设置分类", 85, 85);
+            let area_h = (SUB_BOTTOM_Y80 - list_top - 24).max(200);
+            self.draw_empty_state(canvas, 56, list_top, sw() - 112, area_h, "暂无分类", "点下方「新建分类」添加；创建后可在书库中给书籍设置分类", 85, 85);
         } else {
+            let btn_h = (lb_item.height + 16).max(60).max(self.ui_line_box(FS_CONTROL).height + 16);
             for i in 0..CAT_ROWS {
                 let idx = page * CAT_ROWS + i;
                 if idx >= cats.len() { break; }
                 let name = cats[idx].clone();
                 let n = self.books.iter().filter(|b| b.category == name).count();
-                let y = CAT_LIST_TOP + i as i32 * CAT_ROW_STEP;
+                let y = list_top + i as i32 * CAT_ROW_STEP;
                 draw_ui_card(canvas, 56, y, sw() - 112, CAT_ROW_H, G_BORDER, 2.0);
                 let del_x = sw() - 56 - 24 - CAT_DELETE_W;
                 let ren_x = del_x - 12 - CAT_RENAME_W;
                 let max_w = (ren_x - 24 - 84).max(160);
-                let shown = self.ui_fit_text(&name, FS_ITEM, max_w);
-                self.ui_draw_text(canvas, 84, y + 26, &shown, FS_ITEM, G_INK);
-                let meta = format!("{} 本书", n);
-                self.ui_draw_text(canvas, 84, y + 84, &meta, FS_META, G_MUTED);
-                let by = y + (CAT_ROW_H - CAT_BTN_H) / 2;
-                self.draw_button(canvas, ren_x, by, CAT_RENAME_W, CAT_BTN_H, "重命名", FS_META, false);
-                self.draw_button(canvas, del_x, by, CAT_DELETE_W, CAT_BTN_H, "删除", FS_META, false);
+                let shown = self.ui_fit_text(&name, FS_ITEM_TITLE, max_w);
+                let meta = self.ui_fit_text(&format!("{} 本书", n), FS_SECONDARY, max_w);
+                self.ui_draw_pair_lines(canvas, 84, y, CAT_ROW_H, &shown, FS_ITEM_TITLE, G_INK, &meta, FS_SECONDARY, G_MUTED);
+                let by = y + (CAT_ROW_H - btn_h) / 2;
+                self.draw_button(canvas, ren_x, by, CAT_RENAME_W, btn_h, "重命名", FS_CONTROL, false);
+                self.draw_button(canvas, del_x, by, CAT_DELETE_W, btn_h, "删除", FS_CONTROL, false);
             }
         }
         let py = SUB_BOTTOM_Y80;
         let bh = BOTTOM_ROW_H;
-        self.draw_button(canvas, 56, py, 260, bh, "返回", FS_BODY, false);
-        self.draw_button(canvas, 340, py, 260, bh, "新建分类", FS_BODY, true);
-        self.draw_button(canvas, 800, py, 200, bh, "上一页", FS_BODY, false);
-        self.draw_button(canvas, 1016, py, 200, bh, "下一页", FS_BODY, false);
+        self.draw_button(canvas, 56, py, 260, bh, "返回", FS_CONTROL, false);
+        self.draw_button(canvas, 340, py, 260, bh, "新建分类", FS_CONTROL, true);
+        self.draw_button(canvas, 800, py, 200, bh, "上一页", FS_CONTROL, false);
+        self.draw_button(canvas, 1016, py, 200, bh, "下一页", FS_CONTROL, false);
         let pinfo = format!("第 {}/{} 页", page + 1, pages);
-        self.draw_bottom_info(canvas, &pinfo, FS_META, G_MUTED, 600, 800, py, bh);
+        self.draw_bottom_info(canvas, &pinfo, FS_CAPTION, G_MUTED, 600, 800, py, bh);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.ui_draw_text_centered(canvas, 56, 1524, sw() - 112, 38, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1524, sw() - 112, 40, &m, FS_SECONDARY, G_MUTED);
         }
     }
 
@@ -150,16 +175,18 @@ impl App {
             }
             return;
         }
-        if x >= 56 && x < sw() - 56 && y >= CAT_LIST_TOP && y < CAT_LIST_TOP + CAT_ROWS as i32 * CAT_ROW_STEP {
-            let i = ((y - CAT_LIST_TOP) / CAT_ROW_STEP) as usize;
-            let ry = CAT_LIST_TOP + i as i32 * CAT_ROW_STEP;
+        let list_top = self.cat_list_top();
+        let btn_h = (self.ui_line_box(FS_ITEM_TITLE).height + 16).max(60).max(self.ui_line_box(FS_CONTROL).height + 16);
+        if x >= 56 && x < sw() - 56 && y >= list_top && y < list_top + CAT_ROWS as i32 * CAT_ROW_STEP {
+            let i = ((y - list_top) / CAT_ROW_STEP) as usize;
+            let ry = list_top + i as i32 * CAT_ROW_STEP;
             if i < CAT_ROWS && y < ry + CAT_ROW_H {
                 let cats = self.category_list();
                 let idx = self.cat_manage_page * CAT_ROWS + i;
                 let Some(name) = cats.get(idx).cloned() else { return };
                 let del_x = sw() - 56 - 24 - CAT_DELETE_W;
-                let by = ry + (CAT_ROW_H - CAT_BTN_H) / 2;
-                if y >= by && y < by + CAT_BTN_H && x >= del_x && x < del_x + CAT_DELETE_W {
+                let by = ry + (CAT_ROW_H - btn_h) / 2;
+                if y >= by && y < by + btn_h && x >= del_x && x < del_x + CAT_DELETE_W {
                     let n = self.books.iter().filter(|b| b.category == name).count();
                     let detail = if n > 0 { format!("删除后 {} 本书将归为未分类", n) } else { "删除后不可恢复".to_string() };
                     self.dialog = Some(Dialog {

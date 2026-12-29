@@ -9,10 +9,41 @@ use serde_json::Value;
 pub const DEFAULT_UPDATE_MANIFEST_URL: &str =
     "https://raw.githubusercontent.com/KingNuoNuo/legado-eink/main/kpm-repo/manifest.json";
 
-/// 关于面板内「软件更新」区域的顶部位置（面板 top=548，区域在 top+286）。
-pub(super) const UPDATE_SECTION_TOP: i32 = 834;
 const UPDATE_BTN_W: i32 = 220;
 const UPDATE_BTN_H: i32 = 64;
+
+/// 关于面板的统一几何：面板高度随内容与字号档位撑开，渲染与点击热区共用。
+pub(super) struct AboutLayout {
+    pub panel_top: i32,
+    pub close: (i32, i32, i32, i32),
+    pub title_cy: i32,
+    pub rule1_y: i32,
+    pub rule2_y: i32,
+    pub app_cy: i32,
+    pub version_x: i32,
+    pub subtitle_base: i32,
+    pub dev_base: i32,
+    pub update_label_cy: i32,
+    pub card_y: i32,
+    pub card_h: i32,
+    pub status_cy: i32,
+    pub btn: (i32, i32, i32, i32),
+    pub bar_y: i32,
+    pub lines_top: i32,
+    pub line_step: i32,
+    pub n_lines: usize,
+    pub divider_y: i32,
+    pub accel_cy: i32,
+    pub hint_cy: i32,
+    pub chips_y: i32,
+    pub chip_h: i32,
+    pub thanks_rule_y: i32,
+    pub thanks_title_cy: i32,
+    pub thanks_card_y: i32,
+    pub thanks_row_h: i32,
+    pub footer_cy: i32,
+    pub panel_h: i32,
+}
 
 /// 更新加速服务（GitHub 代理）：id、显示名、前缀。
 pub const UPDATE_ACCEL_SERVICES: [(&str, &str, &str); 5] = [
@@ -326,33 +357,121 @@ impl App {
         }
     }
 
-    pub(super) fn update_button_rect() -> (i32, i32, i32, i32) {
-        // 标题行移到卡片外（占 40px），卡片内顶部留 20px
-        (sw() - 84 - UPDATE_BTN_W, UPDATE_SECTION_TOP + 60, UPDATE_BTN_W, UPDATE_BTN_H)
+    fn update_section_shape(&self) -> (usize, bool) {
+        match &self.update_state {
+            UpdateState::Latest => (0, false),
+            UpdateState::Available(info) => {
+                let note = info.notes.lines().map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+                let n = 1 + if note.is_empty() { 0 } else { 1 };
+                (n, false)
+            }
+            UpdateState::Downloading { stage, .. } => {
+                if stage == "download" { (1, true) } else { (1, false) }
+            }
+            _ => (1, false),
+        }
     }
 
-    /// 更新卡片下半的分段选择器：6 条线路按文字宽度排布，整体右对齐到卡片内边距 84。
+    pub(super) fn about_panel_layout(&mut self) -> AboutLayout {
+        let lb_title = self.ui_line_box(FS_TITLE);
+        let lb_body = self.ui_line_box(FS_BODY);
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let (n_lines, has_bar) = self.update_section_shape();
+        let pad = 20i32;
+        let header_h = lb_title.height.max(60);
+        let rule1_off = pad + header_h + 12;
+        let app_start = rule1_off + 16;
+        let app_h = lb_title.height + 8 + lb_sec.height + 8 + lb_body.height;
+        let rule2_off = app_start + app_h + 16;
+        let update_label_top = rule2_off + 16;
+        let card_off = update_label_top + lb_body.height + 10;
+
+        let row_h = lb_body.height.max(UPDATE_BTN_H);
+        let status_cy_off = pad + row_h / 2;
+        let mut after = pad + row_h;
+        let bar_off = if has_bar { after + 8 } else { -1 };
+        if has_bar { after += 8 + 14; }
+        let lines_top_off = if n_lines > 0 { after + 6 } else { after };
+        let line_step = lb_sec.height + 2;
+        if n_lines > 0 { after = lines_top_off + n_lines as i32 * line_step - 2; }
+        let divider_off = after + 12;
+        let lower = divider_off + 1 + 12;
+        let accel_cy_off = lower + lb_body.height / 2;
+        let hint_top = lower + lb_body.height + 4;
+        let hint_cy_off = hint_top + lb_sec.height / 2;
+        let chips_off = hint_top + lb_sec.height + 10;
+        let chip_h = (lb_sec.height + 16).max(56);
+        let card_h = chips_off + chip_h + pad;
+        let card_bottom = card_off + card_h;
+        let thanks_rule_off = card_bottom + 20;
+        let thanks_title_top = thanks_rule_off + 16;
+        let thanks_title_cy_off = thanks_title_top + lb_body.height / 2;
+        let thanks_card_off = thanks_title_top + lb_body.height + 10;
+        let thanks_row_h = (lb_body.height + 16).max(72);
+        let thanks_card_h = thanks_row_h * 5;
+        let footer_top = thanks_card_off + thanks_card_h + 12;
+        let footer_cy_off = footer_top + lb_sec.height / 2;
+        let total_h = footer_top + lb_sec.height + 20;
+        let top = NAV_Y - total_h;
+        let card_y = top + card_off;
+        let close_w = 160i32;
+        let close_h = 60i32;
+        let close = (sw() - 56 - close_w, top + pad + (header_h - close_h) / 2, close_w, close_h);
+        AboutLayout {
+            panel_top: top,
+            close,
+            title_cy: top + pad + header_h / 2,
+            rule1_y: top + rule1_off,
+            rule2_y: top + rule2_off,
+            app_cy: top + app_start + lb_title.height / 2,
+            version_x: 56 + self.ui_ink_width("一隅阅读", FS_TITLE) + 16,
+            subtitle_base: top + app_start + lb_title.height + 8 + lb_sec.ascent,
+            dev_base: top + app_start + lb_title.height + 8 + lb_sec.height + 8 + lb_body.ascent,
+            update_label_cy: top + update_label_top + lb_body.height / 2,
+            card_y,
+            card_h,
+            status_cy: card_y + status_cy_off,
+            btn: (sw() - 84 - UPDATE_BTN_W, card_y + pad + (row_h - UPDATE_BTN_H) / 2, UPDATE_BTN_W, UPDATE_BTN_H),
+            bar_y: if has_bar { card_y + bar_off } else { -1 },
+            lines_top: card_y + lines_top_off,
+            line_step,
+            n_lines,
+            divider_y: card_y + divider_off,
+            accel_cy: card_y + accel_cy_off,
+            hint_cy: card_y + hint_cy_off,
+            chips_y: card_y + chips_off,
+            chip_h,
+            thanks_rule_y: top + thanks_rule_off,
+            thanks_title_cy: top + thanks_title_cy_off,
+            thanks_card_y: top + thanks_card_off,
+            thanks_row_h,
+            footer_cy: top + footer_cy_off,
+            panel_h: total_h,
+        }
+    }
+
+    /// 更新卡片下半的分段选择器：线路按文字宽度排布，整体右对齐到卡片内边距 84。
     pub(super) fn update_accel_chip_rects(
         &mut self,
     ) -> Vec<(&'static str, &'static str, i32, i32, i32, i32)> {
-        const CHIP_H: i32 = 56;
-        const CHIP_GAP: i32 = 12;
-        const CHIP_PAD: i32 = 20;
+        let L = self.about_panel_layout();
+        let CHIP_GAP: i32 = 10;
+        let CHIP_PAD: i32 = 18;
         let items: Vec<(&'static str, &'static str, i32)> = UPDATE_ACCEL_SERVICES
             .iter()
             .map(|(id, label, _)| {
-                let tw = self.ui_text_width(label, 22) as i32;
-                (*id, *label, tw + CHIP_PAD * 2 + 4)
+                let tw = self.ui_ink_width(label, FS_SECONDARY);
+                (*id, *label, tw + CHIP_PAD * 2)
             })
             .collect();
         let total: i32 = items.iter().map(|(_, _, w)| *w).sum::<i32>()
             + CHIP_GAP * items.len().saturating_sub(1) as i32;
-        let mut x = sw() - 84 - total;
-        let y = UPDATE_SECTION_TOP + 166;
+        let mut x = (sw() - 84 - total).max(84);
+        let y = L.chips_y;
         items
             .into_iter()
             .map(|(id, label, w)| {
-                let r = (id, label, x, y, w, CHIP_H);
+                let r = (id, label, x, y, w, L.chip_h);
                 x += w + CHIP_GAP;
                 r
             })
@@ -398,20 +517,22 @@ impl App {
     }
 
     pub(super) fn render_update_section(&mut self, canvas: &mut Canvas) {
-        let top = UPDATE_SECTION_TOP;
         let full_w = sw();
         let inner_x = 84;
-        // 标题行与「感谢名单」同级，放在卡片外；卡片占 200px
-        self.ui_draw_text(canvas, 56, top, "软件更新", 28, G_INK);
+        let L = self.about_panel_layout();
+        let lb_body = self.ui_line_box(FS_BODY);
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        // 标题行与「感谢名单」同级，放在卡片外
+        self.ui_draw_text_ink(canvas, 56, L.update_label_cy, "软件更新", FS_BODY, G_INK);
 
-        let card_top = top + 40;
+        let card_top = L.card_y;
         let card_w = full_w - 112;
-        let card_h = 200;
+        let card_h = L.card_h;
         let radius = Canvas::ui_radius(card_w, card_h);
         canvas.fill_round_rect(56, card_top, card_w, card_h, radius, 255);
         canvas.stroke_round_rect(56, card_top, card_w, card_h, radius, 2.0, G_BORDER);
 
-        let (bx, by, bw, bh) = Self::update_button_rect();
+        let (bx, by, bw, bh) = L.btn;
         let line_w = (bx - 24 - inner_x).max(320);
         let state = self.update_state.clone();
         let busy = matches!(state, UpdateState::Checking | UpdateState::Downloading { .. });
@@ -441,7 +562,7 @@ impl App {
                     }
                     let note = info.notes.lines().map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
                     if !note.is_empty() {
-                        lines.push(self.ui_fit_text(&note, 20, line_w));
+                        lines.push(self.ui_fit_text(&note, FS_SECONDARY, line_w));
                     }
                     (format!("发现新版本 v{}", info.version), lines, None, "立即更新", true)
                 }
@@ -475,16 +596,16 @@ impl App {
         if busy {
             canvas.fill_rect(bx, by, bw, bh, G_SURFACE_ALT);
             canvas.frame_rect(bx, by, bw, bh, 2, G_BORDER_SOFT);
-            self.ui_draw_text_centered(canvas, bx, by, bw, bh, btn_label, 24, G_MUTED);
+            self.draw_centered_text(canvas, bx, by, bw, bh, btn_label, FS_CONTROL, G_MUTED);
         } else {
-            self.draw_button(canvas, bx, by, bw, bh, btn_label, 24, btn_active);
+            self.draw_button(canvas, bx, by, bw, bh, btn_label, FS_CONTROL, btn_active);
         }
 
-        let status_fit = self.ui_fit_text(&status, 26, line_w);
-        self.ui_draw_text(canvas, inner_x, card_top + 24, &status_fit, 26, G_INK);
-        if let Some(percent) = bar {
+        let status_fit = self.ui_fit_text(&status, FS_BODY, line_w);
+        self.ui_draw_text_ink(canvas, inner_x, L.status_cy, &status_fit, FS_BODY, G_INK);
+        if let (Some(percent), true) = (bar, L.bar_y >= 0) {
             let px = inner_x;
-            let py = card_top + 60;
+            let py = L.bar_y;
             let pw = line_w;
             let ph = 14;
             canvas.fill_rect(px, py, pw, ph, 255);
@@ -492,43 +613,42 @@ impl App {
             let inner = ((pw - 4) as f32 * (percent.min(100) as f32 / 100.0)) as i32;
             if inner > 0 { canvas.fill_rect(px + 2, py + 2, inner, ph - 4, G_INK); }
         }
-        let line_base = if bar.is_some() { card_top + 80 } else { card_top + 58 };
-        let max_lines = if bar.is_some() { 1 } else { 2 };
-        for (i, line) in lines.iter().enumerate().take(max_lines) {
-            let fit = self.ui_fit_text(line, 20, line_w);
-            self.ui_draw_text(canvas, inner_x, line_base + i as i32 * 22, &fit, 20, G_MUTED);
+        for (i, line) in lines.iter().enumerate().take(L.n_lines) {
+            let fit = self.ui_fit_text(line, FS_SECONDARY, line_w);
+            let base = L.lines_top + i as i32 * L.line_step + lb_sec.ascent;
+            self.ui_draw_text_baseline(canvas, inner_x, base, &fit, FS_SECONDARY, G_MUTED);
         }
 
-        canvas.fill_rect(inner_x, card_top + 112, full_w - 168, 1, G_SUNK);
+        canvas.fill_rect(inner_x, L.divider_y, full_w - 168, 1, G_SUNK);
 
         // 下半：网络加速分段选择（点一下直接选中，不再循环切换）
-        let chips = self.update_accel_chip_rects();
-        let chip_left = chips.first().map(|c| c.2).unwrap_or(full_w - 84);
-        self.ui_draw_text(canvas, inner_x, card_top + 126, "网络加速", 24, G_INK);
-        let hint = self.ui_fit_text("GitHub 线路 · 自定义源直连", 20, (chip_left - 24 - inner_x).max(120));
-        self.ui_draw_text(canvas, inner_x, card_top + 160, &hint, 20, G_MUTED);
+        self.ui_draw_text_ink(canvas, inner_x, L.accel_cy, "网络加速", FS_BODY, G_INK);
+        let hint = self.ui_fit_text("GitHub 线路 · 自定义源直连", FS_SECONDARY, full_w - 168);
+        self.ui_draw_text_ink(canvas, inner_x, L.hint_cy, &hint, FS_SECONDARY, G_MUTED);
         let cur_id = resolve_update_accel(&self.config.update_accel).0;
+        let chips = self.update_accel_chip_rects();
         for (id, label, x, y, w, h) in chips {
             let selected = id == cur_id;
             if busy {
                 if selected {
-                    canvas.fill_rect(x, y, w, h, G_MUTED);
-                    canvas.frame_rect(x, y, w, h, 2, G_MUTED);
-                    self.ui_draw_text_centered(canvas, x, y, w, h, label, 22, 255);
+                    canvas.fill_round_rect(x, y, w, h, 12, G_MUTED);
+                    canvas.stroke_round_rect(x, y, w, h, 12, 2.0, G_MUTED);
+                    self.draw_centered_text(canvas, x, y, w, h, label, FS_SECONDARY, 255);
                 } else {
-                    canvas.fill_rect(x, y, w, h, G_SURFACE_ALT);
-                    canvas.frame_rect(x, y, w, h, 2, G_BORDER_SOFT);
-                    self.ui_draw_text_centered(canvas, x, y, w, h, label, 22, G_MUTED);
+                    canvas.fill_round_rect(x, y, w, h, 12, G_SURFACE_ALT);
+                    canvas.stroke_round_rect(x, y, w, h, 12, 2.0, G_BORDER_SOFT);
+                    self.draw_centered_text(canvas, x, y, w, h, label, FS_SECONDARY, G_MUTED);
                 }
             } else if selected {
-                canvas.fill_rect(x, y, w, h, G_INK);
-                self.ui_draw_text_centered(canvas, x, y, w, h, label, 22, 255);
+                canvas.fill_round_rect(x, y, w, h, 12, G_INK);
+                self.draw_centered_text(canvas, x, y, w, h, label, FS_SECONDARY, 255);
             } else {
-                canvas.fill_rect(x, y, w, h, 255);
-                canvas.frame_rect(x, y, w, h, 2, G_BORDER);
-                self.ui_draw_text_centered(canvas, x, y, w, h, label, 22, G_INK);
+                canvas.fill_round_rect(x, y, w, h, 12, 255);
+                canvas.stroke_round_rect(x, y, w, h, 12, 2.0, G_BORDER);
+                self.draw_centered_text(canvas, x, y, w, h, label, FS_SECONDARY, G_INK);
             }
         }
+        let _ = lb_body;
     }
 }
 

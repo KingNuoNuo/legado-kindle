@@ -226,9 +226,9 @@ impl App {
         let path_str = dir.display().to_string();
         let path_fit = self.ui_fit_text(&path_str, FS_BODY, 776);
         self.ui_draw_text_ink(canvas, 80, PICK_PATH_Y + PICK_PATH_H / 2, &path_fit, FS_BODY, G_INK);
-        self.draw_button(canvas, 880, PICK_PATH_Y, 160, PICK_PATH_H, "根目录", FS_META, false);
+        self.draw_button(canvas, 880, PICK_PATH_Y, 160, PICK_PATH_H, "根目录", FS_CONTROL, false);
         let at_root = dir.as_path() == Path::new(PICK_ROOT);
-        self.draw_button(canvas, 1056, PICK_PATH_Y, 160, PICK_PATH_H, "上级", FS_META, at_root);
+        self.draw_button(canvas, 1056, PICK_PATH_Y, 160, PICK_PATH_H, "上级", FS_CONTROL, at_root);
         // 文件/目录列表
         if total == 0 {
             let (title, sub) = if error.is_empty() {
@@ -246,17 +246,17 @@ impl App {
                 draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, PICK_ROW_H, G_BORDER_SOFT, 2.0);
                 Self::draw_pick_glyph(canvas, 84, y + 20, e.is_dir);
                 let name_max = (SCREEN_W as i32 - 56 - 28 - 152 - 180).max(120);
-                let name_fit = self.ui_fit_text(&e.name, FS_ITEM, name_max);
-                self.ui_draw_text_ink(canvas, 152, y + PICK_ROW_H / 2, &name_fit, FS_ITEM, G_INK);
+                let name_fit = self.ui_fit_text(&e.name, FS_ITEM_TITLE, name_max);
+                self.ui_draw_text_ink(canvas, 152, y + PICK_ROW_H / 2, &name_fit, FS_ITEM_TITLE, G_INK);
                 let meta = if e.is_dir { "目录".to_string() } else { human_size(e.size) };
-                let mw = self.ui_text_width(&meta, FS_META) as i32;
-                self.ui_draw_text_ink(canvas, SCREEN_W as i32 - 56 - 28 - mw, y + PICK_ROW_H / 2, &meta, FS_META, G_MUTED);
+                let mw = self.ui_text_width(&meta, FS_SECONDARY) as i32;
+                self.ui_draw_text_ink(canvas, SCREEN_W as i32 - 56 - 28 - mw, y + PICK_ROW_H / 2, &meta, FS_SECONDARY, G_MUTED);
             }
         }
         let nfiles = entries.iter().filter(|e| !e.is_dir).count();
         if !self.message.is_empty() {
             let m = truncate(&self.message, 54);
-            self.ui_draw_text_centered(canvas, 56, 1520, SCREEN_W as i32 - 112, 40, &m, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1520, SCREEN_W as i32 - 112, 40, &m, FS_SECONDARY, G_MUTED);
         } else if nfiles > 0 {
             let hint = if kind == PickKind::Book {
                 format!("当前目录有 {} 个可导入书籍，点击具体文件导入", nfiles)
@@ -265,18 +265,18 @@ impl App {
             } else {
                 format!("当前目录有 {} 个可导入文件，点文件单独导入或导入全部", nfiles)
             };
-            self.ui_draw_text_centered(canvas, 56, 1520, SCREEN_W as i32 - 112, 40, &hint, FS_META, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1520, SCREEN_W as i32 - 112, 40, &hint, FS_SECONDARY, G_MUTED);
         }
         let py = SUB_BOTTOM_Y80;
         let bh = BOTTOM_ROW_H;
-        self.draw_button(canvas, 56, py, 260, bh, "返回", FS_BODY, false);
+        self.draw_button(canvas, 56, py, 260, bh, "返回", FS_CONTROL, false);
         if !kind.single_file_only() {
             let imp_label = if nfiles > 0 { format!("导入当前目录 ({})", nfiles) } else { "导入当前目录".to_string() };
-            self.draw_button(canvas, 380, py, 336, bh, &imp_label, FS_BODY, nfiles > 0);
+            self.draw_button(canvas, 380, py, 336, bh, &imp_label, FS_CONTROL, nfiles > 0);
         }
         // 上一页 / 下一页靠右（与规则/替换页底部栏一致）
-        self.draw_button(canvas, 800, py, 200, bh, "上一页", FS_BODY, false);
-        self.draw_button(canvas, 1016, py, 200, bh, "下一页", FS_BODY, false);
+        self.draw_button(canvas, 800, py, 200, bh, "上一页", FS_CONTROL, false);
+        self.draw_button(canvas, 1016, py, 200, bh, "下一页", FS_CONTROL, false);
     }
 
     pub(super) fn tap_file_picker(&mut self, x: i32, y: i32) {

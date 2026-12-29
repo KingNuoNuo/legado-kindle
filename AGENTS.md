@@ -87,6 +87,7 @@ python tools/wt.py rm <slug>       # 删本地工作树 + 远端目录
 - 启动：`python tools/wt.py krun`；在真机执行命令：`python tools/wt.py kexec "<命令>"`。
 - **同一时刻只允许一个会话推真机**（`/mnt/us` 只有一套，后写的覆盖前一个，书架数据会互相污染）。
 - 测完把 `preventScreenSaver` 改回 `0`。真机验证完成后不需要装回原发布 APK。
+- **测试版本保持 SSH 常开并禁止主动休眠**（方便调试、截图、部署）；**正式发布版本才开启 SSH 自动关闭与跟随系统自动休眠**。
 
 ### 6. 合并
 
