@@ -571,14 +571,14 @@ impl App {
             let sel_n = self.records_selected.len();
             if sel_n > 0 { self.draw_button(canvas, 56, py, 260, BOTTOM_ROW_H, &format!("删除所选 {}", sel_n), FS_CONTROL, true); }
             else { self.draw_button(canvas, 56, py, 260, BOTTOM_ROW_H, "删除所选", FS_CONTROL, false); }
-            self.draw_button(canvas, 336, py, 160, BOTTOM_ROW_H, "全选本页", FS_CONTROL, false);
+            self.draw_button(canvas, 336, py, 160, BOTTOM_ROW_H, "全选", FS_CONTROL, false);
         } else {
             self.draw_button(canvas, 56, py, 260, BOTTOM_ROW_H, "返回", FS_CONTROL, false);
         }
         self.draw_button(canvas, sw() - 476, py, 200, BOTTOM_ROW_H, "上一页", FS_CONTROL, false);
         self.draw_button(canvas, sw() - 256, py, 200, BOTTOM_ROW_H, "下一页", FS_CONTROL, false);
         let info = format!("第 {} / {} 页", self.records_page + 1, pages.len());
-        self.draw_bottom_info(canvas, &info, FS_CAPTION, G_MUTED, if self.records_select { 496 } else { 336 }, sw() - 476, py, BOTTOM_ROW_H);
+        self.draw_bottom_info(canvas, &info, FS_BODY, G_MUTED, if self.records_select { 496 } else { 336 }, sw() - 476, py, BOTTOM_ROW_H);
     }
 
     pub(super) fn tap_records_page(&mut self, x: i32, y: i32) {
@@ -802,7 +802,7 @@ impl App {
         self.draw_button(canvas, 56, py, 200, 70, "上一页", FS_CONTROL, false);
         self.draw_button(canvas, sw() - 56 - 200, py, 200, 70, "下一页", FS_CONTROL, false);
         let info = format!("第 {} / {} 页", self.records_book_page + 1, pages);
-        self.draw_bottom_info(canvas, &info, FS_CAPTION, G_MUTED, 256, sw() - 256, py, 70);
+        self.draw_bottom_info(canvas, &info, FS_BODY, G_MUTED, 256, sw() - 256, py, 70);
     }
 
     pub(super) fn tap_records_book_picker(&mut self, x: i32, y: i32) {

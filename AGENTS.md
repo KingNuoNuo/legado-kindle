@@ -68,6 +68,7 @@ python tools/wt.py rm <slug>       # 删本地工作树 + 远端目录
   已实测两个 worktree 同时 `wt.py build` 无冲突（cargo 对 registry 有文件锁，并发自动排队）。
 - **不要跨 worktree 用 md5 判断是否同一份代码**：`include_bytes!` 会把 worktree 的绝对路径
   编进产物，不同目录编出的 md5 天然不同（各目录自身重编 md5 稳定）。要比就比 commit。
+- **每次编译必须经过用户明确许可**：只有用户明确说「编译 / 编译安装」等授权后，才能执行 `wt.py build` 及随后的 `pull` / `test` / `deploy` 等构建部署操作；未获许可时不要自行编译，只做代码修改与只读检查。
 - 验收：`wt.py test <slug>`，跑通后再合并。
 - **新增硬编码共享目录的脚本会被拦**：`tools/check_shared_dir_scripts.py` 校验
   `tools/` 下出现 `/home/jinyu` + `legado-*` 的脚本，未加警告横幅且不在豁免清单 → 退出码 1。

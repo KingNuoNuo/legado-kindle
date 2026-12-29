@@ -948,8 +948,6 @@ pub struct PdfSettings {
     pub page_anim: u8,
     /// 横屏方向：0 左横 1 右横
     pub landscape_dir: u8,
-    /// 页码浮层
-    pub page_overlay: bool,
     /// 点击两侧翻页
     pub tap_sides: bool,
     /// 上下键翻页
@@ -980,7 +978,6 @@ impl Default for PdfSettings {
             prefetch_pages: 3,
             page_anim: 0,
             landscape_dir: 0,
-            page_overlay: true,
             tap_sides: true,
             updown_turn: false,
             hide_toolbar: false,

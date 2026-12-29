@@ -543,7 +543,8 @@ impl App {
         self.draw_button(canvas, 524, FONT_PAGER_Y, 300, 88, "上一页", FS_CONTROL, false);
         self.draw_button(canvas, 844, FONT_PAGER_Y, 300, 88, "下一页", FS_CONTROL, false);
         let info = format!("{} / {} 页 · 共 {} 项", self.font_page + 1, pages, self.font_items.len());
-        self.ui_font.draw_text(canvas, 136, FONT_PAGER_Y + 28, &info, FS_SECONDARY, G_MUTED);
+        let info_fit = self.ui_fit_text(&info, FS_BODY, 360);
+        self.ui_draw_text_ink(canvas, 136, FONT_PAGER_Y + 44, &info_fit, FS_BODY, G_MUTED);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 46);
             self.ui_draw_text(canvas, 136, FONT_PICKER_Y + 1236, &m, FS_BODY, 0);
@@ -586,7 +587,7 @@ impl App {
         for i in 0..3usize {
             let slot = layout.system[i];
             if x >= lx && x <= lx + lw && y >= slot.y && y < slot.y + slot.h {
-                let tx = lx + lw - 18 - 92;
+                let tx = lx + lw - 14 - 92;
                 let ty = slot.y + (slot.h - 48) / 2;
                 let on_toggle = x >= tx && x <= tx + 92 && y >= ty && y <= ty + 48;
                 if i == 0 {
@@ -1132,7 +1133,8 @@ impl App {
                 self.draw_button(canvas, BR_X + br_w - 620, py, 300, 76, "上一页", FS_CONTROL, false);
                 self.draw_button(canvas, BR_X + br_w - 300, py, 300, 76, "下一页", FS_CONTROL, false);
                 let info = format!("第 {} / {} 页 · 共 {} 份", self.backup_page + 1, pages, total);
-                self.ui_draw_text_ink(canvas, BR_X, py + 38, &info, FS_SECONDARY, G_MUTED);
+                let info_fit = self.ui_fit_text(&info, FS_BODY, (br_w - 620 - 24).max(120));
+                self.ui_draw_text_ink(canvas, BR_X, py + 38, &info_fit, FS_BODY, G_MUTED);
             }
         } else if self.backup_view == 4 {
             let fields: [(&str, String); 5] = [

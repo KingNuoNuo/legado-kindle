@@ -175,7 +175,7 @@ impl App {
         self.draw_button(canvas, 800, py, 200, bh, "上一页", FS_CONTROL, false);
         self.draw_button(canvas, 1016, py, 200, bh, "下一页", FS_CONTROL, false);
         let pinfo = format!("第 {}/{} 页", page + 1, pages);
-        self.draw_bottom_info(canvas, &pinfo, FS_CAPTION, G_MUTED, 600, 800, py, bh);
+        self.draw_bottom_info(canvas, &pinfo, FS_BODY, G_MUTED, 600, 800, py, bh);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
             self.ui_draw_text_centered(canvas, 56, 1524, sw() - 112, 40, &m, FS_SECONDARY, G_MUTED);

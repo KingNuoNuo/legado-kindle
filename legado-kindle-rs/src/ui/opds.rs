@@ -849,9 +849,6 @@ impl App {
                     canvas.stroke_round_rect(SHELF_MAIN_X, y, SHELF_MAIN_R - SHELF_MAIN_X, SHELF_LIB_ROW_H, Canvas::ui_radius(SHELF_MAIN_R - SHELF_MAIN_X, SHELF_LIB_ROW_H), 3.0, G_INK);
                 }
                 let pct = self.book_percent(&b);
-                if pct > 0 && pct < 100 && !manage {
-                    canvas.fill_round_rect(SHELF_MAIN_X + 6, y + 24, 6, SHELF_LIB_ROW_H - 48, 3, G_INK);
-                }
                 let shift = if manage { 54 } else { 0 };
                 if manage {
                     let bx = SHELF_MAIN_X + 20;
@@ -869,22 +866,31 @@ impl App {
                 let bt = clean_book_title(&b.title);
                 let title = self.ui_fit_text(&bt, FS_ITEM_TITLE, text_max);
                 let title_col = if manage && !selected { G_MUTED } else { G_INK };
-                self.ui_draw_text(canvas, tx, y + 24, &title, FS_ITEM_TITLE, title_col);
+                let title_h = self.ui_ink_height(&title, FS_ITEM_TITLE).max(1);
+                let top_cy = y + 18 + title_h / 2;
+                let bottom_cy = y + 173;
+                self.ui_draw_text_ink(canvas, tx, top_cy, &title, FS_ITEM_TITLE, title_col);
                 let author = format!("{} · ", truncate(&clean_book_author(&b.author), 14));
                 let downloaded = !b.source_path.trim().is_empty() && Path::new(&b.source_path).is_file();
                 let tail = if !downloaded { "需下载".to_string() } else if b.chapter_count > 0 { format!("{} 章", b.chapter_count) } else { "未解析".to_string() };
                 let meta_raw = format!("{}{}", author, tail);
-                let meta = self.ui_fit_text(&meta_raw, FS_BODY, text_max);
-                self.ui_draw_text(canvas, tx, y + 78, &meta, FS_SECONDARY, G_MUTED);
+                let meta = self.ui_fit_text(&meta_raw, FS_SECONDARY, text_max);
+                let row1_bottom = top_cy + title_h / 2;
+                let bottom_top = bottom_cy - 25;
+                let meta_cy = (row1_bottom + bottom_top) / 2;
+                self.ui_draw_text_ink(canvas, tx, meta_cy, &meta, FS_SECONDARY, G_MUTED);
                 let bar_w = 210i32;
-                let bar_y = y + 140;
+                let bar_y = bottom_cy - 4;
                 canvas.fill_rect(tx, bar_y, bar_w, 8, G_SUNK);
                 canvas.fill_rect(tx, bar_y, (bar_w as f32 * pct as f32 / 100.0).round() as i32, 8, G_INK);
                 let plabel = if pct >= 100 { "已读完".to_string() } else if pct > 0 { format!("已读 {}%", pct) } else { "未读".to_string() };
-                self.ui_font.draw_text(canvas, tx + bar_w + 14, bar_y - 8, &plabel, FS_SECONDARY, G_MUTED);
+                let label_x = tx + bar_w + 14;
+                let label_max = if manage { (tx + text_max - label_x).max(60) } else { (1064 - 16 - label_x).max(60) };
+                let plabel_fit = self.ui_fit_text(&plabel, FS_SECONDARY, label_max);
+                self.ui_draw_text_ink(canvas, label_x, bottom_cy, &plabel_fit, FS_SECONDARY, G_MUTED);
                 if !manage {
-                    self.draw_star_icon(canvas, 1172, y + 50, 22, b.favorite);
-                    self.draw_button(canvas, 1064, y + 146, 132, 50, "阅读", FS_CONTROL, true);
+                    self.draw_star_icon(canvas, 1172, top_cy, 22, b.favorite);
+                    self.draw_button(canvas, 1064, y + 148, 132, 50, "阅读", FS_CONTROL, true);
                 }
             }
         }
@@ -898,19 +904,19 @@ impl App {
             self.draw_button(canvas, SHELF_MAIN_X, BOTTOM_ROW_Y, bw, BOTTOM_ROW_H, &format!("移出 {}", sel_n), FS_CONTROL, sel_n > 0);
             let page_books: Vec<&Book> = books.iter().skip(self.shelf_page * SHELF_LIB_ROWS).take(SHELF_LIB_ROWS).collect();
             let all_sel = !page_books.is_empty() && page_books.iter().all(|b| self.shelf_selected.contains(&b.id));
-            let all_label = if all_sel { "取消全选" } else { "全选本页" };
+            let all_label = if all_sel { "取消全选" } else { "全选" };
             self.draw_button(canvas, SHELF_MAIN_X + bw + bgap, BOTTOM_ROW_Y, bw, BOTTOM_ROW_H, all_label, FS_CONTROL, false);
             self.draw_button(canvas, prev_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "上一页", FS_CONTROL, false);
             self.draw_button(canvas, next_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "下一页", FS_CONTROL, false);
             let info = format!("{}/{}", self.shelf_page + 1, pages);
-            self.draw_bottom_info(canvas, &info, FS_CAPTION, G_MUTED, SHELF_MAIN_X + (bw + bgap) * 2 - bgap, prev_x, BOTTOM_ROW_Y, BOTTOM_ROW_H);
+            self.draw_bottom_info(canvas, &info, FS_BODY, G_MUTED, SHELF_MAIN_X + (bw + bgap) * 2 - bgap, prev_x, BOTTOM_ROW_Y, BOTTOM_ROW_H);
         } else {
             let sync_label = if self.opds.loading { "同步中…" } else { "同步书架" };
             self.draw_button(canvas, SHELF_MAIN_X, BOTTOM_ROW_Y, 216, BOTTOM_ROW_H, sync_label, FS_CONTROL, false);
             self.draw_button(canvas, prev_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "上一页", FS_CONTROL, false);
             self.draw_button(canvas, next_x, BOTTOM_ROW_Y, 184, BOTTOM_ROW_H, "下一页", FS_CONTROL, false);
             let info = format!("第 {} / {} 页", self.shelf_page + 1, pages);
-            self.draw_bottom_info(canvas, &info, FS_CAPTION, G_MUTED, SHELF_MAIN_X + 216, prev_x, BOTTOM_ROW_Y, BOTTOM_ROW_H);
+            self.draw_bottom_info(canvas, &info, FS_BODY, G_MUTED, SHELF_MAIN_X + 216, prev_x, BOTTOM_ROW_Y, BOTTOM_ROW_H);
         }
     }
 

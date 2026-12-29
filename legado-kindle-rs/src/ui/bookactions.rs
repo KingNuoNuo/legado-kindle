@@ -647,7 +647,7 @@ impl App {
         let (extract_r, restore_r, prev_r, next_r) = cover_footer_rects(can_extract, pages);
         if pages > 1 {
             let info = format!("{} / {}", page + 1, pages);
-            self.ui_draw_text_centered(canvas, GRID_X, 998, 952, 28, &info, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_ink_center(canvas, GRID_X + 476, 999, &info, FS_BODY, G_MUTED);
         }
         if let Some(r) = extract_r {
             self.draw_button(canvas, r.0, r.1, r.2, r.3, "提取原封面", FS_CONTROL, false);

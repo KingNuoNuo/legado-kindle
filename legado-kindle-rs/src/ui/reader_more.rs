@@ -849,7 +849,8 @@ impl App {
             self.draw_button(canvas, 800, py, 200, 72, "上一页", FS_CONTROL, false);
             self.draw_button(canvas, 1016, py, 200, 72, "下一页", FS_CONTROL, false);
             let info = format!("第 {} / {} 页 · 共 {} 条", self.reader_eff_page + 1, pages, total);
-            self.ui_draw_text(canvas, 56, py + 24, &info, FS_SECONDARY, G_MUTED);
+            let info_fit = self.ui_fit_text(&info, FS_BODY, 720);
+            self.ui_draw_text_ink(canvas, 56, py + 36, &info_fit, FS_BODY, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         let hint = "只列出当前启用的净化规则 · 点一条去编辑";
@@ -943,7 +944,8 @@ impl App {
             self.draw_button(canvas, 800, py, 200, 72, "上一页", FS_CONTROL, false);
             self.draw_button(canvas, 1016, py, 200, 72, "下一页", FS_CONTROL, false);
             let info = format!("第 {} / {} 页 · 共 {} 行", self.reader_log_page + 1, pages, total);
-            self.ui_draw_text(canvas, 56, py + 24, &info, FS_SECONDARY, G_MUTED);
+            let info_fit = self.ui_fit_text(&info, FS_BODY, 720);
+            self.ui_draw_text_ink(canvas, 56, py + 36, &info_fit, FS_BODY, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         self.draw_button(canvas, LOG_REFRESH_X, BACK_BTN_Y, 260, PAGE_BTN_H, "刷新", FS_CONTROL, false);

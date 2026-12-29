@@ -692,27 +692,58 @@ impl App {
     pub(super) fn handle_drag_start(&mut self, x: i32, y: i32) {
         self.drag_start = Some((x, y));
         self.drag_handle = None;
+        self.pdf_pan_drag = None;
         if self.screen == Screen::Reader && self.sel.is_some() && self.note_editor.is_none() && !self.layout_panel && !self.bright_toolbar {
             self.drag_handle = self.sel_handle_at(x, y);
+        } else if self.pdf_pan_eligible() && self.pdf_pan_bounds().is_some() {
+            // PDF 适合宽度/原始尺寸：记录起始平移量，拖动实时查看超出屏幕的区域
+            self.pdf_pan_drag = Some((self.pdf_pan_x, self.pdf_pan_y, x, y));
         }
     }
 
     pub(super) fn handle_drag_move(&mut self, x: i32, y: i32) {
         if self.drag_handle.is_some() {
             self.sel_drag_to(x, y);
+            return;
+        }
+        if let Some((ox, oy, sx, sy)) = self.pdf_pan_drag {
+            if let Some((min_x, max_x, min_y, max_y)) = self.pdf_pan_bounds() {
+                let nx = (ox + (x - sx)).clamp(min_x, max_x);
+                let ny = (oy + (y - sy)).clamp(min_y, max_y);
+                if nx != self.pdf_pan_x || ny != self.pdf_pan_y {
+                    self.pdf_pan_x = nx;
+                    self.pdf_pan_y = ny;
+                    self.reader_body_cache = None;
+                    self.flash = true;
+                }
+            }
         }
     }
 
-    /// 抬起：若松开了选区手柄则保留选区；否则按横向大位移当作翻页/切页手势。
+    /// 抬起：若松开了选区手柄则保留选区；PDF 页面平移后不误触翻页，否则按横向大位移当作翻页/切页手势。
     pub(super) fn handle_drag_end(&mut self, x: i32, y: i32) {
         if self.drag_handle.take().is_some() {
             self.drag_start = None;
+            self.pdf_pan_drag = None;
             self.flash = true;
             return;
         }
+        let panning = self.pdf_pan_drag.take().is_some();
         let Some((sx, sy)) = self.drag_start.take() else { return; };
         let dx = x - sx;
         let dy = y - sy;
+        if panning {
+            if let Some((min_x, _max_x, min_y, _max_y)) = self.pdf_pan_bounds() {
+                let overflow_x = min_x < 0;
+                let overflow_y = min_y < 0;
+                let dragged_x = dx.abs() > 8 && dx.abs() >= dy.abs();
+                let dragged_y = dy.abs() > 8 && dy.abs() >= dx.abs();
+                if (overflow_x && dragged_x) || (overflow_y && dragged_y) {
+                    self.flash = true;
+                    return;
+                }
+            }
+        }
         if dx.abs() > 140 && dx.abs() > dy.abs() * 2 {
             self.handle_swipe(dx < 0);
         }

@@ -229,19 +229,38 @@ fn enhance_cover(vals: &mut [u8], pw: usize, ph: usize, contrast: f32) {
 
 /// 将图片按给定宽高拉伸铺到画布（整数双线性采样）。
 pub fn blit_scaled(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32, dw: i32, dh: i32, invert: bool) {
+    blit_scaled_inner(canvas, img, dx, dy, dw, dh, invert, None);
+}
+
+/// 在逻辑裁剪矩形内拉伸绘制图片；clip 为画布逻辑坐标 (x, y, w, h)。
+#[allow(clippy::too_many_arguments)]
+pub fn blit_scaled_clip(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32, dw: i32, dh: i32, invert: bool, clip: (i32, i32, i32, i32)) {
+    blit_scaled_inner(canvas, img, dx, dy, dw, dh, invert, Some(clip));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn blit_scaled_inner(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32, dw: i32, dh: i32, invert: bool, clip: Option<(i32, i32, i32, i32)>) {
     if dw <= 0 || dh <= 0 || img.w == 0 || img.h == 0 { return; }
     if img.px.len() < img.w * img.h { return; }
     let (px0, py0, pw, ph) = canvas.phys_rect(dx, dy, dw, dh);
     if pw <= 0 || ph <= 0 { return; }
     let cw = canvas.phys_w as i32;
     let chh = canvas.phys_h as i32;
+    let (clip_x0, clip_y0, clip_x1, clip_y1) = match clip {
+        Some((cx, cy, cw_l, ch_l)) => {
+            let (cpx, cpy, cpw, cph) = canvas.phys_rect(cx, cy, cw_l, ch_l);
+            (cpx.max(0), cpy.max(0), (cpx + cpw).min(cw), (cpy + cph).min(chh))
+        }
+        None => (0, 0, cw, chh),
+    };
+    if clip_x1 <= clip_x0 || clip_y1 <= clip_y0 { return; }
     // 物理目标尺寸与源图一致时直接 1:1 拷贝（scale=1 的常规路径）
     if pw as usize == img.w && ph as usize == img.h {
         for yy in 0..ph {
             let py = py0 + yy;
-            if py < 0 || py >= chh { continue; }
-            let x_start = px0.max(0);
-            let x_end = (px0 + pw).min(cw);
+            if py < clip_y0 || py >= clip_y1 { continue; }
+            let x_start = px0.max(clip_x0);
+            let x_end = (px0 + pw).min(clip_x1);
             if x_end <= x_start { continue; }
             let cols = (x_end - x_start) as usize;
             let sx0 = (x_start - px0) as usize;
@@ -264,9 +283,12 @@ pub fn blit_scaled(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32, dw: i
         let wx = ((sx - x0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
         xs.push((x0, x1, wx));
     }
+    let xx_start = (clip_x0 - px0).max(0).min(pw);
+    let xx_end = (clip_x1 - px0).max(0).min(pw);
+    if xx_end <= xx_start { return; }
     for yy in 0..ph {
         let py = py0 + yy;
-        if py < 0 || py >= chh { continue; }
+        if py < clip_y0 || py >= clip_y1 { continue; }
         let sy = ((yy as f32 + 0.5) * img.h as f32 / ph as f32 - 0.5).clamp(0.0, (img.h - 1) as f32);
         let y0 = sy.floor() as usize;
         let y1 = (y0 + 1).min(img.h - 1);
@@ -274,9 +296,8 @@ pub fn blit_scaled(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32, dw: i
         let wy0 = 256 - wy;
         let r0 = y0 * iw; let r1 = y1 * iw;
         let row = py as usize * canvas.phys_w;
-        for xx in 0..pw {
+        for xx in xx_start..xx_end {
             let px = px0 + xx;
-            if px < 0 || px >= cw { continue; }
             let (x0, x1, wx) = xs[xx as usize];
             let wx0 = 256 - wx;
             let p00 = img.px[r0 + x0] as u32; let p10 = img.px[r0 + x1] as u32;
@@ -293,6 +314,12 @@ pub fn blit_scaled(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32, dw: i
 pub fn blit_copy(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32, invert: bool) {
     if img.w == 0 || img.h == 0 || img.px.len() < img.w * img.h { return; }
     blit_scaled(canvas, img, dx, dy, img.w as i32, img.h as i32, invert);
+}
+
+/// 已缩放图片在指定逻辑裁剪矩形内做 1:1 拷贝，用于横屏双页并排时隔离两页视口。
+pub fn blit_copy_clip(canvas: &mut Canvas, img: &GrayImage, dx: i32, dy: i32, invert: bool, clip: (i32, i32, i32, i32)) {
+    if img.w == 0 || img.h == 0 || img.px.len() < img.w * img.h { return; }
+    blit_scaled_clip(canvas, img, dx, dy, img.w as i32, img.h as i32, invert, clip);
 }
 
 

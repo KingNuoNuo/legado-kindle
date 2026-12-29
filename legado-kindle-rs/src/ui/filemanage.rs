@@ -1285,10 +1285,10 @@ impl App {
         let info = format!("第 {} / {} 页 · 共 {} 项", page + 1, pages, entries.len());
         self.draw_bottom_back(canvas);
         let right_start = if entries.is_empty() { 976 } else { 736 };
-        let info_fit = self.ui_fit_text(&info, FS_SECONDARY, (right_start - 16 - 316).max(80));
-        let iw = self.ui_ink_width(&info_fit, FS_SECONDARY);
+        let info_fit = self.ui_fit_text(&info, FS_BODY, (right_start - 16 - 316).max(80));
+        let iw = self.ui_ink_width(&info_fit, FS_BODY);
         let cx = (316 + right_start) / 2;
-        self.ui_draw_text_ink(canvas, cx - iw / 2, FM_BTN_Y + FM_BTN_H / 2, &info_fit, FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, cx - iw / 2, FM_BTN_Y + FM_BTN_H / 2, &info_fit, FS_BODY, G_MUTED);
         if entries.is_empty() {
             self.fm_btn(canvas, 976, FM_BTN_Y, 240, FM_BTN_H, "新建文件夹", true, false);
         } else {
@@ -1322,9 +1322,9 @@ impl App {
         let info = format!("第 {} / {} 页 · 共 {} 项", page + 1, pages, entries.len());
         let sum_cy = 256 + 52 / 2;
         self.draw_pair_row(canvas, 56, 860 - 20, sum_cy, &summary, FS_BODY, G_INK,
-                           &info, FS_SECONDARY, G_MUTED, 16);
+                           &info, FS_BODY, G_MUTED, 16);
         self.fm_btn(canvas, 860, 256, 120, 52, "清空", false, selected.is_empty());
-        self.fm_btn(canvas, 996, 256, 170, 52, "全选本页", false, false);
+        self.fm_btn(canvas, 996, 256, 170, 52, "全选", false, false);
 
         // 列表
         let top = 316i32; let step = 124i32; let row_h = 114i32;

@@ -573,7 +573,7 @@ impl App {
         let pages = pages.max(1);
         let cur = self.src_page.min(pages - 1) + 1;
         let label = format!("第 {} / {} 页", cur, pages);
-        let tw = self.ui_ink_width(&label, FS_SECONDARY);
+        let tw = self.ui_ink_width(&label, FS_BODY);
         let next_x = SR_MAIN_X + SR_MAIN_W - 54;
         let info_x = next_x - 14 - tw;
         let prev_x = info_x - 14 - 54;
@@ -846,7 +846,7 @@ impl App {
         self.ui_draw_text_ink(canvas, SR_MAIN_X, pcy, &hint_fit, FS_SECONDARY, hint_col);
         self.draw_src_pager_btn(canvas, prev_x, py, false, page > 0);
         let pager_label = format!("第 {} / {} 页", page + 1, pages);
-        self.ui_draw_text_ink(canvas, info_x, pcy, &pager_label, FS_SECONDARY, G_INK2);
+        self.ui_draw_text_ink(canvas, info_x, pcy, &pager_label, FS_BODY, G_INK2);
         self.draw_src_pager_btn(canvas, next_x, py, true, page + 1 < pages);
 
         // ===== 底部操作栏：未勾选=普通操作，勾选后=批量操作 =====
@@ -858,7 +858,7 @@ impl App {
         } else {
             let cnt = format!("已选 {} 项", self.src_select.len());
             self.ui_draw_text_ink(canvas, 56, SR_BOTTOM_Y + SR_BTN_H / 2, &cnt, FS_BODY, G_INK);
-            self.draw_button(canvas, 316, SR_BOTTOM_Y, 150, SR_BTN_H, "全选本页", FS_CONTROL, false);
+            self.draw_button(canvas, 316, SR_BOTTOM_Y, 150, SR_BTN_H, "全选", FS_CONTROL, false);
             self.draw_button(canvas, 476, SR_BOTTOM_Y, 130, SR_BTN_H, "启用", FS_CONTROL, false);
             self.draw_button(canvas, 616, SR_BOTTOM_Y, 130, SR_BTN_H, "禁用", FS_CONTROL, false);
             self.draw_button(canvas, 756, SR_BOTTOM_Y, 130, SR_BTN_H, "分组", FS_CONTROL, false);
@@ -1362,7 +1362,7 @@ impl App {
         }
         let info = format!("第 {} / {} 页 · 共 {} 个分组", self.src_group_page + 1, pages, groups.len());
         self.draw_bottom_back(canvas);
-        self.draw_bottom_info(canvas, &info, FS_CAPTION, G_MUTED, 316, 880, SR_BOTTOM_Y, SR_BTN_H);
+        self.draw_bottom_info(canvas, &info, FS_BODY, G_MUTED, 316, 880, SR_BOTTOM_Y, SR_BTN_H);
         self.draw_button(canvas, 880, SR_BOTTOM_Y, 160, SR_BTN_H, "上一页", FS_CONTROL, false);
         self.draw_button(canvas, 1056, SR_BOTTOM_Y, 160, SR_BTN_H, "下一页", FS_CONTROL, false);
         if !self.message.is_empty() {
@@ -1533,14 +1533,15 @@ impl App {
             };
             self.ui_draw_pair_lines(canvas, 80, y, 128, &label_fit, FS_SECONDARY, G_MUTED, &shown, FS_BODY, col);
         }
-        let lb_sec_b = self.ui_line_box(FS_SECONDARY);
-        let info_cy = SR_BOTTOM_Y - 8 - lb_sec_b.height / 2;
+        let lb_body_b = self.ui_line_box(FS_BODY);
+        let info_cy = SR_BOTTOM_Y - 8 - lb_body_b.height / 2;
         if !self.message.is_empty() {
-            let m = truncate(&self.message, 54);
+            let m = self.ui_fit_text(&truncate(&self.message, 54), FS_SECONDARY, 268);
             self.ui_draw_text_ink(canvas, 56, info_cy, &m, FS_SECONDARY, G_MUTED);
         } else {
             let info = format!("第 {} / {} 页 · 共 {} 项", page + 1, pages, fields.len());
-            self.ui_draw_text_ink(canvas, 56, info_cy, &info, FS_SECONDARY, G_MUTED);
+            let info_fit = self.ui_fit_text(&info, FS_BODY, 268);
+            self.ui_draw_text_ink(canvas, 56, info_cy, &info_fit, FS_BODY, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         self.draw_button(canvas, 340, SR_BOTTOM_Y, 150, SR_BTN_H, "上一页", FS_CONTROL, false);
@@ -1788,10 +1789,11 @@ impl App {
         let info = format!("第 {} / {} 页 · 共 {} 个", self.src_import_page + 1, pages, items.len());
         let info_cy = SR_BOTTOM_Y - 8 - lb_sec.height / 2;
         if !self.message.is_empty() {
-            let m = truncate(&self.message, 54);
+            let m = self.ui_fit_text(&truncate(&self.message, 54), FS_SECONDARY, 422);
             self.ui_draw_text_ink(canvas, 56, info_cy, &m, FS_SECONDARY, G_MUTED);
         } else {
-            self.ui_draw_text_ink(canvas, 56, info_cy, &info, FS_SECONDARY, G_MUTED);
+            let info_fit = self.ui_fit_text(&info, FS_BODY, 422);
+            self.ui_draw_text_ink(canvas, 56, info_cy, &info_fit, FS_BODY, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         self.draw_button(canvas, 494, SR_BOTTOM_Y, 150, SR_BTN_H, "上一页", FS_CONTROL, false);

@@ -219,7 +219,7 @@ impl App {
         let pages = ((total + PICK_ROWS - 1) / PICK_ROWS).max(1);
         let page = page.min(pages - 1);
         let info = format!("第 {} / {} 页 · {} 项", page + 1, pages, total);
-        self.render_header(canvas, kind.title(), &info);
+        self.render_header_with_info_size(canvas, kind.title(), &info, FS_BODY);
         // 路径栏 + 根目录 / 上级
         canvas.fill_rect(56, PICK_PATH_Y, SCREEN_W as i32 - 112, PICK_PATH_H, G_SURFACE_ALT);
         canvas.frame_rect(56, PICK_PATH_Y, SCREEN_W as i32 - 112, PICK_PATH_H, 2, G_BORDER_SOFT);

@@ -700,7 +700,7 @@ impl App {
         self.draw_button(canvas, sw() - 476, py, 200, BOTTOM_ROW_H, "上一页", FS_CONTROL, false);
         self.draw_button(canvas, sw() - 256, py, 200, BOTTOM_ROW_H, "下一页", FS_CONTROL, false);
         let info = format!("第 {} / {} 页", self.notes_page + 1, pages);
-        self.draw_bottom_info(canvas, &info, FS_CAPTION, G_MUTED, 316, sw() - 476, py, BOTTOM_ROW_H);
+        self.draw_bottom_info(canvas, &info, FS_BODY, G_MUTED, 316, sw() - 476, py, BOTTOM_ROW_H);
     }
 
     fn notes_and_marks(&self, filter: u8, book_id: &str) -> Vec<(String, String, String, String, i64, (String, usize, String))> {
@@ -1251,11 +1251,11 @@ impl App {
             }
             let bottom_cy = card_y + card_h - 16 - lb_sec.height / 2;
             let src = format!("来源：{}", if p.source.is_empty() { "词典".to_string() } else { p.source.clone() });
-            let src_fit = self.ui_fit_text(&src, FS_SECONDARY, sw() - 112 - 56 - 240);
+            let src_fit = self.ui_fit_text(&src, FS_SECONDARY, sw() - 112 - 56 - 360);
             self.ui_draw_text_ink(canvas, 84, bottom_cy, &src_fit, FS_SECONDARY, G_MUTED);
             if pages > 1 {
-                let hint = format!("第 {}/{} 页 · 点此翻页", page + 1, pages);
-                self.ui_draw_text_ink_right(canvas, sw() - 56 - 24, bottom_cy, &hint, FS_SECONDARY, G_MUTED);
+                let hint = self.ui_fit_text(&format!("第 {}/{} 页 · 点此翻页", page + 1, pages), FS_BODY, 344);
+                self.ui_draw_text_ink_right(canvas, sw() - 56 - 24, bottom_cy, &hint, FS_BODY, G_MUTED);
             }
         } else {
             let lb_item = self.ui_line_box(FS_ITEM_TITLE);
