@@ -433,10 +433,10 @@ impl App {
             canvas.fill_round_rect(x, y, w, h, 16, 250);
             canvas.stroke_round_rect(x, y, w, h, 16, 2.0, G_BORDER);
         }
-        self.ui_draw_text(canvas, x + 18, y + 13, title, 25, G_INK);
+        self.ui_draw_text(canvas, x + 18, y + 14, title, FS_META, G_INK);
         if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, 18, w - 64);
-            self.ui_draw_text(canvas, x + 18, y + (if danger { 50 } else { 46 }), &s, 18, G_MUTED);
+            let s = self.ui_fit_text(sub, FS_NOTE, w - 64);
+            self.ui_draw_text(canvas, x + 18, y + (if danger { 48 } else { 44 }), &s, FS_NOTE, G_MUTED);
         }
         let cw = self.ui_text_width("›", 30) as i32;
         self.ui_draw_text_ink(canvas, x + w - 16 - cw, y + h / 2, "›", 30, G_INK);
@@ -445,7 +445,7 @@ impl App {
     fn draw_tile(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, label: &str) {
         canvas.fill_round_rect(x, y, w, h, 16, 250);
         canvas.stroke_round_rect(x, y, w, h, 16, 2.0, G_BORDER);
-        self.ui_draw_text_centered(canvas, x, y, w, h, label, 23, G_INK);
+        self.ui_draw_text_centered(canvas, x, y, w, h, label, FS_META, G_INK);
     }
 
     pub(super) fn render_book_actions(&mut self, canvas: &mut Canvas) {
@@ -479,7 +479,7 @@ impl App {
         let pct = self.book_percent(b);
         let chap = b.progress.chapter.min(b.chapter_count.saturating_sub(1));
         self.ui_draw_text(canvas, 92, 168, "书籍操作", 36, G_INK);
-        self.draw_button(canvas, BTN_BACK.0, BTN_BACK.1, BTN_BACK.2, BTN_BACK.3, "取消", 25, false);
+        self.draw_button(canvas, BTN_BACK.0, BTN_BACK.1, BTN_BACK.2, BTN_BACK.3, "取消", FS_META, false);
 
         // 左栏：封面 + 元数据（相当于即时书籍详情）
         canvas.fill_round_rect(92, 252, 410, 780, 20, 248);
@@ -488,7 +488,7 @@ impl App {
         let title = self.ui_fit_text(&clean_book_title(&b.title), 32, 370);
         self.ui_draw_text_centered(canvas, 92, 548, 410, 44, &title, 32, G_INK);
         let author = truncate(&clean_book_author(&b.author), 18);
-        self.ui_draw_text_centered(canvas, 92, 592, 410, 36, &author, 23, G_MUTED);
+        self.ui_draw_text_centered(canvas, 92, 592, 410, 36, &author, FS_NOTE, G_MUTED);
 
         let fmt = book_type_label(b).to_uppercase();
         let line_fmt = if b.chapter_count > 0 { format!("{} · {} 章", if fmt.is_empty() { "BOOK" } else { &fmt }, b.chapter_count) } else { format!("{} · 章节未获取", if fmt.is_empty() { "BOOK" } else { &fmt }) };
@@ -514,23 +514,23 @@ impl App {
             if i == 2 {
                 // 进度后插一条进度条
             }
-            self.ui_draw_text(canvas, 116, y, k, 21, G_MUTED);
-            let val = self.ui_fit_text(v, 21, 280);
-            self.ui_draw_text(canvas, 172, y, &val, 21, G_INK);
+            self.ui_draw_text(canvas, 116, y, k, FS_NOTE, G_MUTED);
+            let val = self.ui_fit_text(v, FS_NOTE, 280);
+            self.ui_draw_text(canvas, 172, y, &val, FS_NOTE, G_INK);
         }
         let bar_y = 634 + 46 + 34;
         canvas.fill_rect(116, bar_y, 362, 8, G_SUNK);
         canvas.fill_rect(116, bar_y, (362.0 * pct as f32 / 100.0).round() as i32, 8, G_INK);
-        self.draw_button(canvas, 116, 900, 362, 76, "书籍详情 ›", 26, false);
+        self.draw_button(canvas, 116, 900, 362, 76, "书籍详情 ›", FS_META, false);
 
         // 右栏：分组操作
         let rx = 534i32;
         let rw = 646i32;
-        self.ui_draw_text(canvas, rx, 246, "阅读", 22, G_MUTED);
+        self.ui_draw_text(canvas, rx, 246, "阅读", FS_NOTE, G_MUTED);
         self.draw_button(canvas, rx, 280, rw, 92, "继续阅读", 30, true);
         self.draw_action_row(canvas, rx, 384, rw, 84, "更换封面", "自动搜索网络封面 · 本地图片 · 恢复默认", false);
         self.draw_action_row(canvas, rx, 480, rw, 84, "编辑信息", "修改书名与作者", false);
-        self.ui_draw_text(canvas, rx, 584, "整理与缓存", 22, G_MUTED);
+        self.ui_draw_text(canvas, rx, 584, "整理与缓存", FS_NOTE, G_MUTED);
         let fav = b.favorite;
         let tw = (rw - 24) / 3;
         let t1 = [if fav { "取消喜爱" } else { "喜爱" }, "收藏夹", "分类"];
@@ -541,7 +541,7 @@ impl App {
         let read_label = if pct >= 100 { "标记未读" } else { "标记已读" };
         self.draw_tile(canvas, rx, 704, tw2, 78, read_label);
         self.draw_tile(canvas, rx + tw2 + 12, 704, tw2, 78, "清理本书缓存");
-        self.ui_draw_text(canvas, rx, 802, "书架与文件", 22, G_MUTED);
+        self.ui_draw_text(canvas, rx, 802, "书架与文件", FS_NOTE, G_MUTED);
         self.draw_action_row(canvas, rx, 834, rw, 84, "移出书架", "仅移除书架记录，保留原文件", false);
         self.draw_action_row(canvas, rx, 930, rw, 94, "! 删除书籍", "删除本地文件与缓存，需二次确认，不可恢复", true);
     }
@@ -554,10 +554,10 @@ impl App {
         // 可点击修改书名：确认后保存书名并用新书名重新并发搜索
         let field_y = POP_TITLE_Y;
         draw_ui_card(canvas, GRID_X, field_y, 952, POP_TITLE_H, G_BORDER, 2.0);
-        self.ui_draw_text(canvas, GRID_X + 20, field_y + 27, "书名", 22, G_MUTED);
+        self.ui_draw_text(canvas, GRID_X + 20, field_y + 29, "书名", FS_NOTE, G_MUTED);
         let title_val = self.ui_fit_text(&b.title, 28, 580);
         self.ui_draw_text(canvas, GRID_X + 84, field_y + 23, &title_val, 28, G_INK);
-        self.draw_button(canvas, POP_EDIT_BTN.0, POP_EDIT_BTN.1, POP_EDIT_BTN.2, POP_EDIT_BTN.3, "修改书名", 26, true);
+        self.draw_button(canvas, POP_EDIT_BTN.0, POP_EDIT_BTN.1, POP_EDIT_BTN.2, POP_EDIT_BTN.3, "修改书名", FS_META, true);
 
         let total = st.cover_candidates.len();
         let pages = ((total + CELL_PAGE - 1) / CELL_PAGE).max(1);
@@ -571,8 +571,8 @@ impl App {
             } else {
                 st.cover_error.clone()
             };
-            let sub = self.ui_fit_text(&sub, 21, 900);
-            self.ui_draw_text_centered(canvas, GRID_X, GRID_Y + 210, 952, 44, &sub, 21, G_MUTED);
+            let sub = self.ui_fit_text(&sub, FS_NOTE, 900);
+            self.ui_draw_text_centered(canvas, GRID_X, GRID_Y + 210, 952, 44, &sub, FS_NOTE, G_MUTED);
         } else {
             for i in 0..CELL_PAGE {
                 let idx = page * CELL_PAGE + i;
@@ -600,7 +600,7 @@ impl App {
         let (extract_r, restore_r, prev_r, next_r) = cover_footer_rects(can_extract, pages);
         if pages > 1 {
             let info = format!("{} / {}", page + 1, pages);
-            self.ui_draw_text_centered(canvas, GRID_X, 998, 952, 28, &info, 23, G_MUTED);
+            self.ui_draw_text_centered(canvas, GRID_X, 998, 952, 28, &info, FS_NOTE, G_MUTED);
         }
         if let Some(r) = extract_r {
             self.draw_button(canvas, r.0, r.1, r.2, r.3, "提取原封面", 24, false);
@@ -612,14 +612,14 @@ impl App {
         if let Some(r) = next_r {
             self.draw_button(canvas, r.0, r.1, r.2, r.3, "下一页", 24, false);
         }
-        let note = self.ui_fit_text("本地图片目录：import/covers · /mnt/us/covers", 18, 952);
-        self.ui_draw_text_centered(canvas, GRID_X, 1120, 952, 24, &note, 18, G_MUTED);
+        let note = self.ui_fit_text("本地图片目录：import/covers · /mnt/us/covers", FS_NOTE, 952);
+        self.ui_draw_text_centered(canvas, GRID_X, 1120, 952, 24, &note, FS_NOTE, G_MUTED);
     }
 
     fn render_book_edit(&mut self, canvas: &mut Canvas, b: &Book) {
         self.ui_draw_text(canvas, 92, 168, "编辑信息", 36, G_INK);
-        self.draw_button(canvas, BTN_BACK.0, BTN_BACK.1, BTN_BACK.2, BTN_BACK.3, "返回", 25, false);
-        self.ui_draw_text(canvas, 92, 246, "点击书名或作者修改；保存后立即写回本机书架。", 21, G_MUTED);
+        self.draw_button(canvas, BTN_BACK.0, BTN_BACK.1, BTN_BACK.2, BTN_BACK.3, "返回", FS_META, false);
+        self.ui_draw_text(canvas, 92, 246, "点击书名或作者修改；保存后立即写回本机书架。", FS_NOTE, G_MUTED);
         let rows: [(&str, String, &str); 2] = [
             ("书名", b.title.clone(), "点击修改书名"),
             ("作者", b.author.clone(), "点击修改作者"),
@@ -627,11 +627,11 @@ impl App {
         for (i, (label, value, sub)) in rows.iter().enumerate() {
             let y = 300 + i as i32 * 120;
             draw_ui_card(canvas, 92, y, 1088, 104, G_BORDER, 2.0);
-            self.ui_draw_text(canvas, 116, y + 14, label, 27, G_INK);
-            self.ui_draw_text(canvas, 116, y + 60, sub, 20, G_MUTED);
-            let val = self.ui_fit_text(value, 25, 640);
-            let vw = self.ui_text_width(&val, 25) as i32;
-            self.ui_draw_text(canvas, 92 + 1088 - 42 - vw, y + 20, &val, 25, G_INK2);
+            self.ui_draw_text(canvas, 116, y + 18, label, FS_META, G_INK);
+            self.ui_draw_text(canvas, 116, y + 60, sub, FS_NOTE, G_MUTED);
+            let val = self.ui_fit_text(value, FS_META, 640);
+            let vw = self.ui_text_width(&val, FS_META) as i32;
+            self.ui_draw_text(canvas, 92 + 1088 - 42 - vw, y + 18, &val, FS_META, G_INK2);
             let cw = self.ui_text_width("›", 30) as i32;
             self.ui_draw_text_ink(canvas, 92 + 1088 - 20 - cw, y + 52, "›", 30, G_MUTED);
         }
