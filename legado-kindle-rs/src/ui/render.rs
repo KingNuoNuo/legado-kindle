@@ -874,8 +874,15 @@ impl App {
         let pill_y = center_y - pill_h / 2;
         let icon_size = 46i32;
         let label_size = FS_BODY;
-        let icon_top = center_y - 40;       // 图标墨迹与文字墨迹作为整体居中
-        let label_center_y = center_y + 21;
+        // 图标与文字按实际墨迹高度 + 随档位放大的间距整体居中，避免大字号时贴得过近
+        let label_ink_h = NAV_LABELS.iter().map(|l| {
+            let (_, _, mn, mx) = self.ui_font.measure_ink(l, label_size);
+            (mx - mn).max(1)
+        }).max().unwrap_or(1);
+        let gap = (10.0 * self.ui_font.scale).round().max(8.0) as i32;
+        let content_h = icon_size + gap + label_ink_h;
+        let icon_top = center_y - content_h / 2;
+        let label_center_y = icon_top + icon_size + gap + label_ink_h / 2;
         for i in 0..4 {
             let x = i as i32 * w;
             let cw = if i == 3 { sw() - x } else { w };
@@ -2925,12 +2932,12 @@ impl App {
         let proxy_label = match self.config.network_proxy_mode { 1 => "手动代理", 2 => "直连", _ => "跟随系统" };
         let s = layout.system;
         self.draw_settings_row(canvas, rx, rw, s[0].y, s[0].h, Icon::WifiOn, "网络设置", &format!("代理 · {}", proxy_label), 0, false);
-        self.draw_settings_row(canvas, rx, rw, s[1].y, s[1].h, Icon::Info, "问题反馈", if self.web.is_some() { "Web 服务 · 已开启" } else { "Web 服务 · 未开启" }, 0, false);
-        self.draw_settings_row(canvas, rx, rw, s[2].y, s[2].h, Icon::Info, "关于", &format!("v{}", APP_VERSION), 0, false);
+        self.draw_settings_row(canvas, rx, rw, s[1].y, s[1].h, Icon::Feedback, "问题反馈", if self.web.is_some() { "Web 服务 · 已开启" } else { "Web 服务 · 未开启" }, 0, false);
+        self.draw_settings_row(canvas, rx, rw, s[2].y, s[2].h, Icon::About, "关于", &format!("v{}", APP_VERSION), 0, false);
         // 界面字号：5 档位直接切换（按字体度量布局，保持字号不缩小）
         let slot = s[3];
         draw_ui_card(canvas, rx, slot.y, rw, slot.h, G_BORDER, 2.0);
-        draw_icon(canvas, Icon::Info, rx + 30, slot.y + (slot.h - 44) / 2, 44, G_INK);
+        draw_icon(canvas, Icon::Font, rx + 30, slot.y + (slot.h - 44) / 2, 44, G_INK);
         self.ui_draw_text_ink(canvas, rx + 102, slot.y + slot.h / 2, "界面字号", FS_BODY, G_INK);
         let cur_tier = crate::typography::FontTier::from_u8(self.config.ui_font_tier);
         let chips = self.settings_tier_chips(rx, rw, slot.y, slot.h);
