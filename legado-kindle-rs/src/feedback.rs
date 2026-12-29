@@ -724,6 +724,23 @@ fn handle_history(store: &Store) -> ApiResult {
     }
 }
 
+/// 公开未解决列表：转发服务端 `GET /api/v1/feedback/open`（仅摘要与客服回复，不含详情）。
+fn handle_open(store: &Store) -> ApiResult {
+    let base = server_base(store);
+    if base.is_empty() { return api_err(503, "SERVER_NOT_CONFIGURED", "未配置反馈服务端地址"); }
+    let url = format!("{}/api/v1/feedback/open?limit=50&app_id={}", base, APP_ID);
+    match pooled_request(&store.root, WorkerRequest::FeedbackQuery { url, device_id: String::new(), token: String::new(), timeout: 15 }, Duration::from_secs(20)) {
+        Ok(Value::Object(m)) => {
+            let st = m.get("status").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
+            let text = m.get("body").and_then(|x| x.as_str()).unwrap_or("");
+            let sv: Value = serde_json::from_str(text).unwrap_or(json!({ "items": [] }));
+            if st == 200 { api_json(200, sv) } else { api_err(502, "OPEN_LIST_FAILED", "暂时无法加载未解决的问题") }
+        }
+        Ok(_) => api_err(502, "SERVER_UNREACHABLE", "反馈服务响应异常"),
+        Err(e) => api_err(502, "SERVER_UNREACHABLE", &format!("无法连接反馈服务：{}", e)),
+    }
+}
+
 fn handle_status(store: &Store, id: &str, token: &str) -> ApiResult {
     if id.is_empty() || id.len() > 48 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
         return api_err(400, "INVALID_FEEDBACK_ID", "反馈编号不合法");
@@ -788,6 +805,7 @@ pub fn handle_api(
         ("POST", "/api/feedback/capture") => Some(handle_capture_request(store, write_fd, dirty)),
         ("POST", "/api/feedback/submit") => Some(handle_submit(store, body)),
         ("GET", "/api/feedback/history") => Some(handle_history(store)),
+        ("GET", "/api/feedback/open") => Some(handle_open(store)),
         ("POST", p) if p.starts_with("/api/feedback/delete/") => {
             let id = &p["/api/feedback/delete/".len()..];
             let mut token = query.get("token").cloned().unwrap_or_default();
