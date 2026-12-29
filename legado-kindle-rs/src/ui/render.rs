@@ -2830,14 +2830,10 @@ impl App {
         ];
         // 快捷开关：5 行与右栏「内容与资源」5 张卡片逐一对齐
         self.ui_draw_text(canvas, lx + 2, layout.header_content_y, "快捷开关", FS_SECONDARY, G_MUTED);
-        let lb_menu = self.ui_line_box(FS_BODY);
         for (i, (label, on, sub)) in toggles.iter().enumerate() {
             let slot = layout.content[i];
-            let gap = 2;
-            let total = lb_menu.height * 2 + gap;
-            let top = slot.y + ((slot.h - total) / 2).max(4);
-            self.ui_draw_text_baseline(canvas, lx + 18, top + lb_menu.ascent, label, FS_BODY, G_INK);
-            self.ui_draw_text_baseline(canvas, lx + 18, top + lb_menu.height + gap + lb_menu.ascent, sub, FS_SECONDARY, G_MUTED);
+            // 与卡片内“大字+小字”一致：按实际墨迹高度整体垂直居中，间距统一为 UI_TEXT_PAIR_GAP
+            self.ui_draw_pair_lines(canvas, lx + 18, slot.y, slot.h, label, FS_BODY, G_INK, sub, FS_SECONDARY, G_MUTED);
             self.draw_toggle_switch(canvas, lx + lw - 18 - 92, slot.y + (slot.h - 48) / 2, *on);
             if i < 4 { canvas.fill_rect(lx, slot.y + slot.h - 1, lw, 1, G_BORDER_SOFT); }
         }
@@ -4637,10 +4633,6 @@ impl App {
         canvas.fill_rect(298, 96, 2, sh() - 96, G_BORDER_SOFT);
         let cur = (self.replace_tab as usize).min(3);
         let L = self.rule_page_layout(cur as u8);
-        let lb_item = self.ui_line_box(FS_ITEM_TITLE);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
-        let cat_gap = 8i32;
-        let cat_text_h = lb_item.height + cat_gap + lb_sec.height;
         for (i, name) in cats.iter().enumerate() {
             let iy = L.cat_top + i as i32 * L.cat_step;
             let on = i == cur;
@@ -4651,12 +4643,11 @@ impl App {
                 canvas.fill_round_rect(12, iy, 276, L.cat_h, r, 255);
                 canvas.stroke_round_rect(12, iy, 276, L.cat_h, r, 2.0, G_BORDER_SOFT);
             }
-            let top = iy + ((L.cat_h - cat_text_h) / 2).max(4);
             let nm = self.ui_fit_text(name, FS_ITEM_TITLE, 228);
-            self.ui_draw_text_ink(canvas, 36, top + lb_item.height / 2, &nm, FS_ITEM_TITLE, if on { 255 } else { G_INK });
             let sub_raw = format!("{} 条 · {} 启用", counts[i].0, counts[i].1);
             let sub = self.ui_fit_text(&sub_raw, FS_SECONDARY, 228);
-            self.ui_draw_text_ink(canvas, 36, top + lb_item.height + cat_gap + lb_sec.height / 2, &sub, FS_SECONDARY, if on { 221 } else { G_MUTED });
+            // 与其它双行卡片一致：按实际墨迹高度整体垂直居中，间距统一为 UI_TEXT_PAIR_GAP
+            self.ui_draw_pair_lines(canvas, 36, iy, L.cat_h, &nm, FS_ITEM_TITLE, if on { 255 } else { G_INK }, &sub, FS_SECONDARY, if on { 221 } else { G_MUTED });
         }
         let rx = L.rx;
         let rw = L.rw;
