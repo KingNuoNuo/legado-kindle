@@ -1139,19 +1139,14 @@ impl App {
             ("显示样式标签", "标注 反白 / 下划线 / 波浪线"),
             ("仅导出有笔记的条目", "忽略纯划线、书签与查词"),
         ];
-        let lb_body = self.ui_line_box(FS_BODY);
         let lb_sec = self.ui_line_box(FS_SECONDARY);
-        let gap_opt = 4i32;
-        let text_total = lb_body.height + gap_opt + lb_sec.height;
         let text_max = sw() - 56 - 28 - 92 - 24 - 84;
         for (i, (name, sub)) in opts.iter().enumerate() {
             let ry = L.opts_y + i as i32 * L.opt_row_h;
             if i > 0 { canvas.fill_rect(80, ry, sw() - 160, 1, 226); }
-            let top = ry + ((L.opt_row_h - text_total) / 2).max(4);
             let nfit = self.ui_fit_text(name, FS_BODY, text_max);
             let sfit = self.ui_fit_text(sub, FS_SECONDARY, text_max);
-            self.ui_draw_text_baseline(canvas, 84, top + lb_body.ascent, &nfit, FS_BODY, G_INK);
-            self.ui_draw_text_baseline(canvas, 84, top + lb_body.height + gap_opt + lb_sec.ascent, &sfit, FS_SECONDARY, G_MUTED);
+            self.ui_draw_pair_lines(canvas, 84, ry, L.opt_row_h, &nfit, FS_BODY, G_INK, &sfit, FS_SECONDARY, G_MUTED);
             let on = self.records_export_opts & (1 << i) != 0;
             let sw_y = ry + (L.opt_row_h - 48) / 2;
             self.draw_toggle_switch(canvas, sw() - 56 - 28 - 92, sw_y, on);
@@ -1351,21 +1346,22 @@ impl App {
         // 上次备份卡
         let cy = 112;
         draw_ui_card(canvas, 56, cy, sw() - 112, 150, G_BORDER, 2.0);
-        let lb_item = self.ui_line_box(FS_ITEM_TITLE);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
-        let gap_bk = 2i32;
-        let total_bk = lb_sec.height + gap_bk + lb_item.height + gap_bk + lb_sec.height;
-        let top_bk = cy + ((150 - total_bk) / 2).max(4);
-        self.ui_draw_text_baseline(canvas, 84, top_bk + lb_sec.ascent, "上次备份", FS_SECONDARY, G_MUTED);
         let big = if running {
             "正在备份…".to_string()
         } else if self.config.records_last_backup > 0 {
             format!("{} · {}", fmt_when(self.config.records_last_backup), if self.records_backup_ok { "成功" } else { "失败" })
         } else { "尚未备份".to_string() };
         let big_fit = self.ui_fit_text(&big, FS_ITEM_TITLE, sw() - 112 - 28 - 24 - 240);
-        self.ui_draw_text_baseline(canvas, 84, top_bk + lb_sec.height + gap_bk + lb_item.ascent, &big_fit, FS_ITEM_TITLE, G_INK);
         let sub = self.ui_fit_text(&format!("本机 backup/records/ · 当前 {} 份", files.len()), FS_SECONDARY, sw() - 112 - 56);
-        self.ui_draw_text_baseline(canvas, 84, top_bk + lb_sec.height + gap_bk + lb_item.height + gap_bk + lb_sec.ascent, &sub, FS_SECONDARY, G_MUTED);
+        let h0 = self.ui_ink_height("上次备份", FS_SECONDARY);
+        let h1 = self.ui_ink_height(&big_fit, FS_ITEM_TITLE);
+        let h2 = self.ui_ink_height(&sub, FS_SECONDARY);
+        let g = Self::UI_TEXT_PAIR_GAP;
+        let total_bk = h0 + g + h1 + g + h2;
+        let top_bk = cy + ((150 - total_bk) / 2).max(4);
+        self.ui_draw_text_ink(canvas, 84, top_bk + h0 / 2, "上次备份", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, 84, top_bk + h0 + g + h1 / 2, &big_fit, FS_ITEM_TITLE, G_INK);
+        self.ui_draw_text_ink(canvas, 84, top_bk + h0 + g + h1 + g + h2 / 2, &sub, FS_SECONDARY, G_MUTED);
         if running {
             self.draw_button(canvas, 912, cy + 42, 220, 56, "备份中…", FS_CONTROL, false);
         } else {
@@ -1398,20 +1394,15 @@ impl App {
         // 备份内容
         let ry4 = 734;
         draw_ui_card(canvas, 56, ry4, sw() - 112, 100, G_BORDER, 2.0);
-        let lb_body_c = self.ui_line_box(FS_BODY);
-        let lb_sec_c = self.ui_line_box(FS_SECONDARY);
-        let gap_c = 2i32;
-        let total_c = lb_body_c.height + gap_c + lb_sec_c.height;
-        let top_c = ry4 + ((100 - total_c) / 2).max(4);
-        let c1 = top_c + lb_body_c.height / 2;
-        let sub_c = self.ui_fit_text("笔记与划线 · 查词记录 · 书签 · 阅读历史", FS_SECONDARY, sw() - 112 - 56);
         let inc = "全部包含";
         let inc_w = self.ui_ink_width(inc, FS_BODY);
         let sub_max = (sw() - 112 - 28 - inc_w - 24).max(120);
         let sub_c = self.ui_fit_text("笔记与划线 · 查词记录 · 书签 · 阅读历史", FS_SECONDARY, sub_max);
+        let h1 = self.ui_ink_height("备份内容", FS_BODY).max(self.ui_ink_height(inc, FS_BODY));
+        let (c1, c2) = self.ui_pair_centers_first_h(ry4, 100, h1, &sub_c, FS_SECONDARY);
         self.ui_draw_text_ink(canvas, 84, c1, "备份内容", FS_BODY, G_INK);
         self.ui_draw_text_ink_right(canvas, sw() - 56 - 28, c1, inc, FS_BODY, G_INK2);
-        self.ui_draw_text_baseline(canvas, 84, top_c + lb_body_c.height + gap_c + lb_sec_c.ascent, &sub_c, FS_SECONDARY, G_MUTED_SOFT);
+        self.ui_draw_text_ink(canvas, 84, c2, &sub_c, FS_SECONDARY, G_MUTED_SOFT);
         // 最近备份
         let lb_sec_k = self.ui_line_box(FS_SECONDARY);
         let keep_cy = 866 + lb_sec_k.height / 2;
@@ -1428,14 +1419,8 @@ impl App {
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs() as i64).unwrap_or(0);
             let title = format!("{} · {}", fmt_when(ts), format_size(size));
-            let lb_body_f = self.ui_line_box(FS_BODY);
-            let lb_cap_f = self.ui_line_box(FS_CAPTION);
-            let gap_f = 2i32;
-            let total_f = lb_body_f.height + gap_f + lb_cap_f.height;
-            let top_f = ry + ((86 - total_f) / 2).max(3);
             let title_fit = self.ui_fit_text(&title, FS_BODY, sw() - 112 - 24 - 170 - 24);
-            self.ui_draw_text_baseline(canvas, 80, top_f + lb_body_f.ascent, &title_fit, FS_BODY, G_INK);
-            self.ui_draw_text_baseline(canvas, 80, top_f + lb_body_f.height + gap_f + lb_cap_f.ascent, "本机", FS_CAPTION, G_MUTED_SOFT);
+            self.ui_draw_pair_lines(canvas, 80, ry, 86, &title_fit, FS_BODY, G_INK, "本机", FS_CAPTION, G_MUTED_SOFT);
             self.draw_button(canvas, sw() - 56 - 20 - 150, ry + 15, 150, 56, "恢复", FS_CONTROL, false);
         }
         if files.is_empty() {
@@ -1471,14 +1456,9 @@ impl App {
     fn draw_rec_toggle_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, sub: &str, on: bool) {
         const ROW_H: i32 = 100;
         draw_ui_card(canvas, 56, y, sw() - 112, ROW_H, G_BORDER, 2.0);
-        let lb_l = self.ui_line_box(FS_BODY);
-        let lb_s = self.ui_line_box(FS_SECONDARY);
-        let gap = 2;
-        let total = lb_l.height + gap + lb_s.height;
-        let top = y + ((ROW_H - total) / 2).max(4);
-        self.ui_draw_text_baseline(canvas, 84, top + lb_l.ascent, label, FS_BODY, G_INK);
+        let label_fit = self.ui_fit_text(label, FS_BODY, sw() - 56 - 28 - 120);
         let sub_fit = self.ui_fit_text(sub, FS_SECONDARY, sw() - 56 - 28 - 120);
-        self.ui_draw_text_baseline(canvas, 84, top + lb_l.height + gap + lb_s.ascent, &sub_fit, FS_SECONDARY, G_MUTED_SOFT);
+        self.ui_draw_pair_lines(canvas, 84, y, ROW_H, &label_fit, FS_BODY, G_INK, &sub_fit, FS_SECONDARY, G_MUTED_SOFT);
         self.draw_toggle_switch(canvas, sw() - 56 - 28 - 92, y + (ROW_H - 48) / 2, on);
     }
 

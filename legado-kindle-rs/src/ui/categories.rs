@@ -131,12 +131,9 @@ impl App {
                 let del_x = sw() - 56 - 24 - CAT_DELETE_W;
                 let ren_x = del_x - 12 - CAT_RENAME_W;
                 let max_w = (ren_x - 24 - 84).max(160);
-                let total_text = lb_item.height + 4 + lb_sec.height;
-                let top = y + ((CAT_ROW_H - total_text) / 2).max(6);
                 let shown = self.ui_fit_text(&name, FS_ITEM_TITLE, max_w);
-                self.ui_draw_text_baseline(canvas, 84, top + lb_item.ascent, &shown, FS_ITEM_TITLE, G_INK);
                 let meta = self.ui_fit_text(&format!("{} 本书", n), FS_SECONDARY, max_w);
-                self.ui_draw_text_baseline(canvas, 84, top + lb_item.height + 4 + lb_sec.ascent, &meta, FS_SECONDARY, G_MUTED);
+                self.ui_draw_pair_lines(canvas, 84, y, CAT_ROW_H, &shown, FS_ITEM_TITLE, G_INK, &meta, FS_SECONDARY, G_MUTED);
                 let by = y + (CAT_ROW_H - btn_h) / 2;
                 self.draw_button(canvas, ren_x, by, CAT_RENAME_W, btn_h, "重命名", FS_CONTROL, false);
                 self.draw_button(canvas, del_x, by, CAT_DELETE_W, btn_h, "删除", FS_CONTROL, false);

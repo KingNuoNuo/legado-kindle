@@ -202,21 +202,24 @@ impl App {
 
         // 总开关卡
         draw_ui_card(canvas, PX_X, L.top_y, PX_W, L.top_h, G_BORDER, 2.0);
-        let top_total = lb_item.height + 4 + lb_sec.height;
-        let top = L.top_y + (L.top_h - top_total) / 2;
-        self.ui_draw_text_baseline(canvas, PX_X + 32, top + lb_item.ascent, "启用反代", FS_ITEM_TITLE, G_INK);
-        self.ui_draw_text_baseline(canvas, PX_X + 32, top + lb_item.height + 4 + lb_sec.ascent, "关闭后所有书源请求直连，不改写请求", FS_SECONDARY, G_MUTED_SOFT);
+        let sub_top = self.ui_fit_text("关闭后所有书源请求直连，不改写请求", FS_SECONDARY, PX_W - 64 - 120);
+        self.ui_draw_pair_lines(canvas, PX_X + 32, L.top_y, L.top_h, "启用反代", FS_ITEM_TITLE, G_INK, &sub_top, FS_SECONDARY, G_MUTED_SOFT);
         self.draw_toggle_switch(canvas, 1096, L.top_y + (L.top_h - 48) / 2, enabled);
 
         if !enabled {
             draw_ui_card(canvas, PX_X, L.off_y, PX_W, L.off_h, G_BORDER, 2.0);
-            let off_total = lb_item.height + 6 + lb_sec.height * 2 + 4;
-            let top = L.off_y + (L.off_h - off_total) / 2;
-            self.ui_draw_text_baseline(canvas, PX_X + 32, top + lb_item.ascent, "反代已关闭", FS_ITEM_TITLE, G_INK);
-            let y1 = top + lb_item.height + 6;
-            self.ui_draw_text_baseline(canvas, PX_X + 32, y1 + lb_sec.ascent, "所有书源请求直连，不改写请求。", FS_SECONDARY, G_INK2);
-            let y2 = y1 + lb_sec.height + 4;
-            self.ui_draw_text_baseline(canvas, PX_X + 32, y2 + lb_sec.ascent, "打开上方「启用反代」后可继续配置线路与自动切换。", FS_SECONDARY, G_INK2);
+            let t1 = "反代已关闭";
+            let l1 = self.ui_fit_text("所有书源请求直连，不改写请求。", FS_SECONDARY, PX_W - 64);
+            let l2 = self.ui_fit_text("打开上方「启用反代」后可继续配置线路与自动切换。", FS_SECONDARY, PX_W - 64);
+            let h1 = self.ui_ink_height(t1, FS_ITEM_TITLE);
+            let h2 = self.ui_ink_height(&l1, FS_SECONDARY);
+            let h3 = self.ui_ink_height(&l2, FS_SECONDARY);
+            let gap = Self::UI_TEXT_PAIR_GAP;
+            let total = h1 + gap + h2 + gap + h3;
+            let top = L.off_y + (L.off_h - total) / 2;
+            self.ui_draw_text_ink(canvas, PX_X + 32, top + h1 / 2, t1, FS_ITEM_TITLE, G_INK);
+            self.ui_draw_text_ink(canvas, PX_X + 32, top + h1 + gap + h2 / 2, &l1, FS_SECONDARY, G_INK2);
+            self.ui_draw_text_ink(canvas, PX_X + 32, top + h1 + gap + h2 + gap + h3 / 2, &l2, FS_SECONDARY, G_INK2);
 
             self.ui_draw_text_ink(canvas, PX_X, L.hint_sec_y + lb_sec.height / 2, "说明", FS_SECONDARY, G_MUTED);
             let hints = [
@@ -257,10 +260,7 @@ impl App {
                 "关闭：只使用首选线路，请求失败也不切换"
             };
             let auto_sub = self.ui_fit_text(auto_sub, FS_SECONDARY, PX_W - 56 - 92 - 24);
-            let auto_total = lb_body.height + 4 + lb_sec.height;
-            let top = L.auto_y + (L.auto_h - auto_total) / 2;
-            self.ui_draw_text_baseline(canvas, PX_X + 32, top + lb_body.ascent, "自动切换", FS_BODY, lcol);
-            self.ui_draw_text_baseline(canvas, PX_X + 32, top + lb_body.height + 4 + lb_sec.ascent, &auto_sub, FS_SECONDARY, scol);
+            self.ui_draw_pair_lines(canvas, PX_X + 32, L.auto_y, L.auto_h, "自动切换", FS_BODY, lcol, &auto_sub, FS_SECONDARY, scol);
             if both {
                 self.draw_toggle_switch(canvas, 1096, L.auto_y + (L.auto_h - 48) / 2, auto_on);
             } else {
@@ -284,12 +284,11 @@ impl App {
             let tv_max = (PX_RIGHT - 28 - (PX_X + 32 + title_w + 24)).max(120);
             let tv = self.ui_fit_text(&test_val, FS_BODY, tv_max);
             let test_sub = self.ui_fit_text(test_sub, FS_SECONDARY, PX_W - 64);
-            let test_total = lb_body.height + 4 + lb_sec.height;
-            let top = L.test_y + (L.test_h - test_total) / 2;
-            let row_cy = top + lb_body.height / 2;
+            let h1 = self.ui_ink_height("测试反代", FS_BODY).max(self.ui_ink_height(&tv, FS_BODY));
+            let (row_cy, sub_cy) = self.ui_pair_centers_first_h(L.test_y, L.test_h, h1, &test_sub, FS_SECONDARY);
             self.ui_draw_text_ink(canvas, PX_X + 32, row_cy, "测试反代", FS_BODY, G_INK);
             self.ui_draw_text_ink_right(canvas, PX_RIGHT - 28, row_cy, &tv, FS_BODY, G_INK2);
-            self.ui_draw_text_baseline(canvas, PX_X + 32, top + lb_body.height + 4 + lb_sec.ascent, &test_sub, FS_SECONDARY, G_MUTED_SOFT);
+            self.ui_draw_text_ink(canvas, PX_X + 32, sub_cy, &test_sub, FS_SECONDARY, G_MUTED_SOFT);
 
             // 说明
             self.ui_draw_text_ink(canvas, PX_X, L.hint_sec_y + lb_sec.height / 2, "说明", FS_SECONDARY, G_MUTED);

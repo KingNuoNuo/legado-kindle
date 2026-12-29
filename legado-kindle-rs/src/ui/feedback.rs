@@ -81,31 +81,35 @@ impl App {
         let slot_h = ((bottom - top) / 4).max(96);
         let circle = 56i32;
         let cx = 84i32;
-        let content_h = lb_item.height + 4 + lb_sec.height;
         let desc_max = (sw() - 112 - 28 - (cx + circle + 20)).max(160);
-        let mut circle_centers: Vec<i32> = Vec::new();
+        let mut title_cys: Vec<i32> = Vec::new();
+        let mut plans: Vec<(String, String, i32, i32)> = Vec::new();
+        for i in 0..4 {
+            let (title, desc) = steps[i];
+            let tfit = self.ui_fit_text(title, FS_ITEM_TITLE, desc_max);
+            let dfit = self.ui_fit_text(desc, FS_SECONDARY, desc_max);
+            let slot_top = top + i as i32 * slot_h;
+            let (cy1, cy2) = self.ui_pair_centers(slot_top, slot_h, &tfit, FS_ITEM_TITLE, &dfit, FS_SECONDARY);
+            title_cys.push(cy1);
+            plans.push((tfit, dfit, cy1, cy2));
+        }
         for i in 0..4 {
             let slot_top = top + i as i32 * slot_h;
-            let row_top = slot_top + (slot_h - content_h) / 2;
-            let title_cy = row_top + lb_item.height / 2;
+            let title_cy = title_cys[i];
             let circle_y = title_cy - circle / 2;
-            circle_centers.push(title_cy);
             if i < 3 {
-                let next_slot_top = top + (i as i32 + 1) * slot_h;
-                let next_row_top = next_slot_top + (slot_h - content_h) / 2;
-                let next_title_cy = next_row_top + lb_item.height / 2;
+                let next_cy = title_cys[i + 1];
                 let y1 = circle_y + circle + 12;
-                let y2 = next_title_cy - circle / 2 - 12;
+                let y2 = next_cy - circle / 2 - 12;
                 if y2 > y1 { canvas.fill_rect(cx + circle / 2 - 1, y1, 2, y2 - y1, G_SUNK); }
             }
             canvas.fill_round_rect(cx, circle_y, circle, circle, circle / 2, if web_on { 0 } else { G_BORDER });
             let num = (i + 1).to_string();
             self.draw_centered_text(canvas, cx, circle_y, circle, circle, &num, FS_BODY, if web_on { 255 } else { G_MUTED });
-            let (title, desc) = steps[i];
-            let tfit = self.ui_fit_text(title, FS_ITEM_TITLE, desc_max);
-            let dfit = self.ui_fit_text(desc, FS_SECONDARY, desc_max);
-            self.ui_draw_text_baseline(canvas, cx + circle + 20, row_top + lb_item.ascent, &tfit, FS_ITEM_TITLE, if web_on { G_INK } else { G_MUTED });
-            self.ui_draw_text_baseline(canvas, cx + circle + 20, row_top + lb_item.height + 4 + lb_sec.ascent, &dfit, FS_SECONDARY, G_MUTED_SOFT);
+            let (ref tfit, ref dfit, cy1, cy2) = plans[i];
+            self.ui_draw_text_ink(canvas, cx + circle + 20, cy1, tfit, FS_ITEM_TITLE, if web_on { G_INK } else { G_MUTED });
+            self.ui_draw_text_ink(canvas, cx + circle + 20, cy2, dfit, FS_SECONDARY, G_MUTED_SOFT);
+            let _ = slot_top;
         }
 
         // 底部：仅保留「返回」

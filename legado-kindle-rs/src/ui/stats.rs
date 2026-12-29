@@ -777,11 +777,20 @@ impl App {
         // ---------- 左栏：月历热力图 ----------
         let ms = month.to_string();
         let mw = self.st_serif(canvas, 42, 568, &ms, FS_DISPLAY, G_INK);
-        self.st_text(canvas, (42 + mw + 8).max(112), 592, "月", FS_BODY, G_INK);
+        let month_x = (42 + mw + 8).max(112);
+        let month_glyph_w = self.st_width("月", FS_BODY);
+        self.st_text(canvas, month_x, 592, "月", FS_BODY, G_INK);
         let mnames = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
-        self.st_tracked(canvas, 152, 606, mnames[(month - 1) as usize], FS_CAPTION, G_MUTED_SOFT, 4);
+        let mname = mnames[(month - 1) as usize];
+        let tracked_w = self.st_tracked_width(mname, FS_CAPTION, 4);
+        let group_right = (month_x + month_glyph_w).max(152 + tracked_w);
+        self.st_tracked(canvas, 152, 606, mname, FS_CAPTION, G_MUTED_SOFT, 4);
         let sum = format!("{} 天 · {} · {}", month_read_days, fmt_duration(month_secs), fmt_words(month_chars));
-        self.st_right(canvas, 640, 588, &sum, FS_SECONDARY, G_MUTED);
+        let avail_sum = (640 - group_right - 20).max(0);
+        if avail_sum >= 120 {
+            let sum_fit = self.st_fit(&sum, FS_SECONDARY, avail_sum);
+            self.st_right(canvas, 640, 588, &sum_fit, FS_SECONDARY, G_MUTED);
+        }
 
         for (c, wd) in ["一", "二", "三", "四", "五", "六", "日"].iter().enumerate() {
             self.st_center(canvas, 48 + c as i32 * 84 + 39, 654, wd, FS_SECONDARY, G_MUTED_SOFT);

@@ -1076,16 +1076,20 @@ impl App {
 
     fn bookorbit_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str, toggle: Option<bool>) {
         draw_ui_card(canvas, 56, y, 1160, 104, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, 84, y + 18, label, FS_BODY, G_INK);
-        if !value.is_empty() {
-            let max_w = if toggle.is_some() { 760 } else { 620 };
-            let val = self.ui_fit_text(value, FS_BODY, max_w);
-            let vw = self.ui_text_width(&val, FS_BODY) as i32;
-            self.ui_draw_text(canvas, 56 + 1160 - 28 - vw, y + 18, &val, FS_BODY, G_INK2);
+        let max_w = if toggle.is_some() { 760 } else { 620 };
+        let val = if value.is_empty() { String::new() } else { self.ui_fit_text(value, FS_BODY, max_w) };
+        let label_max = if val.is_empty() { 1100 } else { 1160 - 56 - max_w - 24 };
+        let label_fit = self.ui_fit_text(label, FS_BODY, label_max.max(120));
+        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_SECONDARY, 1100) };
+        let mut h1 = self.ui_ink_height(&label_fit, FS_BODY);
+        if !val.is_empty() { h1 = h1.max(self.ui_ink_height(&val, FS_BODY)); }
+        let (cy1, cy2) = self.ui_pair_centers_first_h(y, 104, h1, &s, FS_SECONDARY);
+        self.ui_draw_text_ink(canvas, 84, cy1, &label_fit, FS_BODY, G_INK);
+        if !val.is_empty() {
+            self.ui_draw_text_ink_right(canvas, 56 + 1160 - 28, cy1, &val, FS_BODY, G_INK2);
         }
-        if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, FS_SECONDARY, 1100);
-            self.ui_draw_text(canvas, 84, y + 62, &s, FS_SECONDARY, G_MUTED_SOFT);
+        if !s.is_empty() {
+            self.ui_draw_text_ink(canvas, 84, cy2, &s, FS_SECONDARY, G_MUTED_SOFT);
         }
         if let Some(on) = toggle {
             self.draw_toggle_switch(canvas, 56 + 1160 - 28 - 92, y + (104 - 48) / 2, on);

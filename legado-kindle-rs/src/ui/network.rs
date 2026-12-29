@@ -263,19 +263,18 @@ impl App {
     fn draw_net_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str) {
         let row_h = self.net_row_h();
         draw_ui_card(canvas, NET_ROW_X, y, NET_ROW_W, row_h, G_BORDER, 2.0);
-        let lb_body = self.ui_line_box(FS_BODY);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
-        let total = lb_body.height + 2 + lb_sec.height;
-        let top = y + ((row_h - total) / 2).max(3);
-        let cy = top + lb_body.height / 2;
-        self.ui_draw_text_ink(canvas, NET_ROW_X + 28, cy, label, FS_BODY, G_INK);
-        let title_w = self.ui_ink_width(label, FS_BODY);
+        let label_fit = self.ui_fit_text(label, FS_BODY, 400);
+        let title_w = self.ui_ink_width(&label_fit, FS_BODY);
         let maxv = (NET_ROW_W - 28 - 28 - title_w - 24).max(120);
         let val = self.ui_fit_text(value, FS_BODY, maxv);
+        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_SECONDARY, NET_ROW_W - 56) };
+        let mut h1 = self.ui_ink_height(&label_fit, FS_BODY);
+        if !val.is_empty() { h1 = h1.max(self.ui_ink_height(&val, FS_BODY)); }
+        let (cy, sub_cy) = self.ui_pair_centers_first_h(y, row_h, h1, &s, FS_SECONDARY);
+        self.ui_draw_text_ink(canvas, NET_ROW_X + 28, cy, &label_fit, FS_BODY, G_INK);
         self.ui_draw_text_ink_right(canvas, NET_ROW_X + NET_ROW_W - 28, cy, &val, FS_BODY, G_INK2);
-        if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, FS_SECONDARY, NET_ROW_W - 56);
-            self.ui_draw_text_baseline(canvas, NET_ROW_X + 28, top + lb_body.height + 2 + lb_sec.ascent, &s, FS_SECONDARY, G_MUTED_SOFT);
+        if !s.is_empty() {
+            self.ui_draw_text_ink(canvas, NET_ROW_X + 28, sub_cy, &s, FS_SECONDARY, G_MUTED_SOFT);
         }
     }
 

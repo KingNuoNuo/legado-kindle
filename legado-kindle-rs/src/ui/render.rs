@@ -266,6 +266,53 @@ impl App {
         left_fit
     }
 
+    /// 卡片内“大字 + 小字”两行文字的统一视觉间距（主文字墨迹底边到副文字墨迹顶边）
+    pub(crate) const UI_TEXT_PAIR_GAP: i32 = 10;
+
+    /// 文字实际墨迹高度（用于卡片内两行文字精确垂直居中）
+    pub(crate) fn ui_ink_height(&mut self, text: &str, size: u32) -> i32 {
+        if text.trim().is_empty() { return 0; }
+        let (_, _, mn, mx) = self.ui_measure_ink(text, size);
+        (mx - mn).max(1)
+    }
+
+    /// 按实际墨迹高度 + 统一间距计算两行文字在 [y, y+h] 内的垂直中心线。
+    /// 返回 (第一行中心, 第二行中心)；第二行为空时返回同一中心。
+    pub(crate) fn ui_pair_centers(&mut self, y: i32, h: i32, line1: &str, size1: u32, line2: &str, size2: u32) -> (i32, i32) {
+        let h1 = self.ui_ink_height(line1, size1);
+        let h2 = self.ui_ink_height(line2, size2);
+        let (mut a, mut b) = (h1, h2);
+        let _ = (&mut a, &mut b);
+        if h2 == 0 {
+            let cy = y + h / 2;
+            return (cy, cy);
+        }
+        let total = h1 + Self::UI_TEXT_PAIR_GAP + h2;
+        let top = y + (h - total) / 2;
+        (top + h1 / 2, top + h1 + Self::UI_TEXT_PAIR_GAP + h2 / 2)
+    }
+
+    /// 第一行由多段（如左侧标题 + 右侧值）组成时：用第一行最大墨迹高度参与整体居中。
+    pub(crate) fn ui_pair_centers_first_h(&mut self, y: i32, h: i32, h1: i32, line2: &str, size2: u32) -> (i32, i32) {
+        let h2 = self.ui_ink_height(line2, size2);
+        if h2 == 0 {
+            let cy = y + h / 2;
+            return (cy, cy);
+        }
+        let total = h1.max(1) + Self::UI_TEXT_PAIR_GAP + h2;
+        let top = y + (h - total) / 2;
+        (top + h1.max(1) / 2, top + h1.max(1) + Self::UI_TEXT_PAIR_GAP + h2 / 2)
+    }
+
+    /// 统一绘制卡片内两行文字：按实际墨迹整体垂直居中，行间距固定为 UI_TEXT_PAIR_GAP。
+    pub(crate) fn ui_draw_pair_lines(&mut self, canvas: &mut Canvas, x: i32, y: i32, h: i32,
+                                     line1: &str, size1: u32, color1: u8,
+                                     line2: &str, size2: u32, color2: u8) {
+        let (cy1, cy2) = self.ui_pair_centers(y, h, line1, size1, line2, size2);
+        self.ui_draw_text_ink(canvas, x, cy1, line1, size1, color1);
+        if !line2.is_empty() { self.ui_draw_text_ink(canvas, x, cy2, line2, size2, color2); }
+    }
+
     /// 绘制正在编辑的单行输入文本：围绕光标裁剪，并在光标位置画竖线。
     pub(crate) fn ui_draw_input_text(&mut self, canvas: &mut Canvas, x: i32, cy: i32, text: &str, cursor: usize, size: u32, max_w: i32, color: u8) {
         let use_ui = self.ui_font.supports_all(text);
@@ -2628,13 +2675,10 @@ impl App {
     fn draw_settings_row(&mut self, canvas: &mut Canvas, rx: i32, rw: i32, y: i32, h: i32, icon: Icon, label: &str, value: &str, kind: u8, on: bool) {
         draw_ui_card(canvas, rx, y, rw, h, G_BORDER, 2.0);
         draw_icon(canvas, icon, rx + 30, y + (h - 44) / 2, 44, G_INK);
-        let lb_label = self.ui_line_box(FS_BODY);
-        let lb_value = self.ui_line_box(FS_SECONDARY);
-        let line_gap = 2;
-        let total = lb_label.height + line_gap + lb_value.height;
-        let top = y + ((h - total) / 2).max(6);
-        self.ui_draw_text_baseline(canvas, rx + 102, top + lb_label.ascent, label, FS_BODY, G_INK);
-        self.ui_draw_text_baseline(canvas, rx + 102, top + lb_label.height + line_gap + lb_value.ascent, value, FS_SECONDARY, G_MUTED);
+        let max_text_w = (rw - 102 - 120).max(120);
+        let label_fit = self.ui_fit_text(label, FS_BODY, max_text_w);
+        let value_fit = self.ui_fit_text(value, FS_SECONDARY, max_text_w);
+        self.ui_draw_pair_lines(canvas, rx + 102, y, h, &label_fit, FS_BODY, G_INK, &value_fit, FS_SECONDARY, G_MUTED);
         let by = y + (h - 64) / 2;
         if kind == 1 {
             // 刷新模式：减 / 加（与亮度/暖光同尺寸同位置）
@@ -2692,17 +2736,10 @@ impl App {
         draw_ui_card(canvas, x, row1, w, row_h, G_INK, 2.0);
         canvas.fill_round_rect(x + 2, row1 + 2, w - 4, row_h - 4, 10, G_INK);
 
-        let lb1 = self.ui_line_box(FS_BODY);
-        let lb2 = self.ui_line_box(FS_SECONDARY);
-        let gap1 = 4.min((row_h - 16 - lb1.height - lb2.height).max(0));
-        let total1 = lb1.height + gap1 + lb2.height;
-        let top1 = row1 + ((row_h - total1) / 2).max(8);
         let model_shown = self.ui_fit_text(&model, FS_BODY, inner_w);
-        self.ui_draw_text_baseline(canvas, x + 20, top1 + lb1.ascent, &model_shown, FS_BODY, 255);
-
         let fw_text = format!("固件：{}", firmware);
         let fw_shown = self.ui_fit_text(&fw_text, FS_SECONDARY, inner_w);
-        self.ui_draw_text_baseline(canvas, x + 20, top1 + lb1.height + gap1 + lb2.ascent, &fw_shown, FS_SECONDARY, 204);
+        self.ui_draw_pair_lines(canvas, x + 20, row1, row_h, &model_shown, FS_BODY, 255, &fw_shown, FS_SECONDARY, 204);
 
         // ---------- 第二张：无线 / 蓝牙 / 电池 三格等分（细线分隔，每格 X 轴居中） ----------
         let row2 = y + step;
@@ -2749,15 +2786,15 @@ impl App {
         // ---------- 第三张：Web 访问（标题 27px 黑色；下方「地址:」灰色前缀紧贴地址 20px） ----------
         let row3 = y + step * 2;
         draw_ui_card(canvas, x, row3, w, row_h, G_BORDER, 2.0);
-        let total3 = lb1.height + gap1 + lb2.height;
-        let top3 = row3 + ((row_h - total3) / 2).max(8);
-        self.ui_draw_text_baseline(canvas, x + 20, top3 + lb1.ascent, "Web 访问", FS_BODY, G_INK);
         let prefix = "地址:";
-        let prefix_w = self.ui_text_width(prefix, FS_SECONDARY ) as i32;
+        let prefix_w = self.ui_text_width(prefix, FS_SECONDARY) as i32;
         let addr_max = (inner_w - prefix_w).max(40);
         let addr_shown = self.ui_fit_text(&addr, FS_SECONDARY, addr_max);
-        // 前缀与地址同角色同字号，共用同一条基线
-        let base3 = top3 + lb1.height + gap1 + lb2.ascent;
+        let line2_full = format!("{}{}", prefix, addr_shown);
+        let (cy3a, cy3b) = self.ui_pair_centers(row3, row_h, "Web 访问", FS_BODY, &line2_full, FS_SECONDARY);
+        self.ui_draw_text_ink(canvas, x + 20, cy3a, "Web 访问", FS_BODY, G_INK);
+        let (_, _, mn3, mx3) = self.ui_measure_ink(&line2_full, FS_SECONDARY);
+        let base3 = cy3b - (mn3 + mx3) / 2;
         self.ui_draw_text_baseline(canvas, x + 20, base3, prefix, FS_SECONDARY, G_MUTED);
         self.ui_draw_text_baseline(canvas, x + 20 + prefix_w, base3, &addr_shown, FS_SECONDARY, if addr_ok { G_INK } else { G_MUTED });
     }
@@ -4565,8 +4602,6 @@ impl App {
     fn draw_rule_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, name: &str, summary: &str, enabled: bool, tag: Option<&str>) {
         draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
         let bits = self.rule_card_bits(x, y, w, h, tag);
-        let lb_name = self.ui_line_box(FS_ITEM_TITLE);
-        let lb_sum = self.ui_line_box(FS_SECONDARY);
         let mut max_right = bits.pill_x - 20;
         if let Some(t) = tag {
             canvas.fill_round_rect(bits.tag_x, bits.tag_y, bits.tag_w, bits.tag_h, bits.tag_h / 2, G_SURFACE_ALT);
@@ -4575,13 +4610,9 @@ impl App {
             max_right = bits.tag_x - 16;
         }
         let max_w = (max_right - (x + 28)).max(100);
-        let gap = 8i32;
-        let total = lb_name.height + gap + lb_sum.height;
-        let top = y + ((h - total) / 2).max(4);
         let name_s = self.ui_fit_text(name, FS_ITEM_TITLE, max_w);
-        self.ui_draw_text_ink(canvas, x + 28, top + lb_name.height / 2, &name_s, FS_ITEM_TITLE, G_INK);
         let sum_s = self.ui_fit_text(summary, FS_SECONDARY, max_w);
-        self.ui_draw_text_ink(canvas, x + 28, top + lb_name.height + gap + lb_sum.height / 2, &sum_s, FS_SECONDARY, G_MUTED);
+        self.ui_draw_pair_lines(canvas, x + 28, y, h, &name_s, FS_ITEM_TITLE, G_INK, &sum_s, FS_SECONDARY, G_MUTED);
         let label = if enabled { "已启用" } else { "已停用" };
         if enabled {
             canvas.fill_round_rect(bits.pill_x, bits.pill_y, bits.pill_w, bits.pill_h, bits.pill_h / 2, 0);

@@ -353,7 +353,7 @@ impl App {
             let (_, _, mmn, mmx) = self.ui_measure_ink(&meta_fit, meta_size);
             (mmx - mmn).max(1)
         };
-        let gap = if mh > 0 { 6 } else { 0 };
+        let gap = if mh > 0 { Self::UI_TEXT_PAIR_GAP } else { 0 };
         let total = nh + gap + mh;
         let top = y + ((row_h - total) / 2).max(0);
         let name_cy = top + nh / 2;

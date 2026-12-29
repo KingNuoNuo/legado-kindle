@@ -761,17 +761,32 @@ impl App {
                 });
                 let total3 = lb_body.height + 4 + lb_sec.height + 4 + lb_sec.height;
                 let three = msg_opt.is_some() && total3 <= SR_ROW_H - 8;
-                let n_extra = if msg_opt.is_some() && !three { 1 } else { 1 + if msg_opt.is_some() { 1 } else { 0 } };
-                let total = lb_body.height + 4 + n_extra as i32 * lb_sec.height + (n_extra as i32 - 1) * 4;
-                let top = y + ((SR_ROW_H - total) / 2).max(6);
                 let row_cy = y + SR_ROW_H / 2;
                 self.draw_src_checkbox(canvas, 362, row_cy - 19, selected);
                 let main_x = 422;
                 let name_fit = self.ui_fit_text(&name, FS_BODY, 250);
                 let nw = self.ui_ink_width(&name_fit, FS_BODY);
-                self.ui_draw_text_baseline(canvas, main_x, top + lb_body.ascent, &name_fit, FS_BODY, G_INK);
+                let (line2_text, line2_col) = if let Some((ref m, col)) = msg_opt {
+                    if !three { (m.clone(), col) } else {
+                        let url_fit = self.ui_fit_text(&url, FS_SECONDARY, 540);
+                        (url_fit, G_MUTED)
+                    }
+                } else {
+                    let url_fit = self.ui_fit_text(&url, FS_SECONDARY, 540);
+                    (url_fit, G_MUTED)
+                };
+                let name_h = self.ui_ink_height(&name_fit, FS_BODY);
+                let line2_h = self.ui_ink_height(&line2_text, FS_SECONDARY);
+                let line3_h = if three {
+                    msg_opt.as_ref().map(|(m, _)| self.ui_ink_height(m, FS_SECONDARY)).unwrap_or(0)
+                } else { 0 };
+                let gap2 = Self::UI_TEXT_PAIR_GAP;
+                let total = name_h + gap2 + line2_h + if three { gap2 + line3_h } else { 0 };
+                let top = y + ((SR_ROW_H - total) / 2).max(4);
+                let name_cy = top + name_h / 2;
+                self.ui_draw_text_ink(canvas, main_x, name_cy, &name_fit, FS_BODY, G_INK);
                 let mut tx = main_x + nw + 10;
-                let tag_cy = top + lb_body.height / 2;
+                let tag_cy = name_cy;
                 let tag_y = tag_cy - tag_h / 2;
                 let tag_max = SR_MAIN_X + SR_MAIN_W - 250;
                 let (gtxt, gstyle) = if grp.is_empty() {
@@ -800,21 +815,12 @@ impl App {
                         self.draw_src_row_tag(canvas, tx, tag_y, "需登录", 0);
                     }
                 }
-                let line2_top = top + lb_body.height + 4;
-                let (line2_text, line2_col) = if let Some((ref m, col)) = msg_opt {
-                    if !three { (m.clone(), col) } else {
-                        let url_fit = self.ui_fit_text(&url, FS_SECONDARY, 540);
-                        (url_fit, G_MUTED)
-                    }
-                } else {
-                    let url_fit = self.ui_fit_text(&url, FS_SECONDARY, 540);
-                    (url_fit, G_MUTED)
-                };
-                self.ui_draw_text_baseline(canvas, main_x, line2_top + lb_sec.ascent, &line2_text, FS_SECONDARY, line2_col);
+                let line2_cy = top + name_h + gap2 + line2_h / 2;
+                self.ui_draw_text_ink(canvas, main_x, line2_cy, &line2_text, FS_SECONDARY, line2_col);
                 if three {
                     if let Some((ref m, col)) = msg_opt {
-                        let line3_top = line2_top + lb_sec.height + 4;
-                        self.ui_draw_text_baseline(canvas, main_x, line3_top + lb_sec.ascent, m, FS_SECONDARY, col);
+                        let line3_cy = top + name_h + gap2 + line2_h + gap2 + line3_h / 2;
+                        self.ui_draw_text_ink(canvas, main_x, line3_cy, m, FS_SECONDARY, col);
                     }
                 }
                 self.draw_src_switch(canvas, 956, row_cy - 24, on);
@@ -1345,14 +1351,11 @@ impl App {
                 let g = &groups[idx];
                 let y = list_top + i as i32 * step;
                 draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, row_h, G_BORDER, 2.0);
-                let total = lb_item.height + 4 + lb_sec.height;
-                let top = y + (row_h - total) / 2;
                 let name_max = del_x - 24 - 84;
                 let name = self.ui_fit_text(g, FS_ITEM_TITLE, name_max);
-                self.ui_draw_text_baseline(canvas, 84, top + lb_item.ascent, &name, FS_ITEM_TITLE, G_INK);
                 let cnt = self.src_count_for(&SourceFilter::Group(g.clone()));
                 let meta = format!("{} 个书源", cnt);
-                self.ui_draw_text_baseline(canvas, 84, top + lb_item.height + 4 + lb_sec.ascent, &meta, FS_SECONDARY, G_MUTED);
+                self.ui_draw_pair_lines(canvas, 84, y, row_h, &name, FS_ITEM_TITLE, G_INK, &meta, FS_SECONDARY, G_MUTED);
                 let by = y + (row_h - btn_h) / 2;
                 self.draw_button(canvas, del_x, by, del_w, btn_h, "删除", FS_CONTROL, false);
             }
@@ -1522,17 +1525,13 @@ impl App {
             let val = json_get_path(&st.value, path);
             let y = 304 + i as i32 * 142;
             draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, 128, G_BORDER, 2.0);
-            let lb_sec = self.ui_line_box(FS_SECONDARY);
-            let lb_body = self.ui_line_box(FS_BODY);
-            let total = lb_sec.height + 2 + lb_body.height;
-            let top = y + ((128 - total) / 2).max(4);
-            self.ui_draw_text_baseline(canvas, 80, top + lb_sec.ascent, label, FS_SECONDARY, G_MUTED);
-            if val.trim().is_empty() {
-                self.ui_draw_text_baseline(canvas, 80, top + lb_sec.height + 2 + lb_body.ascent, "（未设置）", FS_BODY, 119);
+            let label_fit = self.ui_fit_text(label, FS_SECONDARY, SCREEN_W as i32 - 112 - 48);
+            let (shown, col) = if val.trim().is_empty() {
+                ("（未设置）".to_string(), 119u8)
             } else {
-                let shown = self.ui_fit_text(&val, FS_BODY, SCREEN_W as i32 - 112 - 48);
-                self.ui_draw_text_baseline(canvas, 80, top + lb_sec.height + 2 + lb_body.ascent, &shown, FS_BODY, G_INK);
-            }
+                (self.ui_fit_text(&val, FS_BODY, SCREEN_W as i32 - 112 - 48), G_INK)
+            };
+            self.ui_draw_pair_lines(canvas, 80, y, 128, &label_fit, FS_SECONDARY, G_MUTED, &shown, FS_BODY, col);
         }
         let lb_sec_b = self.ui_line_box(FS_SECONDARY);
         let info_cy = SR_BOTTOM_Y - 8 - lb_sec_b.height / 2;
@@ -1761,26 +1760,29 @@ impl App {
                 let group = sv(&it.value, "bookSourceGroup");
                 let y = list_top + i as i32 * 190;
                 draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, 176, if it.selected { G_INK } else { G_BORDER }, if it.selected { 3.0 } else { 2.0 });
-                let total = lb_item.height + 4 + lb_sec.height + 4 + lb_sec.height;
-                let top = y + ((176 - total) / 2).max(4);
                 let row_cy = y + 88;
                 self.draw_src_checkbox(canvas, 76, row_cy - 19, it.selected);
                 let tag_h = self.src_tag_h();
-                let name_cy = top + lb_item.height / 2;
-                let tag_y = name_cy - tag_h / 2;
                 let state_label = match it.state { 0 => "新增", 1 => "更新", _ => "已有" };
                 let tag_w = self.ui_ink_width(state_label, FS_CAPTION) + 24;
                 let tag_x = sw() - 56 - 24 - tag_w;
                 let name_fit = self.ui_fit_text(&name, FS_ITEM_TITLE, (tag_x - 16 - 132).max(200));
-                self.ui_draw_text_baseline(canvas, 132, top + lb_item.ascent, &name_fit, FS_ITEM_TITLE, G_INK);
-                self.draw_src_tag(canvas, tag_x, tag_y, state_label, it.state == 0, FS_CAPTION);
                 let meta = if group.trim().is_empty() { "未分组".to_string() } else { group };
                 let meta_line = self.ui_fit_text(&format!("分组：{}", truncate(&meta, 20)), FS_SECONDARY, sw() - 112 - 76);
-                let line2 = top + lb_item.height + 4;
-                self.ui_draw_text_baseline(canvas, 132, line2 + lb_sec.ascent, &meta_line, FS_SECONDARY, G_MUTED);
                 let url_fit = self.ui_fit_text(&url, FS_SECONDARY, sw() - 112 - 76);
-                let line3 = line2 + lb_sec.height + 4;
-                self.ui_draw_text_baseline(canvas, 132, line3 + lb_sec.ascent, &url_fit, FS_SECONDARY, G_MUTED);
+                let name_h = self.ui_ink_height(&name_fit, FS_ITEM_TITLE);
+                let meta_h = self.ui_ink_height(&meta_line, FS_SECONDARY);
+                let url_h = self.ui_ink_height(&url_fit, FS_SECONDARY);
+                let gap_imp = Self::UI_TEXT_PAIR_GAP;
+                let total = name_h + gap_imp + meta_h + 4 + url_h;
+                let top = y + ((176 - total) / 2).max(4);
+                let name_cy = top + name_h / 2;
+                self.ui_draw_text_ink(canvas, 132, name_cy, &name_fit, FS_ITEM_TITLE, G_INK);
+                self.draw_src_tag(canvas, tag_x, name_cy - tag_h / 2, state_label, it.state == 0, FS_CAPTION);
+                let meta_cy = top + name_h + gap_imp + meta_h / 2;
+                self.ui_draw_text_ink(canvas, 132, meta_cy, &meta_line, FS_SECONDARY, G_MUTED);
+                let url_cy = meta_cy + meta_h / 2 + 4 + url_h / 2;
+                self.ui_draw_text_ink(canvas, 132, url_cy, &url_fit, FS_SECONDARY, G_MUTED);
             }
         }
         let info = format!("第 {} / {} 页 · 共 {} 个", self.src_import_page + 1, pages, items.len());
@@ -2076,30 +2078,35 @@ impl App {
         let (card1_y, card1_h, card2_y, card2_h) = self.source_login_geom();
         let pad = 20i32;
         draw_ui_card(canvas, 56, card1_y, SCREEN_W as i32 - 112, card1_h, G_BORDER, 2.0);
-        let top1 = card1_y + pad;
-        self.ui_draw_text_baseline(canvas, 80, top1 + lb_sec.ascent, "登录地址", FS_SECONDARY, G_MUTED);
-        let val_top = top1 + lb_sec.height + 6;
-        if login_url.trim().is_empty() {
-            self.ui_draw_text_baseline(canvas, 80, val_top + lb_body.ascent, "（未配置登录地址）", FS_BODY, 119);
+        let (val_shown, val_col) = if login_url.trim().is_empty() {
+            ("（未配置登录地址）".to_string(), 119u8)
         } else {
-            let shown = self.ui_fit_text(&login_url, FS_BODY, SCREEN_W as i32 - 160);
-            self.ui_draw_text_baseline(canvas, 80, val_top + lb_body.ascent, &shown, FS_BODY, G_INK);
-        }
+            (self.ui_fit_text(&login_url, FS_BODY, SCREEN_W as i32 - 160), G_INK)
+        };
+        self.ui_draw_pair_lines(canvas, 80, card1_y, card1_h, "登录地址", FS_SECONDARY, G_MUTED, &val_shown, FS_BODY, val_col);
         let editing = self.keyboard.open && self.keyboard_target == KeyboardTarget::SourceCookie;
         draw_ui_card(canvas, 56, card2_y, SCREEN_W as i32 - 112, card2_h, if editing { G_INK } else { G_BORDER_SOFT }, if editing { 3.0 } else { 2.0 });
-        let top2 = card2_y + pad;
-        self.ui_draw_text_baseline(canvas, 80, top2 + lb_sec.ascent, "Cookie（点此输入 / 粘贴）", FS_SECONDARY, G_MUTED);
         let cookie = if editing { self.ime.display() } else { self.src_login_cookie.clone() };
-        let lines_top = top2 + lb_sec.height + 8;
-        let step = lb_body.height + 4;
-        if cookie.trim().is_empty() {
-            self.ui_draw_text_baseline(canvas, 80, lines_top + lb_body.ascent, "（未设置）", FS_BODY, 119);
+        let cookie_title = "Cookie（点此输入 / 粘贴）";
+        let cookie_lines: Vec<String> = if cookie.trim().is_empty() {
+            vec!["（未设置）".to_string()]
         } else {
             let lines = self.ui_wrap_text(&cookie, FS_BODY, (SCREEN_W as i32 - 160) as usize);
-            for (i, line) in lines.iter().take(3).enumerate() {
-                let t = self.ui_fit_text(line, FS_BODY, SCREEN_W as i32 - 160);
-                self.ui_draw_text_baseline(canvas, 80, lines_top + i as i32 * step + lb_body.ascent, &t, FS_BODY, G_INK);
-            }
+            lines.iter().take(3).map(|line| self.ui_fit_text(line, FS_BODY, SCREEN_W as i32 - 160)).collect()
+        };
+        let title_h = self.ui_ink_height(cookie_title, FS_SECONDARY);
+        let line_hs: Vec<i32> = cookie_lines.iter().map(|l| self.ui_ink_height(l, FS_BODY)).collect();
+        let line_gap = 6i32;
+        let body_total: i32 = line_hs.iter().sum::<i32>() + line_gap * (line_hs.len() as i32 - 1).max(0);
+        let total2 = title_h + Self::UI_TEXT_PAIR_GAP + body_total;
+        let top2 = card2_y + ((card2_h - total2) / 2).max(4);
+        self.ui_draw_text_ink(canvas, 80, top2 + title_h / 2, cookie_title, FS_SECONDARY, G_MUTED);
+        let mut cy = top2 + title_h + Self::UI_TEXT_PAIR_GAP;
+        let cookie_col = if cookie.trim().is_empty() { 119u8 } else { G_INK };
+        for (i, line) in cookie_lines.iter().enumerate() {
+            let lh = line_hs[i];
+            self.ui_draw_text_ink(canvas, 80, cy + lh / 2, line, FS_BODY, cookie_col);
+            cy += lh + line_gap;
         }
         let hint = "在浏览器登录该书源后复制 Cookie 粘贴到上方；保存后写入书源请求头 Cookie。";
         let hlines = self.ui_wrap_text(hint, FS_SECONDARY, (SCREEN_W as i32 - 112) as usize);

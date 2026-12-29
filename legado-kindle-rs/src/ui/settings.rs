@@ -1049,22 +1049,20 @@ impl App {
         let br_w = SCREEN_W as i32 - 112;
         let row_h = self.br_row_h();
         draw_ui_card(canvas, BR_X, y, br_w, row_h, G_BORDER, 2.0);
-        let lb_l = self.ui_line_box(FS_BODY);
-        let lb_s = self.ui_line_box(FS_SECONDARY);
-        let gap = 2i32;
-        let total = if sub.is_empty() { lb_l.height } else { lb_l.height + gap + lb_s.height };
-        let top = y + ((row_h - total) / 2).max(4);
-        let cy = top + lb_l.height / 2;
-        self.ui_draw_text_ink(canvas, BR_X + 28, cy, label, FS_BODY, G_INK);
-        if !value.is_empty() {
-            let lw = self.ui_ink_width(label, FS_BODY);
-            let maxw = (br_w - 28 - 28 - lw - 24).max(120);
-            let val = self.ui_fit_text(value, FS_BODY, maxw);
+        let label_fit = self.ui_fit_text(label, FS_BODY, 500);
+        let lw = self.ui_ink_width(&label_fit, FS_BODY);
+        let maxw = if value.is_empty() { 0 } else { (br_w - 28 - 28 - lw - 24).max(120) };
+        let val = if value.is_empty() { String::new() } else { self.ui_fit_text(value, FS_BODY, maxw) };
+        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_SECONDARY, br_w - 56) };
+        let mut h1 = self.ui_ink_height(&label_fit, FS_BODY);
+        if !val.is_empty() { h1 = h1.max(self.ui_ink_height(&val, FS_BODY)); }
+        let (cy, sub_cy) = self.ui_pair_centers_first_h(y, row_h, h1, &s, FS_SECONDARY);
+        self.ui_draw_text_ink(canvas, BR_X + 28, cy, &label_fit, FS_BODY, G_INK);
+        if !val.is_empty() {
             self.ui_draw_text_ink_right(canvas, BR_X + br_w - 28, cy, &val, FS_BODY, G_INK2);
         }
-        if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, FS_SECONDARY, br_w - 56);
-            self.ui_draw_text_baseline(canvas, BR_X + 28, top + lb_l.height + gap + lb_s.ascent, &s, FS_SECONDARY, G_MUTED_SOFT);
+        if !s.is_empty() {
+            self.ui_draw_text_ink(canvas, BR_X + 28, sub_cy, &s, FS_SECONDARY, G_MUTED_SOFT);
         }
     }
 
@@ -1073,15 +1071,12 @@ impl App {
         let br_w = SCREEN_W as i32 - 112;
         let row_h = self.br_row_h();
         draw_ui_card(canvas, BR_X, y, br_w, row_h, G_BORDER, 2.0);
-        let lb_l = self.ui_line_box(FS_BODY);
-        let lb_s = self.ui_line_box(FS_SECONDARY);
-        let gap = 2i32;
-        let total = if sub.is_empty() { lb_l.height } else { lb_l.height + gap + lb_s.height };
-        let top = y + ((row_h - total) / 2).max(4);
-        self.ui_draw_text_baseline(canvas, BR_X + 28, top + lb_l.ascent, label, FS_BODY, G_INK);
-        if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, FS_SECONDARY, br_w - 56 - 120);
-            self.ui_draw_text_baseline(canvas, BR_X + 28, top + lb_l.height + gap + lb_s.ascent, &s, FS_SECONDARY, G_MUTED_SOFT);
+        let label_fit = self.ui_fit_text(label, FS_BODY, br_w - 56 - 120);
+        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_SECONDARY, br_w - 56 - 120) };
+        let (cy1, cy2) = self.ui_pair_centers(y, row_h, &label_fit, FS_BODY, &s, FS_SECONDARY);
+        self.ui_draw_text_ink(canvas, BR_X + 28, cy1, &label_fit, FS_BODY, G_INK);
+        if !s.is_empty() {
+            self.ui_draw_text_ink(canvas, BR_X + 28, cy2, &s, FS_SECONDARY, G_MUTED_SOFT);
         }
         self.draw_toggle_switch(canvas, BR_X + br_w - 28 - 92, y + (row_h - 48) / 2, on);
     }
