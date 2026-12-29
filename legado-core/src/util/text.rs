@@ -1,7 +1,38 @@
 use regex::Regex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// 动态正则（书源规则 / 替换规则）的编译缓存上限。
+/// 规则在解析搜索页、目录、正文时会被反复求值，避免每次都重新编译。
+const REGEX_CACHE_CAP: usize = 512;
+
+pub fn cached_regex(pattern: &str) -> Option<Arc<Regex>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<Regex>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(re) = guard.get(pattern) {
+            return Some(re.clone());
+        }
+    }
+    let re = Arc::new(Regex::new(pattern).ok()?);
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.len() >= REGEX_CACHE_CAP {
+        guard.clear();
+    }
+    guard.insert(pattern.to_string(), re.clone());
+    Some(re)
+}
 
 pub fn strip_whitespace(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut out = String::with_capacity(s.len());
+    for part in s.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(part);
+    }
+    out
 }
 
 pub fn apply_regex_replace(input: &str, pattern: &str, replace: &str) -> String {
@@ -159,5 +190,13 @@ mod tests {
     fn keeps_unknown_entities_verbatim() {
         // 认不出的实体原样保留, 不能静默吞掉正文。
         assert!(visible_char_count("&unknownentity;") > 0);
+    }
+
+    #[test]
+    fn cached_regex_replaces_and_handles_invalid_pattern() {
+        assert_eq!(super::apply_regex_replace("a1b22c", r"\d+", "#"), "a#b#c");
+        assert_eq!(super::apply_regex_replace("abc", "(", "x"), "abc");
+        assert!(super::cached_regex(r"\d+").is_some());
+        assert!(super::cached_regex("(").is_none());
     }
 }

@@ -161,6 +161,18 @@ impl Canvas {
         self.fill_round_rect(x, y, w, h, r, gray);
     }
 
+    /// 像素对齐的实心细条（下划线/删除线/分隔线等）：
+    /// 线宽按物理像素独立取整，位置也取整到单个像素，避免小数缩放时同一线宽
+    /// 随 y 坐标相位在相邻像素间跳变（表现为不同行下划线粗细不一），同时保持直角端头。
+    pub fn fill_bar(&mut self, x: i32, y: i32, w: i32, h: i32, gray: u8) {
+        if w <= 0 || h <= 0 { return; }
+        let x0 = self.px(x as f32).round() as i32;
+        let x1 = self.px((x + w) as f32).round() as i32;
+        let y0 = self.py(y as f32).round() as i32;
+        let ph = ((h as f32) * self.scale).round().max(1.0) as i32;
+        self.raw_fill_phys(x0, y0, (x1 - x0).max(1), ph, gray);
+    }
+
     pub fn frame_rect(&mut self, x: i32, y: i32, w: i32, h: i32, thickness: i32, gray: u8) {
         if w <= 0 || h <= 0 { return; }
         if self.touches_edge(x, y, w, h) {
@@ -580,19 +592,22 @@ impl FontCtx {
         let key = (ch, size_px);
         self.glyph_tick = self.glyph_tick.wrapping_add(1);
         let tick = self.glyph_tick;
-        if let Some(v) = self.cache.get_mut(&key) {
-            v.1 = tick;
-        } else {
-            if self.cache.len() >= GLYPH_CACHE_CAP {
-                // 批量淘汰最久未使用的字形，保留当前页/常用字号的热点字形
-                let mut ages: Vec<(u64, (char, u32))> = self.cache.iter().map(|(k, v)| (v.1, *k)).collect();
-                ages.sort_unstable_by_key(|x| x.0);
-                for (_, k) in ages.into_iter().take(GLYPH_CACHE_EVICT) { self.cache.remove(&k); }
-            }
-            let (metrics, bitmap) = self.font.rasterize(ch, size_px as f32);
-            self.cache.insert(key, (Glyph { metrics, bitmap }, tick));
+        if self.cache.len() >= GLYPH_CACHE_CAP && !self.cache.contains_key(&key) {
+            // 批量淘汰最久未使用的字形，保留当前页/常用字号的热点字形
+            let mut ages: Vec<(u64, (char, u32))> = self.cache.iter().map(|(k, v)| (v.1, *k)).collect();
+            ages.sort_unstable_by_key(|x| x.0);
+            for (_, k) in ages.into_iter().take(GLYPH_CACHE_EVICT) { self.cache.remove(&k); }
         }
-        &self.cache.get(&key).unwrap().0
+        match self.cache.entry(key) {
+            std::collections::hash_map::Entry::Occupied(mut e) => {
+                e.get_mut().1 = tick;
+                &e.into_mut().0
+            }
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let (metrics, bitmap) = self.font.rasterize(ch, size_px as f32);
+                &e.insert((Glyph { metrics, bitmap }, tick)).0
+            }
+        }
     }
 
     pub fn advance(&mut self, ch: char, size_px: u32) -> f32 {
@@ -929,10 +944,8 @@ impl FontCtx {
 
     fn blit_glyph(&mut self, canvas: &mut Canvas, ch: char, px: i32, baseline: i32, size_px: u32, color: u8) {
         let psize = ((size_px as f32) * canvas.scale).round().max(1.0) as u32;
-        let (gw, gh, gxmin, gymin) = {
-            let g = self.glyph(ch, psize);
-            (g.metrics.width, g.metrics.height, g.metrics.xmin, g.metrics.ymin)
-        };
+        let g = self.glyph(ch, psize);
+        let (gw, gh, gxmin, gymin) = (g.metrics.width, g.metrics.height, g.metrics.xmin, g.metrics.ymin);
         if gw == 0 || gh == 0 { return; }
         let left = canvas.px(px as f32).round() as i32 + gxmin;
         let baseline_p = canvas.py(baseline as f32).round() as i32;
@@ -947,16 +960,15 @@ impl FontCtx {
         let col0 = (cx0 - left) as usize;
         let cols = (cx1 - cx0) as usize;
         let color_i = color as i32;
-        let g = self.glyph(ch, psize);
         let bitmap = &g.bitmap;
         let stride = gw;
+        let dark = TEXT_DARKEN.load(std::sync::atomic::Ordering::Relaxed);
         for yy in cy0..cy1 {
             let gy = (yy - top) as usize;
             let row_off = gy * stride + col0;
             let base = yy as usize * canvas.phys_w + cx0 as usize;
             let src = &bitmap[row_off..row_off + cols];
             let dst = &mut canvas.buf[base..base + cols];
-            let dark = TEXT_DARKEN.load(std::sync::atomic::Ordering::Relaxed);
             for i in 0..cols {
                 let mut cov = src[i] as i32;
                 if cov == 0 { continue; }
@@ -1076,8 +1088,8 @@ impl FontCtx {
                 match kind.as_str() {
                     "DOUBLE" => {
                         let sep = width + 2;
-                        canvas.fill_rect(x0, y - sep / 2, x1 - x0, width, gray);
-                        canvas.fill_rect(x0, y + (sep - sep / 2), x1 - x0, width, gray);
+                        canvas.fill_bar(x0, y - sep / 2, x1 - x0, width, gray);
+                        canvas.fill_bar(x0, y + (sep - sep / 2), x1 - x0, width, gray);
                     }
                     "DASHED" => {
                         let dash = (size_px as f32 * 0.22).round().max(4.0) as i32;
@@ -1085,7 +1097,7 @@ impl FontCtx {
                         let mut xx = x0;
                         while xx < x1 {
                             let w = dash.min(x1 - xx);
-                            canvas.fill_rect(xx, y, w, width, gray);
+                            canvas.fill_bar(xx, y, w, width, gray);
                             xx += dash + gap;
                         }
                     }
@@ -1095,7 +1107,7 @@ impl FontCtx {
                         let mut xx = x0;
                         while xx < x1 {
                             let w = dot.min(x1 - xx);
-                            canvas.fill_rect(xx, y, w, width, gray);
+                            canvas.fill_bar(xx, y, w, width, gray);
                             xx += step;
                         }
                     }
@@ -1107,19 +1119,19 @@ impl FontCtx {
                         while xx < x1 {
                             let dy = match k % 4 { 0 => 0, 1 => amp, 2 => 0, _ => -amp };
                             let w = step.min(x1 - xx);
-                            canvas.fill_rect(xx, y + dy, w, width, gray);
+                            canvas.fill_bar(xx, y + dy, w, width, gray);
                             xx += step;
                             k += 1;
                         }
                     }
-                    _ => { canvas.fill_rect(x0, y, x1 - x0, width, gray); }
+                    _ => { canvas.fill_bar(x0, y, x1 - x0, width, gray); }
                 }
             }
             if let Some(d) = &style.strike {
                 let gray = deco_color(d.color);
                 let sy = baseline - (size_px as f32 * 0.28).round() as i32;
                 let width = ((size_px as f32 / 28.0).round() as i32).max(1);
-                canvas.fill_rect(x0, sy, x1 - x0, width, gray);
+                canvas.fill_bar(x0, sy, x1 - x0, width, gray);
             }
             if let Some(d) = &style.box_deco {
                 let gray = deco_color(d.color);
@@ -1168,7 +1180,7 @@ impl FontCtx {
                         let mut xx = x0;
                         while xx < x1 {
                             let w = dash.min(x1 - xx);
-                            canvas.fill_rect(xx, y, w, width, color);
+                            canvas.fill_bar(xx, y, w, width, color);
                             xx += dash + gap;
                         }
                     }
@@ -1178,14 +1190,14 @@ impl FontCtx {
                         let mut xx = x0;
                         while xx < x1 {
                             let w = dot.min(x1 - xx);
-                            canvas.fill_rect(xx, y, w, width, color);
+                            canvas.fill_bar(xx, y, w, width, color);
                             xx += step;
                         }
                     }
                     4 => {
                         let sep = width + 2;
-                        canvas.fill_rect(x0, y - sep / 2, x1 - x0, width, color);
-                        canvas.fill_rect(x0, y + (sep - sep / 2), x1 - x0, width, color);
+                        canvas.fill_bar(x0, y - sep / 2, x1 - x0, width, color);
+                        canvas.fill_bar(x0, y + (sep - sep / 2), x1 - x0, width, color);
                     }
                     5 => {
                         let amp = ((size_px as f32 * 0.045).round() as i32).clamp(1, 3);
@@ -1194,7 +1206,7 @@ impl FontCtx {
                         while xx < x1 {
                             let dy = match k % 4 { 0 => 0, 1 => amp, 2 => 0, _ => -amp };
                             let w = 3.min(x1 - xx);
-                            canvas.fill_rect(xx, y + dy, w, width, color);
+                            canvas.fill_bar(xx, y + dy, w, width, color);
                             xx += 3;
                             k += 1;
                         }
@@ -1207,12 +1219,12 @@ impl FontCtx {
                             let mut xx = x0;
                             while xx < x1 {
                                 let w = dash.min(x1 - xx);
-                                canvas.fill_rect(xx, yy, w, width, color);
+                                canvas.fill_bar(xx, yy, w, width, color);
                                 xx += dash + gap;
                             }
                         }
                     }
-                    _ => { canvas.fill_rect(x0, y, x1 - x0, width, color); }
+                    _ => { canvas.fill_bar(x0, y, x1 - x0, width, color); }
                 }
             }
         }
@@ -1441,5 +1453,23 @@ mod tests {
         // 横屏逻辑 (x,y) 映射到横屏物理缓冲同比例坐标（不再固定 1:1）
         assert!((c.px(100.0) - 100.0 * c.scale).abs() < 1e-3);
         assert!((c.py(100.0) - 100.0 * c.scale).abs() < 1e-3);
+    }
+
+    #[test]
+    fn underline_bar_keeps_constant_physical_thickness() {
+        // 非整数缩放设备上，同一逻辑线宽在任意 y 位置都应呈现相同的物理像素粗细
+        for (pw, ph) in [(1072usize, 1448usize), (1236, 1648), (1860, 2480)] {
+            let v = uniform_view_transform(pw, ph);
+            let mut c = Canvas::from_view(v);
+            let expected = ((3.0f32 * c.scale).round() as i32).max(1);
+            let xp = c.px(300.0).round() as i32 as usize;
+            for k in 0..24 {
+                c.clear(255);
+                let y = 60 + k * 67;
+                c.fill_bar(80, y, 400, 3, 0);
+                let th = (0..c.phys_h).filter(|&yy| c.buf[yy * c.phys_w + xp] == 0).count();
+                assert_eq!(th, expected as usize, "{}x{} y={} 下划线粗细跳变", pw, ph, y);
+            }
+        }
     }
 }

@@ -1,7 +1,9 @@
 //! 图片解码、缩放、灰度缓存与 EPUB 图片标记。
 use crate::draw::Canvas;
 
-pub use legado_ipc::image::{image_layout, image_marker, parse_marker, GrayImage, MarkerInfo, IMG_MARK_END, IMG_MARK_START};
+pub use legado_ipc::image::{image_layout, parse_marker, GrayImage, IMG_MARK_END, IMG_MARK_START};
+#[cfg(test)]
+pub use legado_ipc::image::image_marker;
 
 pub fn read_raw_file(path: &std::path::Path) -> Option<GrayImage> {
     let data = std::fs::read(path).ok()?;

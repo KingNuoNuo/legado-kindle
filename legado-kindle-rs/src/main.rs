@@ -397,7 +397,6 @@ fn resume_redraw(
     input_path: &str,
     profile: &device::DeviceProfile,
     screensaver_active: &mut bool,
-    splash_buf: &Option<Vec<u8>>,
     last_resume_redraw: &mut Option<std::time::Instant>,
     suspend_started_at: &mut Option<std::time::Instant>,
     frontlight_restore_at: &mut Option<std::time::Instant>,
@@ -562,7 +561,7 @@ fn main() {
         });
     }
     let store = Store::new(data_dir);
-    let mut config = store.load_config();
+    let config = store.load_config();
     // --font 仅作为本次运行的临时覆盖，不写回用户配置，避免启动脚本覆盖已选字体
     let font_path = match font_override.as_deref() {
         Some(f) => resolve_font(f),
@@ -811,21 +810,21 @@ fn main() {
     };
     let mut last_resume_redraw: Option<std::time::Instant> = None;
     let mut last_power_try: Option<std::time::Instant> = if power.is_none() { Some(std::time::Instant::now()) } else { None };
-    /// power watcher 启动失败后的重试间隔：5s → 10s → 20s → 40s → 60s 封顶，避免缺少 lipc-wait-event 的机型空转唤醒
+    // power watcher 启动失败后的重试间隔：5s → 10s → 20s → 40s → 60s 封顶，避免缺少 lipc-wait-event 的机型空转唤醒
     let mut power_retry_wait: u64 = 5;
-    /// 从系统休眠（hibernate）唤醒后，系统“正在唤醒”横幅可能晚于首帧出现，1.5s 后补刷底部区域
+    // 从系统休眠（hibernate）唤醒后，系统“正在唤醒”横幅可能晚于首帧出现，1.5s 后补刷底部区域
     let mut banner_clear_at: Option<std::time::Instant> = None;
-    /// 休眠开始时间：用于判断是否经历长休眠（hibernate）以及记录唤醒耗时
+    // 休眠开始时间：用于判断是否经历长休眠（hibernate）以及记录唤醒耗时
     let mut suspend_started_at: Option<std::time::Instant> = None;
-    /// 唤醒后延迟恢复前置灯（等 framework 自己的恢复动作完成后再覆盖，避免被改档）
+    // 唤醒后延迟前置灯（等 framework 自己的恢复动作完成后再覆盖，避免被改档）
     let mut frontlight_restore_at: Option<std::time::Instant> = None;
     let can_deep_sleep = power::has_deep_sleep();
     eprintln!("power: deep sleep={} (falconblk)", can_deep_sleep);
-    /// 休眠屏保：进入休眠时显示开屏图（splash.png），期间屏蔽后台重绘；唤醒后整屏 GC16 恢复 App 界面
+    // 休眠屏保：进入休眠时显示开屏图（splash.png），期间屏蔽后台重绘；唤醒后整屏 GC16 恢复 App 界面
     let mut splash_loaded = false;
     let mut splash_buf: Option<Vec<u8>> = None;
     let mut screensaver_active = false;
-    /// 自动翻页下一次触发时间（对齐开源阅读自动翻页；菜单/浮层/休眠时暂停并重置）
+    // 自动翻页下一次触发时间（对齐开源阅读自动翻页；菜单/浮层/休眠时暂停并重置）
     let mut auto_turn_next: Option<std::time::Instant> = None;
     /// 自动翻页定时提醒到期时间
     let mut auto_reminder_due: Option<std::time::Instant> = None;
@@ -894,6 +893,8 @@ fn main() {
         app.tick_search_progress();
         app.stop_auto_turn_if_not_reader();
         app.tick_auto_turn_reminder();
+        // 发布设备当前输入框快照，供 Web 端「在线输入」轮询自动跟随
+        app.sync_remote_input_snapshot();
         if app.flash && !screensaver_active {
             let overlay = app.overlay_open();
             let t0 = std::time::Instant::now();
@@ -1230,7 +1231,7 @@ fn main() {
                         power::PowerEvent::OutOfSuspend | power::PowerEvent::WakeupFromSuspend => {
                             // outOfScreenSaver 与 wakeupFromSuspend 可能先后到达（相隔可达 1 秒），窗口内只重绘一次
                             resume_redraw(&mut app, &mut canvas, &mut framebuffer, &mut input, &mut keys, &mut hall, &input_path, &profile,
-                                &mut screensaver_active, &splash_buf, &mut last_resume_redraw, &mut suspend_started_at,
+                                &mut screensaver_active, &mut last_resume_redraw, &mut suspend_started_at,
                                 &mut frontlight_restore_at, &mut banner_clear_at, can_deep_sleep);
                         }
                         power::PowerEvent::Charging | power::PowerEvent::NotCharging => {
@@ -1259,8 +1260,8 @@ fn main() {
             // 先处理 Web 发起的截图请求：主循环持有当前真实画面
             crate::feedback::process_capture_request(&app.store.root, &canvas);
             let before = app.clean_key();
-            app.on_web_change();
-            if app.screen != Screen::Reader && !screensaver_active {
+            let input_applied = app.on_web_change();
+            if (app.screen != Screen::Reader || input_applied) && !screensaver_active {
                 let t0 = std::time::Instant::now();
                 app.render(&mut canvas);
                 let t1 = std::time::Instant::now();
@@ -1337,7 +1338,7 @@ fn main() {
                         dismiss_splash(&mut app, &mut canvas, &mut framebuffer, &mut screensaver_active, &mut last_resume_redraw);
                     } else {
                         resume_redraw(&mut app, &mut canvas, &mut framebuffer, &mut input, &mut keys, &mut hall, &input_path, &profile,
-                            &mut screensaver_active, &splash_buf, &mut last_resume_redraw, &mut suspend_started_at,
+                            &mut screensaver_active, &mut last_resume_redraw, &mut suspend_started_at,
                             &mut frontlight_restore_at, &mut banner_clear_at, can_deep_sleep);
                     }
                 }

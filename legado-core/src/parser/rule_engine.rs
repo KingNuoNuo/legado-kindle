@@ -3976,7 +3976,7 @@ fn apply_regex_replace_first(text: &str, pattern: &str, replacement: &str) -> St
     let Some(re) = cached_regex(pattern) else {
         return text.to_string();
     };
-    re.replace(text, replacement).to_string()
+    re.replace(text, replacement).into_owned()
 }
 
 fn normalize_list_rule(rule: &str) -> (&str, bool) {

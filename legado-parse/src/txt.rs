@@ -77,7 +77,7 @@ fn decode_utf16_pairs(bytes: &[u8], le: bool) -> String {
 
 /// 无 BOM 的 UTF-16：只有出现重复且方向一致的换行字节模式才认定为 UTF-16。
 fn detect_utf16_no_bom(bytes: &[u8]) -> Option<bool> {
-    if bytes.len() < 8 || bytes.len() % 2 != 0 || !bytes.contains(&0) { return None; }
+    if bytes.len() < 8 || !bytes.len().is_multiple_of(2) || !bytes.contains(&0) { return None; }
     let n = bytes.len().min(65_536) & !1;
     let mut le = 0usize;
     let mut be = 0usize;
@@ -177,7 +177,7 @@ fn pick_legacy_encoding(bytes: &[u8]) -> String {
         return BIG5.decode(bytes).0.into_owned();
     }
     // 高字节占比很低时更像西文单字节编码（不要按 GB18030 解成生僻汉字）
-    let sample = bytes.len().min(65_536).max(1);
+    let sample = bytes.len().clamp(1, 65_536);
     let high = bytes.iter().take(65_536).filter(|&&b| b >= 0x80).count();
     if high * 100 < sample * 3 {
         // Windows-1252 为单字节编码：前 SCORE_CHARS 字节即可解出前 30_000 字符
@@ -200,9 +200,7 @@ fn normalize(text: &str) -> String {
     let mut it = text.chars().peekable();
     while let Some(ch) = it.next() {
         // 老 Mac 纯 CR 换行与 CRLF 都归一为 LF
-        if ch == '\r' {
-            if it.peek() == Some(&'\n') { it.next(); }
-        }
+        if ch == '\r' && it.peek() == Some(&'\n') { it.next(); }
         if ch == '\r' || ch == '\n' {
             while out.ends_with(' ') { out.pop(); }
             newlines += 1;

@@ -471,7 +471,7 @@ fn is_html_item(mt: &str, href: &str) -> bool {
     let mt = mt.trim().to_ascii_lowercase();
     if mt.contains("html") || mt.contains("x-oeb1-document") || mt.contains("dtbook") { return true; }
     if !(mt.is_empty() || mt.contains("xml")) { return false; }
-    let path = href.split(|c| c == '?' || c == '#').next().unwrap_or(href).to_ascii_lowercase();
+    let path = href.split(['?', '#']).next().unwrap_or(href).to_ascii_lowercase();
     path.ends_with(".xhtml") || path.ends_with(".html") || path.ends_with(".htm") || path.ends_with(".xht")
 }
 
@@ -723,7 +723,7 @@ fn fixed_page_chapter(
 fn extract_cover(opf: &str, base: &str, manifest: &HashMap<String, (String, String, String)>, zip: &mut ZipArchive<File>, names: &NameMap) -> Option<Vec<u8>> {
     let mut candidates: Vec<String> = Vec::new();
     let mut page_candidates: Vec<String> = Vec::new();
-    for (_, (href, mt, props)) in manifest.iter() {
+    for (href, mt, props) in manifest.values() {
         if mt.starts_with("image/") && props.split_whitespace().any(|p| p == "cover-image") {
             candidates.insert(0, resolve(base, href));
         }
@@ -1239,7 +1239,7 @@ fn parse_epub_core(path: &std::path::Path, images: &mut ImageOut) -> Result<Pars
     // 目录：优先 EPUB3 nav，退回 NCX（manifest → spine@toc → 包内 *.ncx）
     let mut nav_path: Option<String> = None;
     let mut ncx_path: Option<String> = None;
-    for (_, (href, mt, props)) in manifest.iter() {
+    for (href, mt, props) in manifest.values() {
         if mt.to_ascii_lowercase().contains("ncx") { ncx_path = Some(resolve(&base, href)); }
         if props.split_whitespace().any(|p| p.eq_ignore_ascii_case("nav")) { nav_path = Some(resolve(&base, href)); }
     }

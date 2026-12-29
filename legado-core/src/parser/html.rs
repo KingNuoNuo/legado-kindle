@@ -619,7 +619,7 @@ fn apply_jsoup_filters<'a>(matches: &mut Vec<ElementRef<'a>>, filters: &[JsoupFi
             }
             JsoupFilter::Contains(text) => {
                 let needle = text.to_lowercase();
-                matches.retain(|el| normalize_ws(&full_text(el)).to_lowercase().contains(&needle));
+                matches.retain(|el| full_text(el).to_lowercase().contains(&needle));
             }
             JsoupFilter::ContainsOwn(text) => {
                 let needle = text.to_lowercase();
@@ -701,8 +701,25 @@ fn sibling_index(el: &ElementRef) -> usize {
 }
 
 /// 元素及其后代的全部文本（JSoup `Element.text()` 语义：空白规范化）。
+/// 单遍折叠空白，避免先 collect 再 normalize 的两次分配。
 fn full_text(el: &ElementRef) -> String {
-    normalize_ws(&el.text().collect::<String>())
+    let mut out = String::new();
+    let mut prev_space = false;
+    for part in el.text() {
+        for ch in part.chars() {
+            if ch.is_whitespace() {
+                if !prev_space && !out.is_empty() {
+                    out.push(' ');
+                    prev_space = true;
+                }
+            } else {
+                out.push(ch);
+                prev_space = false;
+            }
+        }
+    }
+    out.truncate(out.trim_end().len());
+    out
 }
 
 /// 把连续空白折叠成单个空格并去掉首尾空白。
@@ -720,7 +737,8 @@ fn normalize_ws(text: &str) -> String {
             prev_space = false;
         }
     }
-    out.trim_end().to_string()
+    out.truncate(out.trim_end().len());
+    out
 }
 
 fn parse_css_selector(selector: &str) -> Option<Selector> {
@@ -948,8 +966,9 @@ pub fn select_list<'a>(doc: &'a Html, selector: &str) -> Vec<ElementRef<'a>> {
 /// 完整页面（body 有多个子节点）返回 `None`：那种情况下不存在"当前元素"，
 /// 与 legado 里根 document 没有 `href` 一致，避免凭空返回第一个 div。
 fn fragment_root(doc: &Html) -> Option<ElementRef<'_>> {
-    let body_sel = Selector::parse("body").ok()?;
-    let body = doc.select(&body_sel).next()?;
+    static BODY: OnceLock<Option<Selector>> = OnceLock::new();
+    let body_sel = BODY.get_or_init(|| Selector::parse("body").ok()).as_ref()?;
+    let body = doc.select(body_sel).next()?;
     let mut children = body.children().filter_map(ElementRef::wrap);
     let first = children.next()?;
     if children.next().is_some() {
@@ -1077,7 +1096,7 @@ fn element_outer_html_without_scripts(el: &ElementRef) -> String {
     };
     let fragment = Html::parse_fragment(&original);
     let ids: Vec<_> = fragment
-        .select(&selector)
+        .select(selector)
         .map(|matched| matched.id())
         .collect();
     if ids.is_empty() {

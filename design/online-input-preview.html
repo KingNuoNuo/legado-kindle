@@ -1,0 +1,72 @@
+<!DOCTYPE HTML>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>在线输入 · Web 弹层设计稿</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<script>
+/* 设计稿演示：在 file:// 下拦截 /api/* 返回模拟数据，页面其余部分直接复用真实 Web 资源 */
+(function () {
+  try { localStorage.setItem('einkTheme', location.search.indexOf('eink=1') >= 0 ? '1' : '0'); } catch (e) {}
+  var RealXHR = window.XMLHttpRequest;
+  function mock(url) {
+    if (url.indexOf('/api/input/apply') === 0) {
+      return { isSuccess: true, errorMsg: '', data: { message: '已写入设备输入框', input: {
+        seq: 1, active: true, target: 'search', title: '搜索输入', hint: '输入书名或作者',
+        text: '三体', multiline: false, digitsOnly: false
+      } } };
+    }
+    if (url.indexOf('/api/input') === 0) {
+      return { isSuccess: true, errorMsg: '', data: {
+        seq: 1, active: true, target: 'search', title: '搜索输入', hint: '输入书名或作者',
+        text: '三体', multiline: false, digitsOnly: false
+      } };
+    }
+    if (url.indexOf('/api/feedback/capture') === 0 && url.indexOf('/api/feedback/capture/') !== 0) {
+      return { id: 'cap_design0001', url: 'online-input-mock-screen.png', width: 1272, height: 1696, captured_at: 0 };
+    }
+    return null;
+  }
+  window.XMLHttpRequest = function () {
+    var x = new RealXHR();
+    var url = '';
+    var open = x.open, send = x.send;
+    x.open = function (m, u) { url = u; return open.apply(x, arguments); };
+    x.send = function () {
+      var fake = mock(url);
+      if (fake === null) return send.apply(x, arguments);
+      setTimeout(function () {
+        try { Object.defineProperty(x, 'readyState', { value: 4, configurable: true }); } catch (e) {}
+        try { Object.defineProperty(x, 'responseText', { value: JSON.stringify(fake), configurable: true }); } catch (e) {}
+        try { Object.defineProperty(x, 'status', { value: 200, configurable: true }); } catch (e) {}
+        if (typeof x.onreadystatechange === 'function') x.onreadystatechange();
+      }, 20);
+    };
+    return x;
+  };
+})();
+</script>
+<link rel="stylesheet" href="../legado-kindle-rs/assets/web/shared.css"/>
+<link rel="stylesheet" href="../legado-kindle-rs/assets/web/eink.css"/>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">一隅阅读</div>
+    <h1>传书与管理</h1>
+    <span id="einkToggle" role="button" tabindex="0" class="einkBtn" onclick="Eink.toggle()"><span class="ico" data-ico="einkOff"></span><span class="lbl">彩色</span></span>
+  </div>
+  <div class="card hero">
+    <div>昨日邻家乞新火，晓窗分与读书灯</div>
+    <div>局域网 WiFi 传书 · 书源与在线资源管理</div>
+  </div>
+</div>
+<script src="../legado-kindle-rs/assets/web/eink.js"></script>
+<script>
+setTimeout(function () {
+  var b = document.querySelector('.onlineInputBtn');
+  if (b) b.click();
+}, 150);
+</script>
+</body>
+</html>

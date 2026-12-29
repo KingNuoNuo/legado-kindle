@@ -682,7 +682,7 @@ impl App {
             let idx = self.notes_page * rows + i;
             if idx >= items.len() { break; }
             let y = 196 + i as i32 * 300;
-            let (kind, title, quote, note, time, locate) = items[idx].clone();
+            let (kind, title, quote, note, _time, locate) = items[idx].clone();
             draw_ui_card(canvas, 56, y, sw() - 112, 270, G_BORDER, 2.0);
             let head = format!("《{}》 · {}", truncate(&clean_book_title(&title), 18), truncate(&locate.2, 20));
             self.ui_font.draw_text(canvas, 84, y + 22, &head, FS_SECONDARY, G_MUTED);
@@ -1450,29 +1450,37 @@ pub(super) fn format_ts_full(ts: i64) -> String {
 }
 
 impl App {
-    /// 把本章笔记/划线映射为当前页每行的 HlSpan，叠加到原有高亮规则之上
+    /// 把本章笔记/划线映射为当前页每行的 HlSpan，叠加到原有高亮规则之上。
+    /// 当前页无笔记/选区时直接返回空表，避免每帧分配整页行数 * 空 Vec。
     pub(super) fn note_spans_for_page(&self, chapter: usize, page_idx: usize, lines: &[String]) -> Vec<Vec<HlSpan>> {
+        let Some(r) = self.reader.as_ref() else { return Vec::new() };
+        let cur_book_id = r.book_id.as_str();
+        let has_notes = self.notes.iter().any(|n| n.book_id == cur_book_id && n.chapter == chapter && n.len > 0);
+        let has_sel = self.sel.as_ref().map(|s| s.chapter == chapter && s.len > 0).unwrap_or(false);
+        if !has_notes && !has_sel { return Vec::new(); }
         let mut out = vec![Vec::new(); lines.len()];
-        let Some(r) = self.reader.as_ref() else { return out };
         let page_start = r.pages.get(page_idx).map(|p| p.start_char).unwrap_or(0);
         let mut starts = Vec::with_capacity(lines.len());
+        let mut line_lens = Vec::with_capacity(lines.len());
         let mut acc = page_start;
         for l in lines {
+            let len = l.chars().count();
             starts.push(acc);
-            acc += l.chars().count();
+            line_lens.push(len);
+            acc += len;
         }
-        let mut push = |offset: usize, len: usize, style: crate::model::HighlightStyle, out: &mut Vec<Vec<HlSpan>>| {
+        let push = |offset: usize, len: usize, style: crate::model::HighlightStyle, out: &mut Vec<Vec<HlSpan>>| {
+            if len == 0 { return; }
             let end = offset + len;
-            for (i, l) in lines.iter().enumerate() {
+            for i in 0..lines.len() {
                 let ls = starts[i];
-                let le = ls + l.chars().count();
+                let le = ls + line_lens[i];
                 if end <= ls || offset >= le { continue; }
                 let s = offset.saturating_sub(ls);
-                let e = (end - ls).min(l.chars().count());
+                let e = (end - ls).min(line_lens[i]);
                 if e > s { out[i].push(HlSpan { start: s, end: e, style: style.clone() }); }
             }
         };
-        let cur_book_id = self.reader.as_ref().map(|r| r.book_id.clone()).unwrap_or_default();
         for n in self.notes.iter().filter(|n| n.book_id == cur_book_id && n.chapter == chapter) {
             let st = if n.style == 0 {
                 crate::model::HighlightStyle { fill: 0xFFD0D0D0, ..Default::default() }

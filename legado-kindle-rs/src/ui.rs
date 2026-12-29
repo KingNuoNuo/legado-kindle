@@ -41,6 +41,7 @@ mod bookorbit;
 mod remote_backoff;
 mod bookactions;
 mod update;
+mod remote_input;
 
 use filepick::{FilePickerState, PickKind};
 use filemanage::FileManageState;
@@ -2396,7 +2397,7 @@ impl App {
         } else if y + 16 + 42 + 60 <= bottom_limit {
             out.push((y, 16, 255, String::new(), String::new(), 0)); y += 16;
             out.push((y, 42, 254, String::new(), "分类与收藏".to_string(), 0)); y += 42;
-            let mut push_cat = |out: &mut Vec<(i32, i32, u8, String, String, usize)>, y: &mut i32, kind: u8, name: String, label: String, n: usize| {
+            let push_cat = |out: &mut Vec<(i32, i32, u8, String, String, usize)>, y: &mut i32, kind: u8, name: String, label: String, n: usize| {
                 if *y + 60 <= bottom_limit {
                     out.push((*y, 60, kind, name, label, n));
                     *y += 60;
@@ -3219,7 +3220,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
 }
 
     /// 无 JS 规则时的本地路径（以及 worker 失败时的降级路径）。
-    fn apply_replace_local(text: &str, rules: &[ReplaceRule]) -> String {
+    fn apply_replace_local(text: &str, rules: &[&ReplaceRule]) -> String {
         let mut out = text.to_string();
         for r in rules {
             if r.replacement.starts_with("@js:") {
@@ -3245,11 +3246,17 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
 
     fn apply_replace_rules(&mut self, text: &str) -> String {
         if self.replace_rules.is_empty() { return text.to_string(); }
-        let mut rules: Vec<ReplaceRule> = self.replace_rules.iter().filter(|r| r.is_enabled && !r.pattern.is_empty()).cloned().collect();
+        let mut rules: Vec<&ReplaceRule> = self.replace_rules.iter().filter(|r| r.is_enabled && !r.pattern.is_empty()).collect();
         rules.sort_by_key(|r| r.order);
         if rules.is_empty() { return text.to_string(); }
-        let rules_sig = rules.iter().map(|r| format!("{}|{}|{}|{}", r.pattern, r.replacement, r.is_regex, r.order)).collect::<Vec<_>>().join("\u{1f}");
-        let cache_key = format!("{}:{}", Self::fnv_id(text), Self::fnv_id(&rules_sig));
+        // 直接按字段累加规则签名，命中缓存时不再克隆整组规则/拼接签名字符串
+        let mut sig_h: u64 = 0xcbf29ce484222325;
+        for r in &rules {
+            for bytes in [r.pattern.as_bytes(), &[0x1f], r.replacement.as_bytes(), &[r.is_regex as u8], &r.order.to_le_bytes()] {
+                for &b in bytes { sig_h ^= b as u64; sig_h = sig_h.wrapping_mul(0x100000001b3); }
+            }
+        }
+        let cache_key = format!("{:016x}:{:016x}", Self::fnv_str(text), sig_h);
         if let Some((key, cached)) = &self.replace_cache {
             if key == &cache_key { return cached.clone(); }
         }
@@ -3285,7 +3292,6 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
         self.replace_cache = Some((cache_key, out.clone()));
         out
     }
-
     pub fn has_pending(&self) -> bool { self.pending.is_some() }
 
     pub fn web_fd(&self) -> i32 {
@@ -3343,13 +3349,18 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
         Some(remain.min(i32::MAX as u64).max(1) as i32)
     }
 
-    /// Web 接口修改了书架/书源/规则后，由主循环收到自管道通知时调用：重新加载磁盘数据。
-    pub fn on_web_change(&mut self) {
-        let Some(w) = self.web.as_ref() else { return; };
+    /// Web 接口修改了书架/书源/规则或在线输入后，由主循环收到自管道通知时调用：
+    /// 先应用网页写入的输入框内容，再按需重新加载磁盘数据。返回是否写入了输入框（需重绘）。
+    pub fn on_web_change(&mut self) -> bool {
+        let Some(w) = self.web.as_ref() else { return false; };
         let dirty = w.take_dirty();
         let resources_changed = w.take_resources_dirty();
         let network_changed = w.take_network_dirty();
-        if !dirty && !resources_changed && !network_changed { return; }
+        let input_applied = self.process_remote_input_pending();
+        if !dirty && !resources_changed && !network_changed {
+            if input_applied && self.screen == Screen::Reader { self.flash = true; }
+            return input_applied;
+        }
         self.books = self.store.load_library();
         self.sources = self.store.load_sources();
         self.replace_rules = self.store.load_replace_rules();
@@ -3376,6 +3387,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
         if self.screen != Screen::Reader {
             self.flash = true;
         }
+        input_applied
     }
 
     /// 需要整屏 GC16 的界面状态：仅切屏与夜间模式切换强制全刷；菜单/弹窗/选择浮层走非闪刷新。

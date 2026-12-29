@@ -99,7 +99,7 @@ pub fn author_from_stem(path: &Path) -> String {
     }
     for key in ["作者：", "作者:"] {
         if let Some(i) = stem.find(key) {
-            let cand = stem[i + key.len()..].trim().trim_end_matches(|c: char| c == ')' || c == '）');
+            let cand = stem[i + key.len()..].trim().trim_end_matches([')', '）']);
             if !cand.is_empty() && cand.chars().count() <= 20 { return cand.to_string(); }
         }
     }
@@ -141,7 +141,7 @@ pub fn analyze_name_author(path: &Path) -> (String, String) {
         if let Some(i) = stem.find(key) {
             let name = stem[..i].trim();
             let author = stem[i + key.len()..].trim();
-            let author = author.trim_end_matches(|c: char| c == ')' || c == '）').trim();
+            let author = author.trim_end_matches([')', '）']).trim();
             if !name.is_empty() && !author.is_empty() && author.chars().count() <= 20 {
                 return (name.to_string(), author.to_string());
             }
