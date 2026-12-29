@@ -345,33 +345,33 @@ impl App {
         let Some(st) = self.rule_edit.clone() else { self.screen = Screen::Replace; return; };
         let title = format!("{} · {}", if st.index.is_some() { "编辑" } else { "新建" }, Self::rule_kind_name(st.kind));
         self.ui_font.draw_text(canvas, 56, 22, &title, FS_TITLE, G_INK);
-        self.draw_button(canvas, 1056, 16, 160, 64, "保存", FS_BUTTON, true);
+        self.draw_button(canvas, 1056, 16, 160, 64, "保存", FS_CONTROL, true);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
         let fields = Self::rule_edit_fields(&st);
         for (i, f) in fields.iter().enumerate().take(RULE_EDIT_ROWS) {
             let y = RULE_EDIT_TOP + i as i32 * RULE_EDIT_STEP;
             draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, RULE_EDIT_H, G_BORDER, 2.0);
-            self.ui_draw_text(canvas, 80, y + 16, &f.label, FS_AUX, G_MUTED);
+            self.ui_draw_text(canvas, 80, y + 16, &f.label, FS_SECONDARY, G_MUTED);
             if f.kind == 1 {
                 let on = f.value == "开";
                 let sx = sw() - 56 - 24 - 92;
                 self.draw_toggle_switch(canvas, sx, y + (RULE_EDIT_H - 48) / 2, on);
-                self.ui_draw_text(canvas, 80, y + 84, &f.value, FS_SUBHEAD, if on { G_INK } else { G_MUTED });
+                self.ui_draw_text(canvas, 80, y + 84, &f.value, FS_BODY, if on { G_INK } else { G_MUTED });
             } else {
                 let shown = if f.value.trim().is_empty() {
                     "（未设置）".to_string()
                 } else {
-                    self.ui_fit_text(&f.value, FS_SUBHEAD, SCREEN_W as i32 - 112 - 48)
+                    self.ui_fit_text(&f.value, FS_BODY, SCREEN_W as i32 - 112 - 48)
                 };
                 let col = if f.kind == 2 { G_MUTED } else if f.value.trim().is_empty() { 119 } else { G_INK };
-                self.ui_draw_text(canvas, 80, y + 76, &shown, FS_SUBHEAD, col);
+                self.ui_draw_text(canvas, 80, y + 76, &shown, FS_BODY, col);
             }
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 54);
-            self.ui_draw_text_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, &m, FS_MENU, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, &m, FS_SECONDARY, G_MUTED);
         } else {
-            self.ui_draw_text_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, "点击文本字段编辑 · 点击开关字段切换", FS_MENU, G_MUTED_SOFT);
+            self.ui_draw_text_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, "点击文本字段编辑 · 点击开关字段切换", FS_SECONDARY, G_MUTED_SOFT);
         }
         self.draw_bottom_back(canvas);
     }

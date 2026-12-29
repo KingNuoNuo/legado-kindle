@@ -21,7 +21,7 @@ impl App {
     }
 
     fn draw_proxy_section(&mut self, canvas: &mut Canvas, y: i32, title: &str) {
-        self.ui_draw_text(canvas, PX_X, y, title, FS_AUX, G_MUTED);
+        self.ui_draw_text(canvas, PX_X, y, title, FS_SECONDARY, G_MUTED);
     }
 
     fn draw_proxy_line_card(
@@ -58,22 +58,22 @@ impl App {
         } else {
             ("未使用", false, true)
         };
-        let tw = self.ui_text_width(chip, FS_AUX) as i32;
+        let tw = self.ui_text_width(chip, FS_SECONDARY) as i32;
         let cw = tw + 32;
         let ch = 32;
         let chip_x = PX_RIGHT - 28 - cw;
         let chip_y = y0 + 22;
         if solid {
             canvas.fill_round_rect(chip_x, chip_y, cw, ch, 16, G_INK);
-            self.draw_centered_text(canvas, chip_x, chip_y, cw, ch, chip, FS_AUX, 255);
+            self.draw_centered_text(canvas, chip_x, chip_y, cw, ch, chip, FS_SECONDARY, 255);
         } else if muted {
             canvas.fill_round_rect(chip_x, chip_y, cw, ch, 16, 255);
             canvas.stroke_round_rect(chip_x, chip_y, cw, ch, 16, 2.0, G_BORDER_SOFT);
-            self.draw_centered_text(canvas, chip_x, chip_y, cw, ch, chip, FS_AUX, G_MUTED);
+            self.draw_centered_text(canvas, chip_x, chip_y, cw, ch, chip, FS_SECONDARY, G_MUTED);
         } else {
             canvas.fill_round_rect(chip_x, chip_y, cw, ch, 16, G_SURFACE_ALT);
             canvas.stroke_round_rect(chip_x, chip_y, cw, ch, 16, 2.0, G_INK);
-            self.draw_centered_text(canvas, chip_x, chip_y, cw, ch, chip, FS_AUX, G_INK);
+            self.draw_centered_text(canvas, chip_x, chip_y, cw, ch, chip, FS_SECONDARY, G_INK);
         }
 
         // 卡内分隔线
@@ -81,41 +81,41 @@ impl App {
         canvas.fill_rect(PX_X + 24, y0 + 148, PX_W - 48, 1, G_SUNK);
 
         // 两行：地址 / 访问 Key（右侧 › 提示可点击编辑）
-        let chev_w = self.ui_text_width("›", FS_ITEM ) as i32;
+        let chev_w = self.ui_text_width("›", FS_ITEM_TITLE ) as i32;
         let chev_x = PX_RIGHT - 28 - chev_w;
         let val_right = chev_x - 12;
         let rows: [(i32, &str, &str); 2] = [(y0 + 100, addr_label, addr_val), (y0 + 166, "访问 Key", key_val)];
         for (ry, label, val) in rows {
-            self.ui_draw_text(canvas, PX_X + 32, ry + 3, label, FS_AUX, G_MUTED);
-            let lw = self.ui_text_width(label, FS_AUX) as i32;
+            self.ui_draw_text(canvas, PX_X + 32, ry + 3, label, FS_SECONDARY, G_MUTED);
+            let lw = self.ui_text_width(label, FS_SECONDARY) as i32;
             let maxw = (val_right - (PX_X + 32 + lw + 24)).max(60);
-            let v = self.ui_fit_text(val, FS_MENU, maxw);
-            let vw = self.ui_text_width(&v, FS_MENU ) as i32;
+            let v = self.ui_fit_text(val, FS_BODY, maxw);
+            let vw = self.ui_text_width(&v, FS_BODY ) as i32;
             let vc = if val == "未设置" { G_MUTED } else { G_INK };
-            self.ui_draw_text(canvas, val_right - vw, ry - 1, &v, FS_MENU, vc);
-            self.ui_draw_text(canvas, chev_x, ry - 6, "›", FS_ITEM, G_MUTED);
+            self.ui_draw_text(canvas, val_right - vw, ry - 1, &v, FS_BODY, vc);
+            self.ui_draw_text(canvas, chev_x, ry - 6, "›", FS_ITEM_TITLE, G_MUTED);
         }
     }
 
     pub(super) fn render_proxy_settings(&mut self, canvas: &mut Canvas) {
         self.ui_font.draw_text(canvas, 56, 22, "反代设置", FS_TITLE, G_INK);
         let meta = "网络加速 · 反代";
-        let mw = self.ui_font.text_width(meta, FS_MENU) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_MENU, G_MUTED);
+        let mw = self.ui_font.text_width(meta, FS_SECONDARY) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_SECONDARY, G_MUTED);
         canvas.fill_rect(56, 94, 1160, 2, G_SUNK);
 
         let enabled = reverse_proxy_enabled(&self.config);
         // 总开关卡
         draw_ui_card(canvas, PX_X, 116, PX_W, 108, G_BORDER, 2.0);
-        self.ui_draw_text(canvas, PX_X + 32, 132, "启用反代", FS_ITEM, G_INK);
-        self.ui_draw_text(canvas, PX_X + 32, 178, "关闭后所有书源请求直连，不改写请求", FS_AUX, G_MUTED_SOFT);
+        self.ui_draw_text(canvas, PX_X + 32, 132, "启用反代", FS_ITEM_TITLE, G_INK);
+        self.ui_draw_text(canvas, PX_X + 32, 178, "关闭后所有书源请求直连，不改写请求", FS_SECONDARY, G_MUTED_SOFT);
         self.draw_toggle_switch(canvas, 1096, 140, enabled);
 
         if !enabled {
             draw_ui_card(canvas, PX_X, 252, PX_W, 176, G_BORDER, 2.0);
-            self.ui_draw_text(canvas, PX_X + 32, 276, "反代已关闭", FS_SUBHEAD, G_INK);
-            self.ui_draw_text(canvas, PX_X + 32, 328, "所有书源请求直连，不改写请求。", FS_AUX, G_INK2);
-            self.ui_draw_text(canvas, PX_X + 32, 366, "打开上方「启用反代」后可继续配置线路与自动切换。", FS_AUX, G_INK2);
+            self.ui_draw_text(canvas, PX_X + 32, 276, "反代已关闭", FS_ITEM_TITLE, G_INK);
+            self.ui_draw_text(canvas, PX_X + 32, 328, "所有书源请求直连，不改写请求。", FS_SECONDARY, G_INK2);
+            self.ui_draw_text(canvas, PX_X + 32, 366, "打开上方「启用反代」后可继续配置线路与自动切换。", FS_SECONDARY, G_INK2);
 
             self.draw_proxy_section(canvas, 458, "说明");
             let hints = [
@@ -124,8 +124,8 @@ impl App {
                 "· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。",
             ];
             for (i, line) in hints.iter().enumerate() {
-                let t = self.ui_fit_text(line, FS_AUX, PX_W);
-                self.ui_draw_text(canvas, PX_X, 492 + i as i32 * 34, &t, FS_AUX, G_MUTED_SOFT);
+                let t = self.ui_fit_text(line, FS_SECONDARY, PX_W);
+                self.ui_draw_text(canvas, PX_X, 492 + i as i32 * 34, &t, FS_SECONDARY, G_MUTED_SOFT);
             }
         } else {
             let pref = reverse_proxy_preferred(&self.config);
@@ -155,8 +155,8 @@ impl App {
             } else {
                 "关闭：只使用首选线路，请求失败也不切换"
             };
-            let auto_sub = self.ui_fit_text(auto_sub, FS_AUX, 900);
-            self.ui_draw_text(canvas, PX_X + 32, 888, &auto_sub, FS_AUX, scol);
+            let auto_sub = self.ui_fit_text(auto_sub, FS_SECONDARY, 900);
+            self.ui_draw_text(canvas, PX_X + 32, 888, &auto_sub, FS_SECONDARY, scol);
             if both {
                 self.draw_toggle_switch(canvas, 1096, 860, auto_on);
             } else {
@@ -172,16 +172,16 @@ impl App {
             } else {
                 self.px_test_result.clone()
             };
-            let tv = self.ui_fit_text(&test_val, FS_MENU, 620);
-            let tvw = self.ui_text_width(&tv, FS_MENU ) as i32;
-            self.ui_draw_text(canvas, PX_RIGHT - 28 - tvw, 1008, &tv, FS_MENU, G_INK2);
+            let tv = self.ui_fit_text(&test_val, FS_BODY, 620);
+            let tvw = self.ui_text_width(&tv, FS_BODY ) as i32;
+            self.ui_draw_text(canvas, PX_RIGHT - 28 - tvw, 1008, &tv, FS_BODY, G_INK2);
             let test_sub = if auto_on {
                 "测试当前首选线路；失败时按自动切换换到备用并重试一次"
             } else {
                 "测试当前首选线路；自动切换关闭时不换线"
             };
-            let test_sub = self.ui_fit_text(test_sub, FS_AUX, PX_W - 56);
-            self.ui_draw_text(canvas, PX_X + 32, 1046, &test_sub, FS_AUX, G_MUTED_SOFT);
+            let test_sub = self.ui_fit_text(test_sub, FS_SECONDARY, PX_W - 56);
+            self.ui_draw_text(canvas, PX_X + 32, 1046, &test_sub, FS_SECONDARY, G_MUTED_SOFT);
 
             // 说明
             self.draw_proxy_section(canvas, 1114, "说明");
@@ -191,17 +191,17 @@ impl App {
                 "· 只对书源编辑页打开「反代」开关的书源生效；修改立即生效并写入 network.json。",
             ];
             for (i, line) in hints.iter().enumerate() {
-                let t = self.ui_fit_text(line, FS_AUX, PX_W);
-                self.ui_draw_text(canvas, PX_X, 1148 + i as i32 * 34, &t, FS_AUX, G_MUTED_SOFT);
+                let t = self.ui_fit_text(line, FS_SECONDARY, PX_W);
+                self.ui_draw_text(canvas, PX_X, 1148 + i as i32 * 34, &t, FS_SECONDARY, G_MUTED_SOFT);
             }
         }
 
         if !self.message.is_empty() {
             let m = truncate(&self.message, 54);
-            self.ui_draw_text_centered(canvas, 56, 1540, SCREEN_W as i32 - 112, 38, &m, FS_MENU, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1540, SCREEN_W as i32 - 112, 38, &m, FS_SECONDARY, G_MUTED);
         }
         self.draw_bottom_back(canvas);
-        self.ui_font.draw_text_ink_left_center_y(canvas, 336, 1632, "修改立即生效 · 保存在本机", FS_MENU, G_MUTED);
+        self.ui_font.draw_text_ink_left_center_y(canvas, 336, 1632, "修改立即生效 · 保存在本机", FS_CONTROL, G_MUTED);
     }
 
     pub(super) fn set_reverse_proxy_enabled(&mut self, enabled: bool) {

@@ -812,12 +812,12 @@ impl App {
                     self.search_keyword.clear();
                     return true;
                 }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, FS_ITEM );
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, FS_ITEM_TITLE );
                 true
             }
             (Screen::ReaderSearch, KeyboardTarget::ReaderSearch) => {
                 if y < 104 || y > 188 || x < 40 || x > 944 { return false; }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, FS_ITEM );
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 68, 740, FS_ITEM_TITLE );
                 true
             }
             (Screen::Shelf, KeyboardTarget::ShelfSearch) => {
@@ -859,7 +859,7 @@ impl App {
                     self.records_page = 0;
                     return true;
                 }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 630, FS_MENU );
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.ime, x, 84, 630, FS_BODY );
                 true
             }
             (Screen::Cache, KeyboardTarget::CacheStart) | (Screen::Cache, KeyboardTarget::CacheEnd) => {
@@ -867,7 +867,7 @@ impl App {
                 let bx = CACHE_STEP_X[2];
                 let bw = CACHE_STEP_W[2];
                 if y < row_y || y >= row_y + CACHE_ROW_H || x < bx || x >= bx + bw { return false; }
-                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.cache_ime, x, bx + 12, bw - 24, FS_BUTTON);
+                super::render::set_ime_cursor_from_x(&mut self.ui_font, &mut self.font, &mut self.cache_ime, x, bx + 12, bw - 24, FS_CONTROL);
                 true
             }
             _ => false,
@@ -1239,7 +1239,7 @@ impl App {
         if y >= SHELF_CHIP_Y - 6 && y <= SHELF_CHIP_Y + SHELF_CHIP_H + 6 {
             let mut cx = 56i32;
             for (label, filter) in SHELF_FILTERS.iter() {
-                let tw = self.ui_font.text_width(label, FS_ITEM) as i32;
+                let tw = self.ui_font.text_width(label, FS_ITEM_TITLE) as i32;
                 let cw = tw + 56;
                 if x >= cx && x <= cx + cw {
                     self.shelf_filter = *filter;
@@ -1289,7 +1289,7 @@ impl App {
         if y < y0 || y > y0 + LIB_CHIP_H { return None; }
         let mut cx = 56i32;
         for (label, val) in labels.iter() {
-            let tw = self.ui_font.text_width(label, FS_ITEM) as i32;
+            let tw = self.ui_font.text_width(label, FS_ITEM_TITLE) as i32;
             let cw = tw + 48;
             if x >= cx && x < cx + cw { return Some(*val); }
             cx += cw + LIB_CHIP_GAP;
@@ -1300,17 +1300,17 @@ impl App {
     pub(super) fn draw_lib_chips(&mut self, canvas: &mut Canvas, labels: &[(&str, u8)], y: i32, active: u8) {
         let mut cx = 56i32;
         for (label, val) in labels.iter() {
-            let tw = self.ui_font.text_width(label, FS_ITEM) as i32;
+            let tw = self.ui_font.text_width(label, FS_ITEM_TITLE) as i32;
             let cw = tw + 48;
             let on = active == *val;
             let cr = Canvas::ui_radius(cw, LIB_CHIP_H);
             if on {
                 canvas.fill_round_rect(cx, y, cw, LIB_CHIP_H, cr, 0);
-                self.draw_centered_text(canvas, cx, y, cw, LIB_CHIP_H, label, FS_BUTTON, 255);
+                self.draw_centered_text(canvas, cx, y, cw, LIB_CHIP_H, label, FS_CONTROL, 255);
             } else {
                 canvas.fill_round_rect(cx, y, cw, LIB_CHIP_H, cr, G_SURFACE_ALT);
                 canvas.stroke_round_rect(cx, y, cw, LIB_CHIP_H, cr, 2.0, G_BORDER_SOFT);
-                self.draw_centered_text(canvas, cx, y, cw, LIB_CHIP_H, label, FS_BUTTON, 68);
+                self.draw_centered_text(canvas, cx, y, cw, LIB_CHIP_H, label, FS_CONTROL, 68);
             }
             cx += cw + LIB_CHIP_GAP;
         }

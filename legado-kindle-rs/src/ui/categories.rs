@@ -105,26 +105,26 @@ impl App {
                 let del_x = sw() - 56 - 24 - CAT_DELETE_W;
                 let ren_x = del_x - 12 - CAT_RENAME_W;
                 let max_w = (ren_x - 24 - 84).max(160);
-                let shown = self.ui_fit_text(&name, FS_ITEM, max_w);
-                self.ui_draw_text(canvas, 84, y + 26, &shown, FS_ITEM, G_INK);
+                let shown = self.ui_fit_text(&name, FS_ITEM_TITLE, max_w);
+                self.ui_draw_text(canvas, 84, y + 26, &shown, FS_ITEM_TITLE, G_INK);
                 let meta = format!("{} 本书", n);
-                self.ui_draw_text(canvas, 84, y + 84, &meta, FS_MENU, G_MUTED);
+                self.ui_draw_text(canvas, 84, y + 84, &meta, FS_SECONDARY, G_MUTED);
                 let by = y + (CAT_ROW_H - CAT_BTN_H) / 2;
-                self.draw_button(canvas, ren_x, by, CAT_RENAME_W, CAT_BTN_H, "重命名", FS_MENU, false);
-                self.draw_button(canvas, del_x, by, CAT_DELETE_W, CAT_BTN_H, "删除", FS_MENU, false);
+                self.draw_button(canvas, ren_x, by, CAT_RENAME_W, CAT_BTN_H, "重命名", FS_CONTROL, false);
+                self.draw_button(canvas, del_x, by, CAT_DELETE_W, CAT_BTN_H, "删除", FS_CONTROL, false);
             }
         }
         let py = SUB_BOTTOM_Y80;
         let bh = BOTTOM_ROW_H;
-        self.draw_button(canvas, 56, py, 260, bh, "返回", FS_BODY, false);
-        self.draw_button(canvas, 340, py, 260, bh, "新建分类", FS_BODY, true);
-        self.draw_button(canvas, 800, py, 200, bh, "上一页", FS_BODY, false);
-        self.draw_button(canvas, 1016, py, 200, bh, "下一页", FS_BODY, false);
+        self.draw_button(canvas, 56, py, 260, bh, "返回", FS_CONTROL, false);
+        self.draw_button(canvas, 340, py, 260, bh, "新建分类", FS_CONTROL, true);
+        self.draw_button(canvas, 800, py, 200, bh, "上一页", FS_CONTROL, false);
+        self.draw_button(canvas, 1016, py, 200, bh, "下一页", FS_CONTROL, false);
         let pinfo = format!("第 {}/{} 页", page + 1, pages);
-        self.draw_bottom_info(canvas, &pinfo, FS_MENU, G_MUTED, 600, 800, py, bh);
+        self.draw_bottom_info(canvas, &pinfo, FS_CAPTION, G_MUTED, 600, 800, py, bh);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.ui_draw_text_centered(canvas, 56, 1524, sw() - 112, 38, &m, FS_MENU, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1524, sw() - 112, 38, &m, FS_SECONDARY, G_MUTED);
         }
     }
 
