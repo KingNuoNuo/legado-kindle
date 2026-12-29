@@ -2482,22 +2482,6 @@ impl App {
         }
     }
 
-    /// 书架「最近阅读」区块在继续阅读卡片与底部导航之间垂直居中：
-    /// 返回 (标题行 y, 网格顶边 y)。按当前页实际行数计算，2 行满页时基本贴近原布局。
-    pub(super) fn shelf_recent_layout(&self, grid_len: usize) -> (i32, i32) {
-        let start = self.shelf_page * SHELF_PER_PAGE;
-        let page_n = grid_len.saturating_sub(start).min(SHELF_PER_PAGE);
-        let rows = if page_n == 0 { 1 } else { (page_n + SHELF_COLS - 1) / SHELF_COLS };
-        let title_h = self.ui_line_box(FS_TITLE).height;
-        let gap = 10i32;
-        let grid_h = rows as i32 * SHELF_CARD_H + (rows as i32 - 1).max(0) * SHELF_ROW_GAP;
-        let area_top = SHELF_HERO_Y + SHELF_HERO_H + 18;
-        let area_bottom = NAV_Y - 8;
-        let sec_h = title_h + gap + grid_h;
-        let top = area_top + ((area_bottom - area_top - sec_h) / 2).max(0);
-        (top, top + title_h + gap)
-    }
-
     pub(super) fn shelf_quick_y(&self, n: usize) -> i32 {
         if n == 0 { 560 }
         else if self.config.shelf_style == 1 { SHELF_LIST_TOP + n as i32 * SHELF_LIST_STEP + 24 }

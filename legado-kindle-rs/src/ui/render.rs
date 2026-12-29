@@ -1721,28 +1721,25 @@ impl App {
             let grid_books = &books[1..];
             let max_page = if grid_books.is_empty() { 0 } else { (grid_books.len() - 1) / per_page };
             if self.shelf_page > max_page { self.shelf_page = max_page; }
-            let (sec_y, grid_top) = if grid_books.is_empty() {
-                (SHELF_SECTION_Y, SHELF_GRID_TOP)
-            } else {
-                self.shelf_recent_layout(grid_books.len())
-            };
+            // 标题行位于继续阅读卡片与下方书籍卡片之间的正中间（Y 轴）
+            let sec_cy = (SHELF_HERO_Y + SHELF_HERO_H + SHELF_GRID_TOP) / 2;
+            let grid_top = SHELF_GRID_TOP;
             let sec_title = "最近阅读";
-            let sec_tw = self.ui_font.text_width(sec_title, FS_TITLE) as i32;
-            self.ui_font.draw_text(canvas, 56, sec_y, sec_title, FS_TITLE, 0);
+            let sec_tw = self.ui_text_width(sec_title, FS_TITLE) as i32;
+            self.ui_draw_text_ink(canvas, 56, sec_cy, sec_title, FS_TITLE, 0);
             let sec_title_right = 56 + sec_tw;
-            // 页码靠右；有导入/缓存状态时把状态放在页码左侧（网格卡片加高后底部不再留状态行）
+            // 页码靠右；有导入/缓存状态时把状态放在页码左侧（与标题同一墨迹中线）
             let mut sec_right = sw() - 56;
             if max_page > 0 {
                 let page_s = format!("{}/{}", self.shelf_page + 1, max_page + 1);
-                let mw = self.ui_font.text_width(&page_s, FS_CAPTION) as i32;
-                self.ui_font.draw_text(canvas, sec_right - mw, sec_y + 6, &page_s, FS_CAPTION, G_MUTED_SOFT);
+                let mw = self.ui_text_width(&page_s, FS_CAPTION) as i32;
+                self.ui_draw_text_ink_right(canvas, sec_right, sec_cy, &page_s, FS_CAPTION, G_MUTED_SOFT);
                 sec_right -= mw + 24;
             }
             let sec_status = self.import_label().unwrap_or_else(|| if self.message.is_empty() { String::new() } else { truncate(&self.message, 40) });
             if !sec_status.is_empty() {
                 let st = self.ui_fit_text(&sec_status, FS_CAPTION, (sec_right - sec_title_right - 24).max(120));
-                let sw_ = self.ui_font.text_width(&st, FS_CAPTION) as i32;
-                self.ui_font.draw_text(canvas, sec_right - sw_, sec_y + 6, &st, FS_CAPTION, G_MUTED_SOFT);
+                self.ui_draw_text_ink_right(canvas, sec_right, sec_cy, &st, FS_CAPTION, G_MUTED_SOFT);
             }
             if grid_books.is_empty() {
                 let qy = self.shelf_quick_y(books.len());

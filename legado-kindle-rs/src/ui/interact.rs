@@ -1217,7 +1217,7 @@ impl App {
         let grid_books = if books.len() > 1 { &books[1..] } else { &books[books.len()..] };
         let page_start = self.shelf_page * SHELF_PER_PAGE;
         if page_start >= grid_books.len() { return None; }
-        let grid_top = self.shelf_recent_layout(grid_books.len()).1;
+        let grid_top = SHELF_GRID_TOP;
         if y < grid_top || y >= NAV_Y { return None; }
         let row = ((y - grid_top) / SHELF_ROW_H) as usize;
         if row >= SHELF_ROWS { return None; }
