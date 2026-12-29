@@ -1552,6 +1552,82 @@ fn reader_metrics(cfg: &ReadConfig, _chrome: bool) -> (u32, i32, i32, usize) {
     (size, line_h, top, lines)
 }
 
+/// 单页正文块的实际占用高度（含段间距，但不含页尾最后一个段后的空距）。
+/// 分页时按整行预算取整，实际内容因段距往往短于预算；
+/// 绘制/选区定位改用实际高度在页眉-页脚之间垂直居中，避免剩余高度全堆到末行下方。
+fn reader_block_height(lines: &[String], justifies: &[bool], line_h: i32, para_gap: i32) -> i32 {
+    let n = lines.len();
+    let mut h = 0i32;
+    for (i, line) in lines.iter().enumerate() {
+        h += line_h;
+        let has_next = i + 1 < n;
+        let wrapped = justifies.get(i).copied().unwrap_or(false);
+        if has_next && !wrapped && !line.is_empty() && image::parse_marker(line).is_none() {
+            h += para_gap;
+        }
+    }
+    h
+}
+
+/// 每行间距分摊的额外像素上限（将分页取整留下的余量铺满页面，避免整段堆到末行下方）
+const PAGE_STRETCH_MAX: i32 = 4;
+
+/// 计算当前页每行的顶部 y（含标题块与段间距）。
+/// 分页余量先按行间均匀分摊（每行最多 PAGE_STRETCH_MAX 像素）；仍有余量时上下居中。
+pub(crate) fn reader_page_layout(
+    cfg: &ReadConfig, page_idx: usize,
+    lines: &[String], justifies: &[bool],
+) -> (i32, Vec<i32>) {
+    let size = cfg.font_size.round().max(16.0) as u32;
+    let line_h = (cfg.font_size * cfg.line_height).round().max(1.0) as i32;
+    let para_gap = (size as f32 * cfg.paragraph_spacing.max(0.0)).round().max(0.0) as i32;
+    let header_h = if cfg.show_header { PAGE_HEADER_H } else { 0 };
+    let footer_h = if cfg.show_footer { PAGE_FOOTER_H } else { 0 };
+    let area_top = header_h + cfg.pad_top() as i32;
+    let area_bottom = sh() - footer_h - cfg.pad_bottom() as i32;
+    let avail = (area_bottom - area_top).max(line_h);
+    let title_h = if page_idx == 0 { title_block_height(cfg, size, line_h) } else { 0 };
+    let n = lines.len();
+    let content_h = title_h + reader_block_height(lines, justifies, line_h, para_gap);
+    let extra = (avail - content_h).max(0);
+    let title_steps = if title_h > 0 { 1 } else { 0 };
+    let transitions = title_steps + n.saturating_sub(1);
+    // mode 0: 无法分摊（单行/空页），整体居中；mode 1: 全部余量按行分摊；mode 2: 达到单步上限，剩余居中
+    let mut top = area_top;
+    let mut mode = 0i32;
+    let mut step = 0i32;
+    let mut full_extra = 0i32;
+    if transitions > 0 {
+        if extra <= PAGE_STRETCH_MAX * transitions as i32 {
+            mode = 1;
+            full_extra = extra;
+        } else {
+            mode = 2;
+            step = PAGE_STRETCH_MAX;
+            top = area_top + (extra - step * transitions as i32) / 2;
+        }
+    } else {
+        top = area_top + extra / 2;
+    }
+    let mut tops = Vec::with_capacity(n);
+    let mut natural = top + title_h;
+    for (i, line) in lines.iter().enumerate() {
+        let k = (title_steps + i) as i32;
+        let add = match mode {
+            1 => full_extra * k / transitions.max(1) as i32,
+            2 => step * k,
+            _ => 0,
+        };
+        tops.push(natural + add);
+        let wrapped = justifies.get(i).copied().unwrap_or(false);
+        natural += line_h;
+        if i + 1 < n && !wrapped && !line.is_empty() && image::parse_marker(line).is_none() {
+            natural += para_gap;
+        }
+    }
+    (top, tops)
+}
+
 #[cfg(test)]
 fn paginate(font: &mut FontCtx, text: &str, cfg: &ReadConfig) -> Vec<Page> {
     paginate_with_chrome(font, text, cfg, true, &[])

@@ -2748,7 +2748,7 @@ impl App {
         let chrome_bars = chrome && !self.layout_panel;
         let show_header = self.config.show_header && !chrome_bars;
         let show_footer = self.config.show_footer;
-        let (size, line_h, top, lines_per_page) = reader_metrics(&self.config, false);
+        let (size, line_h, _top, lines_per_page) = reader_metrics(&self.config, false);
         let ml = self.config.pad_left() as i32;
         let mr = self.config.pad_right() as i32;
         let double_page = is_landscape() && self.config.landscape_page_mode == 1;
@@ -2794,7 +2794,7 @@ impl App {
                 self.reader.as_ref().and_then(|r| r.pages.get(r.page + 1)).map(|p| (p.lines.clone(), p.justify.clone(), p.hl.clone())).unwrap_or_default()
             } else { (Vec::new(), Vec::new(), Vec::new()) };
             let mut tmp = canvas.blank_like();
-            let title_h = if page_idx == 0 { title_block_height(&self.config, size, line_h) } else { 0 };
+            let (top, line_tops) = reader_page_layout(&self.config, page_idx, &lines, &justifies);
             if page_idx == 0 && self.config.title_mode() != 2 {
                 let ts = self.config.title_size_px(size);
                 let ty = top + self.config.title_top_spacing as i32;
@@ -2806,43 +2806,38 @@ impl App {
                     self.font.draw_reading_line(&mut tmp, tx, ty, &title_s, ts, 0, 0, false, false, 0.0, tw_w, 0, &[], self.config.title_underline_deco());
                 }
             }
-            let mut y = top + title_h;
             let page_avail_h = lines_per_page.max(1) as f32 * line_h as f32;
             let mut cacheable = true;
             for (i, line) in lines.iter().enumerate() {
+                let y = line_tops.get(i).copied().unwrap_or(area_bottom);
                 if y + line_h > area_bottom { break; }
                 if let Some(mi) = image::parse_marker(line) {
                     let (dw, dh, _slots) = image::image_layout(mi.w, mi.h, max_w, page_avail_h, line_h);
                     let img_x = ml + (max_w - dw) / 2;
                     if !self.draw_chapter_image(&mut tmp, &book_id, mi.hash, img_x, y, dw, dh) { cacheable = false; }
-                    y += line_h;
                     continue;
                 }
-                if line.is_empty() { y += line_h; continue; }
+                if line.is_empty() { continue; }
                 let wrapped = justifies.get(i).copied().unwrap_or(false);
                 let hl = page_hl.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
                 self.font.draw_reading_line(&mut tmp, ml, y, line, size, 0, max_w, do_justify && wrapped, wrapped, spacing_px, weight, punct_mode, hl, self.config.body_underline());
-                y += line_h;
-                if !wrapped { y += para_gap_px; }
             }
             if double_page && !lines2.is_empty() {
                 let x2 = ml + col_w + col_gap;
-                let mut y2 = top;
+                let (_top2, line_tops2) = reader_page_layout(&self.config, page_idx + 1, &lines2, &justifies2);
                 for (i, line) in lines2.iter().enumerate() {
+                    let y2 = line_tops2.get(i).copied().unwrap_or(area_bottom);
                     if y2 + line_h > area_bottom { break; }
                     if let Some(mi) = image::parse_marker(line) {
                         let (dw, dh, _slots) = image::image_layout(mi.w, mi.h, col_w, page_avail_h, line_h);
                         let img_x = x2 + (col_w - dw) / 2;
                         if !self.draw_chapter_image(&mut tmp, &book_id, mi.hash, img_x, y2, dw, dh) { cacheable = false; }
-                        y2 += line_h;
                         continue;
                     }
-                    if line.is_empty() { y2 += line_h; continue; }
+                    if line.is_empty() { continue; }
                     let wrapped2 = justifies2.get(i).copied().unwrap_or(false);
                     let hl2 = page_hl2.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
                     self.font.draw_reading_line(&mut tmp, x2, y2, line, size, 0, col_w, do_justify && wrapped2, wrapped2, spacing_px, weight, punct_mode, hl2, self.config.body_underline());
-                    y2 += line_h;
-                    if !wrapped2 { y2 += para_gap_px; }
                 }
             }
             let buf = tmp.buf;

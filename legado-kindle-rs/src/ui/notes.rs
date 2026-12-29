@@ -128,31 +128,19 @@ impl App {
             None => return None,
         };
         if lines.is_empty() { return None; }
-        let (size, line_h, top, _) = reader_metrics(&self.config, false);
+        let (size, line_h, _top, _) = reader_metrics(&self.config, false);
         let ml = self.config.pad_left() as i32;
         let mr = self.config.pad_right() as i32;
         let max_w = (sw() - ml - mr).max(100);
         let do_justify = self.config.text_justify;
         let spacing_px = self.config.letter_spacing * size as f32;
         let punct_mode = self.config.punct_mode();
-        let title_h = if page_idx == 0 { title_block_height(&self.config, size, line_h) } else { 0 };
-        let para_gap_px = (size as f32 * self.config.paragraph_spacing.max(0.0)).round() as i32;
-        let mut tops = Vec::with_capacity(lines.len());
+        let (_, tops) = reader_page_layout(&self.config, page_idx, &lines, &jus);
         let mut bases = Vec::with_capacity(lines.len());
-        let mut y = top + title_h;
         let mut base = start_char;
-        for (i, line) in lines.iter().enumerate() {
-            tops.push(y);
+        for line in lines.iter() {
             bases.push(base);
             base += line.chars().count();
-            let is_img = image::parse_marker(line).is_some();
-            let wrapped = jus.get(i).copied().unwrap_or(false);
-            if is_img || line.is_empty() {
-                y += line_h;
-            } else {
-                y += line_h;
-                if !wrapped { y += para_gap_px; }
-            }
         }
         let _ = mr;
         Some(SelGeom { chapter, page_start: start_char, page_end: base, size, line_h, ml, max_w, tops, bases, lines, justifies: jus, do_justify, spacing_px, punct_mode })
