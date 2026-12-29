@@ -204,6 +204,14 @@ pub struct ReadConfig {
     /// 自动翻页间隔（秒）
     #[serde(default = "default_auto_page_interval")]
     pub auto_page_interval: u32,
+    /// 点击区域九宫格动作（左上/上中/右上/左中/正中/右中/左下/下中/右下）
+    /// 取值对齐 legado-eink：-1 无操作 0 菜单 1 下一页 2 上一页 3 下一章 4 上一章
+    /// 5 朗读上一段 6 朗读下一段 7 添加书签 8 编辑内容 9 替换开关 10 目录 11 全文搜索
+    #[serde(default = "default_click_actions")]
+    pub click_actions: [i8; 9],
+    /// 替换净化总开关（点击区域「替换(启用/禁用)」可切换）
+    #[serde(default = "default_true")]
+    pub replace_enabled: bool,
     /// 配置迁移标记：旧版默认开启的误差扩散抖动已禁用（避免污染白底）
     #[serde(default)]
     pub dither_v2: bool,
@@ -758,7 +766,42 @@ fn default_web_port() -> u16 { 1122 }
 fn default_feedback_server_url() -> String { "http://40.233.123.183:28633".to_string() }
 fn default_cache_interval_ms() -> u64 { 1500 }
 fn default_auto_page_interval() -> u32 { 15 }
+
+/// 点击区域默认映射（与 legado-eink 一致）
+pub const CLICK_ACTIONS_DEFAULT: [i8; 9] = [2, 2, 1, 2, 0, 1, 2, 1, 1];
+pub const CLICK_ACTION_MIN: i8 = -1;
+pub const CLICK_ACTION_MAX: i8 = 11;
+
+fn default_click_actions() -> [i8; 9] { CLICK_ACTIONS_DEFAULT }
 fn default_true() -> bool { true }
+
+impl ReadConfig {
+    /// 与默认映射不同的格子数量
+    pub fn click_customized_count(&self) -> usize {
+        self.click_actions.iter().zip(CLICK_ACTIONS_DEFAULT.iter()).filter(|(a, b)| a != b).count()
+    }
+
+    /// 当前配置中「菜单」格子的数量
+    pub fn click_menu_count(&self) -> usize {
+        self.click_actions.iter().filter(|&&a| a == 0).count()
+    }
+
+    /// 修正非法动作值并保证至少保留一个「菜单」；返回是否发生修改
+    pub fn sanitize_click_actions(&mut self) -> bool {
+        let mut changed = false;
+        for i in 0..9 {
+            if !(CLICK_ACTION_MIN..=CLICK_ACTION_MAX).contains(&self.click_actions[i]) {
+                self.click_actions[i] = CLICK_ACTIONS_DEFAULT[i];
+                changed = true;
+            }
+        }
+        if self.click_menu_count() == 0 {
+            self.click_actions[4] = 0;
+            changed = true;
+        }
+        changed
+    }
+}
 fn default_auto_backup_freq() -> u8 { 1 }
 fn default_auto_backup_keep() -> u8 { 5 }
 fn default_webdav_url() -> String { "https://dav.jianguoyun.com/dav/".to_string() }
@@ -792,6 +835,8 @@ impl Default for ReadConfig {
             page_anim: false,
             auto_page_turn: false,
             auto_page_interval: 15,
+            click_actions: default_click_actions(),
+            replace_enabled: true,
             dither_v2: true,
             page_anim_off_v1: true,
             web_default_off_v1: true,

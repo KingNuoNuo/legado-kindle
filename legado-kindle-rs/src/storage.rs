@@ -178,6 +178,9 @@ impl Store {
             cfg.margin_v = 48;
             self.save_config_now(&cfg);
         }
+        if cfg.sanitize_click_actions() {
+            self.save_config_now(&cfg);
+        }
         cfg
     }
 

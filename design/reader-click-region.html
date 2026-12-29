@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>阅读页 · 点击区域设置（legado-eink 九宫格）</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { background: #ececec; }
+  body {
+    margin: 0; padding: 26px 30px 36px; width: 2004px;
+    color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  }
+  h1 { font-size: 28px; line-height: 38px; margin: 0 0 4px; }
+  .sub { font-size: 15px; line-height: 22px; color: #555; margin: 0 0 20px; }
+  .board-grid {
+    display: grid; grid-template-columns: repeat(3, 640px); gap: 22px 12px; align-items: start;
+  }
+  .case { width: 640px; }
+  .case-head { height: 78px; }
+  .case h2 { font-size: 19px; line-height: 26px; font-weight: 700; margin: 0 0 5px; }
+  .case .tag { font-size: 13px; line-height: 19px; color: #444; margin: 0; }
+  .dev {
+    position: relative; width: 640px; height: 852px; overflow: hidden;
+    background: #fff; border: 2px solid #cbcbcb; border-radius: 12px;
+  }
+  .page {
+    position: absolute; left: 0; top: 0; width: 1272px; height: 1696px;
+    background: #fff; transform-origin: 0 0; transform: scale(0.5); overflow: hidden;
+  }
+  svg { display: block; }
+  .ic { width: 100%; height: 100%; }
+
+  /* ============ 阅读页（入口） ============ */
+  .text {
+    position: absolute; left: 72px; top: 120px; width: 1128px;
+    font-family: "Songti SC", "SimSun", serif; font-size: 44px; line-height: 74px; color: #222;
+  }
+  .text p { margin: 0 0 10px; text-indent: 88px; }
+  .rd-top { position: absolute; left: 0; top: 0; width: 1272px; height: 96px; background: #fff; }
+  .rd-back { position: absolute; left: 44px; top: 14px; width: 68px; height: 68px; color: #111; }
+  .rd-tbtn {
+    position: absolute; top: 12px; width: 80px; height: 72px; border: 2px solid #bbb;
+    border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #111;
+  }
+  .rd-tbtn .ic { width: 42px; height: 42px; }
+  .rd-tbtn .cv { font-size: 32px; font-weight: 600; line-height: 1; }
+  .rd-topline { position: absolute; left: 56px; top: 94px; width: 1160px; height: 2px; background: #ddd; }
+  .rd-bar { position: absolute; left: 0; top: 1548px; width: 1272px; height: 148px; background: #fff; border-top: 3px solid #aaa; }
+  .rd-prog { position: absolute; left: 0; top: 1548px; width: 1272px; height: 8px; background: #ddd; }
+  .rd-prog i { display: block; height: 100%; width: 477px; background: #111; }
+  .rd-tool {
+    position: absolute; top: 1578px; width: 138px; height: 96px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; color: #222;
+  }
+  .rd-tool .ic { width: 36px; height: 36px; }
+  .rd-tool .lb { font-size: 24px; line-height: 26px; }
+  .rd-div { position: absolute; top: 1578px; width: 2px; height: 96px; background: #eee; }
+
+  /* ============ 更多弹层（几何与代码一致 464,774 752×766） ============ */
+  .pop-show {
+    position: absolute; left: 464px; top: 774px; width: 752px; height: 766px;
+    background: #fff; border-radius: 18px; padding: 12px;
+    box-shadow: 0 0 0 2px #999, 6px 8px 0 rgba(0,0,0,.13);
+    display: flex; gap: 16px;
+  }
+  .p-col { width: 356px; flex: none; }
+  .p-head { height: 30px; line-height: 30px; padding: 0 4px; font-size: 22px; color: #666; }
+  .p-item {
+    height: 72px; border: 2px solid #bbb; border-radius: 12px; margin-bottom: 8px;
+    padding: 0 14px 0 20px; display: flex; align-items: center; justify-content: space-between;
+    background: #fff;
+  }
+  .p-col .p-item:last-child { margin-bottom: 0; }
+  .p-item.new-row { border-color: #111; box-shadow: inset 0 0 0 1px #111; }
+  .p-label { font-size: 27px; line-height: 1.2; font-weight: 500; }
+  .p-val { font-size: 22px; color: #666; }
+  .p-chev { font-size: 30px; line-height: 1; color: #888; font-weight: 400; padding-right: 4px; }
+  .sw { width: 92px; height: 48px; border-radius: 24px; position: relative; flex: none; }
+  .sw.on { background: #111; }
+  .sw.on::after { content: ""; position: absolute; width: 38px; height: 38px; border-radius: 50%; background: #fff; right: 5px; top: 5px; }
+  .sw.off { background: #fff; border: 2px solid #c9c9c9; }
+  .sw.off::after { content: ""; position: absolute; width: 34px; height: 34px; border-radius: 50%; background: #6d6d6d; left: 5px; top: 5px; }
+
+  /* ============ 整屏子页 ============ */
+  .hdr-t { position: absolute; left: 56px; top: 22px; font-size: 34px; line-height: 44px; font-weight: 700; }
+  .hdr-m { position: absolute; right: 56px; top: 32px; font-size: 22px; line-height: 30px; color: #666; }
+  .hdr-m.custom { color: #111; font-weight: 600; }
+  .rule { position: absolute; left: 56px; top: 94px; width: 1160px; height: 2px; background: #d9d9d9; }
+  .intro {
+    position: absolute; left: 56px; top: 116px; width: 1160px; height: 44px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 22px; color: #555;
+  }
+  .intro .aside { font-size: 21px; color: #6d6d6d; }
+  .zone-grid {
+    position: absolute; left: 56px; top: 192px; width: 1160px;
+    display: grid; grid-template-columns: repeat(3, 372px); grid-auto-rows: 424px; gap: 22px;
+  }
+  .zone {
+    width: 372px; height: 424px; border: 2px solid #bdbdbd; border-radius: 18px;
+    background: #fff; position: relative; padding: 24px 26px; display: flex; flex-direction: column;
+  }
+  .z-top { display: flex; align-items: center; justify-content: space-between; height: 34px; }
+  .z-name { font-size: 24px; line-height: 30px; color: #6b6b6b; letter-spacing: 1px; }
+  .mod-badge {
+    font-size: 19px; line-height: 1; color: #fff; background: #111;
+    border-radius: 14px; padding: 6px 13px; font-weight: 500;
+  }
+  .z-mid {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 16px; margin-top: -14px; color: #222;
+  }
+  .z-icon { width: 62px; height: 62px; }
+  .z-act { font-size: 40px; line-height: 1.15; font-weight: 700; letter-spacing: 1px; text-align: center; }
+  .z-act.long { font-size: 28px; letter-spacing: 0; }
+  .z-edit { position: absolute; right: 24px; bottom: 18px; font-size: 30px; line-height: 1; color: #999; }
+  .page-hint {
+    position: absolute; left: 56px; top: 1528px; width: 1160px; height: 36px;
+    line-height: 36px; text-align: center; font-size: 21px; color: #666;
+  }
+  .pbtn {
+    position: absolute; top: 1592px; width: 260px; height: 80px;
+    border: 2px solid #c9c9c9; border-radius: 14px; background: #efefee;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 27px; font-weight: 600; color: #111;
+  }
+  .pbtn.left { left: 56px; }
+  .pbtn.right { left: 956px; }
+  .pbtn.disabled { color: #9a9a9a; border-color: #dcdcdc; background: #f7f7f7; }
+
+  /* ============ 遮罩 / 选择面板 ============ */
+  .mask { position: absolute; left: 0; top: 0; width: 1272px; height: 1696px; background: rgba(0,0,0,.45); }
+  .sheet {
+    position: absolute; left: 56px; bottom: 32px; width: 1160px;
+    background: #fff; border-radius: 22px; border: 2px solid #8f8f8f;
+    box-shadow: 8px 10px 0 rgba(0,0,0,.22); padding: 22px 28px 26px;
+  }
+  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; }
+  .sheet-title { font-size: 34px; line-height: 42px; font-weight: 700; }
+  .sheet-sub { font-size: 21px; line-height: 28px; color: #666; margin-top: 2px; }
+  .sheet-close {
+    width: 126px; height: 64px; border: 2px solid #c9c9c9; border-radius: 14px;
+    background: #efefee; display: flex; align-items: center; justify-content: center;
+    font-size: 24px; font-weight: 600; color: #111; flex: none;
+  }
+  .sheet-rule { height: 2px; background: #ddd; margin-top: 14px; }
+  .lock-banner {
+    margin-top: 16px; height: 56px; border: 2px solid #222; border-radius: 12px;
+    background: #f2f2f2; display: flex; align-items: center; gap: 14px; padding: 0 20px;
+    font-size: 21px; color: #111;
+  }
+  .lock-ic {
+    width: 28px; height: 28px; border-radius: 50%; background: #111; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; flex: none;
+  }
+  .pick-grid {
+    margin-top: 20px; display: grid; grid-template-columns: repeat(2, 1fr); column-gap: 16px; row-gap: 10px;
+  }
+  .pick-grid.with-banner { margin-top: 16px; }
+  .pick-item {
+    height: 82px; border: 2px solid #cfcfcf; border-radius: 14px; background: #fff;
+    padding: 0 22px; display: flex; align-items: center; justify-content: space-between;
+    color: #111;
+  }
+  .pi-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .pi-ic { width: 30px; height: 30px; flex: none; color: #333; }
+  .pi-name { font-size: 27px; line-height: 1.2; font-weight: 500; white-space: nowrap; }
+  .pi-tag { font-size: 18px; color: #888; white-space: nowrap; }
+  .pick-item.current { background: #111; border-color: #111; color: #fff; }
+  .pick-item.current .pi-ic { color: #fff; }
+  .pick-item.current .pi-tag { color: #fff; }
+  .pick-item.unsupported { background: #f5f5f5; border-color: #e2e2e2; color: #9a9a9a; }
+  .pick-item.unsupported .pi-ic { color: #aaa; }
+  .pick-item.unsupported .pi-tag { color: #9a9a9a; }
+  .pick-item.dim { opacity: .34; }
+  .pick-tip {
+    height: 82px; border: 1px dashed #cccccc; border-radius: 14px; background: #f7f7f7;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    font-size: 19px; line-height: 24px; color: #666;
+  }
+  .pick-tip b { font-weight: 700; color: #444; }
+  .sheet-foot {
+    margin-top: 14px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 19px; line-height: 24px; color: #666;
+  }
+
+  /* ============ 确认对话框 ============ */
+  .dlg {
+    position: absolute; left: 196px; top: 613px; width: 880px; height: 470px;
+    background: #fff; border: 2px solid #8f8f8f; border-radius: 22px;
+    box-shadow: 8px 10px 0 rgba(0,0,0,.25); padding: 32px;
+  }
+  .dlg-title { font-size: 34px; line-height: 44px; font-weight: 700; }
+  .dlg-body { font-size: 25px; line-height: 42px; color: #333; margin-top: 14px; }
+  .dlg-strip {
+    margin-top: 18px; background: #f2f2f2; border-radius: 12px; padding: 15px 22px;
+    font-size: 21px; line-height: 32px; color: #444;
+  }
+  .dlg-btns { position: absolute; left: 32px; right: 32px; bottom: 28px; display: flex; gap: 20px; }
+  .dbtn {
+    flex: 1; height: 88px; border: 2px solid #c9c9c9; border-radius: 14px; background: #efefee;
+    display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 600; color: #111;
+  }
+  .dbtn.dark { background: #111; border-color: #111; color: #fff; }
+
+  /* ============ 说明 ============ */
+  .spec {
+    margin-top: 24px; background: #fff; border: 2px solid #d6d6d6; border-radius: 16px; padding: 18px 24px 16px;
+  }
+  .spec h3 { font-size: 18px; margin: 0 0 10px; }
+  .spec-grid { display: grid; grid-template-columns: 1fr 1.12fr 1.08fr; gap: 24px; }
+  .spec p { margin: 0 0 4px; font-size: 14px; line-height: 22px; color: #333; }
+  .spec b { color: #111; }
+  .spec code { background: #f1f1f1; border-radius: 5px; padding: 1px 5px; font-size: 12.5px; font-family: Consolas, "Courier New", monospace; }
+</style>
+</head>
+<body>
+  <h1>阅读页 · 点击区域设置（legado-eink 同款九宫格）</h1>
+  <div class="sub">入口：正文更多 → 操作 → 点击区域设置 · 九宫格 3×3 × 13 动作 · 1272×1696 真机 1:1 设计（下方预览 0.5×）· 选择动作立即保存</div>
+
+  <div class="board-grid">
+    <!-- 1 入口 -->
+    <div class="case">
+      <div class="case-head">
+        <h2>① 入口 · 正文更多新增一项</h2>
+        <p class="tag">「操作」列第 4 项新增「点击区域设置 ›」（图中加粗描边标出）；左列 9 项不变，弹层仍为 752×766，无需改高度。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="text">
+          <p>清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。</p>
+          <p>他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。</p>
+          <p>“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”</p>
+          <p>两人沿着石阶向上，露水打湿了裤脚。山路两旁的老松压得很低，偶尔有风穿过，便落下几点冰凉的水珠。</p>
+          <p>不知走了多久，雾气忽然淡了一些，远处露出一角飞檐，像是藏在云里的旧庙。</p>
+          <p>“到了。”老人说。</p>
+        </div>
+        <div class="rd-top">
+          <svg class="rd-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg>
+          <div class="rd-tbtn" style="left:860px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/></svg></div>
+          <div class="rd-tbtn" style="left:952px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg></div>
+          <div class="rd-tbtn" style="left:1044px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v16l-5-4-5 4z"/></svg></div>
+          <div class="rd-tbtn" style="left:1136px"><span class="cv">繁</span></div>
+        </div>
+        <div class="rd-topline"></div>
+
+        <div class="rd-bar"></div>
+        <div class="rd-prog"><i></i></div>
+        <div class="rd-div" style="left:664px"></div><div class="rd-div" style="left:802px"></div><div class="rd-div" style="left:940px"></div><div class="rd-div" style="left:1078px"></div>
+        <div class="rd-tool" style="left:526px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class="lb">目录</span></div>
+        <div class="rd-tool" style="left:664px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8"/></svg><span class="lb">记录</span></div>
+        <div class="rd-tool" style="left:802px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><span class="lb">排版</span></div>
+        <div class="rd-tool" style="left:940px"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span class="lb">亮度</span></div>
+        <div class="rd-tool" style="left:1078px"><svg class="ic" viewBox="0 0 24 24" fill="#222"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg><span class="lb">更多</span></div>
+
+        <div class="pop-show">
+          <div class="p-col">
+            <div class="p-head">开关</div>
+            <div class="p-item"><span class="p-label">自动翻页</span><span class="sw off"></span></div>
+            <div class="p-item"><span class="p-label">压缩空行</span><span class="sw off"></span></div>
+            <div class="p-item"><span class="p-label">重新分段</span><span class="sw off"></span></div>
+            <div class="p-item"><span class="p-label">模拟追读</span><span class="sw off"></span></div>
+            <div class="p-item"><span class="p-label">去除相同标题</span><span class="sw off"></span></div>
+            <div class="p-item"><span class="p-label">倒序内容</span><span class="sw off"></span></div>
+            <div class="p-item"><span class="p-label">夜间模式</span><span class="sw off"></span></div>
+            <div class="p-item"><span class="p-label">无线网络</span><span class="sw on"></span></div>
+            <div class="p-item"><span class="p-label">蓝牙</span><span class="sw off"></span></div>
+          </div>
+          <div class="p-col">
+            <div class="p-head">操作</div>
+            <div class="p-item"><span class="p-label">规则设置</span><span class="p-chev">›</span></div>
+            <div class="p-item"><span class="p-label">编码设置</span><span class="p-val">自动</span></div>
+            <div class="p-item"><span class="p-label">编辑内容</span><span class="p-chev">›</span></div>
+            <div class="p-item new-row"><span class="p-label">点击区域设置</span><span class="p-chev">›</span></div>
+            <div class="p-item"><span class="p-label">更新目录</span><span class="p-chev">›</span></div>
+            <div class="p-item"><span class="p-label">查看生效替换</span><span class="p-chev">›</span></div>
+            <div class="p-item"><span class="p-label">运行日志</span><span class="p-chev">›</span></div>
+            <div class="p-item"><span class="p-label">退出软件</span><span class="p-chev">›</span></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 2 默认设置页 -->
+    <div class="case">
+      <div class="case-head">
+        <h2>② 点击区域设置 · 默认布局</h2>
+        <p class="tag">整屏子页，九宫格直接显示当前动作；默认映射与 legado-eink 一致，右上显示「默认配置」，底部「恢复默认」置灰。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="hdr-t">点击区域设置</div>
+        <div class="hdr-m">默认配置</div>
+        <div class="rule"></div>
+        <div class="intro"><span>将阅读页等分为 3×3 区域，轻点格子修改动作</span><span class="aside">至少保留 1 个「菜单」</span></div>
+        <div class="zone-grid">
+          <div class="zone"><div class="z-top"><span class="z-name">左上</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">上中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右上</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">左中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">正中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><div class="z-act">菜单</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">左下</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">下中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右下</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+        </div>
+        <div class="page-hint">修改立即保存并生效</div>
+        <div class="pbtn left">返回</div>
+        <div class="pbtn right disabled">恢复默认</div>
+      </div></div>
+    </div>
+
+    <!-- 3 自定义设置页 -->
+    <div class="case">
+      <div class="case-head">
+        <h2>③ 点击区域设置 · 已自定义</h2>
+        <p class="tag">改动过的格子右上角出现「已修改」徽标，页首显示修改数量；「恢复默认」随即可用。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="hdr-t">点击区域设置</div>
+        <div class="hdr-m custom">已自定义 · 5 处</div>
+        <div class="rule"></div>
+        <div class="intro"><span>将阅读页等分为 3×3 区域，轻点格子修改动作</span><span class="aside">至少保留 1 个「菜单」</span></div>
+        <div class="zone-grid">
+          <div class="zone"><div class="z-top"><span class="z-name">左上</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6l-6 6 6 6"/><path d="M12 6l-6 6 6 6"/></svg><div class="z-act">上一章</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">上中</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><div class="z-act">菜单</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右上</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">左中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">正中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><div class="z-act">菜单</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">左下</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v16l-5-4-5 4z"/><path d="M12 8v6M9 11h6"/></svg><div class="z-act">添加书签</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">下中</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg><div class="z-act">目录</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右下</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><div class="z-act">全文搜索</div></div><div class="z-edit">›</div></div>
+        </div>
+        <div class="page-hint">修改立即保存并生效</div>
+        <div class="pbtn left">返回</div>
+        <div class="pbtn right">恢复默认</div>
+      </div></div>
+    </div>
+
+    <!-- 4 选择操作 普通态 -->
+    <div class="case">
+      <div class="case-head">
+        <h2>④ 选择操作 · 普通态</h2>
+        <p class="tag">在任意格子唤起底部面板，两列排布 13 个动作；当前动作反白，两项朗读因本机未接入 TTS 置灰。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="hdr-t">点击区域设置</div>
+        <div class="hdr-m">默认配置</div>
+        <div class="rule"></div>
+        <div class="intro"><span>将阅读页等分为 3×3 区域，轻点格子修改动作</span><span class="aside">至少保留 1 个「菜单」</span></div>
+        <div class="zone-grid">
+          <div class="zone"><div class="z-top"><span class="z-name">左上</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">上中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右上</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">左中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">正中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><div class="z-act">菜单</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">左下</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">下中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右下</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+        </div>
+        <div class="page-hint">修改立即保存并生效</div>
+        <div class="pbtn left">返回</div>
+        <div class="pbtn right disabled">恢复默认</div>
+        <div class="mask"></div>
+        <div class="sheet" style="bottom:26px">
+          <div class="sheet-head">
+            <div>
+              <div class="sheet-title">选择操作</div>
+              <div class="sheet-sub">点击「左下」格子 · 当前：上一页</div>
+            </div>
+            <div class="sheet-close">关闭</div>
+          </div>
+          <div class="sheet-rule"></div>
+          <div class="pick-grid">
+            <div class="pick-item"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M6.7 17.3L17.3 6.7"/></svg><span class="pi-name">无操作</span></div></div>
+            <div class="pick-item"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="pi-name">菜单</span></div></div>
+            <div class="pick-item"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><span class="pi-name">下一页</span></div></div>
+            <div class="pick-item current"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><span class="pi-name">上一页</span></div><span class="pi-tag">当前</span></div>
+            <div class="pick-item"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l6 6-6 6"/><path d="M12 6l6 6-6 6"/></svg><span class="pi-name">下一章</span></div></div>
+            <div class="pick-item"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6l-6 6 6 6"/><path d="M12 6l-6 6 6 6"/></svg><span class="pi-name">上一章</span></div></div>
+            <div class="pick-item unsupported"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9l-3 3 3 3"/></svg><span class="pi-name">朗读上一段</span></div><span class="pi-tag">暂未支持</span></div>
+            <div class="pick-item unsupported"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M15 9l3 3-3 3"/></svg><span class="pi-name">朗读下一段</span></div><span class="pi-tag">暂未支持</span></div>
+            <div class="pick-item"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v16l-5-4-5 4z"/><path d="M12 8v6M9 11h6"/></svg><span class="pi-name">添加书签</span></div></div>
+            <div class="pick-item"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 5.5l4 4"/></svg><span class="pi-name">编辑内容</span></div></div>
+            <div class="pick-item"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-4"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.9 4"/><path d="M20 20v-5h-5"/></svg><span class="pi-name">替换(启用/禁用)</span></div></div>
+            <div class="pick-item"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg><span class="pi-name">目录</span></div></div>
+            <div class="pick-item"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span class="pi-name">全文搜索</span></div></div>
+            <div class="pick-tip"><b>至少保留 1 个「菜单」</b><span>选中后立即保存并返回九宫格</span></div>
+          </div>
+          <div class="sheet-foot"><span>改动立即生效，无需再点保存</span><span>共 13 项动作 · 11 项可用</span></div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 5 选择操作 唯一菜单约束 -->
+    <div class="case">
+      <div class="case-head">
+        <h2>⑤ 选择操作 · 唯一「菜单」约束</h2>
+        <p class="tag">该格是最后一个「菜单」时，其余动作全部禁用并提示：先在其他格设置「菜单」，才可修改这里。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="hdr-t">点击区域设置</div>
+        <div class="hdr-m custom">已自定义 · 4 处</div>
+        <div class="rule"></div>
+        <div class="intro"><span>将阅读页等分为 3×3 区域，轻点格子修改动作</span><span class="aside">至少保留 1 个「菜单」</span></div>
+        <div class="zone-grid">
+          <div class="zone"><div class="z-top"><span class="z-name">左上</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">上中</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg><div class="z-act">目录</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右上</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">左中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">正中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><div class="z-act">菜单</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">左下</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v16l-5-4-5 4z"/><path d="M12 8v6M9 11h6"/></svg><div class="z-act">添加书签</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">下中</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><div class="z-act">全文搜索</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右下</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l6 6-6 6"/><path d="M12 6l6 6-6 6"/></svg><div class="z-act">下一章</div></div><div class="z-edit">›</div></div>
+        </div>
+        <div class="page-hint">修改立即保存并生效</div>
+        <div class="pbtn left">返回</div>
+        <div class="pbtn right">恢复默认</div>
+        <div class="mask"></div>
+        <div class="sheet" style="bottom:26px">
+          <div class="sheet-head">
+            <div>
+              <div class="sheet-title">选择操作</div>
+              <div class="sheet-sub">点击「正中」格子 · 当前：菜单</div>
+            </div>
+            <div class="sheet-close">关闭</div>
+          </div>
+          <div class="sheet-rule"></div>
+          <div class="lock-banner"><span class="lock-ic">!</span><span>至少保留 1 个「菜单」：先在别的格子设置「菜单」，再修改这里</span></div>
+          <div class="pick-grid with-banner">
+            <div class="pick-item dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M6.7 17.3L17.3 6.7"/></svg><span class="pi-name">无操作</span></div></div>
+            <div class="pick-item current"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="pi-name">菜单</span></div><span class="pi-tag">当前 · 唯一</span></div>
+            <div class="pick-item dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><span class="pi-name">下一页</span></div></div>
+            <div class="pick-item dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><span class="pi-name">上一页</span></div></div>
+            <div class="pick-item dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l6 6-6 6"/><path d="M12 6l6 6-6 6"/></svg><span class="pi-name">下一章</span></div></div>
+            <div class="pick-item dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6l-6 6 6 6"/><path d="M12 6l-6 6 6 6"/></svg><span class="pi-name">上一章</span></div></div>
+            <div class="pick-item unsupported dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9l-3 3 3 3"/></svg><span class="pi-name">朗读上一段</span></div><span class="pi-tag">暂未支持</span></div>
+            <div class="pick-item unsupported dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M15 9l3 3-3 3"/></svg><span class="pi-name">朗读下一段</span></div><span class="pi-tag">暂未支持</span></div>
+            <div class="pick-item dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v16l-5-4-5 4z"/><path d="M12 8v6M9 11h6"/></svg><span class="pi-name">添加书签</span></div></div>
+            <div class="pick-item dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 5.5l4 4"/></svg><span class="pi-name">编辑内容</span></div></div>
+            <div class="pick-item dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-4"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.9 4"/><path d="M20 20v-5h-5"/></svg><span class="pi-name">替换(启用/禁用)</span></div></div>
+            <div class="pick-item dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg><span class="pi-name">目录</span></div></div>
+            <div class="pick-item dim"><div class="pi-left"><svg class="ic pi-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span class="pi-name">全文搜索</span></div></div>
+            <div class="pick-tip"><b>想让正中改成其他动作？</b><span>先关闭，把任一其他格设为「菜单」</span></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 6 恢复默认确认 -->
+    <div class="case">
+      <div class="case-head">
+        <h2>⑥ 恢复默认 · 二次确认</h2>
+        <p class="tag">点「恢复默认」弹出确认对话框；确认后九格回到默认映射，清空所有自定义与「已修改」标记。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="hdr-t">点击区域设置</div>
+        <div class="hdr-m custom">已自定义 · 5 处</div>
+        <div class="rule"></div>
+        <div class="intro"><span>将阅读页等分为 3×3 区域，轻点格子修改动作</span><span class="aside">至少保留 1 个「菜单」</span></div>
+        <div class="zone-grid">
+          <div class="zone"><div class="z-top"><span class="z-name">左上</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6l-6 6 6 6"/><path d="M12 6l-6 6 6 6"/></svg><div class="z-act">上一章</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">上中</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><div class="z-act">菜单</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右上</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">左中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L7 12l8 8"/></svg><div class="z-act">上一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">正中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><div class="z-act">菜单</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右中</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg><div class="z-act">下一页</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">左下</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v16l-5-4-5 4z"/><path d="M12 8v6M9 11h6"/></svg><div class="z-act">添加书签</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">下中</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg><div class="z-act">目录</div></div><div class="z-edit">›</div></div>
+          <div class="zone"><div class="z-top"><span class="z-name">右下</span><span class="mod-badge">已修改</span></div><div class="z-mid"><svg class="ic z-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><div class="z-act">全文搜索</div></div><div class="z-edit">›</div></div>
+        </div>
+        <div class="page-hint">修改立即保存并生效</div>
+        <div class="pbtn left">返回</div>
+        <div class="pbtn right">恢复默认</div>
+        <div class="mask"></div>
+        <div class="dlg">
+          <div class="dlg-title">恢复默认点击区域？</div>
+          <div class="dlg-body">将恢复 legado 默认的九宫格映射，并清除全部 5 处自定义修改。</div>
+          <div class="dlg-strip">默认：左上 / 上中 / 左中 / 左下 → 上一页，右上 / 右中 / 下中 / 右下 → 下一页，正中 → 菜单</div>
+          <div class="dlg-btns"><div class="dbtn">取消</div><div class="dbtn dark">恢复默认</div></div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="spec">
+    <h3>实现要点（供编码参考）</h3>
+    <div class="spec-grid">
+      <div>
+        <p><b>入口与几何</b>：正文更多「操作」列第 4 项「点击区域设置」；弹层 2 列 9 行时仍为 <code>752×766 @ (464, 774)</code>，不增高。整屏子页采用统一页头与底部双按钮。</p>
+        <p><b>保存</b>：点动作即写入配置并返回九宫格，无单独「保存」按钮；每格独立持久化，重新进入保留上次结果。</p>
+      </div>
+      <div>
+        <p><b>九宫格</b>：按屏幕宽高等分 3×3（沿用 legado-eink 比例；TR 左边界 <code>0.36w</code> 与之重叠），不写死像素。页眉/页脚常显区仍不响应。</p>
+        <p><b>动作</b>：13 项同 legado-eink；「朗读上一段/下一段」置灰并标「暂未支持」；「替换(启用/禁用)」切换替换净化总开关。</p>
+      </div>
+      <div>
+        <p><b>约束</b>：九格至少保留 1 个「菜单」；若当前格是唯一菜单，其余动作禁用并展示顶部提示条。恢复默认需二次确认。</p>
+        <p><b>适配</b>：格距、字号与面板高度按宽高比例与字号档位推算，1272×1696 为基准；小屏自动减行高，不截断文字。</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

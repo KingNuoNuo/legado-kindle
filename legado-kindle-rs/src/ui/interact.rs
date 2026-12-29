@@ -778,6 +778,7 @@ impl App {
             Screen::BackupRestore => self.tap_backup_restore(x, y),
             Screen::ReaderEdit => self.tap_reader_edit(x, y),
             Screen::ReaderCharset => self.tap_reader_charset(x, y),
+            Screen::ReaderClickRegion => self.tap_reader_click(x, y),
             Screen::ReaderEffectiveReplace => self.tap_reader_effective_replace(x, y),
             Screen::ReaderLog => self.tap_reader_log(x, y),
         }

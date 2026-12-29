@@ -153,6 +153,7 @@ impl App {
             Screen::BackupRestore => self.render_backup_restore(canvas),
             Screen::ReaderEdit => self.render_reader_edit(canvas),
             Screen::ReaderCharset => self.render_reader_charset(canvas),
+            Screen::ReaderClickRegion => self.render_reader_click(canvas),
             Screen::ReaderEffectiveReplace => self.render_reader_effective_replace(canvas),
             Screen::ReaderLog => self.render_reader_log(canvas),
         }
