@@ -400,11 +400,11 @@ impl App {
         // 作者 + 百分比
         let pct = self.book_percent(b);
         let pct_s = format!("{}%", pct);
-        let pw = self.ui_font.text_width(&pct_s, 21) as i32;
-        self.ui_font.draw_text(canvas, x + cw - 21 - pw, y + 494, &pct_s, 21, 0);
+        let pw = self.ui_font.text_width(&pct_s, 20) as i32;
+        self.ui_font.draw_text(canvas, x + cw - 21 - pw, y + 494, &pct_s, 20, 0);
         let author = clean_book_author(&b.author);
-        let a = self.ui_fit_text(&author, 21, 230 - pw - 14);
-        self.ui_draw_text(canvas, x + 21, y + 494, &a, 21, G_MUTED);
+        let a = self.ui_fit_text(&author, 20, 230 - pw - 14);
+        self.ui_draw_text(canvas, x + 21, y + 494, &a, 20, G_MUTED);
         // 底部细进度条
         let bar_y = y + 524;
         canvas.fill_rect(x + 21, bar_y, 230, 4, G_SUNK);
@@ -419,7 +419,7 @@ impl App {
         let (fs, pad_x, min_w, margin, th, radius) = if cw >= 220 {
             (20u32, 10i32, 50i32, 10i32, 32i32, 7i32)
         } else if cw >= 150 {
-            (18u32, 9i32, 46i32, 8i32, 29i32, 7i32)
+            (16u32, 9i32, 46i32, 8i32, 29i32, 7i32)
         } else if cw >= 100 {
             (16u32, 8i32, 42i32, 7i32, 26i32, 6i32)
         } else {
@@ -767,8 +767,8 @@ impl App {
                 self.ui_draw_text_ink(canvas, 22, iy + ih / 2, &label, 24, G_MUTED);
                 if n > 0 {
                     let txt = format!("{} 本", n);
-                    let w = self.ui_text_width(&txt, 22) as i32;
-                    self.ui_draw_text_ink(canvas, SHELF_CAT_W - 22 - w, iy + ih / 2, &txt, 22, G_MUTED_SOFT);
+                    let w = self.ui_text_width(&txt, 20) as i32;
+                    self.ui_draw_text_ink(canvas, SHELF_CAT_W - 22 - w, iy + ih / 2, &txt, 20, G_MUTED_SOFT);
                 }
                 continue;
             }
@@ -793,10 +793,10 @@ impl App {
                 canvas.fill_round_rect(x, ty, w, h, 12, 0);
             }
             let tx = x + if is_sub { 14 } else { 16 };
-            let fs: u32 = if is_sub { 26 } else { 32 };
+            let fs: u32 = if is_sub { 24 } else { 32 };
             let label_col = if selected { 255 } else if kind == 5 { G_MUTED } else if is_sub { G_INK2 } else { G_INK };
             let has_icon = kind == 6 || kind == 7 || kind == 8;
-            let count_fs: u32 = 26;
+            let count_fs: u32 = 20;
             let icon_size = 38i32;
             let connected = if has_icon {
                 match kind {
@@ -950,14 +950,14 @@ impl App {
                 let mut title_max = text_max;
                 if self.shelf_cat_kind == 0 {
                     let (badge, filled) = if fnr_b { ("飞牛书库", false) } else if opds_b { ("OPDS 书库", false) } else if bo_b { ("BookOrbit", false) } else { ("本机", true) };
-                    let bw = self.ui_text_width(badge, 19) as i32 + 26;
+                    let bw = self.ui_text_width(badge, 16) as i32 + 26;
                     if filled {
                         canvas.fill_round_rect(tx, y + 22, bw, 38, 19, 0);
-                        self.ui_draw_text_ink(canvas, tx + 13, y + 22 + 19, badge, 19, 255);
+                        self.ui_draw_text_ink(canvas, tx + 13, y + 22 + 19, badge, 16, 255);
                     } else {
                         canvas.fill_round_rect(tx, y + 22, bw, 38, 19, 255);
                         canvas.stroke_round_rect(tx, y + 22, bw, 38, 19, 2.0, G_INK2);
-                        self.ui_draw_text_ink(canvas, tx + 13, y + 22 + 19, badge, 19, G_INK);
+                        self.ui_draw_text_ink(canvas, tx + 13, y + 22 + 19, badge, 16, G_INK);
                     }
                     title_x = tx + bw + 12;
                     title_max = (text_max - (bw + 12)).max(180);
@@ -1664,7 +1664,7 @@ impl App {
         if !single {
             let web_on = self.web.is_some();
             let (web_sub, web_size) = if web_on {
-                (format!("已开启 · {}", self.web_address()), 19u32)
+                (format!("已开启 · {}", self.web_address()), 20u32)
             } else {
                 ("点击开启 · 浏览器无线传书".to_string(), FS_META)
             };
@@ -2365,7 +2365,7 @@ impl App {
 
     fn draw_discover_current_pill(&mut self, canvas: &mut Canvas, x: i32, y: i32) {
         canvas.fill_round_rect(x, y, 96, 44, 12, 0);
-        self.draw_centered_text(canvas, x, y, 96, 44, "当前", 22, 255);
+        self.draw_centered_text(canvas, x, y, 96, 44, "当前", 16, 255);
     }
 
     /// 发现页书源/分类选择浮层（全屏列表，保留底部导航）。
@@ -2481,7 +2481,7 @@ impl App {
         draw_ui_card(canvas, rx, y, rw, h, G_BORDER, 2.0);
         draw_icon(canvas, icon, rx + 30, y + (h - 44) / 2, 44, G_INK);
         self.ui_draw_text(canvas, rx + 102, y + 14, label, 27, G_INK);
-        self.ui_draw_text(canvas, rx + 102, y + 58, value, 21, G_MUTED);
+        self.ui_draw_text(canvas, rx + 102, y + 58, value, 20, G_MUTED);
         let by = y + (h - 64) / 2;
         if kind == 1 {
             // 刷新模式：减 / 加（与亮度/暖光同尺寸同位置）
@@ -2526,7 +2526,7 @@ impl App {
     /// 设备信息卡（三行版 · 方案 A）：x=40、y=138，三张 364×104 卡片（间距 6），
     /// 与右栏「屏幕亮度 / 暖光调节 / 刷新模式」三行逐行对齐（138 / 248 / 358）。
     /// 第一张为深色头牌（机型 / 固件，不显示电量）；第二张为三格等分「无线 / 蓝牙 / 电池」，细线分隔、
-    /// 每格 X 轴居中，图标墨迹高 28（与「暖光调节」文字等高）、状态文字 21px（与「0 / 24」同字号）；
+    /// 每格 X 轴居中，图标墨迹高 28（与「暖光调节」文字等高）、状态文字 20px（与「0 / 24」同字号）；
     /// 第三张为「Web 访问」：标题 27px 黑色，下方「地址:」灰色前缀紧贴地址（21px）。
     fn draw_device_info_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32) {
         let (model, firmware, batt_text, addr, wifi_on, wifi_conn, bt_on) = self.device_info_values();
@@ -2546,7 +2546,7 @@ impl App {
         self.ui_draw_text(canvas, x + 20, row1 + 14, &model_shown, mfs, 255);
 
         let fw_text = format!("固件：{}", firmware);
-        let mut ffs = 21u32;
+        let mut ffs = 20u32;
         while ffs > 16 && self.ui_text_width(&fw_text, ffs) as i32 > inner_w { ffs -= 1; }
         let fw_shown = self.ui_fit_text(&fw_text, ffs, inner_w);
         self.ui_draw_text(canvas, x + 20, row1 + 58, &fw_shown, ffs, 204);
@@ -2556,56 +2556,56 @@ impl App {
         draw_ui_card(canvas, x, row2, w, row_h, G_BORDER, 2.0);
         let ink_h = 28.0f32;
         let icon_cy = (row2 + 31) as f32; // 图标墨迹带 top 17..45，中心 y=31（与右栏 27px 标签同高）
-        let text_cy = row2 + 72;          // 文字 21px 行高 28，top 58 → 中心 y=72（与右栏小字同基线）
+        let text_cy = row2 + 72;          // 文字 20px 行高 28，top 58 → 中心 y=72（与右栏小字同基线）
         // 三格边界（卡片内坐标）：0..121 / 121..242 / 242..364；分隔线 1px，上下各内缩 18px
         let cell_x = [x, x + 121, x + 242];
         let cell_w = [121i32, 121, w - 242];
         canvas.fill_rect(x + 121, row2 + 18, 1, 68, 201);
         canvas.fill_rect(x + 242, row2 + 18, 1, 68, 201);
 
-        // 无线：图标墨迹 35.5×28，状态文字 21px
+        // 无线：图标墨迹 35.5×28，状态文字 20px
         let wifi_text = if wifi_conn { "已连接" } else if wifi_on { "已开启" } else { "关闭" };
         let wifi_w = crate::icon::status_wifi_width(ink_h, 3.0);
         let wifi_x = cell_x[0] as f32 + (cell_w[0] as f32 - wifi_w) * 0.5;
         crate::icon::draw_status_wifi(canvas, wifi_x, icon_cy, ink_h, 3.0, if wifi_on { G_INK } else { G_BORDER }, wifi_on);
-        let wifi_tw = self.ui_text_width(wifi_text, 21) as i32;
+        let wifi_tw = self.ui_text_width(wifi_text, 20) as i32;
         let wifi_tx = cell_x[0] + (cell_w[0] - wifi_tw) / 2;
-        self.ui_draw_text_ink(canvas, wifi_tx, text_cy, wifi_text, 21, if wifi_on { G_INK } else { G_MUTED });
+        self.ui_draw_text_ink(canvas, wifi_tx, text_cy, wifi_text, 20, if wifi_on { G_INK } else { G_MUTED });
 
         // 蓝牙：圆角方框轮廓 28×28 + 内部符文（关闭态整体灰色，无斜杠）
         let bt_text = if bt_on { "开启" } else { "关闭" };
         let bt_w = crate::icon::status_bt_outline_width(ink_h);
         let bt_x = cell_x[1] as f32 + (cell_w[1] as f32 - bt_w) * 0.5;
         crate::icon::draw_status_bluetooth_outline(canvas, bt_x + bt_w * 0.5, icon_cy, ink_h, if bt_on { G_INK } else { G_BORDER });
-        let bt_tw = self.ui_text_width(bt_text, 21) as i32;
+        let bt_tw = self.ui_text_width(bt_text, 20) as i32;
         let bt_tx = cell_x[1] + (cell_w[1] - bt_tw) / 2;
-        self.ui_draw_text_ink(canvas, bt_tx, text_cy, bt_text, 21, if bt_on { G_INK } else { G_MUTED });
+        self.ui_draw_text_ink(canvas, bt_tx, text_cy, bt_text, 20, if bt_on { G_INK } else { G_MUTED });
 
-        // 电池：图标 56×28 等比（不变形），文字 21px 超宽时 21→17 逐级缩小
+        // 电池：图标 56×28 等比（不变形），文字 20px 超宽时 20→16 逐级缩小
         let bat_w = crate::icon::status_battery_width(ink_h);
         let bat_x = cell_x[2] as f32 + (cell_w[2] as f32 - bat_w) * 0.5;
         let bat_on = batt_pct.is_some();
         crate::icon::draw_status_battery(canvas, bat_x, icon_cy, ink_h, batt_pct, if bat_on { G_INK } else { G_BORDER });
-        let mut bfs = 21u32;
+        let mut bfs = 20u32;
         let bat_max_w = cell_w[2] - 8;
-        while bfs > 17 && self.ui_text_width(&batt_text, bfs) as i32 > bat_max_w { bfs -= 2; }
+        while bfs > 16 && self.ui_text_width(&batt_text, bfs) as i32 > bat_max_w { bfs -= 2; }
         let bat_tw = self.ui_text_width(&batt_text, bfs) as i32;
         let bat_tx = cell_x[2] + (cell_w[2] - bat_tw) / 2;
         self.ui_draw_text_ink(canvas, bat_tx, text_cy, &batt_text, bfs, if bat_on { G_INK } else { G_MUTED });
 
-        // ---------- 第三张：Web 访问（标题 27px 黑色；下方「地址:」灰色前缀紧贴地址 21px） ----------
+        // ---------- 第三张：Web 访问（标题 27px 黑色；下方「地址:」灰色前缀紧贴地址 20px） ----------
         let row3 = y + 220;
         draw_ui_card(canvas, x, row3, w, row_h, G_BORDER, 2.0);
         self.ui_draw_text(canvas, x + 20, row3 + 14, "Web 访问", 27, G_INK);
         let prefix = "地址:";
-        let prefix_w = self.ui_text_width(prefix, 21) as i32;
+        let prefix_w = self.ui_text_width(prefix, 20) as i32;
         let addr_max = (inner_w - prefix_w).max(40);
-        let mut afs = 21u32;
-        while afs > 15 && self.ui_text_width(&addr, afs) as i32 > addr_max { afs -= 1; }
+        let mut afs = 20u32;
+        while afs > 16 && self.ui_text_width(&addr, afs) as i32 > addr_max { afs -= 1; }
         let addr_shown = self.ui_fit_text(&addr, afs, addr_max);
         // 前缀与地址共用同一条基线：按字号差补偿地址行 top（不再按墨迹中心对齐，避免「地址:」与 http 错开）
-        self.ui_draw_text(canvas, x + 20, row3 + 58, prefix, 21, G_MUTED);
-        let dy = ((21 - afs) as f32 * self.ui_font.scale).round() as i32;
+        self.ui_draw_text(canvas, x + 20, row3 + 58, prefix, 20, G_MUTED);
+        let dy = ((20 - afs) as f32 * self.ui_font.scale).round() as i32;
         self.ui_draw_text(canvas, x + 20 + prefix_w, row3 + 58 + dy, &addr_shown, afs, if addr_ok { G_INK } else { G_MUTED });
     }
 
@@ -2617,7 +2617,7 @@ impl App {
 
         // 左栏：设备信息卡（三行版方案 A：三张 104 高卡片 138 / 248 / 358 逐行对齐右栏首三行）
         let lx = 40i32; let lw = 364i32;
-        self.ui_draw_text(canvas, lx + 2, 104, "设备信息", 22, G_MUTED);
+        self.ui_draw_text(canvas, lx + 2, 104, "设备信息", 20, G_MUTED);
         self.draw_device_info_card(canvas, lx, 138, lw);
         // 左栏（方案 B）：分组「快捷开关」（无边框列表行，只切换开关）/「服务」（深描边图标卡，点卡片进配置）
         let web_on = self.web.is_some();
@@ -2633,16 +2633,16 @@ impl App {
             ("Web 服务", web_on, if web_on { "已开启" } else { "已关闭" }),
         ];
         // 快捷开关：与右栏「内容与资源」标题同高（478），5 行与右侧 5 张卡片逐一对齐（512 + i*110，高 104）
-        self.ui_draw_text(canvas, lx + 2, 478, "快捷开关", 22, G_MUTED);
+        self.ui_draw_text(canvas, lx + 2, 478, "快捷开关", 20, G_MUTED);
         for (i, (label, on, sub)) in toggles.iter().enumerate() {
             let y = 512 + i as i32 * 110;
-            self.ui_draw_text(canvas, lx + 18, y + 18, label, 25, G_INK);
-            self.ui_draw_text(canvas, lx + 18, y + 52, sub, 25, G_MUTED);
+            self.ui_draw_text(canvas, lx + 18, y + 18, label, 24, G_INK);
+            self.ui_draw_text(canvas, lx + 18, y + 52, sub, 24, G_MUTED);
             self.draw_toggle_switch(canvas, lx + lw - 18 - 92, y + 28, *on);
             if i < 4 { canvas.fill_rect(lx, y + 103, lw, 1, G_BORDER_SOFT); }
         }
         // 远程书库：与右栏「系统」标题同高（1072），3 张卡片与右侧 3 张系统卡片对齐（1106 + i*110，高 104）
-        self.ui_draw_text(canvas, lx + 2, 1072, "远程书库", 22, G_MUTED);
+        self.ui_draw_text(canvas, lx + 2, 1072, "远程书库", 20, G_MUTED);
         let fnr_on = self.fnreader.config.enabled;
         let fnr_conn = fnr_on && self.fnreader_configured() && self.fnreader.status != 2;
         let opds_on = self.opds.config.enabled;
@@ -2666,9 +2666,9 @@ impl App {
             let chev_fs: u32 = 30;
             let chev_w = self.ui_text_width("›", chev_fs) as i32;
             let title_max = (icon_x - 16 - tx - 6 - chev_w).max(80);
-            let title_fit = self.ui_fit_text(title, 25, title_max);
-            self.ui_draw_text_ink(canvas, tx, cy, &title_fit, 25, G_INK);
-            let tw = self.ui_text_width(&title_fit, 25) as i32;
+            let title_fit = self.ui_fit_text(title, 24, title_max);
+            self.ui_draw_text_ink(canvas, tx, cy, &title_fit, 24, G_INK);
+            let tw = self.ui_text_width(&title_fit, 24) as i32;
             self.ui_draw_text_ink(canvas, tx + tw + 6, cy, "›", chev_fs, G_MUTED);
             self.draw_conn_icon(canvas, icon_x, cy - icon_size / 2, icon_size, *connected, G_INK, 255);
             // 与上方快捷开关列严格对齐（右边缘同一 x）
@@ -2679,14 +2679,14 @@ impl App {
         // 右栏：分组设置（11 行，行高 104 + 间距 6）
         let rx = 420i32;
         let rw = sw() - 40 - rx;
-        self.ui_draw_text(canvas, rx, 104, "阅读与显示", 22, G_MUTED);
+        self.ui_draw_text(canvas, rx, 104, "阅读与显示", 20, G_MUTED);
         let maxv = self.brightness_max.max(1);
         let amax = self.amber_max.max(1);
         self.draw_settings_row(canvas, rx, rw, 138, 104, Icon::Sun, "屏幕亮度", &format!("{} / {}", self.brightness, maxv), 3, self.brightness > 0);
         let amber_val = if self.warm_available { format!("{} / {}", self.amber, amax) } else { "不支持".to_string() };
         self.draw_settings_row(canvas, rx, rw, 248, 104, Icon::Moon, "暖光调节", &amber_val, 3, self.amber > 0);
         self.draw_settings_row(canvas, rx, rw, 358, 104, Icon::Refresh, "刷新模式", refresh_mode_name(self.config.refresh_mode), 1, false);
-        self.ui_draw_text(canvas, rx, 478, "内容与资源", 22, G_MUTED);
+        self.ui_draw_text(canvas, rx, 478, "内容与资源", 20, G_MUTED);
         let rules_on = self.replace_rules.iter().filter(|r| r.is_enabled).count()
             + self.highlight_rules.iter().filter(|r| r.is_enabled).count()
             + self.dict_rules.iter().filter(|r| r.enabled).count()
@@ -2696,7 +2696,7 @@ impl App {
         self.draw_settings_row(canvas, rx, rw, 732, 104, Icon::List, "文件管理", "浏览 / 整理 / 删除", 0, false);
         self.draw_settings_row(canvas, rx, rw, 842, 104, Icon::Shelf, "备份与恢复", "本地 / WebDAV", 0, false);
         self.draw_settings_row(canvas, rx, rw, 952, 104, Icon::BookOpen, "阅读统计", "年度 / 月度 / 每日", 0, false);
-        self.ui_draw_text(canvas, rx, 1072, "系统", 22, G_MUTED);
+        self.ui_draw_text(canvas, rx, 1072, "系统", 20, G_MUTED);
         let proxy_label = match self.config.network_proxy_mode { 1 => "手动代理", 2 => "直连", _ => "跟随系统" };
         self.draw_settings_row(canvas, rx, rw, 1106, 104, Icon::WifiOn, "网络设置", &format!("代理 · {}", proxy_label), 0, false);
         self.draw_settings_row(canvas, rx, rw, 1216, 104, Icon::Info, "问题反馈", if self.web.is_some() { "Web 服务 · 已开启" } else { "Web 服务 · 未开启" }, 0, false);
@@ -2704,14 +2704,14 @@ impl App {
 
         if !self.message.is_empty() {
             let m = truncate(&self.message, 28);
-            let pw = (self.ui_text_width(&m, 22) as i32 + 48).max(160).min(sw() - 80);
+            let pw = (self.ui_text_width(&m, 20) as i32 + 48).max(160).min(sw() - 80);
             let px = (sw() - pw) / 2;
             let py = NAV_Y - 64;
             canvas.fill_round_rect(px, py, pw, 48, 24, 255);
             canvas.stroke_round_rect(px, py, pw, 48, 24, 2.0, G_BORDER);
-            let t = self.ui_fit_text(&m, 22, pw - 32);
-            let tw2 = self.ui_text_width(&t, 22) as i32;
-            self.ui_draw_text(canvas, px + (pw - tw2) / 2, py + 10, &t, 22, G_INK);
+            let t = self.ui_fit_text(&m, 20, pw - 32);
+            let tw2 = self.ui_text_width(&t, 20) as i32;
+            self.ui_draw_text(canvas, px + (pw - tw2) / 2, py + 10, &t, 20, G_INK);
         }
         self.render_nav(canvas, 3);
     }
@@ -2967,8 +2967,8 @@ impl App {
             } else {
                 "暖光 不可用".to_string()
             };
-            self.ui_font.draw_text_ink_left_center_y(canvas, 56, row1_cy, &btxt, 26, G_INK2);
-            self.ui_font.draw_text_ink_left_center_y(canvas, 56, row2_cy, &atxt, 26, if self.warm_available { G_INK2 } else { G_MUTED_SOFT });
+            self.ui_font.draw_text_ink_left_center_y(canvas, 56, row1_cy, &btxt, 24, G_INK2);
+            self.ui_font.draw_text_ink_left_center_y(canvas, 56, row2_cy, &atxt, 24, if self.warm_available { G_INK2 } else { G_MUTED_SOFT });
             let bar_y1 = row1_cy - 5;
             let bar_w = BR_BAR_W();
             canvas.fill_rect(BR_BAR_X(), bar_y1, bar_w, 10, G_SUNK);
@@ -3130,7 +3130,7 @@ impl App {
     fn draw_layout_tall_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, label: &str, val: &str, frac: f32) {
         let h = 130;
         draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, x + 18, y + 16, label, 22, G_MUTED);
+        self.ui_font.draw_text(canvas, x + 18, y + 16, label, 20, G_MUTED);
         let vw = self.ui_font.text_width(val, 28) as i32;
         self.ui_font.draw_text(canvas, x + w - 18 - vw, y + 12, val, 28, 0);
         self.draw_button(canvas, x + 12, y + 58, 56, 56, "-", 34, false);
@@ -3329,9 +3329,9 @@ impl App {
                     let x = LP_X() + LP_PAD + col * LP_COL_STEP;
                     let y = LP_CARD_Y() + row * LP_ROW_STEP;
                     draw_ui_card(canvas, x, y, LP_CARD_W, LP_CARD_H, G_BORDER, 2.0);
-                    self.ui_font.draw_text(canvas, x + 14, y + 10, label, 22, G_MUTED);
-                    let vw = self.ui_font.text_width(&values[i], 26) as i32;
-                    self.ui_font.draw_text(canvas, x + LP_CARD_W - 14 - vw, y + 6, &values[i], 26, 0);
+                    self.ui_font.draw_text(canvas, x + 14, y + 10, label, 20, G_MUTED);
+                    let vw = self.ui_font.text_width(&values[i], 24) as i32;
+                    self.ui_font.draw_text(canvas, x + LP_CARD_W - 14 - vw, y + 6, &values[i], 24, 0);
                     self.draw_button(canvas, x + 12, y + 48, 54, 52, "-", 32, false);
                     self.draw_button(canvas, x + LP_CARD_W - 12 - 54, y + 48, 54, 52, "+", 32, false);
                     let tx1 = x + 76;
@@ -3364,12 +3364,12 @@ impl App {
             }
             1 => {
                 draw_ui_card(canvas, LP_X() + LP_PAD, ct, LP_W - LP_PAD * 2, 64, G_BORDER, 2.0);
-                self.ui_font.draw_text(canvas, LP_X() + LP_PAD + 14, ct + 20, "标题位置", 22, G_MUTED);
+                self.ui_font.draw_text(canvas, LP_X() + LP_PAD + 14, ct + 20, "标题位置", 20, G_MUTED);
                 let opt_x0 = LP_X() + LP_PAD + 122;
                 let opt_w = (LP_W - LP_PAD * 2 - 122 - 12 - 20) / 3;
                 for (i, name) in LP_TITLE_MODES.iter().enumerate() {
                     let ox = opt_x0 + i as i32 * (opt_w + 10);
-                    self.draw_button(canvas, ox, ct + 9, opt_w, 46, name, 22, self.config.title_mode() == i as u8);
+                    self.draw_button(canvas, ox, ct + 9, opt_w, 46, name, 24, self.config.title_mode() == i as u8);
                 }
                 let ts = if self.config.title_size > 0 { format!("{} px", self.config.title_size) } else { format!("{} px", self.config.font_size.round() as i32) };
                 let tl = if self.config.title_line_spacing > 0.0 { format!("{:.2}", self.config.title_line_spacing) } else { format!("{:.2}", self.config.line_height) };
@@ -3379,9 +3379,9 @@ impl App {
                 self.draw_layout_tall_card(canvas, LP_X() + LP_PAD + 558, ct + 228, 538, "标题下间距", &format!("{} px", self.config.title_bottom_spacing), self.config.title_bottom_spacing as f32 / 80.0);
                 let tw_s = LP_TITLE_WEIGHTS[(self.config.title_weight().max(0)) as usize];
                 let tf_s = if self.config.title_font.trim().is_empty() { "跟随正文".to_string() } else { truncate(&self.config.title_font, 8) };
-                self.draw_layout_chip(canvas, LP_X() + LP_PAD, ct + 384, 354, 72, "标题字重", tw_s, true, 22);
-                self.draw_layout_switch(canvas, LP_X() + LP_PAD + 370, ct + 384, 354, 72, "标题下划线", self.config.title_underline, true, 22);
-                self.draw_layout_chip(canvas, LP_X() + LP_PAD + 740, ct + 384, 354, 72, "标题字体", &tf_s, true, 22);
+                self.draw_layout_chip(canvas, LP_X() + LP_PAD, ct + 384, 354, 72, "标题字重", tw_s, true, 24);
+                self.draw_layout_switch(canvas, LP_X() + LP_PAD + 370, ct + 384, 354, 72, "标题下划线", self.config.title_underline, true, 24);
+                self.draw_layout_chip(canvas, LP_X() + LP_PAD + 740, ct + 384, 354, 72, "标题字体", &tf_s, true, 24);
                 self.ui_font.draw_text(canvas, LP_X() + LP_PAD, ct + 484, "标题位置、字号与间距在章节首行实时生效", 20, G_MUTED);
             }
             2 => {
@@ -3409,15 +3409,15 @@ impl App {
                 let sy = ct + 154;
                 let sw = [("页眉显示", self.config.show_header), ("页脚显示", self.config.show_footer), ("页眉分隔线", self.config.show_header_line), ("页脚分隔线", self.config.show_footer_line)];
                 for (i, (label, on)) in sw.iter().enumerate() {
-                    self.draw_layout_switch(canvas, LP_X() + LP_PAD + i as i32 * 277, sy, 263, 72, label, *on, true, 22);
+                    self.draw_layout_switch(canvas, LP_X() + LP_PAD + i as i32 * 277, sy, 263, 72, label, *on, true, 24);
                 }
                 let hdr = [("页眉左", self.config.tip_header_left), ("页眉中", self.config.tip_header_middle), ("页眉右", self.config.tip_header_right)];
                 for (i, (k, v)) in hdr.iter().enumerate() {
-                    self.draw_layout_chip(canvas, LP_X() + LP_PAD + i as i32 * 370, ct + 250, 354, 72, k, self.layout_tip_name(*v), true, 22);
+                    self.draw_layout_chip(canvas, LP_X() + LP_PAD + i as i32 * 370, ct + 250, 354, 72, k, self.layout_tip_name(*v), true, 24);
                 }
                 let ftr = [("页脚左", self.config.tip_footer_left), ("页脚中", self.config.tip_footer_middle), ("页脚右", self.config.tip_footer_right)];
                 for (i, (k, v)) in ftr.iter().enumerate() {
-                    self.draw_layout_chip(canvas, LP_X() + LP_PAD + i as i32 * 370, ct + 346, 354, 72, k, self.layout_tip_name(*v), true, 22);
+                    self.draw_layout_chip(canvas, LP_X() + LP_PAD + i as i32 * 370, ct + 346, 354, 72, k, self.layout_tip_name(*v), true, 24);
                 }
                 let hint = "页眉与页脚在阅读页顶部 / 底部实时生效，无需预览";
                 let hw = self.ui_font.text_width(hint, 20) as i32;
@@ -3461,7 +3461,7 @@ impl App {
                         self.ui_font.draw_text(canvas, x + 20, y + 136, &l3, 20, G_MUTED);
                     } else {
                         draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
-                        self.ui_font.draw_text(canvas, x + 20, y + 18, "＋ 保存当前", 26, G_MUTED);
+                        self.ui_font.draw_text(canvas, x + 20, y + 18, "＋ 保存当前", 24, G_MUTED);
                         self.ui_font.draw_text(canvas, x + 20, y + 68, "空槽位 · 点按保存", 20, G_MUTED);
                     }
                 }
@@ -3578,7 +3578,7 @@ impl App {
                     let px = sw() - 56 - pill_w;
                     let py = y + (TOC_ROW_H - pill_h) / 2;
                     canvas.fill_round_rect(px, py, pill_w, pill_h, 10, 0);
-                    self.draw_centered_text(canvas, px, py, pill_w, pill_h, "当前", 22, 255);
+                    self.draw_centered_text(canvas, px, py, pill_w, pill_h, "当前", 16, 255);
                 }
             }
         }
@@ -3650,8 +3650,8 @@ impl App {
             } else {
                 let shown = self.ui_fit_text(&keyword, 32, 740);
                 self.ui_draw_text_ink(canvas, 68, 146, &shown, 32, G_INK);
-                let cw = self.ui_text_width("清除", 22) as i32;
-                self.ui_draw_text_ink(canvas, 944 - 20 - cw, 146, "清除", 22, G_MUTED);
+                let cw = self.ui_text_width("清除", 20) as i32;
+                self.ui_draw_text_ink(canvas, 944 - 20 - cw, 146, "清除", 20, G_MUTED);
             }
         }
         self.draw_button(canvas, 976, 104, 256, 84, "搜索", 28, true);
@@ -3971,8 +3971,8 @@ impl App {
                 let shown = self.ui_fit_text(&keyword, 32, 740);
                 self.ui_draw_text_ink(canvas, 68, 146, &shown, 32, G_INK);
             }
-            let cw = self.ui_text_width("清除", 22) as i32;
-            self.ui_draw_text_ink(canvas, 944 - 20 - cw, 146, "清除", 22, G_MUTED);
+            let cw = self.ui_text_width("清除", 20) as i32;
+            self.ui_draw_text_ink(canvas, 944 - 20 - cw, 146, "清除", 20, G_MUTED);
         }
         if self.search_searching {
             self.draw_button(canvas, 976, 104, 256, 84, "取消搜索", 28, true);
@@ -3991,7 +3991,7 @@ impl App {
             draw_ui_card(canvas, 12, all_y, 296, 88, G_BORDER_SOFT, 2.0);
         }
         let col = if all_sel { 255 } else { G_INK };
-        self.ui_draw_text_ink(canvas, 32, all_y + 44, "全部书源", 26, col);
+        self.ui_draw_text_ink(canvas, 32, all_y + 44, "全部书源", 24, col);
         let cnt = self.search_hits.len().to_string();
         let cw = self.ui_text_width(&cnt, 20) as i32;
         self.ui_draw_text_ink(canvas, 288 - cw, all_y + 44, &cnt, 20, if all_sel { 220 } else { G_MUTED });
@@ -4022,7 +4022,7 @@ impl App {
                 4 => "超时".to_string(),
                 _ => "失败".to_string(),
             };
-            self.ui_draw_text_ink(canvas, 36, y + 70, &status, 19, if selected { 220 } else { G_MUTED });
+            self.ui_draw_text_ink(canvas, 36, y + 70, &status, 20, if selected { 220 } else { G_MUTED });
             if st.status == 2 && !selected {
                 let cs = st.count.to_string();
                 let cw2 = self.ui_text_width(&cs, 20) as i32;
@@ -4030,7 +4030,7 @@ impl App {
             }
         }
         if states.is_empty() {
-            self.ui_draw_text_centered(canvas, 12, 312, 296, (BOTTOM_ROW_Y - 312 - 20).max(120), "暂无可用书源", 26, G_MUTED);
+            self.ui_draw_text_centered(canvas, 12, 312, 296, (BOTTOM_ROW_Y - 312 - 20).max(120), "暂无可用书源", 24, G_MUTED);
         }
         if pages > 1 {
             // 左侧书源分页：侧栏底部独立一行，明确标注「书源 x / y」
@@ -4039,8 +4039,8 @@ impl App {
             self.draw_search_arrow_btn(canvas, 16, py, 64, 64, false, self.search_src_page > 0);
             self.draw_search_arrow_btn(canvas, 240, py, 64, 64, true, self.search_src_page + 1 < pages);
             let info = format!("书源 {} / {}", self.search_src_page + 1, pages);
-            let iw = self.ui_text_width(&info, 22) as i32;
-            self.ui_draw_text_ink(canvas, 160 - iw / 2, py + 32, &info, 22, G_INK2);
+            let iw = self.ui_text_width(&info, 20) as i32;
+            self.ui_draw_text_ink(canvas, 160 - iw / 2, py + 32, &info, 20, G_INK2);
         }
 
         // 右侧进度卡
@@ -4097,12 +4097,12 @@ impl App {
                 let name = truncate(&clean_book_title(&h.book.name), 20);
                 self.ui_draw_text(canvas, rx + 24, y + 18, &name, 30, G_INK);
                 let src = truncate(&h.source_name, 12);
-                let sw = self.ui_text_width(&src, 18) as i32 + 28;
+                let sw = self.ui_text_width(&src, 16) as i32 + 28;
                 canvas.fill_round_rect(rx + rw - 24 - sw, y + 18, sw, 36, 18, 255);
                 canvas.stroke_round_rect(rx + rw - 24 - sw, y + 18, sw, 36, 18, 2.0, G_BORDER_SOFT);
-                self.ui_draw_text_ink(canvas, rx + rw - 24 - sw + 14, y + 36, &src, 18, G_MUTED);
+                self.ui_draw_text_ink(canvas, rx + rw - 24 - sw + 14, y + 36, &src, 16, G_MUTED);
                 let sub = format!("{} · {}", truncate(&clean_book_author(&h.book.author), 16), truncate(&h.source_name, 16));
-                self.ui_draw_text(canvas, rx + 24, y + 72, &sub, 22, G_MUTED);
+                self.ui_draw_text(canvas, rx + 24, y + 72, &sub, 20, G_MUTED);
                 let last = truncate(h.book.last_chapter.as_deref().unwrap_or(""), 36);
                 if !last.is_empty() {
                     self.ui_draw_text(canvas, rx + 24, y + 118, &last, 20, G_MUTED_SOFT);
@@ -4115,7 +4115,7 @@ impl App {
         if self.search_searching {
             self.draw_button(canvas, 344, py, 200, bh, "取消搜索", 24, false);
         } else {
-            self.ui_draw_text_ink(canvas, 344, py + bh / 2, "点击结果查看书籍详情", 22, G_MUTED);
+            self.ui_draw_text_ink(canvas, 344, py + bh / 2, "点击结果查看书籍详情", 20, G_MUTED);
         }
         self.draw_search_pager_btn(canvas, 624, py, 160, bh, "上一页", self.search_page > 0);
         self.draw_search_pager_btn(canvas, 1072, py, 160, bh, "下一页", self.search_page + 1 < pages_r);
@@ -4210,19 +4210,19 @@ impl App {
             ty += 48;
         }
         let author = clean_book_author(&d.author);
-        let author_s = self.ui_fit_text(&author, 23, LW);
-        self.ui_draw_text(canvas, LX, 726, &author_s, 23, 85);
+        let author_s = self.ui_fit_text(&author, 20, LW);
+        self.ui_draw_text(canvas, LX, 726, &author_s, 20, 85);
         let src_line = if d.source_name.trim().is_empty() || d.source_name == "未知书源" {
             "本地书籍".to_string()
         } else {
             format!("书源 · {}", truncate(&d.source_name, 12))
         };
-        let src_s = self.ui_fit_text(&src_line, 21, LW);
-        self.ui_draw_text(canvas, LX, 784, &src_s, 21, 102);
+        let src_s = self.ui_fit_text(&src_line, 20, LW);
+        self.ui_draw_text(canvas, LX, 784, &src_s, 20, 102);
         if !d.latest.trim().is_empty() {
             let latest_line = format!("最新章节 · {}", truncate(&clean_meta_text(&d.latest), 16));
-            let latest_s = self.ui_fit_text(&latest_line, 21, LW);
-            self.ui_draw_text(canvas, LX, 824, &latest_s, 21, 102);
+            let latest_s = self.ui_fit_text(&latest_line, 20, LW);
+            self.ui_draw_text(canvas, LX, 824, &latest_s, 20, 102);
         }
         self.draw_button(canvas, LX, 904, LW, 84, "开始阅读", 28, true);
         let shelf_label = if in_shelf { "移出书架" } else { "加入书架" };
@@ -4249,17 +4249,17 @@ impl App {
         const RX: i32 = 404;
         const RW: i32 = 812;
         self.ui_draw_text(canvas, RX, 124, "简介", 32, 0);
-        self.ui_draw_text(canvas, RX + 90, 136, "SYNOPSIS", 15, 85);
+        self.ui_draw_text(canvas, RX + 90, 136, "SYNOPSIS", 16, 85);
         let intro = if d.intro.trim().is_empty() { "（暂无简介）".to_string() } else { d.intro.trim().to_string() };
-        let ilines = self.ui_wrap_text(&intro, 26, RW as usize);
+        let ilines = self.ui_wrap_text(&intro, 24, RW as usize);
         let mut iy = 182;
         for (i, line) in ilines.iter().take(5).enumerate() {
             let shown = if i == 4 && ilines.len() > 5 {
-                self.ui_fit_text(&format!("{}…", line), 26, RW)
+                self.ui_fit_text(&format!("{}…", line), 24, RW)
             } else {
                 line.clone()
             };
-            self.ui_draw_text(canvas, RX, iy, &shown, 26, 34);
+            self.ui_draw_text(canvas, RX, iy, &shown, 24, 34);
             iy += 44;
         }
         canvas.fill_rect(RX, 438, RW, 2, G_BORDER_SOFT);
@@ -4272,31 +4272,31 @@ impl App {
         } else {
             format!("共 {} 章", d.toc.len())
         };
-        self.ui_draw_text(canvas, RX + 90, 478, &toc_count, 22, 102);
+        self.ui_draw_text(canvas, RX + 90, 478, &toc_count, 20, 102);
         let sort_enabled = d.toc_loaded && !d.toc.is_empty();
         let sort_label = if d.chapter_desc { "倒序 ↓" } else { "正序 ↑" };
         if sort_enabled {
-            self.draw_button(canvas, 1106, 462, 110, 48, sort_label, 22, false);
+            self.draw_button(canvas, 1106, 462, 110, 48, sort_label, 24, false);
         } else {
             canvas.fill_round_rect(1106, 462, 110, 48, 10, 255);
             canvas.stroke_round_rect(1106, 462, 110, 48, 10, 2.0, G_BORDER_SOFT);
-            self.draw_centered_text(canvas, 1106, 462, 110, 48, sort_label, 22, G_BORDER_SOFT);
+            self.draw_centered_text(canvas, 1106, 462, 110, 48, sort_label, 24, G_BORDER_SOFT);
         }
 
         let mut toc_pages = 1usize;
         let mut toc_page = 0usize;
         if d.toc_loading {
             self.draw_centered_text(canvas, RX, 608, RW, 48, "目录加载中…", 34, 0);
-            self.draw_centered_text(canvas, RX, 676, RW, 36, "正在从书源获取目录，请稍候", 22, 102);
+            self.draw_centered_text(canvas, RX, 676, RW, 36, "正在从书源获取目录，请稍候", 20, 102);
             for (i, w) in [812i32, 660, 740, 580, 700].iter().enumerate() {
                 canvas.fill_round_rect(RX, 772 + i as i32 * 60, *w, 24, 6, 221);
             }
             self.draw_centered_text(canvas, RX, 1100, RW, 34, "目录返回后将自动刷新列表", 20, 119);
         } else if !d.toc_error.is_empty() && !d.toc_loaded {
             self.draw_centered_text(canvas, RX, 660, RW, 48, "目录加载失败", 34, 0);
-            let err = self.ui_fit_text(&d.toc_error, 22, RW);
-            self.draw_centered_text(canvas, RX, 728, RW, 36, &err, 22, 102);
-            self.draw_button(canvas, 710, 820, 200, 64, "重试", 26, false);
+            let err = self.ui_fit_text(&d.toc_error, 20, RW);
+            self.draw_centered_text(canvas, RX, 728, RW, 36, &err, 20, 102);
+            self.draw_button(canvas, 710, 820, 200, 64, "重试", 24, false);
         } else if d.toc.is_empty() {
             self.draw_centered_text(canvas, RX, 660, RW, 48, "暂无目录", 34, 102);
         } else {
@@ -4312,18 +4312,18 @@ impl App {
                 let nw = self.ui_text_width(&num, 24) as i32;
                 self.ui_draw_text_ink(canvas, RX + 76 - 20 - nw, y + row_h / 2, &num, 24, 102);
                 let tag = if idx + 1 == d.toc.len() { Some("最新") } else if idx < cur_chapter { Some("已读") } else { None };
-                let tag_w = tag.map(|t| self.ui_text_width(t, 18) as i32 + 24).unwrap_or(0);
+                let tag_w = tag.map(|t| self.ui_text_width(t, 16) as i32 + 24).unwrap_or(0);
                 let title_max = RW - 76 - if tag.is_some() { tag_w + 16 } else { 0 };
-                let title = self.ui_fit_text(&d.toc[idx].title, 26, title_max);
-                self.ui_draw_text_ink(canvas, RX + 76, y + row_h / 2, &title, 26, 0);
+                let title = self.ui_fit_text(&d.toc[idx].title, 24, title_max);
+                self.ui_draw_text_ink(canvas, RX + 76, y + row_h / 2, &title, 24, 0);
                 if let Some(t) = tag {
                     let pw = tag_w;
                     let ph = 36i32;
                     let px = RX + RW - pw;
                     let py = y + (row_h - ph) / 2;
                     canvas.stroke_round_rect(px, py, pw, ph, 18, 2.0, 187);
-                    let tw = self.ui_text_width(t, 18) as i32;
-                    self.ui_draw_text_ink(canvas, px + (pw - tw) / 2, py + ph / 2, t, 18, 68);
+                    let tw = self.ui_text_width(t, 16) as i32;
+                    self.ui_draw_text_ink(canvas, px + (pw - tw) / 2, py + ph / 2, t, 16, 68);
                 }
                 canvas.fill_rect(RX, y + row_h - 2, RW, 2, G_BORDER_SOFT);
             }
@@ -4689,8 +4689,8 @@ impl App {
             let ptw = self.ui_text_width(&big, 56) as i32;
             self.ui_draw_text(canvas, x + (w - ptw) / 2, y + 150, &big, 56, G_INK);
             let sub = format!("{}…", m.stage);
-            let sw_ = self.ui_text_width(&sub, 26) as i32;
-            self.ui_draw_text(canvas, x + (w - sw_) / 2, y + 224, &sub, 26, G_MUTED);
+            let sw_ = self.ui_text_width(&sub, 24) as i32;
+            self.ui_draw_text(canvas, x + (w - sw_) / 2, y + 224, &sub, 24, G_MUTED);
         } else {
             let sub = format!("{}…", m.stage);
             let sw_ = self.ui_text_width(&sub, 30) as i32;
@@ -4717,11 +4717,11 @@ impl App {
         }
 
         let elapsed = format!("已用时 {} 秒", m.started.elapsed().as_secs());
-        let ew = self.ui_text_width(&elapsed, 22) as i32;
-        self.ui_draw_text(canvas, x + (w - ew) / 2, y + 324, &elapsed, 22, G_MUTED);
+        let ew = self.ui_text_width(&elapsed, 20) as i32;
+        self.ui_draw_text(canvas, x + (w - ew) / 2, y + 324, &elapsed, 20, G_MUTED);
         let hint = "远程书库较慢时请耐心等待，完成后自动进入阅读";
-        let hw = self.ui_text_width(hint, 22) as i32;
-        self.ui_draw_text(canvas, x + (w - hw) / 2, y + 368, hint, 22, G_MUTED_SOFT);
+        let hw = self.ui_text_width(hint, 20) as i32;
+        self.ui_draw_text(canvas, x + (w - hw) / 2, y + 368, hint, 20, G_MUTED_SOFT);
     }
 }
 

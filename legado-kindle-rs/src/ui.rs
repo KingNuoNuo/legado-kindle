@@ -161,7 +161,7 @@ const FS_META: u32 = 24;
 const TAB_BTN_W: i32 = 160;
 const TAB_BTN_H: i32 = 64;
 const TAB_BTN_GAP: i32 = 8;
-const TAB_BTN_FONT: u32 = 26;
+const TAB_BTN_FONT: u32 = 24;
 const READER_TOP: i32 = 96;
 /// 阅读页常显页眉/页脚高度（未展开导航/工具栏时）
 const PAGE_HEADER_H: i32 = 76;
