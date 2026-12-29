@@ -4352,31 +4352,73 @@ mod tests {
         for (name, content) in [("自动翻页设置与定时提醒说明文字.txt", "hello"), ("诡秘之主.epub", "x"), ("Book Orbit 测试.pdf", "pdf")] {
             let _ = std::fs::write(fm_dir.join(name), content);
         }
-        let screens: [(&str, Screen); 13] = [
+        // 额外构造规则编辑 / 书源编辑 / 书源登录三种带数据状态
+        let seed_src = app.sources.first().cloned().unwrap_or_else(|| serde_json::json!({
+            "bookSourceUrl": "https://example.com/src1",
+            "bookSourceName": "示例书源 · 长篇名称测试",
+            "bookSourceGroup": "听书",
+            "bookSourceType": 0,
+            "enabled": true,
+            "enabledExplore": true,
+            "enabledCookieJar": true,
+            "reverseProxy": false,
+            "searchUrl": "https://example.com/search?q={{key}}",
+            "loginUrl": "https://example.com/login?redirect=/shelf",
+            "header": "User-Agent: Mozilla/5.0 (Kindle)\nReferer: https://example.com/",
+            "ruleSearch": {"bookList": "//div[@class=book]", "name": "//h2/text()", "author": "//span[@class=author]/text()"}
+        }));
+        let seed_url = seed_src.get("bookSourceUrl").and_then(|v| v.as_str()).unwrap_or("https://example.com/src1").to_string();
+        if app.sources.is_empty() { app.sources.push(seed_src.clone()); }
+        app.src_edit = Some(SourceEditState { value: seed_src, is_new: false, orig_url: seed_url.clone(), tab: 0, page: 0 });
+        app.src_login_url = seed_url;
+        app.src_login_cookie = "sessionid=9f2c7a1e4b8d3c6f; uid=1234567890; token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo".to_string();
+        app.open_rule_new(1);
+        let screens: [(&str, Screen); 28] = [
             ("settings", Screen::Settings),
+            ("about", Screen::Settings),
             ("shelf", Screen::Shelf),
             ("stats", Screen::Stats),
             ("sources", Screen::Sources),
+            ("source_groups", Screen::SourceGroups),
+            ("source_import", Screen::SourceImport),
+            ("source_debug", Screen::SourceDebug),
             ("records", Screen::Records),
+            ("records_export", Screen::RecordsExport),
             ("notes", Screen::Notes),
             ("discover", Screen::Discover),
+            ("library", Screen::Library),
+            ("explore", Screen::Explore),
+            ("replace", Screen::Replace),
             ("filemanage", Screen::FileManage),
             ("network", Screen::NetworkSettings),
             ("proxy", Screen::ProxySettings),
             ("feedback", Screen::FeedbackHint),
             ("backup", Screen::BackupRestore),
+            ("backup_webdav", Screen::BackupRestore),
             ("categories", Screen::CategoryManage),
+            ("fnreader", Screen::FnReaderSettings),
+            ("opds", Screen::OpdsSettings),
+            ("bookorbit", Screen::BookOrbitSettings),
+            ("rule_edit", Screen::RuleEdit),
+            ("source_edit", Screen::SourceEdit),
+            ("source_login", Screen::SourceLogin),
         ];
         let prev_tier = crate::typography::tier();
         for tier in crate::typography::FontTier::ALL {
             app.apply_ui_font_tier(tier, false);
             app.message.clear();
             for (name, screen) in screens {
+                app.settings_panel = None;
+                app.backup_view = 1;
+                app.backup_page = 0;
+                app.records_export_result = None;
                 if screen == Screen::FileManage {
                     app.open_file_manage_at(Screen::Settings, fm_dir.clone());
                 } else {
                     app.screen = screen;
                 }
+                if name == "about" { app.settings_panel = Some(1); }
+                if name == "backup_webdav" { app.backup_view = 4; }
                 let mut c = Canvas::new();
                 app.render(&mut c);
                 let (w, h) = (c.phys_w, c.phys_h);

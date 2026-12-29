@@ -1149,9 +1149,26 @@ impl App {
             let value = if i == 4 && value.starts_with("失败") { truncate(value, 34) } else { value.clone() };
             self.bookorbit_row(canvas, y, label, &value, sub, *tg);
         }
-        self.ui_draw_text(canvas, 56, 1240, "API Key 与 KOReader 凭据只保存在本机 bookorbit.json；书目点「阅读」时下载到 import/bookorbit。", FS_SECONDARY, G_MUTED);
-        self.ui_draw_text(canvas, 56, 1278, "进度按 KOReader kosync 协议读写（percentage 0..1，document = 文件 partialMD5）。", FS_SECONDARY, G_MUTED);
-        self.ui_draw_text(canvas, 56, 1316, "也可在网页端「在线资源」填写 BookOrbit 地址、API Key 与 KOReader 凭据。", FS_SECONDARY, G_MUTED);
+        // 底部说明：按内容宽度自动换行，避免长路径/长文案溢出右边界
+        let foot_paras = [
+            "API Key 与 KOReader 凭据只保存在本机 bookorbit.json；书目点「阅读」时下载到 import/bookorbit。",
+            "进度按 KOReader kosync 协议读写（percentage 0..1，document = 文件 partialMD5）。",
+            "也可在网页端「在线资源」填写 BookOrbit 地址、API Key 与 KOReader 凭据。",
+        ];
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let foot_gap = 6i32;
+        let para_gap = 12i32;
+        let max_w = (sw() - 112).max(120) as usize;
+        let foot_max_y = SUB_BOTTOM_Y80 - 28;
+        let mut fy = 1240i32;
+        'outer_foot: for para in foot_paras {
+            for line in self.ui_wrap_text(para, FS_SECONDARY, max_w) {
+                if fy + lb_sec.height > foot_max_y { break 'outer_foot; }
+                self.ui_draw_text_baseline(canvas, 56, fy + lb_sec.ascent, &line, FS_SECONDARY, G_MUTED);
+                fy += lb_sec.height + foot_gap;
+            }
+            fy += para_gap - foot_gap;
+        }
 
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);

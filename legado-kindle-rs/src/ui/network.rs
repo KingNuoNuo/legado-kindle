@@ -230,29 +230,63 @@ impl App {
         self.flash = true;
     }
 
+    fn net_row_h(&self) -> i32 {
+        let lb_body = self.ui_line_box(FS_BODY);
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        lb_body.height + 2 + lb_sec.height + 8
+    }
+
+    /// 网络设置页分组与行几何：11 行按 6/2/1/2 分组，渲染与点击共用。
+    fn net_layout(&self) -> ([i32; 11], [i32; 4], i32) {
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let row_h = self.net_row_h();
+        let row_gap = 4i32;
+        let sec_gap = 8i32;
+        let mut y = 108i32;
+        let mut sec_y = [0i32; 4];
+        let mut row_y = [0i32; 11];
+        let counts = [6usize, 2, 1, 2];
+        let starts = [0usize, 6, 8, 9];
+        for g in 0..4 {
+            sec_y[g] = y;
+            y += lb_sec.height + 4;
+            for j in 0..counts[g] {
+                row_y[starts[g] + j] = y;
+                y += row_h;
+                if j + 1 < counts[g] { y += row_gap; }
+            }
+            if g < 3 { y += sec_gap; }
+        }
+        (row_y, sec_y, y)
+    }
+
     fn draw_net_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str) {
-        draw_ui_card(canvas, NET_ROW_X, y, NET_ROW_W, NET_ROW_H, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, NET_ROW_X + 28, y + 17, label, FS_BODY, G_INK);
-        let val = self.ui_fit_text(value, FS_BODY, 620);
-        let vw = self.ui_text_width(&val, FS_BODY) as i32;
-        self.ui_draw_text(canvas, NET_ROW_X + NET_ROW_W - 28 - vw, y + 17, &val, FS_BODY, G_INK2);
+        let row_h = self.net_row_h();
+        draw_ui_card(canvas, NET_ROW_X, y, NET_ROW_W, row_h, G_BORDER, 2.0);
+        let lb_body = self.ui_line_box(FS_BODY);
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let total = lb_body.height + 2 + lb_sec.height;
+        let top = y + ((row_h - total) / 2).max(3);
+        let cy = top + lb_body.height / 2;
+        self.ui_draw_text_ink(canvas, NET_ROW_X + 28, cy, label, FS_BODY, G_INK);
+        let title_w = self.ui_ink_width(label, FS_BODY);
+        let maxv = (NET_ROW_W - 28 - 28 - title_w - 24).max(120);
+        let val = self.ui_fit_text(value, FS_BODY, maxv);
+        self.ui_draw_text_ink_right(canvas, NET_ROW_X + NET_ROW_W - 28, cy, &val, FS_BODY, G_INK2);
         if !sub.is_empty() {
             let s = self.ui_fit_text(sub, FS_SECONDARY, NET_ROW_W - 56);
-            self.ui_draw_text(canvas, NET_ROW_X + 28, y + 52, &s, FS_SECONDARY, G_MUTED_SOFT);
+            self.ui_draw_text_baseline(canvas, NET_ROW_X + 28, top + lb_body.height + 2 + lb_sec.ascent, &s, FS_SECONDARY, G_MUTED_SOFT);
         }
     }
 
     pub(super) fn render_network_settings(&mut self, canvas: &mut Canvas) {
-        self.ui_font.draw_text(canvas, 56, 22, "网络设置", FS_TITLE, G_INK);
-        let meta = "本机网络";
-        let mw = self.ui_font.text_width(meta, FS_SECONDARY) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_SECONDARY, G_MUTED);
-        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
-
-        self.ui_draw_text(canvas, 56, NET_SEC_CONNECT_Y, "连接", FS_SECONDARY, G_MUTED);
-        self.ui_draw_text(canvas, 56, NET_SEC_WEB_Y, "传送服务", FS_SECONDARY, G_MUTED);
-        self.ui_draw_text(canvas, 56, NET_SEC_PREFETCH_Y, "预下载", FS_SECONDARY, G_MUTED);
-        self.ui_draw_text(canvas, 56, NET_SEC_DIAG_Y, "诊断", FS_SECONDARY, G_MUTED);
+        self.render_header(canvas, "网络设置", "本机网络");
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let (row_y, sec_y, rows_bottom) = self.net_layout();
+        let secs = ["连接", "传送服务", "预下载", "诊断"];
+        for i in 0..4 {
+            self.ui_draw_text_ink(canvas, 56, sec_y[i] + lb_sec.height / 2, secs[i], FS_SECONDARY, G_MUTED);
+        }
 
         let mode = self.config.network_proxy_mode.min(2);
         let proxy_val = if self.config.network_proxy.trim().is_empty() { "未设置".to_string() } else { self.config.network_proxy.trim().to_string() };
@@ -285,24 +319,27 @@ impl App {
             ("重置网络设置".to_string(), "恢复默认代理 / 反代 / UA / 超时 / 线程 / 预下载".to_string(), "点击确认重置"),
         ];
         for (i, (label, value, sub)) in rows.iter().enumerate() {
-            let y = NET_ROW_Y[i];
             let value = if i == 9 && !self.net_test_result.is_empty() && self.net_test_result.starts_with("连接失败") { truncate(value, 34) } else { value.clone() };
-            self.draw_net_row(canvas, y, label, &value, sub);
+            self.draw_net_row(canvas, row_y[i], label, &value, sub);
         }
         let hint = "说明：代理 / User-Agent / 反代由后台引擎应用，保存后立即生效并写入 network.json；反代入口已合并为本页一行，书源端开关在书源编辑页第一行。";
         let lines = self.ui_wrap_text(hint, FS_SECONDARY, (SCREEN_W as i32 - 112) as usize);
-        let mut hy = 1400;
-        for line in lines.iter().take(3) {
-            let t = truncate(line, 70);
-            self.ui_draw_text(canvas, 56, hy, &t, FS_SECONDARY, G_MUTED_SOFT);
-            hy += 34;
+        let hstep = lb_sec.height + 4;
+        let hint_y = rows_bottom + 8;
+        if hint_y + lines.len() as i32 * hstep <= 1496 {
+            let mut hy = hint_y;
+            for line in lines.iter().take(3) {
+                let t = self.ui_fit_text(line, FS_SECONDARY, SCREEN_W as i32 - 112);
+                self.ui_draw_text_baseline(canvas, 56, hy + lb_sec.ascent, &t, FS_SECONDARY, G_MUTED_SOFT);
+                hy += hstep;
+            }
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.ui_draw_text_centered(canvas, 56, 1512, SCREEN_W as i32 - 112, 38, &m, FS_SECONDARY, G_MUTED);
+            self.draw_centered_text(canvas, 56, 1512, SCREEN_W as i32 - 112, 40, &m, FS_SECONDARY, G_MUTED);
         }
         self.draw_bottom_back(canvas);
-        self.ui_font.draw_text_ink_left_center_y(canvas, 336, NET_BOTTOM_Y + 40, "修改立即生效 · 配置保存在本机", FS_CONTROL, G_MUTED);
+        self.ui_draw_text_ink(canvas, 336, NET_BOTTOM_Y + 40, "修改立即生效 · 配置保存在本机", FS_CONTROL, G_MUTED);
     }
 
     pub(super) fn tap_network_settings(&mut self, x: i32, y: i32) {
@@ -313,9 +350,11 @@ impl App {
             return;
         }
         if x < NET_ROW_X || x >= NET_ROW_X + NET_ROW_W { return; }
+        let (row_y, _, _) = self.net_layout();
+        let row_h = self.net_row_h();
         let mut hit: Option<usize> = None;
-        for (i, &ry) in NET_ROW_Y.iter().enumerate() {
-            if y >= ry && y < ry + NET_ROW_H { hit = Some(i); break; }
+        for (i, &ry) in row_y.iter().enumerate() {
+            if y >= ry && y < ry + row_h { hit = Some(i); break; }
         }
         let Some(idx) = hit else { return; };
         match idx {

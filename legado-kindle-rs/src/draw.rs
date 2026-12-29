@@ -1329,22 +1329,66 @@ impl FontCtx {
     }
 
     fn wrap_text_raw(&mut self, text: &str, size_px: u32, max_width: usize) -> Vec<String> {
+        let max_w = max_width.max(1) as f32;
         let mut lines: Vec<String> = Vec::new();
+        // 把段落切成可断行片段：连续 ASCII 非空白（路径、英文单词、数值串）保持整体；
+        // 空白作为边界；中文等非 ASCII 字符逐字可断。片段整体放不下时才逐字硬拆。
+        fn segments(para: &str) -> Vec<String> {
+            let mut segs: Vec<String> = Vec::new();
+            let mut ascii_run = String::new();
+            for ch in para.chars() {
+                if ch == ' ' || ch == '\t' {
+                    if !ascii_run.is_empty() { segs.push(std::mem::take(&mut ascii_run)); }
+                    if segs.last().map(|s| s == " ").unwrap_or(false) { continue; }
+                    segs.push(" ".to_string());
+                } else if ch.is_ascii() {
+                    ascii_run.push(ch);
+                } else {
+                    if !ascii_run.is_empty() { segs.push(std::mem::take(&mut ascii_run)); }
+                    segs.push(ch.to_string());
+                }
+            }
+            if !ascii_run.is_empty() { segs.push(ascii_run); }
+            segs
+        }
         for para in text.split('\n') {
             let para = para.trim();
             if para.is_empty() { continue; }
             let mut line = String::new();
             let mut line_w = 0f32;
-            for ch in para.chars() {
-                let adv = self.advance(ch, size_px);
-                if line_w + adv > max_width as f32 && !line.is_empty() {
+            for seg in segments(para) {
+                if seg == " " {
+                    if line.is_empty() { continue; }
+                    let adv = self.advance(' ', size_px);
+                    if line_w + adv <= max_w {
+                        line.push(' ');
+                        line_w += adv;
+                    }
+                    continue;
+                }
+                let mut seg_w = 0f32;
+                for ch in seg.chars() { seg_w += self.advance(ch, size_px); }
+                if !line.is_empty() && line_w + seg_w > max_w {
                     lines.push(line.trim_end().to_string());
                     line.clear();
                     line_w = 0.0;
-                    if ch == ' ' { continue; }
                 }
-                line.push(ch);
-                line_w += adv;
+                if seg_w <= max_w {
+                    line.push_str(&seg);
+                    line_w += seg_w;
+                    continue;
+                }
+                // 片段自身超过整行宽度：逐字硬拆
+                for ch in seg.chars() {
+                    let adv = self.advance(ch, size_px);
+                    if line_w + adv > max_w && !line.is_empty() {
+                        lines.push(line.trim_end().to_string());
+                        line.clear();
+                        line_w = 0.0;
+                    }
+                    line.push(ch);
+                    line_w += adv;
+                }
             }
             if !line.trim().is_empty() { lines.push(line.trim_end().to_string()); }
         }

@@ -9,16 +9,135 @@ const RULE_EDIT_ROWS: usize = 8;
 
 /// 规则页顶部按钮布局：(label, action, x, width)
 /// action: 0 新建规则, 1 导入规则文件, 2 导入本地词典, 3 全部启用, 4 全部停用
-pub(super) fn rule_top_buttons(tab: u8, rx: i32) -> Vec<(&'static str, u8, i32, i32)> {
-    let specs: &[(&str, u8)] = if tab == 2 {
-        &[("新建规则", 0), ("导入规则", 1), ("本地词典", 2), ("全部启用", 3), ("全部停用", 4)]
-    } else {
-        &[("新建规则", 0), ("导入规则文件", 1), ("全部启用", 3), ("全部停用", 4)]
-    };
-    let gap = 12i32;
-    let n = specs.len() as i32;
-    let w = (sw() - 40 - rx - gap * (n - 1)) / n;
-    specs.iter().enumerate().map(|(i, (label, action))| (*label, *action, rx + i as i32 * (w + gap), w)).collect()
+#[derive(Clone)]
+pub(super) struct RuleTopBtn {
+    pub label: &'static str,
+    pub action: u8,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+pub(super) struct RulePageLayout {
+    pub rx: i32,
+    pub rw: i32,
+    pub cat_top: i32,
+    pub cat_h: i32,
+    pub cat_step: i32,
+    pub btns: Vec<RuleTopBtn>,
+    pub title_cy: i32,
+    pub list_top: i32,
+    pub card_h: i32,
+    pub card_step: i32,
+    pub rows: usize,
+}
+
+pub(super) struct RuleCardBits {
+    pub pill_x: i32,
+    pub pill_y: i32,
+    pub pill_w: i32,
+    pub pill_h: i32,
+    pub tag_x: i32,
+    pub tag_y: i32,
+    pub tag_w: i32,
+    pub tag_h: i32,
+}
+
+impl App {
+    /// 规则页整体几何：左侧分类卡、右侧顶部按钮（空间不够时自动换行）、标题与列表行
+    pub(super) fn rule_page_layout(&mut self, tab: u8) -> RulePageLayout {
+        let cat_top = 120i32;
+        let lb_item = self.ui_line_box(FS_ITEM_TITLE);
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let cat_h = (lb_item.height + 8 + lb_sec.height + 28).max(112);
+        let cat_step = cat_h + 12;
+        let rx = 324i32;
+        let rw = sw() - 40 - rx;
+        let specs: &[(&'static str, u8)] = if tab == 2 {
+            &[("新建规则", 0), ("导入规则", 1), ("本地词典", 2), ("全部启用", 3), ("全部停用", 4)]
+        } else {
+            &[("新建规则", 0), ("导入规则文件", 1), ("全部启用", 3), ("全部停用", 4)]
+        };
+        let lb_ctrl = self.ui_line_box(FS_CONTROL);
+        let btn_h = (lb_ctrl.height + 22).max(64);
+        let btns_top = 116i32;
+        let gap = 12i32;
+        let avail = (sw() - 40 - rx).max(160);
+        let pad = 40i32;
+        let n = specs.len();
+        // 用实际排版宽度（advance）而非墨迹宽度，保证按钮内文字不会被换行/省略
+        let mut nat: Vec<i32> = specs.iter().map(|(l, _)| (self.ui_text_width(l, FS_CONTROL) as i32) + pad).collect();
+        let nat_total: i32 = nat.iter().sum::<i32>() + gap * (n as i32 - 1);
+        let mut btns: Vec<RuleTopBtn> = Vec::new();
+        let mut rows_layout: Vec<Vec<usize>> = Vec::new();
+        if nat_total <= avail {
+            // 单行放得下：按各按钮文字所需宽度分配，富余宽度均分，避免长文案在等宽按钮内被省略
+            let extra = (avail - nat_total) / (n as i32);
+            let mut x = rx;
+            for (si, (label, action)) in specs.iter().enumerate() {
+                let w = nat.get(si).copied().unwrap_or(120) + extra;
+                btns.push(RuleTopBtn { label, action: *action, x, y: btns_top, w, h: btn_h });
+                x += w + gap;
+            }
+        } else {
+            // 分两行（或按需更多行），每行均分可用宽度，避免按钮文字被挤压换行
+            let mut idx = 0usize;
+            while idx < n {
+                let left = n - idx;
+                let need_rows = ((nat[idx..].iter().sum::<i32>() + gap * (left as i32 - 1)) + avail - 1) / avail;
+                let take = ((left as f32) / (need_rows.max(1) as f32)).ceil() as usize;
+                let take = take.max(1).min(left);
+                rows_layout.push((idx..idx + take).collect());
+                idx += take;
+            }
+        }
+        let rows_n = if btns.is_empty() {
+            1i32
+        } else {
+            ((btns.iter().map(|b| b.y).max().unwrap_or(btns_top) - btns_top) / (btn_h + gap)) + 1
+        };
+        for (ri, row) in rows_layout.iter().enumerate() {
+            let k = row.len() as i32;
+            let w = ((avail - gap * (k - 1)) / k).max(80);
+            let y = btns_top + ri as i32 * (btn_h + gap);
+            for (ci, &si) in row.iter().enumerate() {
+                let x = rx + ci as i32 * (w + gap);
+                let mut natural = nat.get(si).copied().unwrap_or(w);
+                natural = natural.min(w);
+                let _ = natural;
+                btns.push(RuleTopBtn { label: specs[si].0, action: specs[si].1, x, y, w, h: btn_h });
+            }
+        }
+        nat.clear();
+        let btn_bottom = btns_top + rows_n * btn_h + (rows_n - 1) * gap;
+        let lb_title = self.ui_line_box(FS_TITLE);
+        let title_cy = btn_bottom + 22 + lb_title.height / 2;
+        let list_top = btn_bottom + 22 + lb_title.height + 22;
+        let card_h = (lb_item.height + 8 + lb_sec.height + 32).max(138);
+        let card_step = card_h + 12;
+        let rows = (((1490 - list_top) / card_step).clamp(2, 7)) as usize;
+        RulePageLayout { rx, rw, cat_top, cat_h, cat_step, btns, title_cy, list_top, card_h, card_step, rows }
+    }
+
+    /// 规则卡片右侧状态胶囊与类型标签的共用几何（渲染与点击热区保持一致）
+    pub(super) fn rule_card_bits(&mut self, x: i32, y: i32, w: i32, h: i32, tag: Option<&str>) -> RuleCardBits {
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_body = self.ui_line_box(FS_BODY);
+        let pill_h = (lb_sec.height + 14).max(44);
+        let pill_w = (self.ui_ink_width("已启用", FS_SECONDARY) + 36).max(108);
+        let pill_x = x + w - 24 - pill_w;
+        let pill_y = y + (h - pill_h) / 2;
+        let mut tag_x = 0i32;
+        let mut tag_w = 0i32;
+        let tag_h = (lb_body.height + 16).max(44);
+        let tag_y = y + (h - tag_h) / 2;
+        if let Some(t) = tag {
+            tag_w = (self.ui_ink_width(t, FS_BODY) + 28).max(80);
+            tag_x = pill_x - 12 - tag_w;
+        }
+        RuleCardBits { pill_x, pill_y, pill_w, pill_h, tag_x, tag_y, tag_w, tag_h }
+    }
 }
 
 pub(super) struct RuleFieldView {
@@ -221,6 +340,7 @@ impl App {
     pub(super) fn save_rule_edit(&mut self) -> bool {
         let Some(st) = self.rule_edit.clone() else { return false };
         let kind = st.kind.min(3);
+        let page_rows = self.rule_page_layout(kind).rows.max(1);
         let new_page: usize;
         let saved_name: String;
         match st.draft {
@@ -241,7 +361,7 @@ impl App {
                 };
                 self.store.save_replace_rules(&self.replace_rules);
                 self.refresh_reader_after_rule_change();
-                new_page = pos / 7;
+                new_page = pos / page_rows;
                 self.replace_page = new_page;
                 saved_name = r.name;
             }
@@ -273,7 +393,7 @@ impl App {
                 };
                 self.store.save_highlight_rules(&self.highlight_rules);
                 self.refresh_reader_after_rule_change();
-                new_page = pos / 7;
+                new_page = pos / page_rows;
                 self.highlight_page = new_page;
                 saved_name = r.name;
             }
@@ -298,7 +418,7 @@ impl App {
                     }
                 };
                 self.store.save_dict_rules(&self.dict_rules);
-                new_page = pos / 7;
+                new_page = pos / page_rows;
                 self.dict_page = new_page;
                 saved_name = r.name;
             }
@@ -325,7 +445,7 @@ impl App {
                     }
                 };
                 self.store.save_txt_toc_rules(&self.txt_toc_rules);
-                new_page = pos / 7;
+                new_page = pos / page_rows;
                 self.txt_toc_page = new_page;
                 saved_name = r.name;
             }
@@ -344,35 +464,47 @@ impl App {
     pub(super) fn render_rule_edit(&mut self, canvas: &mut Canvas) {
         let Some(st) = self.rule_edit.clone() else { self.screen = Screen::Replace; return; };
         let title = format!("{} · {}", if st.index.is_some() { "编辑" } else { "新建" }, Self::rule_kind_name(st.kind));
-        self.ui_font.draw_text(canvas, 56, 22, &title, FS_TITLE, G_INK);
-        self.draw_button(canvas, 1056, 16, 160, 64, "保存", FS_CONTROL, true);
-        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+        self.render_header(canvas, &title, "");
+        let save_w = (self.ui_ink_width("保存", FS_CONTROL) + 56).max(160);
+        let save_h = 64i32;
+        let save_x = sw() - 56 - save_w;
+        self.draw_button(canvas, save_x, (HEADER_H - save_h) / 2, save_w, save_h, "保存", FS_CONTROL, true);
         let fields = Self::rule_edit_fields(&st);
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_body = self.ui_line_box(FS_BODY);
+        let stack_gap = 8i32;
+        let stack_h = lb_sec.height + stack_gap + lb_body.height;
         for (i, f) in fields.iter().enumerate().take(RULE_EDIT_ROWS) {
             let y = RULE_EDIT_TOP + i as i32 * RULE_EDIT_STEP;
-            draw_ui_card(canvas, 56, y, SCREEN_W as i32 - 112, RULE_EDIT_H, G_BORDER, 2.0);
-            self.ui_draw_text(canvas, 80, y + 16, &f.label, FS_SECONDARY, G_MUTED);
+            draw_ui_card(canvas, 56, y, sw() - 112, RULE_EDIT_H, G_BORDER, 2.0);
+            let top = y + ((RULE_EDIT_H - stack_h) / 2).max(8);
+            let label_cy = top + lb_sec.height / 2;
+            let value_cy = top + lb_sec.height + stack_gap + lb_body.height / 2;
+            let lfit = self.ui_fit_text(&f.label, FS_SECONDARY, sw() - 112 - 48);
+            self.ui_draw_text_ink(canvas, 80, label_cy, &lfit, FS_SECONDARY, G_MUTED);
             if f.kind == 1 {
                 let on = f.value == "开";
-                let sx = sw() - 56 - 24 - 92;
-                self.draw_toggle_switch(canvas, sx, y + (RULE_EDIT_H - 48) / 2, on);
-                self.ui_draw_text(canvas, 80, y + 84, &f.value, FS_BODY, if on { G_INK } else { G_MUTED });
+                let sw_h = 48i32;
+                let sw_x = sw() - 56 - 24 - 92;
+                self.draw_toggle_switch(canvas, sw_x, y + (RULE_EDIT_H - sw_h) / 2, on);
+                self.ui_draw_text_ink(canvas, 80, value_cy, &f.value, FS_BODY, if on { G_INK } else { G_MUTED });
             } else {
                 let shown = if f.value.trim().is_empty() {
                     "（未设置）".to_string()
                 } else {
-                    self.ui_fit_text(&f.value, FS_BODY, SCREEN_W as i32 - 112 - 48)
+                    self.ui_fit_text(&f.value, FS_BODY, sw() - 112 - 48)
                 };
                 let col = if f.kind == 2 { G_MUTED } else if f.value.trim().is_empty() { 119 } else { G_INK };
-                self.ui_draw_text(canvas, 80, y + 76, &shown, FS_BODY, col);
+                self.ui_draw_text_ink(canvas, 80, value_cy, &shown, FS_BODY, col);
             }
         }
-        if !self.message.is_empty() {
-            let m = truncate(&self.message, 54);
-            self.ui_draw_text_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, &m, FS_SECONDARY, G_MUTED);
+        let msg = if self.message.is_empty() {
+            "点击文本字段编辑 · 点击开关字段切换".to_string()
         } else {
-            self.ui_draw_text_centered(canvas, 56, 1544, SCREEN_W as i32 - 112, 38, "点击文本字段编辑 · 点击开关字段切换", FS_SECONDARY, G_MUTED_SOFT);
-        }
+            truncate(&self.message, 54)
+        };
+        let mfit = self.ui_fit_text(&msg, FS_SECONDARY, sw() - 112);
+        self.ui_draw_text_ink_center(canvas, sw() / 2, 1544 + 19, &mfit, FS_SECONDARY, if self.message.is_empty() { G_MUTED_SOFT } else { G_MUTED });
         self.draw_bottom_back(canvas);
     }
 
@@ -386,7 +518,9 @@ impl App {
             self.flash = true;
             return;
         }
-        if y >= 16 && y < 80 && x >= 1056 && x < 1216 {
+        let save_w = (self.ui_ink_width("保存", FS_CONTROL) + 56).max(160);
+        let save_x = sw() - 56 - save_w;
+        if y >= (HEADER_H - 64) / 2 && y < (HEADER_H - 64) / 2 + 64 && x >= save_x && x < sw() - 56 {
             self.save_rule_edit();
             return;
         }

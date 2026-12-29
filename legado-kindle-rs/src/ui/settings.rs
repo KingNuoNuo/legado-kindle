@@ -953,32 +953,28 @@ impl App {
     pub(super) fn render_settings_panel(&mut self, canvas: &mut Canvas) {
         // 仅「关于」保留底部面板（备份与恢复已改为整屏页 Screen::BackupRestore）
         let Some(_panel) = self.settings_panel else { return; };
-        // 面板高度按内容固定，顶部由底栏上沿反推（1272×1696 下 TOP=548）
-        const PANEL_H: i32 = 992;
-        let top = NAV_Y - PANEL_H;
+        let L = self.about_panel_layout();
+        let top = L.panel_top;
         canvas.fill_rect(0, top, SCREEN_W as i32, NAV_Y - top, 255);
         canvas.fill_rect(0, top, SCREEN_W as i32, 3, 170);
-        self.ui_draw_text(canvas, 56, top + 24, "关于", FS_TITLE, G_INK);
-        self.draw_button(canvas, SCREEN_W as i32 - 56 - 160, top + 16, 160, 60, "关闭", FS_CONTROL, false);
-        canvas.fill_rect(56, top + 92, sw() - 112, 2, G_SUNK);
+        self.ui_draw_text_ink(canvas, 56, L.title_cy, "关于", FS_TITLE, G_INK);
+        let (cx, cy, cw, ch) = L.close;
+        self.draw_button(canvas, cx, cy, cw, ch, "关闭", FS_CONTROL, false);
+        canvas.fill_rect(56, L.rule1_y, sw() - 112, 2, G_SUNK);
 
-        // 应用信息：版本 / 描述 / 开发者（应用目录、字体、书架行已移除）
-        self.ui_draw_text(canvas, 56, top + 112, "一隅阅读", FS_TITLE, G_INK);
-        let name_w = self.ui_text_width("一隅阅读", FS_TITLE ) as i32;
-        self.ui_draw_text(canvas, 56 + name_w + 16, top + 128, &format!("v{}", APP_VERSION), FS_SECONDARY, G_MUTED);
-        self.ui_draw_text(canvas, 56, top + 172, "Rust 原生版 · 墨水屏直绘", FS_SECONDARY, G_MUTED);
-        self.ui_draw_text(canvas, 56, top + 220, "开发者：KingNuoNuo（小红书同名 ID）", FS_BODY, G_INK);
-        canvas.fill_rect(56, top + 268, sw() - 112, 1, G_SUNK);
+        // 应用信息：名称与版本同一行按墨迹中心线对齐
+        self.ui_draw_text_ink(canvas, 56, L.app_cy, "一隅阅读", FS_TITLE, G_INK);
+        self.ui_draw_text_ink(canvas, L.version_x, L.app_cy, &format!("v{}", APP_VERSION), FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_baseline(canvas, 56, L.subtitle_base, "Rust 原生版 · 墨水屏直绘", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_baseline(canvas, 56, L.dev_base, "开发者：KingNuoNuo（小红书同名 ID）", FS_BODY, G_INK);
+        canvas.fill_rect(56, L.rule2_y, sw() - 112, 1, G_SUNK);
 
-        // 软件更新（update.rs：UPDATE_SECTION_TOP 与 top+286 对应）
+        // 软件更新（update.rs：几何由 about_panel_layout 统一提供）
         self.render_update_section(canvas);
 
         // 感谢名单
-        canvas.fill_rect(56, top + 526, sw() - 112, 1, G_SUNK);
-        self.ui_draw_text(canvas, 56, top + 544, "感谢名单", FS_BODY, G_INK);
-        let note = "排名不分先后";
-        let note_w = self.ui_text_width(note, FS_SECONDARY) as i32;
-        self.ui_draw_text(canvas, sw() - 56 - note_w, top + 552, note, FS_SECONDARY, G_MUTED_SOFT);
+        canvas.fill_rect(56, L.thanks_rule_y, sw() - 112, 1, G_SUNK);
+        let _ = self.draw_pair_row(canvas, 56, sw() - 56, L.thanks_title_cy, "感谢名单", FS_BODY, G_INK, "排名不分先后", FS_SECONDARY, G_MUTED_SOFT, 24);
         let entries: [(&str, &str); 5] = [
             ("开源阅读", "github.com/gedoor/legado"),
             ("OPDS 书库项目", "github.com/opds-community/specs"),
@@ -986,37 +982,37 @@ impl App {
             ("BookOrbit", "github.com/bookorbit/bookorbit"),
             ("KOReader", "github.com/koreader/koreader"),
         ];
-        let card_y = top + 584;
-        let row_h = 72i32;
+        let card_y = L.thanks_card_y;
+        let row_h = L.thanks_row_h;
         let right = sw() - 56 - 28;
         draw_ui_card(canvas, 56, card_y, sw() - 112, row_h * entries.len() as i32, G_BORDER, 2.0);
         for (i, (name, url)) in entries.iter().enumerate() {
             let row_y = card_y + i as i32 * row_h;
             let cy = row_y + row_h / 2;
             self.ui_draw_text_ink(canvas, 84, cy, name, FS_BODY, G_INK);
-            let name_w = self.ui_text_width(name, FS_BODY ) as i32;
-            let max_url_w = (right - 84 - name_w - 24).max(160);
+            let name_w = self.ui_ink_width(name, FS_BODY);
+            let max_url_w = (right - 84 - name_w - 24).max(120);
             let url_fit = self.ui_fit_text(url, FS_SECONDARY, max_url_w);
-            let url_w = self.ui_text_width(&url_fit, FS_SECONDARY) as i32;
-            self.ui_draw_text_ink(canvas, right - url_w, cy, &url_fit, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_ink_right(canvas, right, cy, &url_fit, FS_SECONDARY, G_MUTED);
             if i + 1 < entries.len() {
                 canvas.fill_rect(84, row_y + row_h - 1, sw() - 168, 1, G_SUNK);
             }
         }
-        self.ui_draw_text(canvas, 56, top + 954, "感谢以上项目及其作者的开源贡献", FS_SECONDARY, G_MUTED_SOFT);
+        let footer = self.ui_fit_text("感谢以上项目及其作者的开源贡献", FS_SECONDARY, sw() - 112);
+        self.ui_draw_text_ink(canvas, 56, L.footer_cy, &footer, FS_SECONDARY, G_MUTED_SOFT);
     }
 
     pub(super) fn tap_settings_panel(&mut self, x: i32, y: i32) {
         let Some(_panel) = self.settings_panel else { return; };
-        const PANEL_H: i32 = 992;
-        let top = NAV_Y - PANEL_H;
-        if y < top
-            || (y >= top + 16 && y < top + 76 && x >= SCREEN_W as i32 - 56 - 160 && x <= SCREEN_W as i32 - 56) {
+        let L = self.about_panel_layout();
+        let top = L.panel_top;
+        let (cx, cy, cw, ch) = L.close;
+        if y < top || (x >= cx && x < cx + cw && y >= cy && y < cy + ch) {
             self.settings_panel = None;
             self.flash = true;
             return;
         }
-        let (bx, by, bw, bh) = Self::update_button_rect();
+        let (bx, by, bw, bh) = L.btn;
         if x >= bx && x < bx + bw && y >= by && y < by + bh {
             self.tap_update_button();
             return;
@@ -1040,60 +1036,67 @@ impl App {
         self.flash = true;
     }
 
-    fn draw_br_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str) {
-        const BR_X: i32 = 56;
-        const BR_W: i32 = SCREEN_W as i32 - 112;
-        const BR_H: i32 = 100;
-        draw_ui_card(canvas, BR_X, y, BR_W, BR_H, G_BORDER, 2.0);
+    fn br_row_h(&self) -> i32 {
         let lb_l = self.ui_line_box(FS_BODY);
         let lb_s = self.ui_line_box(FS_SECONDARY);
-        let gap = 2;
+        (lb_l.height + 2 + lb_s.height + 20).max(100)
+    }
+
+    fn br_step(&self) -> i32 { self.br_row_h() + 8 }
+
+    fn draw_br_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, value: &str, sub: &str) {
+        const BR_X: i32 = 56;
+        let br_w = SCREEN_W as i32 - 112;
+        let row_h = self.br_row_h();
+        draw_ui_card(canvas, BR_X, y, br_w, row_h, G_BORDER, 2.0);
+        let lb_l = self.ui_line_box(FS_BODY);
+        let lb_s = self.ui_line_box(FS_SECONDARY);
+        let gap = 2i32;
         let total = if sub.is_empty() { lb_l.height } else { lb_l.height + gap + lb_s.height };
-        let top = y + ((BR_H - total) / 2).max(4);
-        let label_base = top + lb_l.ascent;
-        self.ui_draw_text_baseline(canvas, BR_X + 28, label_base, label, FS_BODY, G_INK);
+        let top = y + ((row_h - total) / 2).max(4);
+        let cy = top + lb_l.height / 2;
+        self.ui_draw_text_ink(canvas, BR_X + 28, cy, label, FS_BODY, G_INK);
         if !value.is_empty() {
-            let val = self.ui_fit_text(value, FS_BODY, 560);
-            let vw = self.ui_text_width(&val, FS_BODY) as i32;
-            self.ui_draw_text_baseline(canvas, BR_X + BR_W - 28 - vw, label_base, &val, FS_BODY, G_INK2);
+            let lw = self.ui_ink_width(label, FS_BODY);
+            let maxw = (br_w - 28 - 28 - lw - 24).max(120);
+            let val = self.ui_fit_text(value, FS_BODY, maxw);
+            self.ui_draw_text_ink_right(canvas, BR_X + br_w - 28, cy, &val, FS_BODY, G_INK2);
         }
         if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, FS_SECONDARY, BR_W - 56);
+            let s = self.ui_fit_text(sub, FS_SECONDARY, br_w - 56);
             self.ui_draw_text_baseline(canvas, BR_X + 28, top + lb_l.height + gap + lb_s.ascent, &s, FS_SECONDARY, G_MUTED_SOFT);
         }
     }
 
     fn draw_br_toggle_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, sub: &str, on: bool) {
         const BR_X: i32 = 56;
-        const BR_W: i32 = SCREEN_W as i32 - 112;
-        const BR_H: i32 = 100;
-        draw_ui_card(canvas, BR_X, y, BR_W, BR_H, G_BORDER, 2.0);
+        let br_w = SCREEN_W as i32 - 112;
+        let row_h = self.br_row_h();
+        draw_ui_card(canvas, BR_X, y, br_w, row_h, G_BORDER, 2.0);
         let lb_l = self.ui_line_box(FS_BODY);
         let lb_s = self.ui_line_box(FS_SECONDARY);
-        let gap = 2;
+        let gap = 2i32;
         let total = if sub.is_empty() { lb_l.height } else { lb_l.height + gap + lb_s.height };
-        let top = y + ((BR_H - total) / 2).max(4);
+        let top = y + ((row_h - total) / 2).max(4);
         self.ui_draw_text_baseline(canvas, BR_X + 28, top + lb_l.ascent, label, FS_BODY, G_INK);
         if !sub.is_empty() {
-            let s = self.ui_fit_text(sub, FS_SECONDARY, BR_W - 56 - 120);
+            let s = self.ui_fit_text(sub, FS_SECONDARY, br_w - 56 - 120);
             self.ui_draw_text_baseline(canvas, BR_X + 28, top + lb_l.height + gap + lb_s.ascent, &s, FS_SECONDARY, G_MUTED_SOFT);
         }
-        self.draw_toggle_switch(canvas, BR_X + BR_W - 28 - 92, y + (BR_H - 48) / 2, on);
+        self.draw_toggle_switch(canvas, BR_X + br_w - 28 - 92, y + (row_h - 48) / 2, on);
     }
 
     pub(super) fn render_backup_restore(&mut self, canvas: &mut Canvas) {
         const BR_X: i32 = 56;
-        const BR_W: i32 = SCREEN_W as i32 - 112;
-        const BR_STEP: i32 = 108;
-        const BR_Y0: i32 = 124;
+        let br_w = SCREEN_W as i32 - 112;
+        let br_y0: i32 = 124;
+        let step = self.br_step();
+        let lb_sec = self.ui_line_box(FS_SECONDARY);
         let backups = crate::backup::list_backups(&self.store);
         let wd_state = if self.webdav_configured() { "已配置" } else { "未配置" };
         let title = match self.backup_view { 3 => "从备份恢复", 4 => "WebDAV 设置", _ => "备份与恢复" };
-        self.ui_font.draw_text(canvas, 56, 22, title, FS_TITLE, G_INK);
         let meta = format!("本地 {} 份 · WebDAV {}", backups.len(), wd_state);
-        let mw = self.ui_font.text_width(&meta, FS_SECONDARY) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, &meta, FS_SECONDARY, G_MUTED);
-        canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
+        self.render_header(canvas, title, &meta);
 
         if self.backup_view == 3 {
             let remotes = self.webdav_backups.clone();
@@ -1103,12 +1106,12 @@ impl App {
             let pages = ((total + PER - 1) / PER).max(1);
             if self.backup_page >= pages { self.backup_page = pages - 1; }
             if total == 0 {
-                self.ui_draw_text_centered(canvas, BR_X, BR_Y0, BR_W, 260, "还没有备份文件，先点「立即备份」", FS_BODY, G_MUTED);
+                self.ui_draw_text_centered(canvas, BR_X, br_y0, br_w, 260, "还没有备份文件，先点「立即备份」", FS_BODY, G_MUTED);
             }
             for i in 0..PER {
                 let idx = self.backup_page * PER + i;
                 if idx >= total { break; }
-                let y = BR_Y0 + i as i32 * BR_STEP;
+                let y = br_y0 + i as i32 * step;
                 if idx < remotes.len() {
                     let (name, size) = &remotes[idx];
                     let meta = format!("WebDAV · {} KB", (size / 1024).max(1));
@@ -1122,11 +1125,11 @@ impl App {
                 }
             }
             if pages > 1 {
-                let py = 1268;
-                self.draw_button(canvas, BR_X + BR_W - 620, py, 300, 76, "上一页", FS_CONTROL, false);
-                self.draw_button(canvas, BR_X + BR_W - 300, py, 300, 76, "下一页", FS_CONTROL, false);
+                let py = (br_y0 + PER as i32 * step + 8).min(BACK_BTN_Y - 84);
+                self.draw_button(canvas, BR_X + br_w - 620, py, 300, 76, "上一页", FS_CONTROL, false);
+                self.draw_button(canvas, BR_X + br_w - 300, py, 300, 76, "下一页", FS_CONTROL, false);
                 let info = format!("第 {} / {} 页 · 共 {} 份", self.backup_page + 1, pages, total);
-                self.ui_draw_text(canvas, BR_X, py + 26, &info, FS_SECONDARY, G_MUTED);
+                self.ui_draw_text_ink(canvas, BR_X, py + 38, &info, FS_SECONDARY, G_MUTED);
             }
         } else if self.backup_view == 4 {
             let fields: [(&str, String); 5] = [
@@ -1137,23 +1140,25 @@ impl App {
                 ("设备名", self.webdav_device()),
             ];
             for (i, (lab, val)) in fields.iter().enumerate() {
-                let y = BR_Y0 + i as i32 * BR_STEP;
+                let y = br_y0 + i as i32 * step;
                 self.draw_br_row(canvas, y, lab, &truncate(val, 26), "");
             }
-            let y5 = BR_Y0 + 5 * BR_STEP;
+            let y5 = br_y0 + 5 * step;
             self.draw_br_row(canvas, y5, "测试连接", "", "点击测试 WebDAV 连接是否可用");
-            let info_y = y5 + BR_STEP + 6;
+            let info_y = y5 + step + 4;
             let lines = [
                 "点上面各行可编辑（英文/符号键盘）；默认地址为坚果云 WebDAV",
                 "「备份到 WebDAV」打开后，立即备份会同时上传到该目录",
                 "也可在网页端「在线资源 → WebDAV」填写（需开启 Web 服务）",
             ];
+            let lstep = lb_sec.height + 4;
             for (i, line) in lines.iter().enumerate() {
-                self.ui_draw_text(canvas, BR_X + 8, info_y + i as i32 * 46, line, FS_SECONDARY, G_MUTED_SOFT);
+                let t = self.ui_fit_text(line, FS_SECONDARY, br_w - 16);
+                self.ui_draw_text_baseline(canvas, BR_X + 8, info_y + i as i32 * lstep + lb_sec.ascent, &t, FS_SECONDARY, G_MUTED_SOFT);
             }
         } else {
             let latest = backups.first().and_then(|p| p.file_name()).and_then(|s| s.to_str()).unwrap_or("暂无").to_string();
-            let ry = |i: i32| BR_Y0 + i * BR_STEP;
+            let ry = |i: i32| br_y0 + i * step;
             self.draw_br_row(canvas, ry(0), "立即备份", &truncate(&latest, 24), "打包书架、书源、规则与配置到本地备份目录");
             self.draw_br_row(canvas, ry(1), "从备份恢复…", &format!("{} 份", backups.len()), "选择一份本地或 WebDAV 备份覆盖恢复");
             self.draw_br_toggle_row(canvas, ry(2), "只保留最新备份", "开启后新备份会删除旧备份", self.config.backup_only_latest);
@@ -1168,9 +1173,10 @@ impl App {
                 "备份内容：书架与进度、书源、规则设置（净化/高亮/字典/TXT目录）、朗读引擎、配置".to_string(),
                 "WebDAV：开启后立即备份会同时上传 backup日期-设备名.zip，恢复列表会列出云端备份".to_string(),
             ];
+            let lstep = lb_sec.height + 4;
             for (i, line) in lines.iter().enumerate() {
-                let t = self.ui_fit_text(line, FS_SECONDARY, BR_W - 16);
-                self.ui_draw_text(canvas, BR_X + 8, info_y + i as i32 * 42, &t, FS_SECONDARY, G_MUTED_SOFT);
+                let t = self.ui_fit_text(line, FS_SECONDARY, br_w - 16);
+                self.ui_draw_text_baseline(canvas, BR_X + 8, info_y + i as i32 * lstep + lb_sec.ascent, &t, FS_SECONDARY, G_MUTED_SOFT);
             }
         }
         if !self.message.is_empty() {
@@ -1179,7 +1185,7 @@ impl App {
         }
         self.draw_bottom_back(canvas);
         let hint = if self.backup_view == 1 { "备份保存在本机 · 开启 WebDAV 可同时上传" } else { "点任意一项查看或操作" };
-        self.ui_font.draw_text_ink_left_center_y(canvas, 336, BACK_BTN_Y + 40, hint, FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, 336, BACK_BTN_Y + 40, hint, FS_SECONDARY, G_MUTED);
     }
 
     pub(super) fn tap_backup_restore(&mut self, x: i32, y: i32) {
@@ -1195,25 +1201,27 @@ impl App {
             return;
         }
         const BR_X: i32 = 56;
-        const BR_W: i32 = SCREEN_W as i32 - 112;
-        const BR_STEP: i32 = 108;
+        let br_w = SCREEN_W as i32 - 112;
+        let br_step = self.br_step();
+        let br_row_h = self.br_row_h();
         const BR_Y0: i32 = 124;
-        if x < BR_X || x > BR_X + BR_W || y < BR_Y0 { return; }
-        let row = ((y - BR_Y0) / BR_STEP) as usize;
-        let ry = BR_Y0 + row as i32 * BR_STEP;
-        if y > ry + 100 { return; }
+        if x < BR_X || x > BR_X + br_w || y < BR_Y0 { return; }
+        let row = ((y - BR_Y0) / br_step) as usize;
+        let ry = BR_Y0 + row as i32 * br_step;
+        if y > ry + br_row_h { return; }
         if self.backup_view == 3 {
             let remotes = self.webdav_backups.clone();
             let locals = crate::backup::list_backups(&self.store);
             const PER: usize = 10;
             let total = remotes.len() + locals.len();
             let pages = ((total + PER - 1) / PER).max(1);
-            if pages > 1 && y >= 1268 && y <= 1344 {
-                if x >= BR_X + BR_W - 620 && x <= BR_X + BR_W - 320 {
+            let pager_y = (BR_Y0 + 10 * br_step + 8).min(BACK_BTN_Y - 84);
+            if pages > 1 && y >= pager_y && y <= pager_y + 76 {
+                if x >= BR_X + br_w - 620 && x <= BR_X + br_w - 320 {
                     if self.backup_page > 0 { self.backup_page -= 1; self.flash = true; }
                     return;
                 }
-                if x >= BR_X + BR_W - 300 && x <= BR_X + BR_W {
+                if x >= BR_X + br_w - 300 && x <= BR_X + br_w {
                     if self.backup_page + 1 < pages { self.backup_page += 1; self.flash = true; }
                     return;
                 }
