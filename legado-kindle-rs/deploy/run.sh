@@ -365,17 +365,12 @@ if "$RUNBIN" --device-info > /tmp/legado-device-info.txt 2>/dev/null; then
     exit 3
   fi
 fi
-# 独立后台引擎（legado-engine，兼容旧名 legado-titan）：和主程序一起放到 /tmp，并通过 LEGADO_WORKER 指向实际路径
+# 独立后台引擎（legado-engine，兼容旧名 legado-titan）：启动时不再复制到 /tmp，
+# 只把安装目录路径交给主程序；首次真正请求引擎时由主程序按需复制到 /tmp/legado-engine-run 再执行。
 WORKER_BIN=${LEGADO_WORKER:-$APP_DIR/legado-engine}
 [ -f "$WORKER_BIN" ] || WORKER_BIN=$APP_DIR/legado-titan
 if [ -f "$WORKER_BIN" ]; then
-  if cp "$WORKER_BIN" /tmp/legado-engine-run 2>/dev/null; then
-    chmod +x /tmp/legado-engine-run 2>/dev/null
-    export LEGADO_WORKER=/tmp/legado-engine-run
-  else
-    chmod +x "$WORKER_BIN" 2>/dev/null
-    export LEGADO_WORKER="$WORKER_BIN"
-  fi
+  export LEGADO_WORKER="$WORKER_BIN"
 fi
 
 # 第二套界面字体（普惠体子集）：随包放在 assets 目录，缺失时程序自动回退正文字体

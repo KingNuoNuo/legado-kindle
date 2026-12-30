@@ -5,6 +5,7 @@ use serde_json::{json, Map, Value};
 use std::ffi::CString;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::RawFd;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Mutex, OnceLock};
@@ -22,6 +23,53 @@ pub struct WorkerClient {
     pending_id: u64,
     deadline: Option<Instant>,
     last_active: Instant,
+}
+
+/// 首次请求引擎时才把二进制复制到 dest 再执行（/mnt/us 可能 noexec，启动时也无需拷贝大文件）。
+/// 源已在 /tmp 下直接使用；dest 已是最新（大小与 mtime 未变化）时复用，避免每次请求重拷。
+fn stage_worker_to(src: &Path, dest: &Path) -> PathBuf {
+    if src.parent() == dest.parent() || src == dest {
+        return src.to_path_buf();
+    }
+    let fresh = match (std::fs::metadata(src), std::fs::metadata(dest)) {
+        (Ok(s), Ok(d)) => {
+            let len_ok = s.len() == d.len();
+            let mtime_ok = match (s.modified(), d.modified()) {
+                (Ok(sm), Ok(dm)) => dm >= sm,
+                _ => true,
+            };
+            len_ok && mtime_ok
+        }
+        _ => false,
+    };
+    if fresh { return dest.to_path_buf(); }
+    let tmp = dest.with_file_name(format!(
+        "{}.stage.{}",
+        dest.file_name().and_then(|n| n.to_str()).unwrap_or("worker"),
+        std::process::id()
+    ));
+    let copied = std::fs::copy(src, &tmp)
+        .and_then(|_| std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)))
+        .and_then(|_| std::fs::rename(&tmp, dest));
+    match copied {
+        Ok(_) => {
+            eprintln!("worker staged: {} -> {}", src.display(), dest.display());
+            dest.to_path_buf()
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            eprintln!("worker stage failed ({}), run in place: {}", e, src.display());
+            src.to_path_buf()
+        }
+    }
+}
+
+/// 引擎统一暂存到 /tmp/legado-engine-run（run.sh 清理逻辑按该进程名匹配）。
+fn stage_worker_exe(src: &Path) -> PathBuf {
+    if src.starts_with("/tmp") {
+        return src.to_path_buf();
+    }
+    stage_worker_to(src, Path::new("/tmp/legado-engine-run"))
 }
 
 impl WorkerClient {
@@ -97,7 +145,7 @@ impl WorkerClient {
             // 进程已退出或状态异常，清理后重启
             self.cleanup();
         }
-        let exe = self.find_worker()?;
+        let exe = stage_worker_exe(&self.find_worker()?);
         let c_exe = CString::new(exe.as_os_str().as_bytes()).map_err(|_| "worker 路径包含 NUL".to_string())?;
         let c_arg0 = CString::new("legado-engine").unwrap();
         let c_flag = CString::new("--data").unwrap();
@@ -441,5 +489,29 @@ mod tests {
         };
         assert_eq!(req2.op(), "webdav");
         assert_eq!(req2.fields().get("timeout").and_then(|v| v.as_u64()), Some(20));
+    }
+
+    #[test]
+    fn stage_worker_copies_once_and_updates_changed_source() {
+        let root = std::env::temp_dir().join(format!("legado-worker-stage-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let a = root.join("a");
+        let b = root.join("b");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let src = a.join("legado-engine");
+        let dest = b.join("legado-engine-run");
+        std::fs::write(&src, b"v1").unwrap();
+        assert_eq!(stage_worker_to(&src, &dest), dest);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"v1");
+        assert_eq!(std::fs::metadata(&dest).unwrap().permissions().mode() & 0o777, 0o755);
+        let m1 = std::fs::metadata(&dest).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(stage_worker_to(&src, &dest), dest);
+        assert_eq!(std::fs::metadata(&dest).unwrap().modified().unwrap(), m1);
+        std::fs::write(&src, b"v2-longer").unwrap();
+        assert_eq!(stage_worker_to(&src, &dest), dest);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"v2-longer");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
