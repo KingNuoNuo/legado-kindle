@@ -827,6 +827,8 @@ impl App {
             Screen::RecordsExport => self.tap_records_export(x, y),
             Screen::RecordsBackup => self.tap_records_backup(x, y),
             Screen::FeedbackHint => self.tap_feedback_hint(x, y),
+            Screen::FeedbackList => self.tap_feedback_list(x, y),
+            Screen::FeedbackDetail => self.tap_feedback_detail(x, y),
             Screen::CategoryManage => self.tap_category_manage(x, y),
             Screen::BackupRestore => self.tap_backup_restore(x, y),
             Screen::ReaderEdit => self.tap_reader_edit(x, y),

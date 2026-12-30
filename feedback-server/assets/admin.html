@@ -65,6 +65,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
 <div id="appEdit" style="display:none">
 <div class="grid2"><div><label class="fl">应用标识（不可修改）</label><input id="eId" type="text" disabled></div><div><label class="fl">名称</label><input id="eName" type="text" maxlength="64"></div></div>
 <label class="fl">描述</label><input id="eDesc" type="text" maxlength="500">
+<label class="fl">置顶公告（显示在 APP 问题反馈页顶部，留空不显示，最多 200 字）</label><textarea id="eNotice" maxlength="200" placeholder="例如：近期反馈较多，正在集中处理，感谢耐心等待"></textarea>
 <div class="grid2"><div><label class="fl">平台</label><select id="ePlatform"><option value="kindle">Kindle</option><option value="android">Android</option><option value="ios">iOS</option><option value="desktop">桌面端</option><option value="other">其他</option></select></div><div><label class="fl">联系链接（选填）</label><input id="eContact" type="url" maxlength="300" placeholder="https://…"></div></div>
 <label class="fl">允许的问题类型（不选 = 全部）</label><div id="eCats"></div>
 <label class="fl">启用</label><label class="chk"><input type="checkbox" id="eEnabled">启用该应用的反馈入口与提交</label>
@@ -76,6 +77,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
 <div class="card"><h2><span class="dot"></span>新增应用</h2>
 <div class="grid2"><div><label class="fl">应用标识（小写字母开头，2–32 位）</label><input id="nId" type="text" placeholder="例如 weread-eink"></div><div><label class="fl">名称</label><input id="nName" type="text" maxlength="64" placeholder="例如 微信读书墨水版"></div></div>
 <label class="fl">描述（选填）</label><input id="nDesc" type="text" maxlength="500">
+<label class="fl">置顶公告（选填，最多 200 字）</label><textarea id="nNotice" maxlength="200"></textarea>
 <div class="grid2"><div><label class="fl">平台</label><select id="nPlatform"><option value="kindle">Kindle</option><option value="android">Android</option><option value="ios">iOS</option><option value="desktop">桌面端</option><option value="other">其他</option></select></div><div><label class="fl">提交令牌（选填，设置后提交需携带）</label><input id="nSubmitTok" type="text" placeholder="留空表示开放提交"></div></div>
 <label class="fl">允许的问题类型（不选 = 全部）</label><div id="nCats"></div>
 <div class="row" style="margin-top:10px"><button class="btn primary" id="createAppBtn">新增应用</button></div>
@@ -243,6 +245,7 @@ function renderApps(apps){
     if(!a.enabled)top.appendChild(el('span','badge red',' 已停用'));
     if(a.has_submit_token)top.appendChild(el('span','badge warn',' 需提交令牌'));
     if(a.has_admin_token)top.appendChild(el('span','badge gray',' 应用级管理令牌'));
+    if(a.notice)top.appendChild(el('span','badge warn',' 置顶公告'));
     nm.appendChild(top);
     nm.appendChild(el('div','ds',(a.description||'无描述')+' · 类型：'+((a.categories&&a.categories.length)?a.categories.map(c=>CAT_LABEL[c]||c).join('、'):'全部')+' · 限流 IP '+a.limits.ip_hour+'/h、'+a.limits.ip_day+'/d · 设备 '+a.limits.device_hour+'/h'));
     it.appendChild(nm);
@@ -259,7 +262,7 @@ function editApp(id){
   selectedAppId=id;const a=appsCache.find(x=>x.id===id);if(!a)return;
   renderApps(appsCache);
   $('appEditHint').style.display='none';$('appEdit').style.display='';
-  $('eId').value=a.id;$('eName').value=a.name||'';$('eDesc').value=a.description||'';$('ePlatform').value=a.platform||'other';$('eContact').value=a.contact_url||'';
+  $('eId').value=a.id;$('eName').value=a.name||'';$('eDesc').value=a.description||'';$('eNotice').value=a.notice||'';$('ePlatform').value=a.platform||'other';$('eContact').value=a.contact_url||'';
   $('eEnabled').checked=!!a.enabled;$('eIpHour').value=a.limits.ip_hour;$('eIpDay').value=a.limits.ip_day;$('eDevHour').value=a.limits.device_hour;
   catChecks('eCats',a.categories||[]);
   $('eSubmitTok').value='';$('eAdminTok').value='';setMsg('appSaveMsg','');
@@ -267,7 +270,7 @@ function editApp(id){
 }
 $('saveAppBtn').addEventListener('click',async()=>{
   const id=$('eId').value;if(!id)return;
-  const body={name:$('eName').value.trim(),platform:$('ePlatform').value,description:$('eDesc').value.trim(),contact_url:$('eContact').value.trim(),enabled:$('eEnabled').checked,categories:checkedCats('eCats'),ip_hour:parseInt($('eIpHour').value,10)||10,ip_day:parseInt($('eIpDay').value,10)||30,device_hour:parseInt($('eDevHour').value,10)||5};
+  const body={name:$('eName').value.trim(),platform:$('ePlatform').value,description:$('eDesc').value.trim(),contact_url:$('eContact').value.trim(),notice:$('eNotice').value.trim(),enabled:$('eEnabled').checked,categories:checkedCats('eCats'),ip_hour:parseInt($('eIpHour').value,10)||10,ip_day:parseInt($('eIpDay').value,10)||30,device_hour:parseInt($('eDevHour').value,10)||5};
   const st=$('eSubmitTok').value.trim();if(st)body.submit_token=st;
   const at=$('eAdminTok').value.trim();if(at)body.admin_token=at;
   setMsg('appSaveMsg','保存中…');
@@ -279,14 +282,14 @@ $('saveAppBtn').addEventListener('click',async()=>{
   await reloadApps();
 });
 $('createAppBtn').addEventListener('click',async()=>{
-  const body={id:$('nId').value.trim(),name:$('nName').value.trim(),platform:$('nPlatform').value,description:$('nDesc').value.trim(),categories:checkedCats('nCats')};
+  const body={id:$('nId').value.trim(),name:$('nName').value.trim(),platform:$('nPlatform').value,description:$('nDesc').value.trim(),notice:$('nNotice').value.trim(),categories:checkedCats('nCats')};
   const st=$('nSubmitTok').value.trim();if(st)body.submit_token=st;
   if(!body.id||!body.name){setMsg('createMsg','请填写应用标识和名称','err');return;}
   setMsg('createMsg','创建中…');
   const r=await api('/api/v1/admin/apps',{method:'POST',body});
   if(!r.ok){setMsg('createMsg',r.data.message||'创建失败','err');return;}
   let msg='已创建应用 '+body.id;if(r.data.submit_token)msg+='，提交令牌：'+r.data.submit_token+'（仅显示一次）';
-  setMsg('createMsg',msg,'ok');$('nId').value='';$('nName').value='';$('nDesc').value='';$('nSubmitTok').value='';catChecks('nCats',[]);
+  setMsg('createMsg',msg,'ok');$('nId').value='';$('nName').value='';$('nDesc').value='';$('nNotice').value='';$('nSubmitTok').value='';catChecks('nCats',[]);
   await reloadApps();
 });
 async function reloadApps(){

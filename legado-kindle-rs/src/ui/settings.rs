@@ -346,7 +346,7 @@ impl App {
         self.toggle_ssh(false);
         self.ssh_idle_since = None;
         self.message = "SSH 空闲已自动关闭".to_string();
-        if matches!(self.screen, Screen::Library | Screen::FeedbackHint | Screen::Settings) { self.flash = true; }
+        if matches!(self.screen, Screen::Library | Screen::FeedbackHint | Screen::FeedbackList | Screen::FeedbackDetail | Screen::Settings) { self.flash = true; }
         eprintln!("ssh: idle timeout, service stopped");
         true
     }
@@ -659,7 +659,7 @@ impl App {
             if y >= slot.y && y < slot.y + slot.h {
                 match i {
                     0 => self.open_network_settings(),
-                    1 => { self.screen = Screen::FeedbackHint; self.flash = true; }
+                    1 => { self.open_feedback_list(); }
                     2 => { self.settings_panel = Some(2); self.flash = true; }
                     _ => {
                         let chips = self.settings_tier_chips(rx, rw, slot.y, slot.h);

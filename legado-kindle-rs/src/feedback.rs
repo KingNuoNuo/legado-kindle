@@ -73,7 +73,7 @@ fn valid_capture_id(id: &str) -> bool {
     rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-fn device_id(store: &Store) -> String {
+pub(crate) fn device_id(store: &Store) -> String {
     let p = feedback_dir(store).join("device_id");
     if let Ok(s) = fs::read_to_string(&p) {
         let t = s.trim().to_string();
@@ -729,7 +729,8 @@ fn handle_open(store: &Store) -> ApiResult {
     let base = server_base(store);
     if base.is_empty() { return api_err(503, "SERVER_NOT_CONFIGURED", "未配置反馈服务端地址"); }
     let url = format!("{}/api/v1/feedback/open?limit=50&app_id={}", base, APP_ID);
-    match pooled_request(&store.root, WorkerRequest::FeedbackQuery { url, device_id: String::new(), token: String::new(), timeout: 15 }, Duration::from_secs(20)) {
+    let dev = device_id(store);
+    match pooled_request(&store.root, WorkerRequest::FeedbackQuery { url, device_id: dev, token: String::new(), timeout: 15 }, Duration::from_secs(20)) {
         Ok(Value::Object(m)) => {
             let st = m.get("status").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
             let text = m.get("body").and_then(|x| x.as_str()).unwrap_or("");

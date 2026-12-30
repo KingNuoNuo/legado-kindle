@@ -29,6 +29,8 @@ pub struct AppRow {
     pub admin_token_hash: String,
     pub created_at: i64,
     pub updated_at: i64,
+    /// 置顶公告：非空时在 APP 问题反馈页顶部展示。
+    pub notice: String,
 }
 
 impl AppRow {
@@ -62,6 +64,7 @@ impl AppRow {
             o.insert("has_admin_token".into(), json!(!self.admin_token_hash.is_empty()));
             o.insert("created_at".into(), json!(self.created_at));
             o.insert("updated_at".into(), json!(self.updated_at));
+            o.insert("notice".into(), json!(self.notice));
         }
         v
     }
@@ -80,6 +83,7 @@ pub struct AppInput {
     pub device_hour: i64,
     pub submit_token_hash: String,
     pub admin_token_hash: String,
+    pub notice: String,
 }
 
 #[derive(Clone, Debug)]
@@ -189,11 +193,12 @@ fn row_to_app(row: &rusqlite::Row<'_>) -> rusqlite::Result<AppRow> {
         admin_token_hash: row.get(11)?,
         created_at: row.get(12)?,
         updated_at: row.get(13)?,
+        notice: row.get(14)?,
     })
 }
 
 const APP_COLS: &str = "id, name, platform, description, contact_url, enabled, categories, \
-    ip_hour, ip_day, device_hour, submit_token_hash, admin_token_hash, created_at, updated_at";
+    ip_hour, ip_day, device_hour, submit_token_hash, admin_token_hash, created_at, updated_at, notice";
 
 pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
@@ -214,7 +219,8 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
            submit_token_hash TEXT NOT NULL DEFAULT '',
            admin_token_hash TEXT NOT NULL DEFAULT '',
            created_at INTEGER NOT NULL,
-           updated_at INTEGER NOT NULL
+           updated_at INTEGER NOT NULL,
+           notice TEXT NOT NULL DEFAULT ''
          );
          CREATE TABLE IF NOT EXISTS feedback (
            id TEXT PRIMARY KEY,
@@ -287,6 +293,15 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     if !cols.iter().any(|c| c == "featured_at") {
         let _ = conn.execute("ALTER TABLE feedback ADD COLUMN featured_at INTEGER", []);
     }
+    // 兼容旧库：app 表补置顶公告列
+    let app_cols: Vec<String> = conn
+        .prepare("PRAGMA table_info(app)")?
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(|r| r.ok())
+        .collect();
+    if !app_cols.iter().any(|c| c == "notice") {
+        let _ = conn.execute("ALTER TABLE app ADD COLUMN notice TEXT NOT NULL DEFAULT ''", []);
+    }
     Ok(())
 }
 
@@ -320,12 +335,12 @@ pub fn insert_app(conn: &Connection, a: &AppInput) -> rusqlite::Result<()> {
     let now = now_ts();
     conn.execute(
         "INSERT INTO app (id, name, platform, description, contact_url, enabled, categories, \
-         ip_hour, ip_day, device_hour, submit_token_hash, admin_token_hash, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+         ip_hour, ip_day, device_hour, submit_token_hash, admin_token_hash, created_at, updated_at, notice) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14)",
         params![
             a.id, a.name, a.platform, a.description, a.contact_url, if a.enabled { 1 } else { 0 },
             a.categories.join(","), a.ip_hour, a.ip_day, a.device_hour,
-            a.submit_token_hash, a.admin_token_hash, now
+            a.submit_token_hash, a.admin_token_hash, now, a.notice
         ],
     )?;
     Ok(())
@@ -334,11 +349,11 @@ pub fn insert_app(conn: &Connection, a: &AppInput) -> rusqlite::Result<()> {
 pub fn update_app(conn: &Connection, a: &AppRow) -> rusqlite::Result<()> {
     conn.execute(
         "UPDATE app SET name=?2, platform=?3, description=?4, contact_url=?5, enabled=?6, categories=?7, \
-         ip_hour=?8, ip_day=?9, device_hour=?10, submit_token_hash=?11, admin_token_hash=?12, updated_at=?13 WHERE id=?1",
+         ip_hour=?8, ip_day=?9, device_hour=?10, submit_token_hash=?11, admin_token_hash=?12, updated_at=?13, notice=?14 WHERE id=?1",
         params![
             a.id, a.name, a.platform, a.description, a.contact_url, if a.enabled { 1 } else { 0 },
             a.categories.join(","), a.ip_hour, a.ip_day, a.device_hour,
-            a.submit_token_hash, a.admin_token_hash, now_ts()
+            a.submit_token_hash, a.admin_token_hash, now_ts(), a.notice
         ],
     )?;
     Ok(())
@@ -553,6 +568,30 @@ pub fn list_open(conn: &Connection, app_id: Option<&str>, limit: i64) -> rusqlit
     let refs: Vec<&dyn rusqlite::ToSql> = args.iter().map(|b| b.as_ref()).collect();
     let rows = stmt.query_map(refs.as_slice(), row_to_feedback)?;
     Ok(rows.filter_map(|r| r.ok()).collect())
+}
+
+/// 统计公开未解决列表总数（可按应用过滤）。
+pub fn count_open(conn: &Connection, app_id: Option<&str>) -> rusqlite::Result<i64> {
+    let mut sql = String::from("SELECT COUNT(*) FROM feedback WHERE deleted_at IS NULL AND status IN ('new','triaged','in_progress')");
+    let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+    if let Some(a) = app_id {
+        args.push(Box::new(a.to_string()));
+        sql.push_str(&format!(" AND app_id = ?{}", args.len()));
+    }
+    let refs: Vec<&dyn rusqlite::ToSql> = args.iter().map(|b| b.as_ref()).collect();
+    conn.query_row(&sql, refs.as_slice(), |r| r.get(0))
+}
+
+/// 统计某设备在指定应用下的未解决反馈数（按 device_hash 匹配，不暴露设备标识）。
+pub fn count_open_mine(conn: &Connection, app_id: Option<&str>, device_hash: &str) -> rusqlite::Result<i64> {
+    let mut sql = String::from("SELECT COUNT(*) FROM feedback WHERE deleted_at IS NULL AND status IN ('new','triaged','in_progress') AND device_hash = ?1");
+    let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(device_hash.to_string())];
+    if let Some(a) = app_id {
+        args.push(Box::new(a.to_string()));
+        sql.push_str(&format!(" AND app_id = ?{}", args.len()));
+    }
+    let refs: Vec<&dyn rusqlite::ToSql> = args.iter().map(|b| b.as_ref()).collect();
+    conn.query_row(&sql, refs.as_slice(), |r| r.get(0))
 }
 
 pub fn update_feedback_admin(conn: &Connection, id: &str, status: Option<&str>, admin_note: Option<&str>) -> rusqlite::Result<bool> {
@@ -783,6 +822,32 @@ mod tests {
 
         // 无任何变更时返回 false
         assert!(!update_feedback_admin_ext(&conn, "FB-TEST-1", None, None, None, None).unwrap());
+    }
+
+    #[test]
+    fn app_notice_roundtrip_and_migration() {
+        // 模拟旧库：app 表没有 notice 列
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE app (
+               id TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'other',
+               description TEXT NOT NULL DEFAULT '', contact_url TEXT NOT NULL DEFAULT '',
+               enabled INTEGER NOT NULL DEFAULT 1, categories TEXT NOT NULL DEFAULT '',
+               ip_hour INTEGER NOT NULL DEFAULT 10, ip_day INTEGER NOT NULL DEFAULT 30,
+               device_hour INTEGER NOT NULL DEFAULT 5, submit_token_hash TEXT NOT NULL DEFAULT '',
+               admin_token_hash TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );",
+        ).unwrap();
+        init_schema(&conn).unwrap();
+        seed_default_app(&conn).unwrap();
+        let mut app = get_app(&conn, DEFAULT_APP_ID).unwrap().unwrap();
+        assert_eq!(app.notice, "");
+        app.notice = "本周六凌晨服务维护".into();
+        update_app(&conn, &app).unwrap();
+        let got = get_app(&conn, DEFAULT_APP_ID).unwrap().unwrap();
+        assert_eq!(got.notice, "本周六凌晨服务维护");
+        assert_eq!(got.to_admin_json()["notice"], "本周六凌晨服务维护");
+        assert!(got.to_public_json().get("notice").is_none());
     }
 
     #[test]

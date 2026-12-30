@@ -410,7 +410,7 @@ mod tests {
             id: "legado-kindle".into(), name: "Legado Kindle".into(), platform: "kindle".into(),
             description: String::new(), contact_url: String::new(), enabled: true, categories: vec![],
             ip_hour: 10, ip_day: 30, device_hour: 5, submit_token_hash: String::new(),
-            admin_token_hash: String::new(), created_at: 0, updated_at: 0,
+            admin_token_hash: String::new(), created_at: 0, updated_at: 0, notice: String::new(),
         }
     }
 

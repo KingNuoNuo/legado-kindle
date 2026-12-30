@@ -1301,6 +1301,7 @@ impl App {
             PendingJob::DictLookup { token, rule_idx } => self.finish_dict_lookup(token, rule_idx, res),
             PendingJob::UpdateCheck { manifest_url } => self.finish_update_check(&manifest_url, res),
             PendingJob::UpdateInstall { version } => self.finish_update_install(&version, res),
+            PendingJob::FeedbackOpen => self.finish_feedback_open(res),
         }
     }
 

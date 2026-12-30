@@ -52,7 +52,7 @@ use bookorbit::BookOrbitState;
 use bookactions::BookActionsState;
 
 /// 应用版本号（与 KPM manifest 保持一致）
-pub const APP_VERSION: &str = "0.5.1";
+pub const APP_VERSION: &str = "0.5.2";
 
 use std::fs;
 use std::time::Duration;
@@ -373,7 +373,7 @@ const CACHE_ACT_GAP: i32 = 16;
 const CACHE_FAIL_SHOW: usize = 8;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, RuleEdit, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings, ProxySettings, Stats, FilePicker, FileManage, Notes, Records, RecordsExport, RecordsBackup, FeedbackHint, CategoryManage, FnReaderSettings, OpdsSettings, BookOrbitSettings, BackupRestore, ReaderEdit, ReaderCharset, ReaderClickRegion, ReaderEffectiveReplace, ReaderLog }
+pub enum Screen { Shelf, Discover, Search, Library, Sources, Settings, Reader, Toc, Bookmarks, ReaderSearch, Explore, BookDetail, Replace, RuleEdit, Cache, SourceEdit, SourceGroups, SourceImport, SourceDebug, SourceLogin, NetworkSettings, ProxySettings, Stats, FilePicker, FileManage, Notes, Records, RecordsExport, RecordsBackup, FeedbackHint, FeedbackList, FeedbackDetail, CategoryManage, FnReaderSettings, OpdsSettings, BookOrbitSettings, BackupRestore, ReaderEdit, ReaderCharset, ReaderClickRegion, ReaderEffectiveReplace, ReaderLog }
 
 #[derive(Clone, Debug)]
 pub struct SelState {
@@ -771,6 +771,8 @@ enum PendingJob {
     UpdateCheck { manifest_url: String },
     /// 应用内自更新：下载并安装更新包
     UpdateInstall { version: String },
+    /// 问题反馈：拉取公开未解决列表（自己与他人）
+    FeedbackOpen,
 }
 
 #[derive(Clone)]
@@ -1082,6 +1084,19 @@ pub struct App {
     pub reader_log_lines: Vec<String>,
     /// 运行日志当前页码（按每页 LOG_ROWS_PER_PAGE 行分页）
     pub reader_log_page: usize,
+    /// 问题反馈列表：0 全部未解决 / 1 我的；页码与异步加载状态
+    pub feedback_tab: u8,
+    pub feedback_page: usize,
+    pub feedback_items: Vec<feedback::FeedbackOpenItem>,
+    pub feedback_loaded: bool,
+    pub feedback_loading: bool,
+    pub feedback_error: Option<String>,
+    pub feedback_total: usize,
+    pub feedback_mine_total: usize,
+    /// 服务端置顶公告（空串表示不显示）
+    pub feedback_notice: String,
+    /// 反馈详情当前查看的反馈编号
+    pub feedback_detail_id: String,
     /// 编辑内容：复用独立 Ime 承载整章文本（键盘未打开时作为草稿，打开后由键盘编辑）
     pub reader_edit_ime: Ime,
     /// 编辑内容：键盘焦点是否激活（true 时键盘在编辑正文）
@@ -2001,6 +2016,16 @@ impl App {
             reader_click_reset_confirm: false,
             reader_log_lines: Vec::new(),
             reader_log_page: 0,
+            feedback_tab: 0,
+            feedback_page: 0,
+            feedback_items: Vec::new(),
+            feedback_loaded: false,
+            feedback_loading: false,
+            feedback_error: None,
+            feedback_total: 0,
+            feedback_mine_total: 0,
+            feedback_notice: String::new(),
+            feedback_detail_id: String::new(),
             reader_edit_ime: Ime::new(),
             reader_edit_focus: false,
             reader_progress_remote: None,
@@ -2687,16 +2712,18 @@ impl App {
                 let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("?").to_string();
                 let path_s = p.display().to_string();
                 if tx.send(ImportMsg::Progress { index: i, total, name: name.clone(), path: path_s }).is_err() { break; }
+                crate::notify::notify();
                 let res = match client.as_mut() {
                     Some(c) => store.prepare_import_with(c, &p),
                     None => store.prepare_import(&p),
                 };
                 match res {
-                    Ok(book) => { if tx.send(ImportMsg::Item(book)).is_err() { break; } }
-                    Err(e) => { if tx.send(ImportMsg::Failed { name, err: e }).is_err() { break; } }
+                    Ok(book) => { if tx.send(ImportMsg::Item(book)).is_err() { break; } crate::notify::notify(); }
+                    Err(e) => { if tx.send(ImportMsg::Failed { name, err: e }).is_err() { break; } crate::notify::notify(); }
                 }
             }
             let _ = tx.send(ImportMsg::Finished);
+            crate::notify::notify();
         });
         self.import_job = Some(ImportJob { rx, total, current_index: 0, current_name: first_name, current_path: first_path, silent, imported: 0, failed: Vec::new(), target_category });
         self.message.clear();
@@ -2904,11 +2931,11 @@ impl App {
                                 if v.get("upgraded").and_then(|x| x.as_bool()).unwrap_or(false) {
                                     match v.get("book").cloned().map(serde_json::from_value::<ImportedBook>) {
                                         Some(Ok(imported)) => { result_book = imported.into(); upgraded = true; }
-                                        _ => { let _ = tx.send(Err("升级书籍结果格式错误".to_string())); return; }
+                                        _ => { let _ = tx.send(Err("升级书籍结果格式错误".to_string())); crate::notify::notify(); return; }
                                     }
                                 }
                             }
-                            Err(e) => { let _ = tx.send(Err(format!("升级书籍失败: {}", e))); return; }
+                            Err(e) => { let _ = tx.send(Err(format!("升级书籍失败: {}", e))); crate::notify::notify(); return; }
                         }
                     }
                 }
@@ -2918,9 +2945,9 @@ impl App {
                 }
                 let loaded = if result_book.is_online { store.load_chapters(&result_book.id) } else { store.load_chapters_lazy(&result_book.id) };
                 match loaded {
-                    Ok(c) if !c.is_empty() => { let _ = tx.send(Ok(OpenReady { book: result_book, upgraded, chapters: c })); }
-                    Ok(_) => { let _ = tx.send(Err("书籍内容为空".to_string())); }
-                    Err(e) => { let _ = tx.send(Err(format!("读取失败: {}", e))); }
+                    Ok(c) if !c.is_empty() => { let _ = tx.send(Ok(OpenReady { book: result_book, upgraded, chapters: c })); crate::notify::notify(); }
+                    Ok(_) => { let _ = tx.send(Err("书籍内容为空".to_string())); crate::notify::notify(); }
+                    Err(e) => { let _ = tx.send(Err(format!("读取失败: {}", e))); crate::notify::notify(); }
                 }
             });
             self.open_job = Some(OpenJob { rx, book_id: book.id.clone() });
@@ -3463,7 +3490,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
         self.config.web_enabled = false;
         self.store.save_config(&self.config);
         self.message = "Web 服务空闲已自动关闭".to_string();
-        if matches!(self.screen, Screen::Library | Screen::FeedbackHint | Screen::Settings) { self.flash = true; }
+        if matches!(self.screen, Screen::Library | Screen::FeedbackHint | Screen::FeedbackList | Screen::FeedbackDetail | Screen::Settings) { self.flash = true; }
         eprintln!("web: idle timeout, service stopped");
         true
     }
@@ -3697,7 +3724,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
             }
             if let Some(r) = &self.reader { let _ = self.store.save_chapters(&r.book_id, &r.chapters); }
             self.store.clear_prefetch(&book_id, idx);
-            eprintln!("prefetch hit book={} chapter={}", book_id, idx);
+            crate::trace_log!("prefetch hit book={} chapter={}", book_id, idx);
             self.finish_chapter_load(idx, &text, target);
             return;
         }
@@ -3786,7 +3813,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
         };
         if let Some(client) = self.client.as_mut() {
             if client.start_async(req, Duration::from_secs(8)).is_ok() {
-                eprintln!("prefetch request book={} chapter={}", book_id, next);
+                crate::trace_log!("prefetch request book={} chapter={}", book_id, next);
                 let now = std::time::Instant::now();
                 self.prefetch_recent.insert((book_id.clone(), next), now);
                 if self.prefetch_recent.len() > 64 {
@@ -4020,6 +4047,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
                 Err(e) => Err(format!("图片提取失败: {}", e)),
             };
             let _ = tx.send(res);
+            crate::notify::notify();
         });
         self.image_job = Some(ImageJob { rx, book_id: book_id.to_string(), chapter, prefetch });
     }
@@ -4060,6 +4088,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
                 Err(e) => Err(format!("PDF 重渲染失败: {}", e)),
             };
             let _ = tx.send(res);
+            crate::notify::notify();
         });
         self.pdf_render_job = Some(PdfRenderJob { rx, book_id: book_id.to_string(), hash: hash.to_string() });
     }
@@ -4142,6 +4171,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
             let req = WorkerRequest::ExtractPdfOutline { path, book_id: id };
             let res = crate::worker::pooled_request(&store.root, req, Duration::from_secs(60)).map(|_| ());
             let _ = tx.send(res);
+            crate::notify::notify();
         });
         self.pdf_outline_job = Some(PdfOutlineJob { rx, book_id: book_id.to_string() });
     }

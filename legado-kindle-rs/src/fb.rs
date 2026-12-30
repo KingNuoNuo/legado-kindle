@@ -1221,7 +1221,7 @@ impl Framebuffer {
             if !sent { ok = false; break; }
             if i < nslots { std::thread::sleep(std::time::Duration::from_millis(20)); }
         }
-        eprintln!("fb wipe dir={} steps={} strips={} orient={} axis={} wfm={} mode={} time={}ms ok={} pending={}",
+        crate::trace_log!("fb wipe dir={} steps={} strips={} orient={} axis={} wfm={} mode={} time={}ms ok={} pending={}",
             if forward { 1 } else { -1 }, steps, nslots, orient, if strips_along_y { "y" } else { "x" }, wfm, mode, t0.elapsed().as_millis(), ok, self.pending_markers.len());
         if !ok && self.backend != Backend::FbOnly {
             self.restore_full(canvas, now);
@@ -1278,7 +1278,7 @@ impl Framebuffer {
                 let mut md = MarkerData { update_marker: self.marker, collision_test: 0 };
                 let rv = unsafe { ioctl_mut(self.fd, IOCTL_WAIT_COMPLETE, &mut md as *mut MarkerData) };
                 let err = if rv < 0 { format!(" err={}", std::io::Error::last_os_error()) } else { String::new() };
-                eprintln!("fb restore wfm={} mode={} flags=0x{:x} send={}us wait={}ms rv={}{}",
+                crate::trace_log!("fb restore wfm={} mode={} flags=0x{:x} send={}us wait={}ms rv={}{}",
                     WAVEFORM_GLR16, UPDATE_MODE_FULL, 0u32, send_us, t1.elapsed().as_millis(), rv, err);
             }
             Backend::FbOnly => {}
@@ -1333,11 +1333,11 @@ impl Framebuffer {
             let mut md = MarkerData { update_marker: self.marker, collision_test: 0 };
             let rv = unsafe { ioctl_mut(self.fd, IOCTL_WAIT_COMPLETE, &mut md as *mut MarkerData) };
             let err = if rv < 0 { format!(" err={}", std::io::Error::last_os_error()) } else { String::new() };
-            eprintln!("fb swipe dir={} steps={} rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us wait={}ms rv={}{}",
+            crate::trace_log!("fb swipe dir={} steps={} rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us wait={}ms rv={}{}",
                 direction, SWIPE_STEPS, left, top, w, h, update.waveform_mode, update.update_mode, update.flags, send_us, t1.elapsed().as_millis(), rv, err);
         } else {
             self.pending_markers.push(self.marker);
-            eprintln!("fb swipe dir={} steps={} rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us deferred pending={}",
+            crate::trace_log!("fb swipe dir={} steps={} rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us deferred pending={}",
                 direction, SWIPE_STEPS, left, top, w, h, update.waveform_mode, update.update_mode, update.flags, send_us, self.pending_markers.len());
         }
     }
@@ -1430,7 +1430,7 @@ impl Framebuffer {
                 && (skip_wait || self.wait_env == Some(false) || !should_wait);
             if defer {
                 self.pending_markers.push(self.marker);
-                eprintln!("fb mtk partial deferred rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
+                crate::trace_log!("fb mtk partial deferred rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
                     left, top, w, h, wfm, update_mode, flags, send_us, self.pending_markers.len());
                 return true;
             }
@@ -1438,11 +1438,11 @@ impl Framebuffer {
                 let mut md = MarkerData { update_marker: self.marker, collision_test: 0 };
                 let rv = unsafe { ioctl_mut(self.fd, IOCTL_WAIT_COMPLETE, &mut md as *mut MarkerData) };
                 let err = if rv < 0 { format!(" err={}", std::io::Error::last_os_error()) } else { String::new() };
-                eprintln!("fb update full={} mode={} rect={},{} {}x{} wfm={} flags=0x{:x} send={}us wait={}ms rv={}{}",
+                crate::trace_log!("fb update full={} mode={} rect={},{} {}x{} wfm={} flags=0x{:x} send={}us wait={}ms rv={}{}",
                     full, update_mode, left, top, w, h, wfm, flags, send_us, t1.elapsed().as_millis(), rv, err);
             } else {
                 self.pending_markers.push(self.marker);
-                eprintln!("fb partial async rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
+                crate::trace_log!("fb partial async rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
                     left, top, w, h, wfm, update_mode, flags, send_us, self.pending_markers.len());
             }
             return true;
@@ -1535,7 +1535,7 @@ impl Framebuffer {
                 && (skip_wait || self.defer_text_page || self.wait_env == Some(false) || !should_wait);
             if defer {
                 self.pending_markers.push(marker);
-                eprintln!("fb partial deferred rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
+                crate::trace_log!("fb partial deferred rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
                     left, top, w, h, wfm, mode, fl, send_us, self.pending_markers.len());
                 return true;
             }
@@ -1543,11 +1543,11 @@ impl Framebuffer {
                 let mut md = MarkerData { update_marker: marker, collision_test: 0 };
                 let rv = unsafe { ioctl_mut(self.fd, IOCTL_WAIT_COMPLETE, &mut md as *mut MarkerData) };
                 let err = if rv < 0 { format!(" err={}", std::io::Error::last_os_error()) } else { String::new() };
-                eprintln!("fb update full={} rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us wait={}ms rv={}{}",
+                crate::trace_log!("fb update full={} rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us wait={}ms rv={}{}",
                     full, left, top, w, h, wfm, mode, fl, send_us, t1.elapsed().as_millis(), rv, err);
             } else {
                 self.pending_markers.push(marker);
-                eprintln!("fb partial async rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
+                crate::trace_log!("fb partial async rect={},{} {}x{} wfm={} mode={} flags=0x{:x} send={}us pending={}",
                     left, top, w, h, wfm, mode, fl, send_us, self.pending_markers.len());
             }
             return true;
@@ -1568,7 +1568,7 @@ impl Framebuffer {
                 eprintln!("fb deferred wait failed marker={} err={}", marker, std::io::Error::last_os_error());
             }
         }
-        eprintln!("fb deferred drain markers={} wait={}ms failed={}", markers.len(), t0.elapsed().as_millis(), failed);
+        crate::trace_log!("fb deferred drain markers={} wait={}ms failed={}", markers.len(), t0.elapsed().as_millis(), failed);
     }
 
     unsafe fn copy_full_to_mem(&mut self, frame: &[u8]) {

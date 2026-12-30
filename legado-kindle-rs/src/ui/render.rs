@@ -163,6 +163,8 @@ impl App {
             Screen::RecordsExport => self.render_records_export(canvas),
             Screen::RecordsBackup => self.render_records_backup(canvas),
             Screen::FeedbackHint => self.render_feedback_hint(canvas),
+            Screen::FeedbackList => self.render_feedback_list(canvas),
+            Screen::FeedbackDetail => self.render_feedback_detail(canvas),
             Screen::CategoryManage => self.render_category_manage(canvas),
             Screen::BackupRestore => self.render_backup_restore(canvas),
             Screen::ReaderEdit => self.render_reader_edit(canvas),

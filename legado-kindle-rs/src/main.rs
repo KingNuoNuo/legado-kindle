@@ -13,8 +13,10 @@ mod ime;
 mod keyboard;
 mod input;
 mod model;
+mod notify;
 mod power;
 mod storage;
+mod trace;
 mod typography;
 mod ui;
 mod web;
@@ -94,6 +96,20 @@ fn pump_worker(app: &mut App) {
     }
 }
 
+/// 合并主循环下一次唤醒截止时间：保留最早的一个。
+fn merge_wake(wake: &mut Option<std::time::Instant>, at: std::time::Instant) {
+    match wake {
+        Some(cur) if *cur <= at => {}
+        _ => *wake = Some(at),
+    }
+}
+
+/// 以毫秒偏移合并下一次唤醒；负数表示不设置。
+fn merge_wake_ms(wake: &mut Option<std::time::Instant>, now: std::time::Instant, ms: i64) {
+    if ms < 0 { return; }
+    merge_wake(wake, now + std::time::Duration::from_millis(ms.max(1) as u64));
+}
+
 /// 自动翻页计时：首次调用只设定下次到期时间；到期后返回 true 并把计时重置为下一个间隔。
 fn auto_turn_due(due: &mut Option<std::time::Instant>, now: std::time::Instant, interval: std::time::Duration) -> bool {
     match due {
@@ -112,14 +128,23 @@ fn auto_turn_due(due: &mut Option<std::time::Instant>, now: std::time::Instant, 
     }
 }
 
-/// 自动翻页底部进度条：每个停留间隔约分 24 步推进，刷新间隔限制在 0.4–1.5 秒
-const AUTO_TURN_BAR_STEPS: u64 = 24;
+/// 自动翻页底部进度条：每个停留间隔默认约分 8 步推进（可用 LEGADO_AUTO_BAR_STEPS 覆盖为 4–24），
+/// 刷新间隔限制在 0.4–8 秒，减少长间隔下的唤醒与局部刷新次数
+const AUTO_TURN_BAR_STEPS: u64 = 8;
 const AUTO_TURN_BAR_TICK_MIN_MS: u64 = 400;
-const AUTO_TURN_BAR_TICK_MAX_MS: u64 = 1500;
+const AUTO_TURN_BAR_TICK_MAX_MS: u64 = 8000;
+
+fn auto_turn_bar_steps() -> u64 {
+    static STEPS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *STEPS.get_or_init(|| std::env::var("LEGADO_AUTO_BAR_STEPS").ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|v| v.clamp(4, 24))
+        .unwrap_or(AUTO_TURN_BAR_STEPS))
+}
 
 fn auto_turn_tick_ms(interval_ms: u64) -> u64 {
     let iv = interval_ms.max(1);
-    (iv / AUTO_TURN_BAR_STEPS).clamp(AUTO_TURN_BAR_TICK_MIN_MS, AUTO_TURN_BAR_TICK_MAX_MS).max(1)
+    (iv / auto_turn_bar_steps()).clamp(AUTO_TURN_BAR_TICK_MIN_MS, AUTO_TURN_BAR_TICK_MAX_MS).max(1)
 }
 
 /// 已停留 elapsed_ms 时进度条显示的进度：按刷新步长量化，只在步进时局部刷新
@@ -211,7 +236,7 @@ fn script_step(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Framebuffer
     framebuffer.present(&canvas.buf, clean, page_turn, overlay, page_dir);
     app.flash = false;
     let t3 = std::time::Instant::now();
-    eprintln!("timing t={} event={}ms render={}ms present={}ms", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0), (t1 - t0).as_millis(), (t2 - t1).as_millis(), (t3 - t2).as_millis());
+    crate::trace_log!("timing t={} event={}ms render={}ms present={}ms", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0), (t1 - t0).as_millis(), (t2 - t1).as_millis(), (t3 - t2).as_millis());
 }
 
 /// 处理一次触摸/实体按键 UI 事件并刷新屏幕；返回 true 表示 App 请求退出。
@@ -240,7 +265,7 @@ fn apply_ui_event(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Framebuf
     framebuffer.present(&canvas.buf, clean, page_turn, overlay, page_dir);
     app.flash = false;
     let t3 = std::time::Instant::now();
-    eprintln!("timing t={} event={}ms render={}ms present={}ms", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0), (t1 - t0).as_millis(), (t2 - t1).as_millis(), (t3 - t2).as_millis());
+    crate::trace_log!("timing t={} event={}ms render={}ms present={}ms", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0), (t1 - t0).as_millis(), (t2 - t1).as_millis(), (t3 - t2).as_millis());
     false
 }
 
@@ -273,7 +298,7 @@ fn apply_ui_events(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Framebu
     framebuffer.present(&canvas.buf, clean, page_turn, overlay, page_dir);
     app.flash = false;
     let t3 = std::time::Instant::now();
-    eprintln!("timing t={} events={} event={}ms render={}ms present={}ms", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0), events.len(), (t1 - t0).as_millis(), (t2 - t1).as_millis(), (t3 - t2).as_millis());
+    crate::trace_log!("timing t={} events={} event={}ms render={}ms present={}ms", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0), events.len(), (t1 - t0).as_millis(), (t2 - t1).as_millis(), (t3 - t2).as_millis());
     false
 }
 
@@ -605,8 +630,6 @@ fn main() {
     eprintln!("device: model={} name={} supported={} backend={} by={} firmware={} usid={}", profile.id, profile.name, profile.supported, profile.backend.label(), profile.detected_by, profile.firmware, profile.usid_prefix);
     // 前置灯/暖光按机型选择 sysfs 路径与 0 档语义（须在 App::new / 前光预读之前配置）
     frontlight::configure(profile.id);
-    let mut splash_shown_at: Option<std::time::Instant> = None;
-    let splash_min_ms: u64 = std::env::var("LEGADO_SPLASH_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(1200).min(5000);
     let mut framebuffer_early: Option<Framebuffer> = if render_pgm.is_none() {
         if !profile.supported {
             eprintln!("legado-kindle: 设备不受支持：{}（{}）", profile.name, profile.reason);
@@ -627,7 +650,6 @@ fn main() {
             if let Some(splash) = load_screensaver_splash(&store.root) {
                 let t = std::time::Instant::now();
                 f.present_boot(&splash);
-                splash_shown_at = Some(std::time::Instant::now());
                 eprintln!("boot: splash shown {}ms", t.elapsed().as_millis());
             }
         }
@@ -672,6 +694,8 @@ fn main() {
         chosen.unwrap_or_else(|| font_path.clone())
     };
     eprintln!("boot: cover font deferred ({})", cover_font_path);
+    crate::trace::init(script_path.is_some());
+    crate::notify::init();
     let mut app = App::new(store, config, font, ui_font, cover_font_path);
     eprintln!("boot: app_new {}ms", boot_t0.elapsed().as_millis());
 
@@ -703,10 +727,6 @@ fn main() {
     framebuffer.partial_refresh = true;
     framebuffer.refresh_mode = app.effective_refresh_mode();
     eprintln!("legado-kindle started: books={} at {}ms", app.books.len(), boot_t0.elapsed().as_millis());
-    if let Some(at) = splash_shown_at {
-        let min = std::time::Duration::from_millis(splash_min_ms);
-        if at.elapsed() < min { std::thread::sleep(min - at.elapsed()); }
-    }
     framebuffer.present_boot(&canvas.buf);
     eprintln!("boot: present {}ms", boot_t0.elapsed().as_millis());
     app.flash = false;
@@ -905,7 +925,7 @@ fn main() {
             framebuffer.present(&canvas.buf, false, false, overlay, 0);
             app.flash = false;
             let t2 = std::time::Instant::now();
-            eprintln!("bg redraw render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
+            crate::trace_log!("bg redraw render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
         }
 
         let power_alive = power.as_ref().map(|p| p.is_alive()).unwrap_or(false);
@@ -938,74 +958,71 @@ fn main() {
             fds.push(libc::pollfd { fd: hall_notify_fd, events: libc::POLLIN, revents: 0 });
             Some(fds.len() - 1)
         } else { None };
-        // 事件驱动：没有异步任务时阻塞等待输入/电源事件；worker 空闲时按 120s 回收截止时间精确唤醒。
-        let mut timeout: i32 = if worker_pending {
+        // 后台线程任务完成通知（eventfd/pipe）：追加在末尾，不影响上面固定索引
+        let notify_fd = crate::notify::poll_fd();
+        let notify_idx = if notify_fd >= 0 {
+            fds.push(libc::pollfd { fd: notify_fd, events: libc::POLLIN, revents: 0 });
+            Some(fds.len() - 1)
+        } else { None };
+        // 事件驱动：统一合并所有定时唤醒截止时间取最早一个；没有异步任务时阻塞等待输入/电源事件。
+        // 后台导入/图片/PDF 线程完成后经 notify fd 立即唤醒，1s 仅作通知关闭时的兜底轮询。
+        let now = std::time::Instant::now();
+        let mut next_wake: Option<std::time::Instant> = None;
+        if worker_pending {
             // worker fd 已在 poll 集合中，结果到达会立即唤醒；有 fd 时直接睡到截止时间，没有 fd 才短轮询兜底
             let rem = app.client.as_ref().map(|c| c.remaining_ms()).unwrap_or(500).max(1);
-            if worker_fd >= 0 { rem } else { rem.min(200) }
-        } else if image_job_active {
-            // 图片提取/预取线程完成时通过 channel 通知，短间隔轮询及时重绘当前页
-            80
-        } else if import_active {
-            250
-        } else if app.cover_poll_needed() {
-            1000
+            let ms = if worker_fd >= 0 { rem } else { rem.min(200) };
+            merge_wake_ms(&mut next_wake, now, ms as i64);
+        } else if image_job_active || import_active || app.cover_poll_needed() {
+            merge_wake_ms(&mut next_wake, now, 1000);
         } else if let Some(c) = app.client.as_ref() {
             let ms = c.idle_remaining_ms(std::time::Duration::from_secs(crate::worker::WORKER_IDLE_SECS));
-            if ms >= 0 { ms.max(1) } else { -1 }
-        } else {
-            -1
-        };
+            if ms >= 0 { merge_wake_ms(&mut next_wake, now, ms.max(1) as i64); }
+        }
         if let Some(ms) = app.next_cache_wake_ms() {
-            let ms = ms.clamp(1, 1000);
-            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+            merge_wake_ms(&mut next_wake, now, ms.clamp(1, 1000) as i64);
         }
         if let Some(ms) = app.web_idle_wake_ms() {
-            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+            merge_wake_ms(&mut next_wake, now, ms as i64);
         }
         if let Some(ms) = app.ssh_idle_wake_ms() {
-            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+            merge_wake_ms(&mut next_wake, now, ms as i64);
         }
         if let Some(ms) = app.cover_flash_wake_ms() {
-            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+            merge_wake_ms(&mut next_wake, now, ms as i64);
         }
         if app.update_downloading() {
             // 下载/安装更新期间定时读进度文件刷新百分比
-            timeout = if timeout < 0 { 400 } else { timeout.min(400) };
+            merge_wake_ms(&mut next_wake, now, 400);
         }
         if app.load_modal_active() {
             // 远程书籍加载弹窗：定时推进动画并读取下载进度文件
-            timeout = if timeout < 0 { 300 } else { timeout.min(300) };
+            merge_wake_ms(&mut next_wake, now, 300);
         }
         if app.search_progress_active() {
             // 搜索页读取引擎写入的增量进度文件（每完成一个书源刷新一次结果）
-            timeout = if timeout < 0 { 250 } else { timeout.min(250) };
+            merge_wake_ms(&mut next_wake, now, 250);
         }
         if app.records_backup_pending() {
-            timeout = if timeout < 0 { 400 } else { timeout.min(400) };
+            merge_wake_ms(&mut next_wake, now, 400);
         }
         if power.as_ref().map(|p| !p.is_alive()).unwrap_or(true) {
             let wait_ms = last_power_try
-                .map(|t| std::time::Duration::from_secs(power_retry_wait).saturating_sub(t.elapsed()).as_millis().min(i32::MAX as u128).max(1) as i32)
+                .map(|t| std::time::Duration::from_secs(power_retry_wait).saturating_sub(t.elapsed()).as_millis().min(i32::MAX as u128).max(1) as i64)
                 .unwrap_or(1);
-            timeout = if timeout < 0 { wait_ms } else { timeout.min(wait_ms) };
+            merge_wake_ms(&mut next_wake, now, wait_ms);
         }
         if let Some(at) = banner_clear_at {
-            let now = std::time::Instant::now();
-            let ms = if at <= now { 1 } else { at.duration_since(now).as_millis().min(1000).max(1) as i32 };
-            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+            merge_wake(&mut next_wake, at);
         }
         if let Some(at) = frontlight_restore_at {
-            let now = std::time::Instant::now();
-            let ms = if at <= now { 1 } else { at.duration_since(now).as_millis().min(1000).max(1) as i32 };
-            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+            merge_wake(&mut next_wake, at);
         }
         if hall.sysfs_poll_needed() {
-            let ms = input::HALL_SYSFS_POLL_MS;
-            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+            merge_wake_ms(&mut next_wake, now, input::HALL_SYSFS_POLL_MS as i64);
         }
         if let Some(ms) = keys.next_scan_ms() {
-            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+            merge_wake_ms(&mut next_wake, now, ms as i64);
         }
         let mut auto_active = app.auto_turn_bar_visible() && !screensaver_active && !cover_closed;
         let auto_interval = std::time::Duration::from_secs(app.config.auto_page_interval.max(1) as u64);
@@ -1028,10 +1045,10 @@ fn main() {
                     app.open_auto_turn_reminder();
                     auto_active = false;
                     auto_reminder_due = None;
-                    timeout = if timeout < 0 { 1 } else { timeout.min(1) };
+                    merge_wake_ms(&mut next_wake, now, 1);
                 } else {
-                    let wait = due.saturating_duration_since(now).as_millis().min(i32::MAX as u128).max(1) as i32;
-                    timeout = if timeout < 0 { wait } else { timeout.min(wait) };
+                    let wait = due.saturating_duration_since(now).as_millis().min(i32::MAX as u128).max(1) as i64;
+                    merge_wake_ms(&mut next_wake, now, wait);
                 }
             } else {
                 auto_reminder_due = None;
@@ -1040,8 +1057,8 @@ fn main() {
             auto_reminder_due = None;
         }
         if app.auto_reminder_open() {
-            let rem = app.auto_reminder_remaining_ms().max(1).min(i32::MAX as u64) as i32;
-            timeout = if timeout < 0 { rem } else { timeout.min(rem) };
+            let rem = app.auto_reminder_remaining_ms().max(1).min(i32::MAX as u64) as i64;
+            merge_wake_ms(&mut next_wake, now, rem);
         }
         if auto_active {
             let now = std::time::Instant::now();
@@ -1052,18 +1069,29 @@ fn main() {
             let next_step_ms = ((elapsed_ms / auto_tick_ms) + 1).saturating_mul(auto_tick_ms).min(auto_iv_ms);
             let next_tick = start + std::time::Duration::from_millis(next_step_ms);
             let wake = if due <= now { now } else { due.min(next_tick) };
-            let ms = if wake <= now { 1 } else { wake.duration_since(now).as_millis().min(i32::MAX as u128).max(1) as i32 };
-            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+            merge_wake(&mut next_wake, wake);
         } else {
             auto_turn_next = None;
             app.auto_turn_progress = 0.0;
         }
+        let timeout: i32 = match next_wake {
+            Some(at) => {
+                let now = std::time::Instant::now();
+                if at <= now { 1 } else { at.duration_since(now).as_millis().min(i32::MAX as u128).max(1) as i32 }
+            }
+            None => -1,
+        };
         let r = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) };
         if r < 0 {
             let e = std::io::Error::last_os_error();
             if e.kind() == std::io::ErrorKind::Interrupted { continue; }
             eprintln!("poll failed: {}", e);
             continue;
+        }
+        if let Some(idx) = notify_idx {
+            if idx < fds.len() && (fds[idx].revents & libc::POLLIN) != 0 {
+                crate::notify::drain();
+            }
         }
 
         // 电源监听管道挂断：丢弃旧 watcher，下一轮循环自动重启
@@ -1156,7 +1184,7 @@ fn main() {
                 framebuffer.present(&canvas.buf, clean, page_turn, overlay, page_dir);
                 app.flash = false;
                 let t3 = std::time::Instant::now();
-                eprintln!("worker result render={}ms present={}ms", (t2 - t1).as_millis(), (t3 - t2).as_millis());
+                crate::trace_log!("worker result render={}ms present={}ms", (t2 - t1).as_millis(), (t3 - t2).as_millis());
                 }
             }
         } else if worker_fd >= 0 && (fds[2].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR)) != 0 {
@@ -1176,13 +1204,13 @@ fn main() {
             framebuffer.present(&canvas.buf, false, false, overlay, 0);
             app.flash = false;
             let t2 = std::time::Instant::now();
-            eprintln!("import update render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
+            crate::trace_log!("import update render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
         }
         // 自动翻页：进度条按步进填充；到点后走与实体翻页键相同的下一页逻辑（含翻页动画/进度保存）
         if auto_active {
             let now = std::time::Instant::now();
             if auto_turn_due(&mut auto_turn_next, now, auto_interval) {
-                eprintln!("auto page: next (interval={}s)", app.config.auto_page_interval);
+                crate::trace_log!("auto page: next (interval={}s)", app.config.auto_page_interval);
                 app.auto_turn_progress = 0.0;
                 if apply_ui_event(&mut app, &mut canvas, &mut framebuffer, UiEvent::PageNext) {
                     eprintln!("quit requested");
@@ -1247,7 +1275,7 @@ fn main() {
                             framebuffer.present(&canvas.buf, false, false, overlay, 0);
                             app.flash = false;
                             let t2 = std::time::Instant::now();
-                            eprintln!("power: charging state changed, redraw render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
+                            crate::trace_log!("power: charging state changed, redraw render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
                             }
                         }
                     }
@@ -1272,7 +1300,7 @@ fn main() {
                 framebuffer.present(&canvas.buf, clean, false, overlay, 0);
                 app.flash = false;
                 let t2 = std::time::Instant::now();
-                eprintln!("web change redraw render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
+                crate::trace_log!("web change redraw render={}ms present={}ms", (t1 - t0).as_millis(), (t2 - t1).as_millis());
             }
         }
 
@@ -1368,9 +1396,10 @@ mod tests {
 
     #[test]
     fn auto_turn_tick_scales_with_interval() {
-        assert_eq!(auto_turn_tick_ms(15000), 625);
-        assert_eq!(auto_turn_tick_ms(30000), 1250);
-        assert_eq!(auto_turn_tick_ms(60000), 1500);
+        assert_eq!(auto_turn_tick_ms(15000), 1875);
+        assert_eq!(auto_turn_tick_ms(30000), 3750);
+        assert_eq!(auto_turn_tick_ms(60000), 7500);
+        assert_eq!(auto_turn_tick_ms(120000), 8000);
         assert_eq!(auto_turn_tick_ms(1000), 400);
     }
 

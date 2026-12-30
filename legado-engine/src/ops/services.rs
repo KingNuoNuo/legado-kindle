@@ -1,6 +1,8 @@
 use super::Ctx;
-use crate::util::{need_i32, need_str};
+use crate::pdf;
+use crate::util::{need_i32, need_str, pct_encode};
 use serde_json::{json, Value};
+use std::path::Path;
 
 /// 解析 WebDAV PROPFIND 的 multistatus XML，返回 [{name, is_dir, size}]。
 fn parse_dav_entries(xml: &str) -> Vec<Value> {
@@ -61,6 +63,7 @@ pub(super) fn handle(op: &str, ctx: &Ctx, req: &Value) -> anyhow::Result<Value> 
     let client = ctx.client;
     let root_dir = ctx.root_dir;
     let cache_dir = ctx.cache_dir();
+    let data_dir = ctx.data_dir();
     match op {
         "update_check" => {
             let url = need_str(req, "url")?;

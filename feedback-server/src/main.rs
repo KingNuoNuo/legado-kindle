@@ -521,6 +521,7 @@ async fn list_device_feedback(
 /// 仅返回 id / 分类 / 描述 / 状态 / 客服回复 / 时间，不提供详情、联系方式、步骤、日志与附件。
 async fn list_open_feedback(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
     let app_id = q.get("app_id").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
@@ -530,9 +531,32 @@ async fn list_open_feedback(
         }
     }
     let limit = q.get("limit").and_then(|s| s.parse::<i64>().ok()).unwrap_or(50).clamp(1, 100);
+    // 可选设备标识：用于给每项打 mine 标记（只比较 device_hash，不返回设备标识或哈希）
+    let dev = header_str(&headers, "x-feedback-device").trim().to_string();
+    let dev_valid = !dev.is_empty() && valid_device_id(&dev);
     let rows = with_db(&state, |c| list_open(c, app_id.as_deref(), limit).unwrap_or_default());
-    let items: Vec<Value> = rows.iter().map(open_item_json).collect();
-    json_resp(StatusCode::OK, json!({ "items": items, "limit": limit }))
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|f| {
+            let mut item = open_item_json(f);
+            let mine = dev_valid && hash_device(&state, &f.app_id, &dev) == f.device_hash;
+            if let Some(o) = item.as_object_mut() { o.insert("mine".to_string(), json!(mine)); }
+            item
+        })
+        .collect();
+    let total = with_db(&state, |c| count_open(c, app_id.as_deref()).unwrap_or(0));
+    let mine_total = if dev_valid {
+        match app_id.as_deref() {
+            Some(a) => with_db(&state, |c| count_open_mine(c, Some(a), &hash_device(&state, a, &dev)).unwrap_or(0)),
+            None => items.iter().filter(|v| v.get("mine").and_then(|x| x.as_bool()).unwrap_or(false)).count() as i64,
+        }
+    } else { 0 };
+    // 置顶公告：仅当指定应用时返回该应用的公告文本（未配置或为空则返回空串）
+    let notice = match app_id.as_deref() {
+        Some(a) => with_db(&state, |c| get_app(c, a).ok().flatten()).map(|x| x.notice.trim().to_string()).unwrap_or_default(),
+        None => String::new(),
+    };
+    json_resp(StatusCode::OK, json!({ "items": items, "limit": limit, "total": total, "mine_total": mine_total, "notice": notice }))
 }
 
 // ---------- 管理接口 ----------
@@ -653,6 +677,7 @@ struct AppPatch {
     device_hour: Option<i64>,
     submit_token: Option<String>, // Some("-") = 清除；Some(x) = 设置
     admin_token: Option<String>,
+    notice: Option<String>,
 }
 
 fn parse_app_patch(v: &Value, require_id: bool) -> Result<(String, AppPatch), String> {
@@ -718,7 +743,11 @@ fn parse_app_patch(v: &Value, require_id: bool) -> Result<(String, AppPatch), St
     let device_hour = get_i("device_hour")?;
     let submit_token = get_s("submit_token")?;
     let admin_token = get_s("admin_token")?;
-    Ok((id, AppPatch { name, platform, description, contact_url, enabled, categories, ip_hour, ip_day, device_hour, submit_token, admin_token }))
+    let notice = get_s("notice")?;
+    if let Some(n) = &notice {
+        if n.chars().count() > 200 { return Err("notice 最多 200 字".into()); }
+    }
+    Ok((id, AppPatch { name, platform, description, contact_url, enabled, categories, ip_hour, ip_day, device_hour, submit_token, admin_token, notice }))
 }
 
 async fn admin_create_app(State(state): State<AppState>, headers: HeaderMap, req: Request) -> Response {
@@ -750,6 +779,7 @@ async fn admin_create_app(State(state): State<AppState>, headers: HeaderMap, req
         device_hour: p.device_hour.unwrap_or(5),
         submit_token_hash: submit_plain.as_deref().map(|s| sha256_hex(s.as_bytes())).unwrap_or_default(),
         admin_token_hash: admin_plain.as_deref().map(|s| sha256_hex(s.as_bytes())).unwrap_or_default(),
+        notice: p.notice.unwrap_or_default().trim().to_string(),
     };
     if let Err(e) = with_db(&state, |c| insert_app(c, &input)) {
         eprintln!("insert app failed: {}", e);
@@ -785,6 +815,7 @@ async fn admin_patch_app(State(state): State<AppState>, headers: HeaderMap, AxPa
     if let Some(x) = p.ip_hour { app.ip_hour = x; }
     if let Some(x) = p.ip_day { app.ip_day = x; }
     if let Some(x) = p.device_hour { app.device_hour = x; }
+    if let Some(x) = p.notice { app.notice = x.trim().to_string(); }
     let mut rotated_submit = None;
     let mut rotated_admin = None;
     match p.submit_token {

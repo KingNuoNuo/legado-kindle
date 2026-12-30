@@ -4,7 +4,7 @@
   "name": "一隅阅读",
   "author": "一隅阅读",
   "description": "一隅阅读 · Kindle 原生阅读器：ARMv7 直绘墨水屏，独立后台 worker 进程运行书源/网络；支持 TXT/EPUB/HTML/MOBI/AZW3/PDF（含 EPUB 真实封面与内嵌图片、MOBI/AZW3 封面与章节重建、PDF 裁白边/旋转/双页并排/拖动平移）、正文排版面板、5 档界面字号、九宫格点击区域、前置灯亮度/暖光、书架、书签、夜间模式；内置 Web 传书/书架/书源/发现/文件管理与阅读页面（不含 MCP）。",
-  "version": [0, 5, 1],
+  "version": [0, 5, 2],
   "dependencies": [],
   "supported_platforms": ["kindlehf", "kindlepw2"]
 }
