@@ -49,7 +49,7 @@ impl App {
     pub(super) fn rule_page_layout(&mut self, tab: u8) -> RulePageLayout {
         let cat_top = 120i32;
         let lb_item = self.ui_line_box(FS_ITEM_TITLE);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let cat_h = (lb_item.height + 8 + lb_sec.height + 28).max(112);
         let cat_step = cat_h + 12;
         let rx = 324i32;
@@ -122,10 +122,10 @@ impl App {
 
     /// 规则卡片右侧状态胶囊与类型标签的共用几何（渲染与点击热区保持一致）
     pub(super) fn rule_card_bits(&mut self, x: i32, y: i32, w: i32, h: i32, tag: Option<&str>) -> RuleCardBits {
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let lb_body = self.ui_line_box(FS_BODY);
         let pill_h = (lb_sec.height + 14).max(44);
-        let pill_w = (self.ui_ink_width("已启用", FS_SECONDARY) + 36).max(108);
+        let pill_w = (self.ui_ink_width("已启用", FS_META) + 36).max(108);
         let pill_x = x + w - 24 - pill_w;
         let pill_y = y + (h - pill_h) / 2;
         let mut tag_x = 0i32;
@@ -509,7 +509,7 @@ impl App {
         let save_x = sw() - 56 - save_w;
         self.draw_button(canvas, save_x, (HEADER_H - save_h) / 2, save_w, save_h, "保存", FS_CONTROL, true);
         let fields = Self::rule_edit_fields(&st);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let lb_body = self.ui_line_box(FS_BODY);
         let stack_gap = 8i32;
         let stack_h = lb_sec.height + stack_gap + lb_body.height;
@@ -519,8 +519,8 @@ impl App {
             let top = y + ((RULE_EDIT_H - stack_h) / 2).max(8);
             let label_cy = top + lb_sec.height / 2;
             let value_cy = top + lb_sec.height + stack_gap + lb_body.height / 2;
-            let lfit = self.ui_fit_text(&f.label, FS_SECONDARY, sw() - 112 - 48);
-            self.ui_draw_text_ink(canvas, 80, label_cy, &lfit, FS_SECONDARY, G_MUTED);
+            let lfit = self.ui_fit_text(&f.label, FS_META, sw() - 112 - 48);
+            self.ui_draw_text_ink(canvas, 80, label_cy, &lfit, FS_META, G_MUTED);
             if f.kind == 1 {
                 let on = f.value == "开";
                 let sw_h = 48i32;
@@ -546,8 +546,8 @@ impl App {
         } else {
             truncate(&self.message, 54)
         };
-        let mfit = self.ui_fit_text(&msg, FS_SECONDARY, sw() - 112);
-        self.ui_draw_text_ink_center(canvas, sw() / 2, 1544 + 19, &mfit, FS_SECONDARY, if self.message.is_empty() { G_MUTED_SOFT } else { G_MUTED });
+        let mfit = self.ui_fit_text(&msg, FS_META, sw() - 112);
+        self.ui_draw_text_ink_center(canvas, sw() / 2, 1544 + 19, &mfit, FS_META, if self.message.is_empty() { G_MUTED_SOFT } else { G_MUTED });
         self.draw_bottom_back(canvas);
     }
 

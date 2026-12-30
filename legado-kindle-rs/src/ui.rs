@@ -163,7 +163,7 @@ const G_SURFACE_ALT: u8 = 238;
 const G_SUNK: u8 = 221;
 const G_SHADOW: u8 = 204;
 // 语义字号 token 统一由 crate::typography 提供：FS_DISPLAY / FS_HERO / FS_TITLE /
-// FS_ITEM_TITLE / FS_BODY / FS_CONTROL / FS_SECONDARY / FS_CAPTION；
+// FS_ITEM_TITLE / FS_BODY / FS_CONTROL / FS_META；
 // 运行时档位由 Typography 统一缩放，布局通过 FontCtx 字体度量自适应。
 /// 统一页签按钮尺寸（页面顶部筛选页签与弹出面板页签共用）
 const TAB_BTN_W: i32 = 160;
@@ -511,13 +511,17 @@ pub struct StatsState {
     pub year: i32,
     pub month: u32,
     pub day: u32,
+    /// 0 = 年度总览，1 = 当日明细（V2 两屏）
+    pub view: u8,
+    /// 月度节奏指标：0 = 时长，1 = 字数
+    pub metric: u8,
     pub active: Option<ActiveRead>,
     pub dirty: bool,
     pub last_save: i64,
 }
 
 impl Default for StatsState {
-    fn default() -> Self { StatsState { year: 0, month: 1, day: 1, active: None, dirty: false, last_save: 0 } }
+    fn default() -> Self { StatsState { year: 0, month: 1, day: 1, view: 0, metric: 0, active: None, dirty: false, last_save: 0 } }
 }
 
 pub struct ActiveRead {
@@ -4603,20 +4607,20 @@ mod tests {
         let prev_tier = crate::typography::tier();
         crate::typography::set_tier(crate::typography::FontTier::Standard);
         f.scale = crate::typography::FontTier::Standard.scale();
-        let lb = f.line_box(FS_SECONDARY);
+        let lb = f.line_box(FS_META);
         assert!(lb.ascent > 0 && lb.descent > 0, "字体应提供有效 ascent/descent: {:?}", lb);
         assert!(lb.height >= lb.ascent + lb.descent, "行高应不小于 ascent+descent+line_gap");
-        let unit_w = f.text_width("自", FS_SECONDARY) as i32;
+        let unit_w = f.text_width("自", FS_META) as i32;
         assert!(unit_w > 0);
         let text = "自动翻页设置与定时提醒说明文字";
-        let lines = f.wrap_text(text, FS_SECONDARY, (unit_w * 4).max(20) as usize);
+        let lines = f.wrap_text(text, FS_META, (unit_w * 4).max(20) as usize);
         assert!(lines.len() >= 2, "长文本应能换行: {:?}", lines);
-        let block_h = f.text_block_height(text, FS_SECONDARY, (unit_w * 4).max(20));
+        let block_h = f.text_block_height(text, FS_META, (unit_w * 4).max(20));
         assert!(block_h >= lb.height * lines.len() as i32);
 
         // 居中绘制：宽度不够时优先换行而不是缩小字号，且墨迹不越出给定盒子
         let mut c = Canvas::new_scaled(320, 180, 1.0);
-        f.draw_text_box_centered(&mut c, 60, 30, unit_w * 4, 120, text, FS_SECONDARY, 0);
+        f.draw_text_box_centered(&mut c, 60, 30, unit_w * 4, 120, text, FS_META, 0);
         let dark_in_box = |x0: usize, y0: usize, x1: usize, y1: usize| -> usize {
             let mut n = 0;
             for y in y0..y1 { for x in x0..x1 { if c.buf[y * 320 + x] < 128 { n += 1; } } }
@@ -4632,10 +4636,31 @@ mod tests {
         assert_eq!(outside_left + outside_right + outside_top + outside_bottom, 0, "居中换行文字不应溢出盒子");
 
         // 档位放大后度量随之增大
-        let small_h = f.line_box(FS_SECONDARY).height;
+        let small_h = f.line_box(FS_META).height;
         crate::typography::set_tier(crate::typography::FontTier::XLarge);
         f.scale = crate::typography::FontTier::XLarge.scale();
-        assert!(f.line_box(FS_SECONDARY).height > small_h, "大档位行度量应增大");
+        assert!(f.line_box(FS_META).height > small_h, "大档位行度量应增大");
+        crate::typography::set_tier(prev_tier);
+    }
+
+    #[test]
+    fn ui_min_font_floor_is_30_after_scale() {
+        let mut f = test_font();
+        let prev_tier = crate::typography::tier();
+        for tier in crate::typography::FontTier::ALL {
+            crate::typography::set_tier(tier);
+            f.scale = tier.scale();
+            assert!(f.effective_px(FS_META) >= 30, "tier={:?} 注释字号缩放后应不低于 30: {}", tier, f.effective_px(FS_META));
+            assert_eq!(f.effective_px(10), 30, "极小字号应被抬到 30 下限");
+            let expect = ((FS_TITLE as f32) * tier.scale()).round().max(30.0) as u32;
+            assert_eq!(f.effective_px(FS_TITLE), expect, "不小于下限的字号应保持档位缩放");
+        }
+        // 封面固定美术临时关闭下限后按原尺寸缩放
+        f.min_eff_px = 0;
+        crate::typography::set_tier(crate::typography::FontTier::Standard);
+        f.scale = crate::typography::FontTier::Standard.scale();
+        assert_eq!(f.effective_px(13), ((13.0f32) * f.scale).round() as u32);
+        f.min_eff_px = crate::draw::MIN_UI_EFF_PX;
         crate::typography::set_tier(prev_tier);
     }
 
@@ -4725,21 +4750,21 @@ mod tests {
             assert!(lay.bar_y >= ab_top + ab_h + 2, "tier={:?} 进度条与作者行不应重叠", tier);
             assert_eq!(lay.bar_y, SHELF_CARD_H - 16, "tier={:?} 进度条应固定在底部以便同排卡片对齐", tier);
             assert!(lay.bar_y + 4 <= SHELF_CARD_H - 4, "tier={:?} 进度条不应超出卡片底部: {}", tier, lay.bar_y + 4);
-            let aw = app.ui_text_width(&lay.author, FS_AUTHOR) as i32;
-            let pw = app.ui_text_width(&lay.pct_text, FS_SECONDARY) as i32;
+            let aw = app.ui_text_width(&lay.author, FS_META) as i32;
+            let pw = app.ui_text_width(&lay.pct_text, FS_META) as i32;
             assert!(aw + 8 + pw <= 240, "tier={:?} 作者与百分比不应横向重叠", tier);
 
             // 书籍操作行：标题 + 副标题的实际墨迹高度（含 2px 间距）应能放入 84px 行高
             let (_, _, tmn, tmx) = app.ui_measure_ink("更换封面", FS_BODY);
-            let (_, _, smn, smx) = app.ui_measure_ink("自动搜索网络封面 · 本地图片 · 恢复默认", FS_SECONDARY);
+            let (_, _, smn, smx) = app.ui_measure_ink("自动搜索网络封面 · 本地图片 · 恢复默认", FS_META);
             let th = (tmx - tmn).max(1);
             let sh = (smx - smn).max(1);
             assert!(th + 2 + sh <= 84, "tier={:?} 操作行内容高 {} 超出 84", tier, th + 2 + sh);
             // 较长副标题 fit 后宽度不超过箭头保留区
             let (_, chev_w, _, _) = app.ui_measure_ink("›", FS_CONTROL);
             let max_w = 646 - 18 - 16 - chev_w - 12;
-            let sub_fit = app.ui_fit_text("删除本地文件与缓存，需二次确认，不可恢复", FS_SECONDARY, max_w);
-            assert!(app.ui_text_width(&sub_fit, FS_SECONDARY) as i32 <= max_w);
+            let sub_fit = app.ui_fit_text("删除本地文件与缓存，需二次确认，不可恢复", FS_META, max_w);
+            assert!(app.ui_text_width(&sub_fit, FS_META) as i32 <= max_w);
         }
         let _ = std::fs::remove_dir_all(&data);
     }

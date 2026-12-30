@@ -232,13 +232,13 @@ impl App {
 
     fn net_row_h(&self) -> i32 {
         let lb_body = self.ui_line_box(FS_BODY);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         lb_body.height + 2 + lb_sec.height + 8
     }
 
     /// 网络设置页分组与行几何：11 行按 6/2/1/2 分组，渲染与点击共用。
     fn net_layout(&self) -> ([i32; 11], [i32; 4], i32) {
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let row_h = self.net_row_h();
         let row_gap = 4i32;
         let sec_gap = 8i32;
@@ -267,24 +267,24 @@ impl App {
         let title_w = self.ui_ink_width(&label_fit, FS_BODY);
         let maxv = (NET_ROW_W - 28 - 28 - title_w - 24).max(120);
         let val = self.ui_fit_text(value, FS_BODY, maxv);
-        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_SECONDARY, NET_ROW_W - 56) };
+        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_META, NET_ROW_W - 56) };
         let mut h1 = self.ui_ink_height(&label_fit, FS_BODY);
         if !val.is_empty() { h1 = h1.max(self.ui_ink_height(&val, FS_BODY)); }
-        let (cy, sub_cy) = self.ui_pair_centers_first_h(y, row_h, h1, &s, FS_SECONDARY);
+        let (cy, sub_cy) = self.ui_pair_centers_first_h(y, row_h, h1, &s, FS_META);
         self.ui_draw_text_ink(canvas, NET_ROW_X + 28, cy, &label_fit, FS_BODY, G_INK);
         self.ui_draw_text_ink_right(canvas, NET_ROW_X + NET_ROW_W - 28, cy, &val, FS_BODY, G_INK2);
         if !s.is_empty() {
-            self.ui_draw_text_ink(canvas, NET_ROW_X + 28, sub_cy, &s, FS_SECONDARY, G_MUTED_SOFT);
+            self.ui_draw_text_ink(canvas, NET_ROW_X + 28, sub_cy, &s, FS_META, G_MUTED_SOFT);
         }
     }
 
     pub(super) fn render_network_settings(&mut self, canvas: &mut Canvas) {
         self.render_header(canvas, "网络设置", "本机网络");
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let (row_y, sec_y, rows_bottom) = self.net_layout();
         let secs = ["连接", "传送服务", "预下载", "诊断"];
         for i in 0..4 {
-            self.ui_draw_text_ink(canvas, 56, sec_y[i] + lb_sec.height / 2, secs[i], FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_ink(canvas, 56, sec_y[i] + lb_sec.height / 2, secs[i], FS_META, G_MUTED);
         }
 
         let mode = self.config.network_proxy_mode.min(2);
@@ -322,20 +322,20 @@ impl App {
             self.draw_net_row(canvas, row_y[i], label, &value, sub);
         }
         let hint = "说明：代理 / User-Agent / 反代由后台引擎应用，保存后立即生效并写入 network.json；反代入口已合并为本页一行，书源端开关在书源编辑页第一行。";
-        let lines = self.ui_wrap_text(hint, FS_SECONDARY, (SCREEN_W as i32 - 112) as usize);
+        let lines = self.ui_wrap_text(hint, FS_META, (SCREEN_W as i32 - 112) as usize);
         let hstep = lb_sec.height + 4;
         let hint_y = rows_bottom + 8;
         if hint_y + lines.len() as i32 * hstep <= 1496 {
             let mut hy = hint_y;
             for line in lines.iter().take(3) {
-                let t = self.ui_fit_text(line, FS_SECONDARY, SCREEN_W as i32 - 112);
-                self.ui_draw_text_baseline(canvas, 56, hy + lb_sec.ascent, &t, FS_SECONDARY, G_MUTED_SOFT);
+                let t = self.ui_fit_text(line, FS_META, SCREEN_W as i32 - 112);
+                self.ui_draw_text_baseline(canvas, 56, hy + lb_sec.ascent, &t, FS_META, G_MUTED_SOFT);
                 hy += hstep;
             }
         }
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.draw_centered_text(canvas, 56, 1512, SCREEN_W as i32 - 112, 40, &m, FS_SECONDARY, G_MUTED);
+            self.draw_centered_text(canvas, 56, 1512, SCREEN_W as i32 - 112, 40, &m, FS_META, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         self.ui_draw_text_ink(canvas, 336, NET_BOTTOM_Y + 40, "修改立即生效 · 配置保存在本机", FS_CONTROL, G_MUTED);

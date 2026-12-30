@@ -303,8 +303,8 @@ impl App {
                 canvas.fill_rect(bx, y, bw, 52, G_SURFACE_ALT);
                 canvas.frame_rect(bx, y, bw, 52, 2, G_BORDER);
             }
-            let fit = self.ui_fit_text(lab, FS_SECONDARY, (bw - 16).max(40));
-            self.ui_draw_text_ink_center(canvas, bx + bw / 2, y + 26, &fit, FS_SECONDARY, if on { 255 } else { G_INK });
+            let fit = self.ui_fit_text(lab, FS_META, (bw - 16).max(40));
+            self.ui_draw_text_ink_center(canvas, bx + bw / 2, y + 26, &fit, FS_META, if on { 255 } else { G_INK });
         }
     }
 
@@ -329,9 +329,9 @@ impl App {
         let sub = format!("第 {} / {} 页", page_no, total);
         let sub_x = (px + PP_PAD + title_w + 20).min(restore_x - 80);
         self.ui_draw_text_ink(canvas, px + PP_PAD, head_cy, title, FS_TITLE, 0);
-        let sub_fit = self.ui_fit_text(&sub, FS_SECONDARY, (restore_x - 16 - sub_x).max(80));
-        self.ui_draw_text_ink(canvas, sub_x, head_cy, &sub_fit, FS_SECONDARY, G_MUTED);
-        self.draw_button(canvas, restore_x, py + 22, 150, 54, "恢复默认", FS_SECONDARY, false);
+        let sub_fit = self.ui_fit_text(&sub, FS_META, (restore_x - 16 - sub_x).max(80));
+        self.ui_draw_text_ink(canvas, sub_x, head_cy, &sub_fit, FS_META, G_MUTED);
+        self.draw_button(canvas, restore_x, py + 22, 150, 54, "恢复默认", FS_META, false);
         // 5 个页签
         let tab = self.layout_tab.min(4);
         let ty = py + PP_TAB_Y_OFF;
@@ -364,12 +364,12 @@ impl App {
         let px = pp_x();
         let x0 = px + PP_PAD;
         let w_all = PP_CONTENT_W;
-        self.ui_draw_text_ink(canvas, x0, ct + 14, "适配方式", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, x0, ct + 14, "适配方式", FS_META, G_MUTED);
         let opt_y = ct + 30;
         let ow = (w_all - 32) / 3;
         let fits = ["适合屏幕", "适合宽度", "原始尺寸"];
         let pill_text = "当前";
-        let pill_w = self.ui_ink_width(pill_text, FS_CAPTION) + 24;
+        let pill_w = self.ui_ink_width(pill_text, FS_META) + 24;
         let pill_h = 30;
         for (i, name) in fits.iter().enumerate() {
             let ox = x0 + i as i32 * (ow + 16);
@@ -385,7 +385,7 @@ impl App {
                 let pxl = ox + ow - 14 - pill_w;
                 let pyl = opt_y + 14;
                 canvas.fill_round_rect(pxl, pyl, pill_w, pill_h, pill_h / 2, 0);
-                self.ui_draw_text_ink_center(canvas, pxl + pill_w / 2, pyl + pill_h / 2, pill_text, FS_CAPTION, 255);
+                self.ui_draw_text_ink_center(canvas, pxl + pill_w / 2, pyl + pill_h / 2, pill_text, FS_META, 255);
             }
         }
         // 旋转 + 横屏分栏
@@ -398,10 +398,10 @@ impl App {
         self.pdf_card_title(canvas, x0, row_y, cw, 76, "页面旋转");
         let rot_labels = ["0°", "90°", "180°", "270°"];
         let sel = match cfg.rotation % 360 { 90 => 1, 180 => 2, 270 => 3, _ => 0 };
-        self.pdf_seg_row(canvas, x0 + 20, row_y + 76, cw - 40, &rot_labels, sel, FS_SECONDARY);
+        self.pdf_seg_row(canvas, x0 + 20, row_y + 76, cw - 40, &rot_labels, sel, FS_META);
         let cx2 = x0 + cw + 18;
         self.pdf_card_title(canvas, cx2, row_y, cw, 76, "横屏分栏");
-        self.pdf_seg_row(canvas, cx2 + 20, row_y + 76, cw - 40, &["单页", "双页并排"], if cfg.landscape_spread { 1 } else { 0 }, FS_SECONDARY);
+        self.pdf_seg_row(canvas, cx2 + 20, row_y + 76, cw - 40, &["单页", "双页并排"], if cfg.landscape_spread { 1 } else { 0 }, FS_META);
         // 翻页方向 + 翻页刷新
         let row2_y = ct + 326;
         for i in 0..2 {
@@ -409,9 +409,9 @@ impl App {
             draw_ui_card(canvas, cx, row2_y, cw, 142, G_BORDER, 2.0);
         }
         self.pdf_card_title(canvas, x0, row2_y, cw, 76, "翻页方向");
-        self.pdf_seg_row(canvas, x0 + 20, row2_y + 76, cw - 40, &["← 左翻下页", "右翻下页 →"], if cfg.turn_reverse { 1 } else { 0 }, FS_SECONDARY);
+        self.pdf_seg_row(canvas, x0 + 20, row2_y + 76, cw - 40, &["← 左翻下页", "右翻下页 →"], if cfg.turn_reverse { 1 } else { 0 }, FS_META);
         self.pdf_card_title(canvas, cx2, row2_y, cw, 76, "翻页刷新");
-        self.pdf_seg_row(canvas, cx2 + 20, row2_y + 76, cw - 40, &["局部刷新", "每次全刷"], if cfg.full_refresh { 1 } else { 0 }, FS_SECONDARY);
+        self.pdf_seg_row(canvas, cx2 + 20, row2_y + 76, cw - 40, &["局部刷新", "每次全刷"], if cfg.full_refresh { 1 } else { 0 }, FS_META);
         // 当前页信息
         let info_y = ct + 486;
         draw_ui_card(canvas, x0, info_y, w_all, 84, G_BORDER_SOFT, 2.0);
@@ -421,17 +421,17 @@ impl App {
         let btn_w = 180;
         let btn_x = x0 + w_all - 20 - btn_w;
         let screen_raw = format!("屏幕 {} × {}", sw(), sh());
-        let screen_w = self.ui_ink_width(&screen_raw, FS_SECONDARY);
+        let screen_w = self.ui_ink_width(&screen_raw, FS_META);
         let pill_max = (btn_x - 16 - 16 - x0 - 20 - screen_w - 16).max(180);
-        let pill_w = (self.ui_ink_width(&dims, FS_SECONDARY) + 28).min(pill_max);
-        let dims_fit = self.ui_fit_text(&dims, FS_SECONDARY, (pill_w - 24).max(40));
+        let pill_w = (self.ui_ink_width(&dims, FS_META) + 28).min(pill_max);
+        let dims_fit = self.ui_fit_text(&dims, FS_META, (pill_w - 24).max(40));
         canvas.fill_round_rect(x0 + 20, info_y + 22, pill_w, 40, 20, 255);
         canvas.stroke_round_rect(x0 + 20, info_y + 22, pill_w, 40, 20, 2.0, G_BORDER);
-        self.ui_draw_text_ink_center(canvas, x0 + 20 + pill_w / 2, info_cy, &dims_fit, FS_SECONDARY, G_INK2);
+        self.ui_draw_text_ink_center(canvas, x0 + 20 + pill_w / 2, info_cy, &dims_fit, FS_META, G_INK2);
         let screen_x = x0 + 20 + pill_w + 16;
-        let screen_fit = self.ui_fit_text(&screen_raw, FS_SECONDARY, (btn_x - 16 - screen_x).max(80));
-        self.ui_draw_text_ink(canvas, screen_x, info_cy, &screen_fit, FS_SECONDARY, G_MUTED);
-        self.draw_button(canvas, btn_x, info_y + 14, btn_w, 56, "重渲染当前页", FS_SECONDARY, false);
+        let screen_fit = self.ui_fit_text(&screen_raw, FS_META, (btn_x - 16 - screen_x).max(80));
+        self.ui_draw_text_ink(canvas, screen_x, info_cy, &screen_fit, FS_META, G_MUTED);
+        self.draw_button(canvas, btn_x, info_y + 14, btn_w, 56, "重渲染当前页", FS_META, false);
     }
 
     fn render_pdf_crop_tab(&mut self, canvas: &mut Canvas, cfg: &PdfSettings, ct: i32) {
@@ -446,19 +446,19 @@ impl App {
         self.ui_draw_text_ink(canvas, x0 + 112, top_cy, title, FS_BODY, 0);
         let tw = self.ui_ink_width(title, FS_BODY);
         let status = if cfg.crop_enabled { "已开启" } else { "已关闭" };
-        let status_w = self.ui_ink_width(status, FS_CAPTION) + 24;
+        let status_w = self.ui_ink_width(status, FS_META) + 24;
         let sx_status = x0 + 112 + tw + 14;
         canvas.fill_round_rect(sx_status, top_cy - 17, status_w, 34, 17, 255);
         canvas.stroke_round_rect(sx_status, top_cy - 17, status_w, 34, 17, 2.0, 0);
-        self.ui_draw_text_ink_center(canvas, sx_status + status_w / 2, top_cy, status, FS_CAPTION, 0);
+        self.ui_draw_text_ink_center(canvas, sx_status + status_w / 2, top_cy, status, FS_META, 0);
         let pct = self.pdf_crop_percent();
         let pct_label = if pct > 0 { format!("本页已裁 {}%", pct) } else { "本页未裁剪".to_string() };
-        let pw = (self.ui_ink_width(&pct_label, FS_SECONDARY) + 28).clamp(150, 260);
+        let pw = (self.ui_ink_width(&pct_label, FS_META) + 28).clamp(150, 260);
         let px_pill = x0 + w_all - 28 - pw;
         canvas.fill_round_rect(px_pill, top_cy - 21, pw, 42, 21, 255);
         canvas.stroke_round_rect(px_pill, top_cy - 21, pw, 42, 21, 2.0, 0);
-        let pct_fit = self.ui_fit_text(&pct_label, FS_SECONDARY, (pw - 20).max(60));
-        self.ui_draw_text_ink_center(canvas, px_pill + pw / 2, top_cy, &pct_fit, FS_SECONDARY, 0);
+        let pct_fit = self.ui_fit_text(&pct_label, FS_META, (pw - 20).max(60));
+        self.ui_draw_text_ink_center(canvas, px_pill + pw / 2, top_cy, &pct_fit, FS_META, 0);
         // 检测强度 + 保留边距
         let row_y = ct + 144;
         let cw = (w_all - 18) / 2;
@@ -468,7 +468,7 @@ impl App {
         }
         self.pdf_card_title(canvas, x0, row_y, cw, 76, "检测强度");
         let st = cfg.crop_strength.min(2) as usize;
-        self.pdf_seg_row(canvas, x0 + 20, row_y + 84, cw - 40, &["灵敏", "标准", "保守"], st, FS_SECONDARY);
+        self.pdf_seg_row(canvas, x0 + 20, row_y + 84, cw - 40, &["灵敏", "标准", "保守"], st, FS_META);
         let cx2 = x0 + cw + 18;
         self.pdf_card_title(canvas, cx2, row_y, cw, 76, "保留边距");
         self.draw_button(canvas, cx2 + 20, row_y + 84, 58, 52, "-", FS_BODY, false);
@@ -505,13 +505,13 @@ impl App {
         for (i, (k, v)) in rows.iter().enumerate() {
             let row_top = card_y + 22 + i as i32 * 50;
             let ry_cy = row_top + 20;
-            self.ui_draw_text_ink(canvas, ix, ry_cy, k, FS_SECONDARY, G_MUTED);
-            let kw = self.ui_ink_width(k, FS_SECONDARY);
-            let v_fit = self.ui_fit_text(v, FS_SECONDARY, (iw - kw - 16).max(60));
-            self.ui_draw_text_ink_right(canvas, ix + iw, ry_cy, &v_fit, FS_SECONDARY, 0);
+            self.ui_draw_text_ink(canvas, ix, ry_cy, k, FS_META, G_MUTED);
+            let kw = self.ui_ink_width(k, FS_META);
+            let v_fit = self.ui_fit_text(v, FS_META, (iw - kw - 16).max(60));
+            self.ui_draw_text_ink_right(canvas, ix + iw, ry_cy, &v_fit, FS_META, 0);
             canvas.fill_rect(ix, row_top + 40, iw, 2, G_SURFACE_ALT);
         }
-        self.draw_button(canvas, ix, card_y + 232, 200, 52, "重新检测本页", FS_SECONDARY, false);
+        self.draw_button(canvas, ix, card_y + 232, 200, 52, "重新检测本页", FS_META, false);
     }
 
     fn render_pdf_display_tab(&mut self, canvas: &mut Canvas, cfg: &PdfSettings, ct: i32) {
@@ -536,10 +536,10 @@ impl App {
             canvas.fill_round_rect(kx, ty - 8, 28, 28, 14, 255);
             canvas.stroke_round_rect(kx, ty - 8, 28, 28, 14, 3.0, 0);
             for (i, t) in ticks.iter().enumerate() {
-                let tf = app.ui_fit_text(t, FS_CAPTION, (tw / 3 - 8).max(40));
-                let tw2 = app.ui_ink_width(&tf, FS_CAPTION);
+                let tf = app.ui_fit_text(t, FS_META, (tw / 3 - 8).max(40));
+                let tw2 = app.ui_ink_width(&tf, FS_META);
                 let x_t = if i == 0 { tx } else if i == 2 { tx + tw - tw2 } else { tx + (tw - tw2) / 2 };
-                app.ui_draw_text_ink(canvas, x_t, ct + 146, &tf, FS_CAPTION, G_MUTED);
+                app.ui_draw_text_ink(canvas, x_t, ct + 146, &tf, FS_META, G_MUTED);
             }
         };
         let cfrac = ((cfg.contrast - 0.8) / 0.8).clamp(0.0, 1.0);
@@ -550,7 +550,7 @@ impl App {
         let dk_y = ct + 194;
         draw_ui_card(canvas, x0, dk_y, w_all, 132, G_BORDER, 2.0);
         self.pdf_card_title(canvas, x0, dk_y, w_all, 62, "文字加深");
-        self.pdf_seg_row(canvas, x0 + 22, dk_y + 72, w_all - 44, &["关闭", "标准", "加强"], cfg.text_darken.min(2) as usize, FS_SECONDARY);
+        self.pdf_seg_row(canvas, x0 + 22, dk_y + 72, w_all - 44, &["关闭", "标准", "加强"], cfg.text_darken.min(2) as usize, FS_META);
         // 四个开关卡片
         let q_y = ct + 344;
         let q_w = (w_all - 16) / 2;
@@ -582,18 +582,18 @@ impl App {
         self.ui_draw_text_ink(canvas, x0 + 24, ct + 46, "邻页预渲染", FS_BODY, 0);
         self.pdf_switch(canvas, x0 + w_all - 24 - 68, ct + 46 - 19, cfg.prefetch_enabled);
         let pref_sel = match cfg.prefetch_pages { 1 => 0, 5 => 2, _ => 1 };
-        self.pdf_seg_row(canvas, x0 + 24, ct + 92, w_all - 48, &["前后 1 页", "前后 3 页", "前后 5 页"], pref_sel, FS_SECONDARY);
+        self.pdf_seg_row(canvas, x0 + 24, ct + 92, w_all - 48, &["前后 1 页", "前后 3 页", "前后 5 页"], pref_sel, FS_META);
         // 翻页动效 + 屏幕方向
         let row_y = ct + 188;
         let cw = (w_all - 18) / 2;
         for i in 0..2 { draw_ui_card(canvas, x0 + i as i32 * (cw + 18), row_y, cw, 142, G_BORDER, 2.0); }
         self.pdf_card_title(canvas, x0, row_y, cw, 76, "翻页动效");
-        self.pdf_seg_row(canvas, x0 + 20, row_y + 76, cw - 40, &["无", "轻扫", "滑动"], cfg.page_anim.min(2) as usize, FS_SECONDARY);
+        self.pdf_seg_row(canvas, x0 + 20, row_y + 76, cw - 40, &["无", "轻扫", "滑动"], cfg.page_anim.min(2) as usize, FS_META);
         let cx2 = x0 + cw + 18;
         self.pdf_card_title(canvas, cx2, row_y, cw, 76, "屏幕方向");
         let cur_orient = self.config.screen_orientation.min(2);
         let dir_sel = if cur_orient == 0 { 0 } else if cfg.landscape_dir == 0 { 1 } else { 2 };
-        self.pdf_seg_row(canvas, cx2 + 20, row_y + 76, cw - 40, &["竖屏", "左横", "右横"], dir_sel, FS_SECONDARY);
+        self.pdf_seg_row(canvas, cx2 + 20, row_y + 76, cw - 40, &["竖屏", "左横", "右横"], dir_sel, FS_META);
         // 三个开关
         let q_y = ct + 348;
         let q_w = (w_all - 24) / 3;
@@ -617,12 +617,12 @@ impl App {
         let x0 = px + PP_PAD;
         let w_all = PP_CONTENT_W;
         let label = format!("我的主题 · {} 个", themes.len());
-        self.ui_draw_text_ink(canvas, x0, ct + 10, &label, FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, x0, ct + 10, &label, FS_META, G_MUTED);
         let grid_y = ct + 30;
         let cw = (w_all - 18) / 2;
         let ch = 186;
         let pill_text = "当前";
-        let pill_w = self.ui_ink_width(pill_text, FS_CAPTION) + 24;
+        let pill_w = self.ui_ink_width(pill_text, FS_META) + 24;
         for slot in 0..4usize {
             let col = (slot % 2) as i32;
             let row = (slot / 2) as i32;
@@ -638,16 +638,16 @@ impl App {
                 if cur {
                     let pxl = bx + cw - 20 - pill_w;
                     canvas.fill_round_rect(pxl, by + 19, pill_w, 30, 15, 0);
-                    self.ui_draw_text_ink_center(canvas, pxl + pill_w / 2, by + 34, pill_text, FS_CAPTION, 255);
+                    self.ui_draw_text_ink_center(canvas, pxl + pill_w / 2, by + 34, pill_text, FS_META, 255);
                 }
                 let summary = Self::pdf_theme_summary(&t.settings);
-                let s1 = self.ui_fit_text(&summary, FS_SECONDARY, cw - 40);
-                self.ui_draw_text_ink(canvas, bx + 20, by + 74, &s1, FS_SECONDARY, G_MUTED);
+                let s1 = self.ui_fit_text(&summary, FS_META, cw - 40);
+                self.ui_draw_text_ink(canvas, bx + 20, by + 74, &s1, FS_META, G_MUTED);
                 let tags = format!("{}° · 对比度 {:.2} · {:+} · {}", t.settings.rotation, t.settings.contrast, t.settings.brightness,
                     if t.settings.full_refresh { "每次全刷" } else { "局部刷新" });
-                let fit_tags = self.ui_fit_text(&tags, FS_SECONDARY, cw - 40);
-                self.ui_draw_text_ink(canvas, bx + 20, by + 110, &fit_tags, FS_SECONDARY, G_MUTED);
-                self.draw_button(canvas, bx + cw - 20 - 96, by + ch - 58, 96, 42, "删除", FS_SECONDARY, false);
+                let fit_tags = self.ui_fit_text(&tags, FS_META, cw - 40);
+                self.ui_draw_text_ink(canvas, bx + 20, by + 110, &fit_tags, FS_META, G_MUTED);
+                self.draw_button(canvas, bx + cw - 20 - 96, by + ch - 58, 96, 42, "删除", FS_META, false);
             } else {
                 // 空槽位：点击保存当前设置
                 canvas.fill_round_rect(bx, by, cw, ch, 16, G_SURFACE_ALT);

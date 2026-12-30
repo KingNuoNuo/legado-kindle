@@ -1062,9 +1062,9 @@ impl App {
         let title = "连接 BookOrbit 书库";
         let tw = self.ui_font.text_width(title, FS_TITLE ) as i32;
         self.ui_font.draw_text(canvas, cx - tw / 2, 486, title, FS_TITLE, G_INK);
-        self.ui_draw_text_centered(canvas, GX, 540, GW, 40, "填入 BookOrbit 地址与 API Key，把远端书目、封面和下载带到书库。", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_centered(canvas, GX, 540, GW, 40, "填入 BookOrbit 地址与 API Key，把远端书目、封面和下载带到书库。", FS_META, G_MUTED);
         self.draw_button(canvas, 566, 630, 408, 84, "测试并连接", FS_CONTROL, true);
-        self.ui_draw_text_centered(canvas, GX, 760, GW, 40, "也可从「我的 → BookOrbit 书库」进入设置子页", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_centered(canvas, GX, 760, GW, 40, "也可从「我的 → BookOrbit 书库」进入设置子页", FS_META, G_MUTED);
     }
 
     fn bookorbit_status_title(&self) -> &'static str {
@@ -1081,16 +1081,16 @@ impl App {
         let val = if value.is_empty() { String::new() } else { self.ui_fit_text(value, FS_BODY, max_w) };
         let label_max = if val.is_empty() { 1100 } else { 1160 - 56 - max_w - 24 };
         let label_fit = self.ui_fit_text(label, FS_BODY, label_max.max(120));
-        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_SECONDARY, 1100) };
+        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_META, 1100) };
         let mut h1 = self.ui_ink_height(&label_fit, FS_BODY);
         if !val.is_empty() { h1 = h1.max(self.ui_ink_height(&val, FS_BODY)); }
-        let (cy1, cy2) = self.ui_pair_centers_first_h(y, 104, h1, &s, FS_SECONDARY);
+        let (cy1, cy2) = self.ui_pair_centers_first_h(y, 104, h1, &s, FS_META);
         self.ui_draw_text_ink(canvas, 84, cy1, &label_fit, FS_BODY, G_INK);
         if !val.is_empty() {
             self.ui_draw_text_ink_right(canvas, 56 + 1160 - 28, cy1, &val, FS_BODY, G_INK2);
         }
         if !s.is_empty() {
-            self.ui_draw_text_ink(canvas, 84, cy2, &s, FS_SECONDARY, G_MUTED_SOFT);
+            self.ui_draw_text_ink(canvas, 84, cy2, &s, FS_META, G_MUTED_SOFT);
         }
         if let Some(on) = toggle {
             self.draw_toggle_switch(canvas, 56 + 1160 - 28 - 92, y + (104 - 48) / 2, on);
@@ -1101,8 +1101,8 @@ impl App {
         draw_icon(canvas, Icon::Back, 44, 14, 68, 0);
         self.ui_font.draw_text(canvas, 126, 22, "BookOrbit 书库", FS_TITLE, G_INK);
         let meta = "REST API · kosync";
-        let mw = self.ui_font.text_width(meta, FS_SECONDARY) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_SECONDARY, G_MUTED);
+        let mw = self.ui_font.text_width(meta, FS_META) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
 
         draw_ui_card(canvas, 56, 118, 1160, 140, G_BORDER, 2.0);
@@ -1111,7 +1111,7 @@ impl App {
         let name = "BookOrbit 书库";
         self.ui_font.draw_text(canvas, 84, 142, name, FS_TITLE, G_INK);
         let nw = self.ui_font.text_width(name, FS_TITLE ) as i32;
-        self.ui_font.draw_text(canvas, 84 + nw + 18, 150, status_title, FS_SECONDARY, if status == 2 { G_INK } else { G_MUTED });
+        self.ui_font.draw_text(canvas, 84 + nw + 18, 150, status_title, FS_META, if status == 2 { G_INK } else { G_MUTED });
         let err = self.bookorbit.error.clone();
         let base: String = self.bookorbit.config.base_url.trim().to_string();
         let enabled = self.bookorbit.config.enabled;
@@ -1122,8 +1122,8 @@ impl App {
         } else {
             "填写 BookOrbit 地址与 API Key 后点「测试连接」".to_string()
         };
-        let d = self.ui_fit_text(&detail, FS_SECONDARY, 900);
-        self.ui_draw_text(canvas, 84, 196, &d, FS_SECONDARY, G_MUTED);
+        let d = self.ui_fit_text(&detail, FS_META, 900);
+        self.ui_draw_text(canvas, 84, 196, &d, FS_META, G_MUTED);
         self.draw_toggle_switch(canvas, 56 + 1160 - 28 - 92, 118 + (140 - 48) / 2, enabled);
 
         let base_val = if base.is_empty() { "未设置".to_string() } else { base };
@@ -1160,16 +1160,16 @@ impl App {
             "进度按 KOReader kosync 协议读写（percentage 0..1，document = 文件 partialMD5）。",
             "也可在网页端「在线资源」填写 BookOrbit 地址、API Key 与 KOReader 凭据。",
         ];
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let foot_gap = 6i32;
         let para_gap = 12i32;
         let max_w = (sw() - 112).max(120) as usize;
         let foot_max_y = SUB_BOTTOM_Y80 - 28;
         let mut fy = 1240i32;
         'outer_foot: for para in foot_paras {
-            for line in self.ui_wrap_text(para, FS_SECONDARY, max_w) {
+            for line in self.ui_wrap_text(para, FS_META, max_w) {
                 if fy + lb_sec.height > foot_max_y { break 'outer_foot; }
-                self.ui_draw_text_baseline(canvas, 56, fy + lb_sec.ascent, &line, FS_SECONDARY, G_MUTED);
+                self.ui_draw_text_baseline(canvas, 56, fy + lb_sec.ascent, &line, FS_META, G_MUTED);
                 fy += lb_sec.height + foot_gap;
             }
             fy += para_gap - foot_gap;
@@ -1177,7 +1177,7 @@ impl App {
 
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.ui_draw_text_centered(canvas, 56, 1530, SCREEN_W as i32 - 112, 38, &m, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1530, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
         }
         self.draw_bottom_back(canvas);
         self.draw_button(canvas, 332, SUB_BOTTOM_Y80, 300, BOTTOM_ROW_H, "立即同步", FS_CONTROL, false);
@@ -1327,8 +1327,8 @@ impl App {
         let icon_size = 30i32;
         let icon_x = SHELF_MAIN_X + 338;
         self.draw_conn_icon(canvas, icon_x, 208 + (64 - icon_size) / 2, icon_size, connected, G_INK, 255);
-        let txt = self.ui_fit_text(&status_txt, FS_SECONDARY, 330);
-        self.ui_draw_text(canvas, icon_x + icon_size + 10, 226, &txt, FS_SECONDARY, G_MUTED);
+        let txt = self.ui_fit_text(&status_txt, FS_META, 330);
+        self.ui_draw_text(canvas, icon_x + icon_size + 10, 226, &txt, FS_META, G_MUTED);
         let manage_label = if self.shelf_manage { "完成" } else { "管理" };
         self.draw_button(canvas, SHELF_MAIN_R - 160, 208, 160, 64, manage_label, FS_CONTROL, self.shelf_manage);
 
@@ -1337,7 +1337,7 @@ impl App {
             let area_h = (BOTTOM_ROW_Y - 16 - 280).max(80);
             self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280, SHELF_MAIN_R - SHELF_MAIN_X, area_h, msg, FS_TITLE, 85);
             if self.shelf_search.trim().is_empty() && !self.bookorbit.loading {
-                self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280 + area_h / 2 + 40, SHELF_MAIN_R - SHELF_MAIN_X, 40, "确认 BookOrbit 可访问后点「同步」", FS_SECONDARY, G_MUTED);
+                self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280 + area_h / 2 + 40, SHELF_MAIN_R - SHELF_MAIN_X, 40, "确认 BookOrbit 可访问后点「同步」", FS_META, G_MUTED);
             }
         } else {
             for i in 0..SHELF_LIB_ROWS {
@@ -1383,11 +1383,11 @@ impl App {
                     "未解析".to_string()
                 };
                 let meta_raw = format!("{}{}", author, tail);
-                let meta = self.ui_fit_text(&meta_raw, FS_SECONDARY, text_max);
+                let meta = self.ui_fit_text(&meta_raw, FS_META, text_max);
                 let row1_bottom = top_cy + title_h / 2;
                 let bottom_top = bottom_cy - 25;
                 let meta_cy = (row1_bottom + bottom_top) / 2;
-                self.ui_draw_text_ink(canvas, tx, meta_cy, &meta, FS_SECONDARY, G_MUTED);
+                self.ui_draw_text_ink(canvas, tx, meta_cy, &meta, FS_META, G_MUTED);
                 let bar_w = 210i32;
                 let bar_y = bottom_cy - 4;
                 canvas.fill_rect(tx, bar_y, bar_w, 8, G_SUNK);
@@ -1395,8 +1395,8 @@ impl App {
                 let plabel = if pct >= 100 { "已读完".to_string() } else if pct > 0 { format!("已读 {}%", pct) } else { "未读".to_string() };
                 let label_x = tx + bar_w + 14;
                 let label_max = if manage { (tx + text_max - label_x).max(60) } else { (1064 - 16 - label_x).max(60) };
-                let plabel_fit = self.ui_fit_text(&plabel, FS_SECONDARY, label_max);
-                self.ui_draw_text_ink(canvas, label_x, bottom_cy, &plabel_fit, FS_SECONDARY, G_MUTED);
+                let plabel_fit = self.ui_fit_text(&plabel, FS_META, label_max);
+                self.ui_draw_text_ink(canvas, label_x, bottom_cy, &plabel_fit, FS_META, G_MUTED);
                 if !manage {
                     self.draw_star_icon(canvas, 1172, top_cy, 22, b.favorite);
                     self.draw_button(canvas, 1064, y + 148, 132, 50, "阅读", FS_CONTROL, true);

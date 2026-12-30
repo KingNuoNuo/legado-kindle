@@ -1,11 +1,11 @@
 //! 全局 UI 字号系统（Typography）
 //!
 //! 设计目标：
-//! - 用单一来源管理 UI 字号：所有界面绘制/测量通过 8 个语义字号角色获取基础像素值，
+//! - 用单一来源管理 UI 字号：所有界面绘制/测量通过 7 个语义字号角色获取基础像素值，
 //!   再由 `FontCtx.scale` 按 5 个档位（小 / 较小 / 标准 / 较大 / 大）统一缩放；
 //! - 语义角色：Display（特大展示）/ Hero（统计大数字）/ Title（页面与弹窗标题）/
 //!   ItemTitle（书名、列表主标题）/ Body（正文、设置项）/ Control（按钮、菜单、输入框，
-//!   与 Body 共用 28 等级）/ Secondary（作者、注释、辅助说明）/ Caption（标签、页码、状态）；
+//!   与 Body 共用 28 等级）/ Meta（作者、注释、辅助说明、标签、页码、状态、角标，统一 26）；
 //! - UI 字号与正文/PDF 内容缩放完全解耦：这里只影响 `FontCtx.scale`（即 UI 绘制），
 //!   正文分页和 `draw_reading_line` 使用原始像素尺寸，不会因切换 UI 档位而重排；
 //! - 封面占位/格式磁贴是固定尺寸的「封面美术」，内部字号不随 UI 档位放大，
@@ -95,12 +95,8 @@ pub const FS_ITEM_TITLE: u32 = 32;
 pub const FS_BODY: u32 = 28;
 /// Control：按钮、菜单项、输入框、键盘按键（与 Body 共用 28 等级）
 pub const FS_CONTROL: u32 = 28;
-/// Secondary：作者、注释、辅助说明、弱化信息
-pub const FS_SECONDARY: u32 = 20;
-/// Author：卡片作者/进度行（介于 ItemTitle 与 Secondary 之间）
-pub const FS_AUTHOR: u32 = 22;
-/// Caption：标签、页码、状态信息、角标、密集小标注
-pub const FS_CAPTION: u32 = 16;
+/// Meta：作者、注释、辅助说明、标签、页码、状态信息、角标（统一 26，KPW3 标准档约 6.0pt）
+pub const FS_META: u32 = 26;
 
 /// 语义角色枚举：供需要按角色计算布局（而非直接取像素值）的地方使用。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,8 +107,7 @@ pub enum Role {
     ItemTitle,
     Body,
     Control,
-    Secondary,
-    Caption,
+    Meta,
 }
 
 impl Role {
@@ -124,8 +119,7 @@ impl Role {
             Role::ItemTitle => FS_ITEM_TITLE,
             Role::Body => FS_BODY,
             Role::Control => FS_CONTROL,
-            Role::Secondary => FS_SECONDARY,
-            Role::Caption => FS_CAPTION,
+            Role::Meta => FS_META,
         }
     }
 
@@ -143,8 +137,7 @@ pub fn title() -> u32 { FS_TITLE }
 pub fn item_title() -> u32 { FS_ITEM_TITLE }
 pub fn body() -> u32 { FS_BODY }
 pub fn control() -> u32 { FS_CONTROL }
-pub fn secondary() -> u32 { FS_SECONDARY }
-pub fn caption() -> u32 { FS_CAPTION }
+pub fn meta() -> u32 { FS_META }
 
 /// 封面/格式磁贴的固定物理字号（不随 UI 档位缩放，绘制时经 `App::cover_size` 还原为标准档尺寸）。
 pub mod cover {
@@ -220,8 +213,8 @@ mod tests {
         assert!(FS_TITLE > FS_ITEM_TITLE);
         assert!(FS_ITEM_TITLE > FS_BODY);
         assert_eq!(FS_BODY, FS_CONTROL, "Body 与 Control 共用 28 等级");
-        assert!(FS_BODY > FS_SECONDARY);
-        assert!(FS_SECONDARY > FS_CAPTION);
+        assert!(FS_BODY > FS_META);
+        assert_eq!(FS_META, 26, "注释组统一收口到 26");
         // 访问函数与常量一致
         assert_eq!(display(), FS_DISPLAY);
         assert_eq!(hero(), FS_HERO);
@@ -229,12 +222,11 @@ mod tests {
         assert_eq!(item_title(), FS_ITEM_TITLE);
         assert_eq!(body(), FS_BODY);
         assert_eq!(control(), FS_CONTROL);
-        assert_eq!(secondary(), FS_SECONDARY);
-        assert_eq!(caption(), FS_CAPTION);
+        assert_eq!(meta(), FS_META);
         // Role::base 与常量一致
-        let roles = [Role::Display, Role::Hero, Role::Title, Role::ItemTitle, Role::Body, Role::Control, Role::Secondary, Role::Caption];
+        let roles = [Role::Display, Role::Hero, Role::Title, Role::ItemTitle, Role::Body, Role::Control, Role::Meta];
         let bases: Vec<u32> = roles.iter().map(|r| r.base()).collect();
-        assert_eq!(bases, vec![FS_DISPLAY, FS_HERO, FS_TITLE, FS_ITEM_TITLE, FS_BODY, FS_CONTROL, FS_SECONDARY, FS_CAPTION]);
+        assert_eq!(bases, vec![FS_DISPLAY, FS_HERO, FS_TITLE, FS_ITEM_TITLE, FS_BODY, FS_CONTROL, FS_META]);
     }
 
     #[test]

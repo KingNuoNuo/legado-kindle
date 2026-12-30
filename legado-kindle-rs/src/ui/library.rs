@@ -323,8 +323,8 @@ impl App {
             canvas.fill_round_rect(ax, ay, aw, ah, 10, G_SURFACE_ALT);
             canvas.stroke_round_rect(ax, ay, aw, ah, 10, 2.0, G_BORDER_SOFT);
             let addr = self.library_web_address();
-            let addr_fit = self.ui_fit_text(&addr, FS_SECONDARY, aw - 24);
-            self.ui_draw_text_ink(canvas, ax + 14, ay + ah / 2, &addr_fit, FS_SECONDARY, G_INK);
+            let addr_fit = self.ui_fit_text(&addr, FS_META, aw - 24);
+            self.ui_draw_text_ink(canvas, ax + 14, ay + ah / 2, &addr_fit, FS_META, G_INK);
         }
         self.draw_lib_quick_card(canvas, LIB_QUICK_X[2], Icon::List, "文件管理");
 
@@ -337,8 +337,8 @@ impl App {
         let tw = self.ui_ink_width(sec_title, FS_ITEM_TITLE);
         self.ui_draw_text_ink(canvas, 56, sec_cy, sec_title, FS_ITEM_TITLE, G_INK);
         let cnt_label = format!("{} 本", pending_n);
-        let cnt_w = self.ui_ink_width(&cnt_label, FS_SECONDARY);
-        self.ui_draw_text_ink(canvas, 56 + tw + 14, sec_cy, &cnt_label, FS_SECONDARY, G_MUTED);
+        let cnt_w = self.ui_ink_width(&cnt_label, FS_META);
+        self.ui_draw_text_ink(canvas, 56 + tw + 14, sec_cy, &cnt_label, FS_META, G_MUTED);
         self.draw_button(canvas, manage_x, sec_btn_y, 112, 48, manage_label, FS_CONTROL, self.lib_manage);
         if pages > 1 {
             let nx = manage_x - 12 - 120;
@@ -353,7 +353,7 @@ impl App {
             self.draw_lib_small_btn(canvas, nx, sec_btn_y, 120, bh, "下一页", page + 1 < pages);
         } else {
             let hint = if self.lib_manage { "点文件勾选" } else { "长按文件可删除" };
-            self.ui_draw_text_ink_right(canvas, manage_x - 16, sec_cy, hint, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_ink_right(canvas, manage_x - 16, sec_cy, hint, FS_META, G_MUTED);
         }
 
         // ===== 待导入列表 =====
@@ -389,14 +389,14 @@ impl App {
                 canvas.stroke_round_rect(fx, fy, 52, 52, 10, 2.0, G_BORDER_SOFT);
                 let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_uppercase();
                 // 格式磁贴内 4 字符扩展名（如 AZW3）按宽度适度缩小字号，避免截成「A…」
-                let mut ext_size = FS_CAPTION;
+                let mut ext_size = FS_META;
                 while ext_size > 10 && self.ui_text_width(&ext, ext_size) as i32 > 42 { ext_size -= 1; }
                 let ext_fit = self.ui_fit_text(&ext, ext_size, 44);
                 self.ui_draw_text_ink_center(canvas, fx + 26, fy + 26, &ext_fit, ext_size, G_INK2);
                 tx = fx + 52 + 16;
                 let tag_label = "待导入";
-                let tag_w = self.ui_text_width(tag_label, FS_SECONDARY) as i32 + 24;
-                let tag_h = (self.ui_ink_height(tag_label, FS_SECONDARY) + 12).max(36);
+                let tag_w = self.ui_text_width(tag_label, FS_META) as i32 + 24;
+                let tag_h = (self.ui_ink_height(tag_label, FS_META) + 12).max(36);
                 let right_w = if self.lib_manage { 20 } else { 20 + 108 + 10 + tag_w + 12 };
                 let max_w = (sw() - 56 - right_w - tx).max(160);
                 let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("?");
@@ -408,11 +408,11 @@ impl App {
                     .map(|d| d.as_secs() as i64).unwrap_or(0);
                 let tstr = format_mmdd_hhmm(mtime);
                 let meta = if tstr.is_empty() { format!("{} · {}", ext, human_size(size)) } else { format!("{} · {} · {}", ext, human_size(size), tstr) };
-                let meta_fit = self.ui_fit_text(&meta, FS_SECONDARY, max_w);
+                let meta_fit = self.ui_fit_text(&meta, FS_META, max_w);
                 // 书名 + 副信息按实际墨迹高度整体居中，固定 10px 视觉间距
-                let (name_cy, meta_cy) = self.ui_pair_centers(y, LIB_PAGE_ROW_H, &shown, FS_ITEM_TITLE, &meta_fit, FS_SECONDARY);
+                let (name_cy, meta_cy) = self.ui_pair_centers(y, LIB_PAGE_ROW_H, &shown, FS_ITEM_TITLE, &meta_fit, FS_META);
                 self.ui_draw_text_ink(canvas, tx, name_cy, &shown, FS_ITEM_TITLE, name_col);
-                self.ui_draw_text_ink(canvas, tx, meta_cy, &meta_fit, FS_SECONDARY, G_MUTED);
+                self.ui_draw_text_ink(canvas, tx, meta_cy, &meta_fit, FS_META, G_MUTED);
                 if !self.lib_manage {
                     let importing_this = self.import_job.is_some() && current_import == ps;
                     let btn_w = 108i32;
@@ -423,7 +423,7 @@ impl App {
                     let tag_y = y + (LIB_PAGE_ROW_H - tag_h) / 2;
                     canvas.fill_round_rect(tag_x, tag_y, tag_w, tag_h, tag_h / 2, 255);
                     canvas.stroke_round_rect(tag_x, tag_y, tag_w, tag_h, tag_h / 2, 2.0, G_BORDER_SOFT);
-                    self.ui_draw_text_ink_center(canvas, tag_x + tag_w / 2, tag_y + tag_h / 2, tag_label, FS_SECONDARY, G_MUTED);
+                    self.ui_draw_text_ink_center(canvas, tag_x + tag_w / 2, tag_y + tag_h / 2, tag_label, FS_META, G_MUTED);
                     let label = if importing_this { "导入中" } else { "导入" };
                     if importing_this {
                         canvas.fill_round_rect(bx, by, btn_w, btn_h, Canvas::ui_radius(btn_w, btn_h), G_SURFACE_ALT);
@@ -494,9 +494,9 @@ impl App {
         let note = self.import_label().or_else(|| if self.message.is_empty() { None } else { Some(self.message.clone()) });
         if let Some(note) = note {
             let max_w = (sw() - 56 - (56 + 260 + 32) - 56).max(120);
-            let note_fit = self.ui_fit_text(&note, FS_SECONDARY, max_w);
-            let nw = self.ui_text_width(&note_fit, FS_SECONDARY) as i32;
-            self.ui_draw_text_ink(canvas, sw() - 56 - nw, fy + fh / 2, &note_fit, FS_SECONDARY, G_INK2);
+            let note_fit = self.ui_fit_text(&note, FS_META, max_w);
+            let nw = self.ui_text_width(&note_fit, FS_META) as i32;
+            self.ui_draw_text_ink(canvas, sw() - 56 - nw, fy + fh / 2, &note_fit, FS_META, G_INK2);
         }
         if self.lib_import_picker { self.render_library_cat_picker(canvas); }
     }
@@ -515,7 +515,7 @@ impl App {
         } else {
             format!("仅导入已勾选的 {} 个文件", self.lib_selected.len())
         };
-        self.ui_draw_text_ink(canvas, 56, TOP + 84, &hint, FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, 56, TOP + 84, &hint, FS_META, G_MUTED);
         let cats = self.category_list();
         let shown_cats = cats.len().min(MAX_ROWS - 3);
         let mut items: Vec<String> = Vec::new();

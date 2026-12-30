@@ -249,14 +249,14 @@ impl App {
                 let name_fit = self.ui_fit_text(&e.name, FS_ITEM_TITLE, name_max);
                 self.ui_draw_text_ink(canvas, 152, y + PICK_ROW_H / 2, &name_fit, FS_ITEM_TITLE, G_INK);
                 let meta = if e.is_dir { "目录".to_string() } else { human_size(e.size) };
-                let mw = self.ui_text_width(&meta, FS_SECONDARY) as i32;
-                self.ui_draw_text_ink(canvas, SCREEN_W as i32 - 56 - 28 - mw, y + PICK_ROW_H / 2, &meta, FS_SECONDARY, G_MUTED);
+                let mw = self.ui_text_width(&meta, FS_META) as i32;
+                self.ui_draw_text_ink(canvas, SCREEN_W as i32 - 56 - 28 - mw, y + PICK_ROW_H / 2, &meta, FS_META, G_MUTED);
             }
         }
         let nfiles = entries.iter().filter(|e| !e.is_dir).count();
         if !self.message.is_empty() {
             let m = truncate(&self.message, 54);
-            self.ui_draw_text_centered(canvas, 56, 1520, SCREEN_W as i32 - 112, 40, &m, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1520, SCREEN_W as i32 - 112, 40, &m, FS_META, G_MUTED);
         } else if nfiles > 0 {
             let hint = if kind == PickKind::Book {
                 format!("当前目录有 {} 个可导入书籍，点击具体文件导入", nfiles)
@@ -265,7 +265,7 @@ impl App {
             } else {
                 format!("当前目录有 {} 个可导入文件，点文件单独导入或导入全部", nfiles)
             };
-            self.ui_draw_text_centered(canvas, 56, 1520, SCREEN_W as i32 - 112, 40, &hint, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1520, SCREEN_W as i32 - 112, 40, &hint, FS_META, G_MUTED);
         }
         let py = SUB_BOTTOM_Y80;
         let bh = BOTTOM_ROW_H;

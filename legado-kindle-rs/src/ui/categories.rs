@@ -139,7 +139,7 @@ impl App {
         self.render_header(canvas, "分类管理", &format!("{} 个分类", total));
         let lb_body = self.ui_line_box(FS_BODY);
         let lb_item = self.ui_line_box(FS_ITEM_TITLE);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let hint_lines = self.cat_hint_lines();
         for (i, line) in hint_lines.iter().enumerate() {
             self.ui_draw_text_baseline(canvas, 56, 112 + i as i32 * lb_body.height + lb_body.ascent, line, FS_BODY, G_MUTED);
@@ -161,8 +161,8 @@ impl App {
                 let ren_x = del_x - 12 - CAT_RENAME_W;
                 let max_w = (ren_x - 24 - 84).max(160);
                 let shown = self.ui_fit_text(&name, FS_ITEM_TITLE, max_w);
-                let meta = self.ui_fit_text(&format!("{} 本书", n), FS_SECONDARY, max_w);
-                self.ui_draw_pair_lines(canvas, 84, y, CAT_ROW_H, &shown, FS_ITEM_TITLE, G_INK, &meta, FS_SECONDARY, G_MUTED);
+                let meta = self.ui_fit_text(&format!("{} 本书", n), FS_META, max_w);
+                self.ui_draw_pair_lines(canvas, 84, y, CAT_ROW_H, &shown, FS_ITEM_TITLE, G_INK, &meta, FS_META, G_MUTED);
                 let by = y + (CAT_ROW_H - btn_h) / 2;
                 self.draw_button(canvas, ren_x, by, CAT_RENAME_W, btn_h, "重命名", FS_CONTROL, false);
                 self.draw_button(canvas, del_x, by, CAT_DELETE_W, btn_h, "删除", FS_CONTROL, false);
@@ -178,7 +178,7 @@ impl App {
         self.draw_bottom_info(canvas, &pinfo, FS_BODY, G_MUTED, 600, 800, py, bh);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.ui_draw_text_centered(canvas, 56, 1524, sw() - 112, 40, &m, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1524, sw() - 112, 40, &m, FS_META, G_MUTED);
         }
     }
 

@@ -376,7 +376,7 @@ impl App {
     pub(super) fn about_panel_layout(&mut self) -> AboutLayout {
         let lb_title = self.ui_line_box(FS_TITLE);
         let lb_body = self.ui_line_box(FS_BODY);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let (n_lines, has_bar) = self.update_section_shape();
         let pad = 20i32;
         let header_h = lb_title.height.max(60);
@@ -461,7 +461,7 @@ impl App {
         let items: Vec<(&'static str, &'static str, i32)> = UPDATE_ACCEL_SERVICES
             .iter()
             .map(|(id, label, _)| {
-                let tw = self.ui_ink_width(label, FS_SECONDARY);
+                let tw = self.ui_ink_width(label, FS_META);
                 (*id, *label, tw + CHIP_PAD * 2)
             })
             .collect();
@@ -522,7 +522,7 @@ impl App {
         let inner_x = 84;
         let L = self.about_panel_layout();
         let lb_body = self.ui_line_box(FS_BODY);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         // 标题行与「感谢名单」同级，放在卡片外
         self.ui_draw_text_ink(canvas, 56, L.update_label_cy, "软件更新", FS_BODY, G_INK);
 
@@ -563,7 +563,7 @@ impl App {
                     }
                     let note = info.notes.lines().map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
                     if !note.is_empty() {
-                        lines.push(self.ui_fit_text(&note, FS_SECONDARY, line_w));
+                        lines.push(self.ui_fit_text(&note, FS_META, line_w));
                     }
                     (format!("发现新版本 v{}", info.version), lines, None, "立即更新", true)
                 }
@@ -615,17 +615,17 @@ impl App {
             if inner > 0 { canvas.fill_rect(px + 2, py + 2, inner, ph - 4, G_INK); }
         }
         for (i, line) in lines.iter().enumerate().take(L.n_lines) {
-            let fit = self.ui_fit_text(line, FS_SECONDARY, line_w);
+            let fit = self.ui_fit_text(line, FS_META, line_w);
             let base = L.lines_top + i as i32 * L.line_step + lb_sec.ascent;
-            self.ui_draw_text_baseline(canvas, inner_x, base, &fit, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_baseline(canvas, inner_x, base, &fit, FS_META, G_MUTED);
         }
 
         canvas.fill_rect(inner_x, L.divider_y, full_w - 168, 1, G_SUNK);
 
         // 下半：网络加速分段选择（点一下直接选中，不再循环切换）
         self.ui_draw_text_ink(canvas, inner_x, L.accel_cy, "网络加速", FS_BODY, G_INK);
-        let hint = self.ui_fit_text("GitHub 线路 · 自定义源直连", FS_SECONDARY, full_w - 168);
-        self.ui_draw_text_ink(canvas, inner_x, L.hint_cy, &hint, FS_SECONDARY, G_MUTED);
+        let hint = self.ui_fit_text("GitHub 线路 · 自定义源直连", FS_META, full_w - 168);
+        self.ui_draw_text_ink(canvas, inner_x, L.hint_cy, &hint, FS_META, G_MUTED);
         let cur_id = resolve_update_accel(&self.config.update_accel).0;
         let chips = self.update_accel_chip_rects();
         for (id, label, x, y, w, h) in chips {
@@ -634,19 +634,19 @@ impl App {
                 if selected {
                     canvas.fill_round_rect(x, y, w, h, 12, G_MUTED);
                     canvas.stroke_round_rect(x, y, w, h, 12, 2.0, G_MUTED);
-                    self.draw_centered_text(canvas, x, y, w, h, label, FS_SECONDARY, 255);
+                    self.draw_centered_text(canvas, x, y, w, h, label, FS_META, 255);
                 } else {
                     canvas.fill_round_rect(x, y, w, h, 12, G_SURFACE_ALT);
                     canvas.stroke_round_rect(x, y, w, h, 12, 2.0, G_BORDER_SOFT);
-                    self.draw_centered_text(canvas, x, y, w, h, label, FS_SECONDARY, G_MUTED);
+                    self.draw_centered_text(canvas, x, y, w, h, label, FS_META, G_MUTED);
                 }
             } else if selected {
                 canvas.fill_round_rect(x, y, w, h, 12, G_INK);
-                self.draw_centered_text(canvas, x, y, w, h, label, FS_SECONDARY, 255);
+                self.draw_centered_text(canvas, x, y, w, h, label, FS_META, 255);
             } else {
                 canvas.fill_round_rect(x, y, w, h, 12, 255);
                 canvas.stroke_round_rect(x, y, w, h, 12, 2.0, G_BORDER);
-                self.draw_centered_text(canvas, x, y, w, h, label, FS_SECONDARY, G_INK);
+                self.draw_centered_text(canvas, x, y, w, h, label, FS_META, G_INK);
             }
         }
         let _ = lb_body;
