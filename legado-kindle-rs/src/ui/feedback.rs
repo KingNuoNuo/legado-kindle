@@ -1,7 +1,9 @@
 use super::*;
 
 const FB_APP_ID: &str = "legado-kindle";
-const FB_PER_PAGE: usize = 6;
+const FB_PER_PAGE: usize = 3;
+/// 反馈页辅助字号（标签、时间、页码）：比全局 Caption 大一档，避免真机上过小
+const FS_FB_AUX: u32 = FS_AUTHOR;
 const FB_TAB_ALL: u8 = 0;
 const FB_TAB_MINE: u8 = 1;
 
@@ -129,7 +131,7 @@ impl App {
     }
 
     fn feedback_enable_btn(&self) -> (i32, i32, i32, i32) {
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_BODY);
         let lb_item = self.ui_line_box(FS_ITEM_TITLE);
         let label_top = 112 + 24;
         let main_top = label_top + lb_sec.height + 6;
@@ -241,8 +243,8 @@ impl App {
     }
 
     fn fb_list_geom(&mut self) -> FbListGeom {
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
-        let lb_author = self.ui_line_box(FS_AUTHOR);
+        let lb_sec = self.ui_line_box(FS_BODY);
+        let lb_author = self.ui_line_box(FS_BODY);
         // 置顶公告：服务端有公告时占据标题下方整行，后续区域整体下移
         let notice_text = self.feedback_notice.trim().to_string();
         let mut notice = None;
@@ -251,10 +253,10 @@ impl App {
         if !notice_text.is_empty() {
             let pad_x = 16;
             let pad_y = 12;
-            let tag_w = (self.ui_text_width("置顶公告", FS_CAPTION) as i32 + 28).max(40);
+            let tag_w = (self.ui_text_width("置顶公告", FS_FB_AUX) as i32 + 28).max(40);
             let text_w = (sw() - 112 - pad_x * 2 - tag_w - 12).max(120);
-            notice_lines = self.ui_wrap_text(&notice_text, FS_AUTHOR, text_w as usize);
-            self.ui_ellipsize_lines(&mut notice_lines, 2, FS_AUTHOR, text_w);
+            notice_lines = self.ui_wrap_text(&notice_text, FS_BODY, text_w as usize);
+            self.ui_ellipsize_lines(&mut notice_lines, 2, FS_BODY, text_w);
             if notice_lines.is_empty() { notice_lines.push(String::new()); }
             let h = (pad_y * 2 + lb_author.height * notice_lines.len() as i32).max(56);
             let y = HEADER_H + 6;
@@ -264,18 +266,18 @@ impl App {
         let tab_h = (lb_sec.height + 18).max(48);
         let all_text = format!("全部未解决 {}", self.feedback_total);
         let mine_text = format!("我的 {}", self.feedback_mine_total);
-        let all_w = (self.ui_text_width(&all_text, FS_SECONDARY) as i32 + 44).max(140);
-        let mine_w = (self.ui_text_width(&mine_text, FS_SECONDARY) as i32 + 44).max(100);
+        let all_w = (self.ui_text_width(&all_text, FS_BODY) as i32 + 44).max(140);
+        let mine_w = (self.ui_text_width(&mine_text, FS_BODY) as i32 + 44).max(100);
         let gap = 12;
         let all = (56, tab_y, all_w, tab_h);
         let mine = (56 + all_w + gap, tab_y, mine_w, tab_h);
-        let refresh_w = (self.ui_text_width("刷新", FS_SECONDARY) as i32 + 44).max(112);
+        let refresh_w = (self.ui_text_width("刷新", FS_BODY) as i32 + 44).max(112);
         let refresh = (sw() - 56 - refresh_w, tab_y, refresh_w, tab_h);
         let hint_y = tab_y + tab_h + 8;
         let hint_h = (lb_author.height + 24).max(56);
         let hint = (56, hint_y, sw() - 112, hint_h);
         let btn_label = if self.web.is_some() { "提交说明" } else { "开启" };
-        let btn_w = (self.ui_text_width(btn_label, FS_SECONDARY) as i32 + 40).max(112);
+        let btn_w = (self.ui_text_width(btn_label, FS_BODY) as i32 + 40).max(112);
         let btn_h = (hint_h - 12).max(42);
         let hint_btn = (56 + (sw() - 112) - 8 - btn_w, hint_y + (hint_h - btn_h) / 2, btn_w, btn_h);
         let list_top = hint_y + hint_h + 10;
@@ -291,8 +293,8 @@ impl App {
         let area_top = g.list_top;
         let area_h = (g.list_bottom - g.list_top).max(200);
         let lb_title = self.ui_line_box(FS_ITEM_TITLE);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
-        let lb_cap = self.ui_line_box(FS_CAPTION);
+        let lb_sec = self.ui_line_box(FS_BODY);
+        let lb_cap = self.ui_line_box(FS_FB_AUX);
         let icon = 112;
         let has_sub = !empty && !msg.trim().is_empty();
         let gap1 = 28; let gap2 = 12; let gap3 = 10; let gap4 = 30;
@@ -348,32 +350,32 @@ impl App {
         let r = h / 2;
         if active {
             canvas.fill_round_rect(x, y, w, h, r, 0);
-            self.ui_draw_text_centered(canvas, x, y, w, h, text, FS_SECONDARY, 255);
+            self.ui_draw_text_centered(canvas, x, y, w, h, text, FS_BODY, 255);
         } else {
             canvas.fill_round_rect(x, y, w, h, r, 255);
             canvas.stroke_round_rect(x, y, w, h, r, 2.0, G_BORDER);
-            self.ui_draw_text_centered(canvas, x, y, w, h, text, FS_SECONDARY, G_INK2);
+            self.ui_draw_text_centered(canvas, x, y, w, h, text, FS_BODY, G_INK2);
         }
     }
 
     fn draw_feedback_notice(&mut self, canvas: &mut Canvas, rect: (i32, i32, i32, i32), lines: &[String]) {
         let (x, y, w, h) = rect;
         canvas.fill_round_rect(x, y, w, h, 14, 0);
-        let lb_cap = self.ui_line_box(FS_CAPTION);
-        let lb_author = self.ui_line_box(FS_AUTHOR);
+        let lb_cap = self.ui_line_box(FS_FB_AUX);
+        let lb_author = self.ui_line_box(FS_BODY);
         let tag = "置顶公告";
         let tag_h = (lb_cap.height + 8).max(28);
-        let tag_w = (self.ui_text_width(tag, FS_CAPTION) as i32 + 28).max(40);
+        let tag_w = (self.ui_text_width(tag, FS_FB_AUX) as i32 + 28).max(40);
         let pad_x = 16;
         let ty = y + (h - tag_h) / 2;
         canvas.fill_round_rect(x + pad_x, ty, tag_w, tag_h, tag_h / 2, 255);
-        self.ui_draw_text_centered(canvas, x + pad_x, ty, tag_w, tag_h, tag, FS_CAPTION, G_INK);
+        self.ui_draw_text_centered(canvas, x + pad_x, ty, tag_w, tag_h, tag, FS_FB_AUX, G_INK);
         let line_h = lb_author.height;
         let text_top = y + (h - line_h * lines.len() as i32) / 2;
         let tx = x + pad_x + tag_w + 12;
         for (i, line) in lines.iter().enumerate() {
             let baseline = text_top + i as i32 * line_h + lb_author.ascent;
-            self.ui_draw_text_baseline(canvas, tx, baseline, line, FS_AUTHOR, 255);
+            self.ui_draw_text_baseline(canvas, tx, baseline, line, FS_BODY, 255);
         }
     }
 
@@ -382,7 +384,7 @@ impl App {
         let cy = y + h / 2;
         canvas.fill_round_rect(x, y, w, h, 12, G_SURFACE_ALT);
         canvas.stroke_round_rect(x, y, w, h, 12, 2.0, G_INK);
-        let tag_w = self.fb_pill(canvas, x + 16, cy, "网页提交", FS_CAPTION, 1);
+        let tag_w = self.fb_pill(canvas, x + 16, cy, "网页提交", FS_FB_AUX, 1);
         let text_x = x + 16 + tag_w + 12;
         let max_text_w = (btn_rect.0 - 12 - text_x).max(80);
         let text = if self.web.is_some() {
@@ -390,10 +392,10 @@ impl App {
         } else {
             "Web 服务未开启，开启后可在网页填写并提交反馈".to_string()
         };
-        let shown = self.ui_fit_text(&text, FS_AUTHOR, max_text_w);
-        self.ui_draw_text_ink(canvas, text_x, cy, &shown, FS_AUTHOR, G_INK);
+        let shown = self.ui_fit_text(&text, FS_BODY, max_text_w);
+        self.ui_draw_text_ink(canvas, text_x, cy, &shown, FS_BODY, G_INK);
         let label = if self.web.is_some() { "提交说明" } else { "开启" };
-        fb_btn_st(canvas, &mut self.ui_font, btn_rect.0, btn_rect.1, btn_rect.2, btn_rect.3, label, FS_SECONDARY, false, false);
+        fb_btn_st(canvas, &mut self.ui_font, btn_rect.0, btn_rect.1, btn_rect.2, btn_rect.3, label, FS_BODY, false, false);
     }
 
     fn draw_feedback_state(&mut self, canvas: &mut Canvas, lay: &FbStateLayout, empty: bool, msg: &str) {
@@ -404,10 +406,10 @@ impl App {
         let title = if empty { "暂无未解决反馈" } else { "无法加载未解决反馈" };
         self.ui_draw_text_centered(canvas, lay.title.0, lay.title.1, lay.title.2, lay.title.3, title, FS_ITEM_TITLE, G_INK);
         let hint = if empty { "问题都已处理完成，或还没有人提交反馈" } else { "请检查 Kindle 是否已连接 WiFi，或稍后重试" };
-        self.ui_draw_text_centered(canvas, lay.hint.0, lay.hint.1, lay.hint.2, lay.hint.3, hint, FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_centered(canvas, lay.hint.0, lay.hint.1, lay.hint.2, lay.hint.3, hint, FS_BODY, G_MUTED);
         if let Some((sx, sy, sw_, sh_)) = lay.sub {
-            let shown = self.ui_fit_text(msg, FS_CAPTION, sw_ - 80);
-            self.ui_draw_text_centered(canvas, sx, sy, sw_, sh_, &shown, FS_CAPTION, G_BORDER_SOFT);
+            let shown = self.ui_fit_text(msg, FS_FB_AUX, sw_ - 80);
+            self.ui_draw_text_centered(canvas, sx, sy, sw_, sh_, &shown, FS_FB_AUX, G_BORDER_SOFT);
         }
         let label = if empty { "提交反馈" } else { "重试" };
         fb_btn_st(canvas, &mut self.ui_font, lay.btn.0, lay.btn.1, lay.btn.2, lay.btn.3, label, FS_CONTROL, true, false);
@@ -416,37 +418,37 @@ impl App {
     fn draw_feedback_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, it: &FeedbackOpenItem) {
         draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
         let pad_x = 20; let pad_top = 10; let pad_bottom = 8;
-        let lb_cap = self.ui_line_box(FS_CAPTION);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_cap = self.ui_line_box(FS_FB_AUX);
+        let lb_sec = self.ui_line_box(FS_BODY);
         let pill_h = (lb_cap.height + 8).max(28);
         let row_cy = y + pad_top + pill_h / 2;
-        let cw = self.fb_pill(canvas, x + pad_x, row_cy, fb_category_label(&it.category), FS_CAPTION, 0);
+        let cw = self.fb_pill(canvas, x + pad_x, row_cy, fb_category_label(&it.category), FS_FB_AUX, 0);
         let tag = if it.mine { "我的" } else { "其他用户" };
-        self.fb_pill(canvas, x + pad_x + cw + 8, row_cy, tag, FS_CAPTION, if it.mine { 1 } else { 0 });
+        self.fb_pill(canvas, x + pad_x + cw + 8, row_cy, tag, FS_FB_AUX, if it.mine { 1 } else { 0 });
         let st = fb_status_label(&it.status);
-        let st_w = self.fb_pill_width(st, FS_CAPTION);
-        self.fb_pill(canvas, x + w - pad_x - st_w, row_cy, st, FS_CAPTION, fb_status_style(&it.status));
+        let st_w = self.fb_pill_width(st, FS_FB_AUX);
+        self.fb_pill(canvas, x + w - pad_x - st_w, row_cy, st, FS_FB_AUX, fb_status_style(&it.status));
         let meta_top = y + pad_top + pill_h + 2;
         let meta = format!("{} · {}", it.id, format_mmdd_hhmm(it.updated_at.max(it.created_at)));
-        let meta_fit = self.ui_fit_text(&meta, FS_CAPTION, w - 2 * pad_x);
-        self.ui_draw_text_baseline(canvas, x + pad_x, meta_top + lb_cap.ascent, &meta_fit, FS_CAPTION, G_MUTED_SOFT);
+        let meta_fit = self.ui_fit_text(&meta, FS_FB_AUX, w - 2 * pad_x);
+        self.ui_draw_text_baseline(canvas, x + pad_x, meta_top + lb_cap.ascent, &meta_fit, FS_FB_AUX, G_MUTED_SOFT);
         let foot_h = lb_cap.height.max(22);
         let foot_cy = y + h - pad_bottom - foot_h / 2;
         let upd = format!("更新于 {}", format_mmdd_hhmm(it.updated_at.max(it.created_at)));
-        let _ = self.draw_pair_row(canvas, x + pad_x, x + w - pad_x, foot_cy, &upd, FS_CAPTION, G_MUTED_SOFT, "查看详情 →", FS_CAPTION, G_INK2, 10);
+        let _ = self.draw_pair_row(canvas, x + pad_x, x + w - pad_x, foot_cy, &upd, FS_FB_AUX, G_MUTED_SOFT, "查看详情 →", FS_FB_AUX, G_INK2, 10);
         let reply_h = (lb_sec.height + 12).max(34);
         let reply_bottom = foot_cy - foot_h / 2 - 2;
         let reply_top = reply_bottom - reply_h;
         let desc_top = meta_top + lb_cap.height + 2;
         let desc_bottom = reply_top - 2;
         let desc_avail = (desc_bottom - desc_top).max(lb_sec.height);
-        let max_lines = (desc_avail / lb_sec.height.max(1)).clamp(1, 2) as usize;
-        let mut lines = self.ui_wrap_text(&it.description, FS_SECONDARY, (w - 2 * pad_x).max(80) as usize);
-        self.ui_ellipsize_lines(&mut lines, max_lines, FS_SECONDARY, w - 2 * pad_x);
+        let max_lines = (desc_avail / lb_sec.height.max(1)).clamp(1, 3) as usize;
+        let mut lines = self.ui_wrap_text(&it.description, FS_BODY, (w - 2 * pad_x).max(80) as usize);
+        self.ui_ellipsize_lines(&mut lines, max_lines, FS_BODY, w - 2 * pad_x);
         for (i, line) in lines.iter().take(max_lines).enumerate() {
             let ly = desc_top + i as i32 * lb_sec.height;
             if ly + lb_sec.height > reply_top { break; }
-            self.ui_draw_text_baseline(canvas, x + pad_x, ly + lb_sec.ascent, line, FS_SECONDARY, G_INK);
+            self.ui_draw_text_baseline(canvas, x + pad_x, ly + lb_sec.ascent, line, FS_BODY, G_INK);
         }
         let reply_cy = reply_top + reply_h / 2;
         let note = it.admin_note.trim();
@@ -454,13 +456,13 @@ impl App {
             canvas.fill_round_rect(x + pad_x, reply_top, w - 2 * pad_x, reply_h, 9, G_SURFACE_ALT);
             canvas.fill_round_rect(x + pad_x + 7, reply_top + 6, 4, reply_h - 12, 2, G_INK);
             let label = "官方回复";
-            let lw = self.ui_text_width(label, FS_CAPTION) as i32 + 8;
-            self.ui_draw_text_ink(canvas, x + pad_x + 20, reply_cy, label, FS_CAPTION, G_MUTED);
+            let lw = self.ui_text_width(label, FS_FB_AUX) as i32 + 8;
+            self.ui_draw_text_ink(canvas, x + pad_x + 20, reply_cy, label, FS_FB_AUX, G_MUTED);
             let max_tw = w - 2 * pad_x - 20 - lw - 8;
-            let shown = self.ui_fit_text(note, FS_SECONDARY, max_tw.max(60));
-            self.ui_draw_text_ink(canvas, x + pad_x + 20 + lw, reply_cy, &shown, FS_SECONDARY, G_INK);
+            let shown = self.ui_fit_text(note, FS_BODY, max_tw.max(60));
+            self.ui_draw_text_ink(canvas, x + pad_x + 20 + lw, reply_cy, &shown, FS_BODY, G_INK);
         } else {
-            self.ui_draw_text_ink(canvas, x + pad_x, reply_cy, "暂无官方回复，有新进展会在这里更新", FS_CAPTION, G_BORDER_SOFT);
+            self.ui_draw_text_ink(canvas, x + pad_x, reply_cy, "暂无官方回复，有新进展会在这里更新", FS_FB_AUX, G_BORDER_SOFT);
         }
     }
 
@@ -481,7 +483,7 @@ impl App {
         let mine_text = format!("我的 {}", self.feedback_mine_total);
         self.fb_chip(canvas, g.all, &all_text, self.feedback_tab == FB_TAB_ALL);
         self.fb_chip(canvas, g.mine, &mine_text, self.feedback_tab == FB_TAB_MINE);
-        fb_btn_st(canvas, &mut self.ui_font, g.refresh.0, g.refresh.1, g.refresh.2, g.refresh.3, "刷新", FS_SECONDARY, false, false);
+        fb_btn_st(canvas, &mut self.ui_font, g.refresh.0, g.refresh.1, g.refresh.2, g.refresh.3, "刷新", FS_BODY, false, false);
         self.draw_feedback_hintbar(canvas, g.hint, g.hint_btn);
         let page_indices = self.feedback_page_indices();
         if self.feedback_loading && self.feedback_items.is_empty() {
@@ -506,7 +508,7 @@ impl App {
         } else {
             format!("第 {} / {} 页 · 未解决 {} 条（我的 {} 条）", self.feedback_page + 1, pages, self.feedback_total, self.feedback_mine_total)
         };
-        self.ui_draw_text_centered(canvas, 56, g.info_y, sw() - 112, 36, &info, FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_centered(canvas, 56, g.info_y, sw() - 112, 36, &info, FS_BODY, G_MUTED);
         fb_btn_st(canvas, &mut self.ui_font, 56, SUB_BOTTOM_Y80, 260, BOTTOM_ROW_H, "返回", FS_CONTROL, false, false);
         fb_btn_st(canvas, &mut self.ui_font, 332, SUB_BOTTOM_Y80, 220, BOTTOM_ROW_H, "提交反馈", FS_CONTROL, true, false);
         fb_btn_st(canvas, &mut self.ui_font, 560, SUB_BOTTOM_Y80, 320, BOTTOM_ROW_H, "上一页", FS_CONTROL, false, self.feedback_page == 0);
@@ -570,17 +572,17 @@ impl App {
         let bottom = SUB_BOTTOM_Y80 - 16;
         let stack_h = (bottom - top).max(300);
         let gap = 14;
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
-        let lb_cap = self.ui_line_box(FS_CAPTION);
-        let lb_author = self.ui_line_box(FS_AUTHOR);
+        let lb_sec = self.ui_line_box(FS_BODY);
+        let lb_cap = self.ui_line_box(FS_FB_AUX);
+        let lb_author = self.ui_line_box(FS_BODY);
         let pad = 16;
         let pill_h = (lb_cap.height + 8).max(28);
         let status_h = pad + pill_h + 4 + lb_cap.height + 10 + 38 + 6 + lb_cap.height + 8 + lb_cap.height + pad;
         let waiting = item.admin_note.trim().is_empty();
         let note_text = if waiting { "等待官方回复".to_string() } else { item.admin_note.trim().to_string() };
         let quote_w = (w - 2 * pad - 46).max(120);
-        let mut reply_lines = self.ui_wrap_text(&note_text, FS_SECONDARY, quote_w as usize);
-        self.ui_ellipsize_lines(&mut reply_lines, 3, FS_SECONDARY, quote_w);
+        let mut reply_lines = self.ui_wrap_text(&note_text, FS_BODY, quote_w as usize);
+        self.ui_ellipsize_lines(&mut reply_lines, 3, FS_BODY, quote_w);
         if reply_lines.is_empty() { reply_lines.push(String::new()); }
         let quote_h = reply_lines.len() as i32 * lb_sec.height + 16;
         let reply_h = pad + lb_author.height + 8 + quote_h + if waiting { 0 } else { 6 + lb_cap.height } + pad;
@@ -589,8 +591,8 @@ impl App {
         } else {
             "他人反馈仅展示公开摘要与官方回复，不展示联系方式、日志与截图。"
         };
-        let mut note_lines = self.ui_wrap_text(info_note, FS_CAPTION, (w - 2 * pad).max(120) as usize);
-        self.ui_ellipsize_lines(&mut note_lines, 2, FS_CAPTION, w - 2 * pad);
+        let mut note_lines = self.ui_wrap_text(info_note, FS_FB_AUX, (w - 2 * pad).max(120) as usize);
+        self.ui_ellipsize_lines(&mut note_lines, 2, FS_FB_AUX, w - 2 * pad);
         let note_h = (note_lines.len().max(1) as i32) * lb_cap.height;
         let cell_h = lb_cap.height + lb_sec.height + 6;
         let info_h = pad + lb_author.height + 8 + 2 * cell_h + 6 + note_h + pad;
@@ -600,7 +602,7 @@ impl App {
         let rel_candidates: Vec<FeedbackOpenItem> = self.feedback_items.iter().filter(|it| it.id != item.id).take(5).cloned().collect();
         let desc_text = if item.description.trim().is_empty() { "（无描述）" } else { item.description.trim() };
         let desc_w = (w - 2 * pad).max(120);
-        let mut desc_lines = self.ui_wrap_text(desc_text, FS_SECONDARY, desc_w as usize);
+        let mut desc_lines = self.ui_wrap_text(desc_text, FS_BODY, desc_w as usize);
         let desc_extra = pad * 2 + lb_author.height + 8;
         let desc_min = desc_extra + 2 * lb_sec.height;
         let mut n = rel_candidates.len();
@@ -618,7 +620,7 @@ impl App {
             n -= 1;
         }
         if desc_lines.len() > desc_max_lines {
-            self.ui_ellipsize_lines(&mut desc_lines, desc_max_lines, FS_SECONDARY, desc_w);
+            self.ui_ellipsize_lines(&mut desc_lines, desc_max_lines, FS_BODY, desc_w);
         }
         let desc_h = desc_extra + (desc_lines.len().max(1) as i32) * lb_sec.height;
         let mut y = top;
@@ -650,23 +652,23 @@ impl App {
         self.render_header(canvas, "反馈详情", &header_info);
         let lay = self.fb_detail_layout(&item);
         let pad = 16;
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
-        let lb_cap = self.ui_line_box(FS_CAPTION);
-        let lb_author = self.ui_line_box(FS_AUTHOR);
+        let lb_sec = self.ui_line_box(FS_BODY);
+        let lb_cap = self.ui_line_box(FS_FB_AUX);
+        let lb_author = self.ui_line_box(FS_BODY);
         // 状态卡
         let (sx, sy, sw_, sh_) = lay.status;
         draw_ui_card(canvas, sx, sy, sw_, sh_, G_BORDER, 2.0);
         let row_cy = sy + pad + lay.pill_h / 2;
-        let cw = self.fb_pill(canvas, sx + pad, row_cy, fb_category_label(&item.category), FS_CAPTION, 0);
+        let cw = self.fb_pill(canvas, sx + pad, row_cy, fb_category_label(&item.category), FS_FB_AUX, 0);
         let tag = if item.mine { "我的" } else { "其他用户" };
-        self.fb_pill(canvas, sx + pad + cw + 8, row_cy, tag, FS_CAPTION, if item.mine { 1 } else { 0 });
+        self.fb_pill(canvas, sx + pad + cw + 8, row_cy, tag, FS_FB_AUX, if item.mine { 1 } else { 0 });
         let st = fb_status_label(&item.status);
-        let st_w = self.fb_pill_width(st, FS_CAPTION);
-        self.fb_pill(canvas, sx + sw_ - pad - st_w, row_cy, st, FS_CAPTION, fb_status_style(&item.status));
+        let st_w = self.fb_pill_width(st, FS_FB_AUX);
+        self.fb_pill(canvas, sx + sw_ - pad - st_w, row_cy, st, FS_FB_AUX, fb_status_style(&item.status));
         let meta_top = sy + pad + lay.pill_h + 4;
         let meta = format!("{} · 提交于 {} · 更新于 {}", item.id, format_mmdd_hhmm(item.created_at), format_mmdd_hhmm(item.updated_at));
-        let meta_fit = self.ui_fit_text(&meta, FS_CAPTION, sw_ - 2 * pad);
-        self.ui_draw_text_baseline(canvas, sx + pad, meta_top + lb_cap.ascent, &meta_fit, FS_CAPTION, G_MUTED_SOFT);
+        let meta_fit = self.ui_fit_text(&meta, FS_FB_AUX, sw_ - 2 * pad);
+        self.ui_draw_text_baseline(canvas, sx + pad, meta_top + lb_cap.ascent, &meta_fit, FS_FB_AUX, G_MUTED_SOFT);
         let steps_y = meta_top + lb_cap.height + 10;
         let dot = 38;
         let dot_cy = steps_y + dot / 2;
@@ -688,52 +690,52 @@ impl App {
             let dx = cx - dot / 2;
             if i == current {
                 canvas.fill_round_rect(dx, steps_y, dot, dot, dot / 2, 0);
-                self.ui_draw_text_centered(canvas, dx, steps_y, dot, dot, &(i + 1).to_string(), FS_CAPTION, 255);
+                self.ui_draw_text_centered(canvas, dx, steps_y, dot, dot, &(i + 1).to_string(), FS_FB_AUX, 255);
             } else {
                 canvas.fill_round_rect(dx, steps_y, dot, dot, dot / 2, 255);
                 canvas.stroke_round_rect(dx, steps_y, dot, dot, dot / 2, 2.0, if i < current { G_INK } else { G_BORDER });
-                self.ui_draw_text_centered(canvas, dx, steps_y, dot, dot, &(i + 1).to_string(), FS_CAPTION, if i < current { G_INK } else { G_MUTED });
+                self.ui_draw_text_centered(canvas, dx, steps_y, dot, dot, &(i + 1).to_string(), FS_FB_AUX, if i < current { G_INK } else { G_MUTED });
             }
             let label_w = 160;
-            self.ui_draw_text_centered(canvas, cx - label_w / 2, steps_y + dot + 6, label_w, lb_cap.height, labels[i], FS_CAPTION, if i == current { G_INK } else { G_MUTED });
+            self.ui_draw_text_centered(canvas, cx - label_w / 2, steps_y + dot + 6, label_w, lb_cap.height, labels[i], FS_FB_AUX, if i == current { G_INK } else { G_MUTED });
         }
         let hint = if item.admin_note.trim().is_empty() { "等待官方处理" } else { "官方已回复，详见下方" };
         let hint_top = steps_y + dot + 6 + lb_cap.height + 8;
-        self.ui_draw_text_ink(canvas, sx + pad, hint_top + lb_cap.height / 2, hint, FS_CAPTION, G_MUTED_SOFT);
+        self.ui_draw_text_ink(canvas, sx + pad, hint_top + lb_cap.height / 2, hint, FS_FB_AUX, G_MUTED_SOFT);
         // 官方回复
         let (rx, ry, rw, rh) = lay.reply;
         draw_ui_card(canvas, rx, ry, rw, rh, G_BORDER, 2.0);
-        self.ui_draw_text_baseline(canvas, rx + pad, ry + pad + lb_author.ascent, "官方回复", FS_AUTHOR, G_INK);
+        self.ui_draw_text_baseline(canvas, rx + pad, ry + pad + lb_author.ascent, "官方回复", FS_BODY, G_INK);
         let quote_top = ry + pad + lb_author.height + 8;
         canvas.fill_round_rect(rx + pad, quote_top, rw - 2 * pad, lay.quote_h, 10, G_SURFACE_ALT);
         canvas.fill_round_rect(rx + pad + 10, quote_top + 8, 4, lay.quote_h - 16, 2, G_INK);
         for (i, line) in lay.reply_lines.iter().enumerate() {
             let baseline = quote_top + 8 + lb_sec.ascent + i as i32 * lb_sec.height;
-            self.ui_draw_text_baseline(canvas, rx + pad + 28, baseline, line, FS_SECONDARY, if lay.reply_waiting { G_MUTED } else { G_INK });
+            self.ui_draw_text_baseline(canvas, rx + pad + 28, baseline, line, FS_BODY, if lay.reply_waiting { G_MUTED } else { G_INK });
         }
         if !lay.reply_waiting {
             let rt = format!("回复时间 {}", format_mmdd_hhmm(item.updated_at));
             let rtop = quote_top + lay.quote_h + 6;
-            self.ui_draw_text_baseline(canvas, rx + pad, rtop + lb_cap.ascent, &rt, FS_CAPTION, G_MUTED_SOFT);
+            self.ui_draw_text_baseline(canvas, rx + pad, rtop + lb_cap.ascent, &rt, FS_FB_AUX, G_MUTED_SOFT);
         }
         // 问题描述
         let (dx, dy, dw, dh) = lay.desc;
         draw_ui_card(canvas, dx, dy, dw, dh, G_BORDER, 2.0);
-        self.ui_draw_text_baseline(canvas, dx + pad, dy + pad + lb_author.ascent, "问题描述", FS_AUTHOR, G_INK);
+        self.ui_draw_text_baseline(canvas, dx + pad, dy + pad + lb_author.ascent, "问题描述", FS_BODY, G_INK);
         let desc_top = dy + pad + lb_author.height + 8;
         let desc_max_lines = ((dh - pad * 2 - lb_author.height - 8) / lb_sec.height.max(1)).max(1) as usize;
         let desc_text = if item.description.trim().is_empty() { "（无描述）" } else { item.description.trim() };
-        let mut dlines = self.ui_wrap_text(desc_text, FS_SECONDARY, (dw - 2 * pad).max(120) as usize);
-        self.ui_ellipsize_lines(&mut dlines, desc_max_lines, FS_SECONDARY, dw - 2 * pad);
+        let mut dlines = self.ui_wrap_text(desc_text, FS_BODY, (dw - 2 * pad).max(120) as usize);
+        self.ui_ellipsize_lines(&mut dlines, desc_max_lines, FS_BODY, dw - 2 * pad);
         for (i, line) in dlines.iter().take(desc_max_lines).enumerate() {
             let baseline = desc_top + lb_sec.ascent + i as i32 * lb_sec.height;
             if baseline + lb_sec.descent > dy + dh - pad { break; }
-            self.ui_draw_text_baseline(canvas, dx + pad, baseline, line, FS_SECONDARY, G_INK);
+            self.ui_draw_text_baseline(canvas, dx + pad, baseline, line, FS_BODY, G_INK);
         }
         // 反馈信息
         let (ix, iy, iw, ih) = lay.info;
         draw_ui_card(canvas, ix, iy, iw, ih, G_BORDER, 2.0);
-        self.ui_draw_text_baseline(canvas, ix + pad, iy + pad + lb_author.ascent, "反馈信息", FS_AUTHOR, G_INK);
+        self.ui_draw_text_baseline(canvas, ix + pad, iy + pad + lb_author.ascent, "反馈信息", FS_BODY, G_INK);
         let grid_top = iy + pad + lb_author.height + 8;
         let col_w = (iw - 2 * pad - 16) / 2;
         let cell_h = lb_cap.height + lb_sec.height + 6;
@@ -746,9 +748,9 @@ impl App {
         for (i, (k, v)) in cells.iter().enumerate() {
             let cx = ix + pad + (i as i32 % 2) * (col_w + 16);
             let cy = grid_top + (i as i32 / 2) * cell_h;
-            self.ui_draw_text_baseline(canvas, cx, cy + lb_cap.ascent, k, FS_CAPTION, G_MUTED_SOFT);
-            let vfit = self.ui_fit_text(v, FS_SECONDARY, col_w);
-            self.ui_draw_text_baseline(canvas, cx, cy + lb_cap.height + 2 + lb_sec.ascent, &vfit, FS_SECONDARY, G_INK);
+            self.ui_draw_text_baseline(canvas, cx, cy + lb_cap.ascent, k, FS_FB_AUX, G_MUTED_SOFT);
+            let vfit = self.ui_fit_text(v, FS_BODY, col_w);
+            self.ui_draw_text_baseline(canvas, cx, cy + lb_cap.height + 2 + lb_sec.ascent, &vfit, FS_BODY, G_INK);
         }
         let note_top = grid_top + 2 * cell_h + 6;
         let note = if item.mine {
@@ -756,17 +758,17 @@ impl App {
         } else {
             "他人反馈仅展示公开摘要与官方回复，不展示联系方式、日志与截图。"
         };
-        let mut nlines = self.ui_wrap_text(note, FS_CAPTION, (iw - 2 * pad).max(120) as usize);
-        self.ui_ellipsize_lines(&mut nlines, 2, FS_CAPTION, iw - 2 * pad);
+        let mut nlines = self.ui_wrap_text(note, FS_FB_AUX, (iw - 2 * pad).max(120) as usize);
+        self.ui_ellipsize_lines(&mut nlines, 2, FS_FB_AUX, iw - 2 * pad);
         for (i, line) in nlines.iter().enumerate() {
             let baseline = note_top + lb_cap.ascent + i as i32 * lb_cap.height;
             if baseline + lb_cap.descent > iy + ih - 8 { break; }
-            self.ui_draw_text_baseline(canvas, ix + pad, baseline, line, FS_CAPTION, G_MUTED);
+            self.ui_draw_text_baseline(canvas, ix + pad, baseline, line, FS_FB_AUX, G_MUTED);
         }
         // 其他未解决反馈
         if let Some((rx, ry, rw, rh)) = lay.related {
             draw_ui_card(canvas, rx, ry, rw, rh, G_BORDER, 2.0);
-            self.ui_draw_text_baseline(canvas, rx + pad, ry + pad + lb_author.ascent, "其他未解决反馈", FS_AUTHOR, G_INK);
+            self.ui_draw_text_baseline(canvas, rx + pad, ry + pad + lb_author.ascent, "其他未解决反馈", FS_BODY, G_INK);
             let rel_items: Vec<FeedbackOpenItem> = self.feedback_items.iter()
                 .filter(|x| x.id != item.id)
                 .take(lay.related_rects.len())
@@ -778,18 +780,18 @@ impl App {
                 canvas.fill_round_rect(*ix2, *iy2, *iw2, *ih2, 10, 255);
                 canvas.stroke_round_rect(*ix2, *iy2, *iw2, *ih2, 10, 2.0, G_BORDER_SOFT);
                 let row_cy2 = *iy2 + 8 + lay.pill_h / 2;
-                let cw2 = self.fb_pill(canvas, *ix2 + 14, row_cy2, fb_category_label(&it.category), FS_CAPTION, 0);
+                let cw2 = self.fb_pill(canvas, *ix2 + 14, row_cy2, fb_category_label(&it.category), FS_FB_AUX, 0);
                 let tag2 = if it.mine { "我的" } else { "其他用户" };
-                self.fb_pill(canvas, *ix2 + 14 + cw2 + 8, row_cy2, tag2, FS_CAPTION, if it.mine { 1 } else { 0 });
+                self.fb_pill(canvas, *ix2 + 14 + cw2 + 8, row_cy2, tag2, FS_FB_AUX, if it.mine { 1 } else { 0 });
                 let st2 = fb_status_label(&it.status);
-                let stw2 = self.fb_pill_width(st2, FS_CAPTION);
-                self.fb_pill(canvas, *ix2 + *iw2 - 14 - stw2, row_cy2, st2, FS_CAPTION, fb_status_style(&it.status));
+                let stw2 = self.fb_pill_width(st2, FS_FB_AUX);
+                self.fb_pill(canvas, *ix2 + *iw2 - 14 - stw2, row_cy2, st2, FS_FB_AUX, fb_status_style(&it.status));
                 let desc_y = *iy2 + 8 + lay.pill_h + 2;
-                let dfit = self.ui_fit_text(&it.description, FS_SECONDARY, *iw2 - 28);
-                self.ui_draw_text_baseline(canvas, *ix2 + 14, desc_y + lb_sec.ascent, &dfit, FS_SECONDARY, G_INK);
+                let dfit = self.ui_fit_text(&it.description, FS_BODY, *iw2 - 28);
+                self.ui_draw_text_baseline(canvas, *ix2 + 14, desc_y + lb_sec.ascent, &dfit, FS_BODY, G_INK);
                 let meta_cy = *iy2 + *ih2 - 8 - lb_cap.height / 2;
                 let meta_l = format!("{} · 更新于 {}", it.id, format_mmdd_hhmm(it.updated_at.max(it.created_at)));
-                let _ = self.draw_pair_row(canvas, *ix2 + 14, *ix2 + *iw2 - 14, meta_cy, &meta_l, FS_CAPTION, G_MUTED_SOFT, "查看详情 →", FS_CAPTION, G_INK2, 8);
+                let _ = self.draw_pair_row(canvas, *ix2 + 14, *ix2 + *iw2 - 14, meta_cy, &meta_l, FS_FB_AUX, G_MUTED_SOFT, "查看详情 →", FS_FB_AUX, G_INK2, 8);
             }
         }
         fb_btn_st(canvas, &mut self.ui_font, 56, SUB_BOTTOM_Y80, 260, BOTTOM_ROW_H, "返回列表", FS_CONTROL, false, false);
@@ -818,7 +820,7 @@ impl App {
         let web_on = self.web.is_some();
         let st = if web_on { "Web 服务 · 已开启" } else { "Web 服务 · 未开启" };
         self.render_header(canvas, "提交反馈", st);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_BODY);
         let lb_title = self.ui_line_box(FS_TITLE);
         let lb_item = self.ui_line_box(FS_ITEM_TITLE);
 
@@ -833,22 +835,22 @@ impl App {
         let pill_top = desc_top + lb_sec.height + 12;
         let card_h = pill_top + pill_h + pad - card_y;
         draw_ui_card(canvas, 56, card_y, sw() - 112, card_h, G_BORDER, 2.0);
-        self.ui_draw_text_baseline(canvas, 84, label_top + lb_sec.ascent, "反馈页面地址", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_baseline(canvas, 84, label_top + lb_sec.ascent, "反馈页面地址", FS_BODY, G_MUTED);
         if web_on {
             let url = self.feedback_url();
             let url_fit = self.ui_fit_text(&url, FS_TITLE, sw() - 112 - 56);
             self.ui_draw_text_baseline(canvas, 84, main_top + lb_title.ascent, &url_fit, FS_TITLE, G_INK);
-            let desc = self.ui_fit_text("手机或电脑需与 Kindle 连接同一个 WiFi，再在浏览器打开此地址", FS_SECONDARY, sw() - 112 - 56);
-            self.ui_draw_text_baseline(canvas, 84, desc_top + lb_sec.ascent, &desc, FS_SECONDARY, G_MUTED_SOFT);
+            let desc = self.ui_fit_text("手机或电脑需与 Kindle 连接同一个 WiFi，再在浏览器打开此地址", FS_BODY, sw() - 112 - 56);
+            self.ui_draw_text_baseline(canvas, 84, desc_top + lb_sec.ascent, &desc, FS_BODY, G_MUTED_SOFT);
         } else {
             let (bx, by, bw, bh) = self.feedback_enable_btn();
             fb_btn(canvas, &mut self.ui_font, bx, by, bw, bh, "开启 Web 服务", FS_ITEM_TITLE, true);
-            let desc = self.ui_fit_text("开启后才能通过浏览器访问反馈页面；端口可能被占用，失败会提示。", FS_SECONDARY, sw() - 112 - 56);
-            self.ui_draw_text_baseline(canvas, 84, desc_top + lb_sec.ascent, &desc, FS_SECONDARY, G_MUTED_SOFT);
+            let desc = self.ui_fit_text("开启后才能通过浏览器访问反馈页面；端口可能被占用，失败会提示。", FS_BODY, sw() - 112 - 56);
+            self.ui_draw_text_baseline(canvas, 84, desc_top + lb_sec.ascent, &desc, FS_BODY, G_MUTED_SOFT);
         }
         canvas.fill_round_rect(84, pill_top, sw() - 168, pill_h, 12, G_SURFACE_ALT);
-        let pill_text = self.ui_fit_text("反馈在网页中填写和提交；本页仅用于提示操作步骤", FS_SECONDARY, sw() - 168 - 36);
-        self.ui_draw_text_ink(canvas, 102, pill_top + pill_h / 2, &pill_text, FS_SECONDARY, G_MUTED);
+        let pill_text = self.ui_fit_text("反馈在网页中填写和提交；本页仅用于提示操作步骤", FS_BODY, sw() - 168 - 36);
+        self.ui_draw_text_ink(canvas, 102, pill_top + pill_h / 2, &pill_text, FS_BODY, G_MUTED);
 
         // 操作步骤：按剩余高度铺满（时间线 + 均分槽位）
         let steps_y = card_y + card_h + 20;
@@ -874,9 +876,9 @@ impl App {
         for i in 0..4 {
             let (title, desc) = steps[i];
             let tfit = self.ui_fit_text(title, FS_ITEM_TITLE, desc_max);
-            let dfit = self.ui_fit_text(desc, FS_SECONDARY, desc_max);
+            let dfit = self.ui_fit_text(desc, FS_BODY, desc_max);
             let slot_top = top + i as i32 * slot_h;
-            let (cy1, cy2) = self.ui_pair_centers(slot_top, slot_h, &tfit, FS_ITEM_TITLE, &dfit, FS_SECONDARY);
+            let (cy1, cy2) = self.ui_pair_centers(slot_top, slot_h, &tfit, FS_ITEM_TITLE, &dfit, FS_BODY);
             title_cys.push(cy1);
             plans.push((tfit, dfit, cy1, cy2));
         }
@@ -895,7 +897,7 @@ impl App {
             self.draw_centered_text(canvas, cx, circle_y, circle, circle, &num, FS_BODY, if web_on { 255 } else { G_MUTED });
             let (ref tfit, ref dfit, cy1, cy2) = plans[i];
             self.ui_draw_text_ink(canvas, cx + circle + 20, cy1, tfit, FS_ITEM_TITLE, if web_on { G_INK } else { G_MUTED });
-            self.ui_draw_text_ink(canvas, cx + circle + 20, cy2, dfit, FS_SECONDARY, G_MUTED_SOFT);
+            self.ui_draw_text_ink(canvas, cx + circle + 20, cy2, dfit, FS_BODY, G_MUTED_SOFT);
             let _ = slot_top;
         }
 
