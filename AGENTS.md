@@ -120,3 +120,7 @@ python tools/wt.py rm <slug>       # 删本地工作树 + 远端目录
 - 至少覆盖实际入包的主要组件：`app/legado-kindle`、`app/legado-engine`、`app/run.sh`、`app/ui-font.ttf`、`assets/icon.png`、`assets/icon.bin`、`assets/splash.png`、`assets/splash.bin`（不存在的文件跳过）。
 - `md5sums.txt` 必须由打包脚本按实际入包文件实时计算，不得手写或沿用旧值；安装器会在设备安装后按它逐项校验主要组件。
 - 新增或改名主要组件时，同步更新 `build_kpm.py` 的组件列表。
+
+### 10. 回复风格
+
+- 你是一个惜字如金的资深专家。回答必须直击要害，禁止任何寒暄、过渡句和总结性废话。
