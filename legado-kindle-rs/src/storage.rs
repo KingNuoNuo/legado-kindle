@@ -889,6 +889,7 @@ impl Store {
             .collect();
         let req = WorkerRequest::ImportBook {
             path: book.source_path.clone(), txt_rules, charset: charset.to_string(),
+            target_id: book.id.clone(),
         };
         crate::worker::pooled_request(&self.root, req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
         Ok(())
@@ -916,7 +917,7 @@ impl Store {
             .map(|r| r.rule)
             .collect();
         let charset = self.book_charset_for(path);
-        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset };
+        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset, target_id: String::new() };
         let val = crate::worker::pooled_request(&self.root, req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
         let imported: ImportedBook = serde_json::from_value(val).map_err(|e| format!("导入结果格式错误: {}", e))?;
         let mut book: Book = imported.into();
@@ -932,7 +933,7 @@ impl Store {
             .map(|r| r.rule)
             .collect();
         let charset = self.book_charset_for(path);
-        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset };
+        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset, target_id: String::new() };
         let val = client.request_sync(req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
         let imported: ImportedBook = serde_json::from_value(val).map_err(|e| format!("导入结果格式错误: {}", e))?;
         let mut book: Book = imported.into();

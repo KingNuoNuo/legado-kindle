@@ -711,13 +711,25 @@ impl App {
                             .unwrap_or("在线书源").to_string()
                     } else { format!("本地{}", b.format.to_uppercase()) }
                 }).unwrap_or_else(|| "未知书源".to_string());
-                (t, s, r.chapters.len(), b.map(|b| b.is_online).unwrap_or(false))
+                let n = if b.as_ref().map(|b| !b.is_online && b.format.eq_ignore_ascii_case("pdf")).unwrap_or(false) {
+                    r.outline.len()
+                } else {
+                    r.chapters.len()
+                };
+                (t, s, n, b.map(|b| b.is_online).unwrap_or(false))
             }
             None => { self.message = "当前没有打开的书".to_string(); self.flash = true; return; }
         };
-        self.reader_update_toc_status = format!("{} 章", chapters_n);
+        let is_pdf = match &self.reader {
+            Some(r) => self.books.iter().find(|b| b.id == r.book_id)
+                .map(|b| !b.is_online && b.format.eq_ignore_ascii_case("pdf")).unwrap_or(false),
+            None => false,
+        };
+        self.reader_update_toc_status = if is_pdf { format!("{} 项", chapters_n) } else { format!("{} 章", chapters_n) };
         let detail = if is_online {
             format!("《{}》· 书源：{} · 当前 {} 章。将从书源重新拉取目录，已缓存正文不受影响。", truncate(&book_title, 14), truncate(&src_name, 14), chapters_n)
+        } else if is_pdf {
+            format!("《{}》· PDF · 当前 {} 项书签。将重新解析源文件书签大纲，替换当前目录。", truncate(&book_title, 14), chapters_n)
         } else {
             format!("《{}》· {} · 当前 {} 章。将按当前编码重新解析源文件目录，已缓存正文不受影响。", truncate(&book_title, 14), truncate(&src_name, 14), chapters_n)
         };
@@ -731,18 +743,48 @@ impl App {
 
     /// 重新拉取在线目录（本地书：重解析 TXT/EPUB 目录）
     pub(super) fn do_reader_update_toc(&mut self) {
-        let (book_id, is_online, source_url, book_url, toc_url) = match &self.reader {
-            Some(r) => {
-                let b = self.books.iter().find(|b| b.id == r.book_id).cloned();
-                match b {
-                    Some(b) => (r.book_id.clone(), b.is_online, b.source_url.clone(), b.book_url.clone(), b.toc_url.clone()),
-                    None => { self.message = "书籍不存在".to_string(); self.flash = true; return; }
-                }
-            }
+        let book = match &self.reader {
+            Some(r) => match self.books.iter().find(|b| b.id == r.book_id).cloned() {
+                Some(b) => b,
+                None => { self.message = "书籍不存在".to_string(); self.flash = true; return; }
+            },
             None => return,
         };
+        let book_id = book.id.clone();
+        let is_online = book.is_online;
+        let source_url = book.source_url.clone();
+        let book_url = book.book_url.clone();
+        let toc_url = book.toc_url.clone();
+        let is_pdf = !is_online && book.format.eq_ignore_ascii_case("pdf");
         self.message = "正在更新目录…".to_string();
         self.flash = true;
+        // PDF 目录来自书签大纲（pdf_toc.json），必须清掉旧缓存并刷新 r.outline，
+        // 否则目录页仍显示旧大纲，且章节重解析会破坏 PDF 的页索引阅读状态。
+        if is_pdf {
+            let src = book.source_path.clone();
+            self.store.remove_pdf_outline_cache(&book_id);
+            let req = WorkerRequest::ExtractPdfOutline { path: src, book_id: book_id.clone() };
+            match crate::worker::pooled_request(&self.store.root, req, Duration::from_secs(60)) {
+                Ok(_) => {
+                    let outline = self.store.load_pdf_outline(&book_id);
+                    let n = outline.len();
+                    if let Some(r) = self.reader.as_mut() {
+                        r.outline = outline;
+                        r.toc_page = 0;
+                    }
+                    if let Some(b) = self.books.iter_mut().find(|b| b.id == book_id) { b.chapter_count = n; }
+                    self.store.save_library(&self.books);
+                    self.message = if n > 0 {
+                        format!("目录已更新：共 {} 项", n)
+                    } else {
+                        "目录已更新：源文件无书签大纲".to_string()
+                    };
+                }
+                Err(e) => { self.message = format!("更新目录失败：{}", truncate(&e, 24)); }
+            }
+            self.flash = true;
+            return;
+        }
         if is_online {
             let source = self.source_from_json(&source_url);
             if let Some(src) = source {

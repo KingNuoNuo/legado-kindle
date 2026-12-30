@@ -241,6 +241,9 @@ pub enum WorkerRequest {
         /// 本地 TXT 指定编码："" 自动，"UTF-8" / "GBK" / "Big5"
         #[serde(default)]
         charset: String,
+        /// 重解析/更新目录时指定目标书籍缓存 ID；空则按文件内容生成新 ID
+        #[serde(default)]
+        target_id: String,
     },
     /// 旧 EPUB 懒升级：有正文图片时重导入，否则只标记图片缓存已完成。
     UpgradeLocalBook {

@@ -160,6 +160,18 @@ pub fn import_book(data_dir: &Path, path: &Path, txt_rules: &[String]) -> anyhow
 
 /// 同 import_book，但可指定本地 TXT 的文本编码（"" = 自动识别）。
 pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[String], charset: &str) -> anyhow::Result<ImportedBook> {
+    import_book_with_charset_into(data_dir, path, txt_rules, charset, "")
+}
+
+/// 同 import_book_with_charset，但可指定目标书籍缓存 ID（用于「更新目录」/重解析覆盖原书缓存）。
+/// target_id 为空或非法时仍按原规则生成新 ID。
+pub fn import_book_with_charset_into(
+    data_dir: &Path,
+    path: &Path,
+    txt_rules: &[String],
+    charset: &str,
+    target_id: &str,
+) -> anyhow::Result<ImportedBook> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     let mut ep_image_index: Vec<(String, String)> = Vec::new();
     let mut ep_cover: Option<Vec<u8>> = None;
@@ -217,7 +229,11 @@ pub fn import_book_with_charset(data_dir: &Path, path: &Path, txt_rules: &[Strin
         _ => anyhow::bail!("不支持的文件类型: {}", ext),
     };
     let title = clean_book_title(&title);
-    let id = format!("{:016x}", fnv1a(&format!("{}|{}|{}", path.display(), title, format)));
+    let id = if valid_book_id(target_id) {
+        target_id.to_string()
+    } else {
+        format!("{:016x}", fnv1a(&format!("{}|{}|{}", path.display(), title, format)))
+    };
     save_chapters(data_dir, &id, &chapters)?;
     if format == "epub" || format == "mobi" || format == "azw3" || format == "pdf" {
         save_image_index(data_dir, &id, &ep_image_index)?;
@@ -428,7 +444,7 @@ pub fn extract_pdf_outline_file(data_dir: &Path, path: &Path, book_id: &str) -> 
 pub fn upgrade_local_book(data_dir: &Path, path: &Path, book_id: &str) -> anyhow::Result<Value> {
     if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
     if legado_parse::epub::has_content_images(path) {
-        let book = import_book(data_dir, path, &[])?;
+        let book = import_book_with_charset_into(data_dir, path, &[], "", book_id)?;
         Ok(json!({ "upgraded": true, "book": book }))
     } else {
         mark_images_current(data_dir, book_id)?;
@@ -531,6 +547,33 @@ mod tests {
         assert!(book_dir.join("cover.v2").is_file());
         let toc: Vec<Value> = serde_json::from_str(&fs::read_to_string(book_dir.join("toc.json")).unwrap()).unwrap();
         assert_eq!(toc.len(), book.chapter_count);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reimport_with_target_id_replaces_existing_toc() {
+        let root = temp_dir("reimport_toc");
+        let data_dir = root.join("data");
+        let path = root.join("规则书.txt");
+        fs::write(&path, "【一】开篇\n正文一\n【二】继续\n正文二\n").unwrap();
+        // 首次导入：无自定义规则，只识别为单章
+        let book = import_book(&data_dir, &path, &[]).unwrap();
+        let book_dir = data_dir.join("books").join(&book.id);
+        let toc = |dir: &Path| -> Vec<Value> {
+            serde_json::from_str(&fs::read_to_string(dir.join("toc.json")).unwrap()).unwrap()
+        };
+        assert_eq!(toc(&book_dir).len(), 1);
+        // 更新目录：启用自定义规则后应覆盖原书缓存，而不是写到新 ID 下
+        let re = import_book_with_charset_into(
+            &data_dir, &path, &[r"^【.+】".to_string()], "", &book.id,
+        ).unwrap();
+        assert_eq!(re.id, book.id);
+        assert_eq!(re.chapter_count, 2);
+        assert_eq!(toc(&book_dir).len(), 2);
+        assert_eq!(toc(&book_dir)[0]["title"], "【一】开篇");
+        assert_eq!(toc(&book_dir)[1]["title"], "【二】继续");
+        let entries: Vec<_> = fs::read_dir(data_dir.join("books")).unwrap().flatten().collect();
+        assert_eq!(entries.len(), 1, "重解析不应生成新的书籍缓存目录");
         let _ = fs::remove_dir_all(&root);
     }
 

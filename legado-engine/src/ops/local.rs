@@ -18,7 +18,10 @@ pub(super) fn handle(op: &str, ctx: &Ctx, req: &Value) -> anyhow::Result<Value> 
                 .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
                 .unwrap_or_default();
             let charset = req.get("charset").and_then(|v| v.as_str()).unwrap_or("");
-            let book = legado_core::local_book::import_book_with_charset(&cache_dir, Path::new(&path), &rules, charset)?;
+            let target_id = req.get("target_id").and_then(|v| v.as_str()).unwrap_or("");
+            let book = legado_core::local_book::import_book_with_charset_into(
+                &cache_dir, Path::new(&path), &rules, charset, target_id,
+            )?;
             Ok(serde_json::to_value(book)?)
         }
         "upgrade_local_book" => {
