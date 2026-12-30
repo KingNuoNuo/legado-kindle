@@ -3,7 +3,7 @@ use super::*;
 const FB_APP_ID: &str = "legado-kindle";
 const FB_PER_PAGE: usize = 4;
 /// 反馈页辅助字号（标签、时间、页码）：比全局 Caption 大一档，避免真机上过小
-const FS_FB_AUX: u32 = FS_AUTHOR;
+const FS_FB_AUX: u32 = FS_META;
 const FB_TAB_ALL: u8 = 0;
 const FB_TAB_MINE: u8 = 1;
 

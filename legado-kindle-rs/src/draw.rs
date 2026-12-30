@@ -512,6 +512,8 @@ pub struct LineBox {
     pub height: i32,
 }
 
+/// UI 文字缩放后的最小逻辑字号：注释组收口到 FS_META=26 后，按档位缩放仍不低于 30（KPW3 约 6.1pt）。
+pub const MIN_UI_EFF_PX: u32 = 30;
 const GLYPH_CACHE_CAP: usize = 6000;
 const GLYPH_CACHE_EVICT: usize = 750;
 const ADV_CACHE_CAP: usize = 20000;
@@ -540,6 +542,8 @@ pub struct FontCtx {
     /// UI 文字缩放系数：只作用于 draw_text/text_width/measure_ink/wrap_text 等界面文本接口，
     /// 正文阅读排版走 advance/draw_reading_line 不受影响。
     pub scale: f32,
+    /// 缩放后的最小逻辑字号（0 表示不限制）；封面固定美术绘制期间临时置 0 以保持原尺寸。
+    pub(crate) min_eff_px: u32,
 }
 
 /// 单行输入框裁剪后的可视文本窗口（供绘制与点击定位光标共用）。
@@ -571,7 +575,7 @@ impl FontCtx {
     pub fn load(path: &str) -> Result<Self, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("read font {}: {}", path, e))?;
         let font = Font::from_bytes(bytes.as_slice(), FontSettings::default()).map_err(|e| format!("parse font: {}", e))?;
-        Ok(FontCtx { font, cache: HashMap::new(), glyph_tick: 0, space_cache: HashMap::new(), adv_cache: HashMap::new(), coverage: HashMap::new(), scratch_chars: Vec::new(), scratch_marks: Vec::new(), scratch_adv: Vec::new(), scratch_weights: Vec::new(), scratch_xs: Vec::new(), scratch_ws: Vec::new(), scratch_styles: Vec::new(), scratch_cls: Vec::new(), scratch_compressed: Vec::new(), scale: 1.0 })
+        Ok(FontCtx { font, cache: HashMap::new(), glyph_tick: 0, space_cache: HashMap::new(), adv_cache: HashMap::new(), coverage: HashMap::new(), scratch_chars: Vec::new(), scratch_marks: Vec::new(), scratch_adv: Vec::new(), scratch_weights: Vec::new(), scratch_xs: Vec::new(), scratch_ws: Vec::new(), scratch_styles: Vec::new(), scratch_cls: Vec::new(), scratch_compressed: Vec::new(), scale: 1.0, min_eff_px: MIN_UI_EFF_PX })
     }
 
     /// 当前字体是否包含该字符的真实字形（空白/控制字符视为可用）。
@@ -629,8 +633,13 @@ impl FontCtx {
     }
 
     fn eff(&self, size_px: u32) -> u32 {
-        if (self.scale - 1.0).abs() < 0.001 { size_px } else { ((size_px as f32) * self.scale).round().max(1.0) as u32 }
+        let scaled = if (self.scale - 1.0).abs() < 0.001 { size_px as f32 }
+            else { ((size_px as f32) * self.scale).round() };
+        scaled.max(self.min_eff_px as f32).max(1.0) as u32
     }
+
+    /// 当前字号经档位缩放与最小字号下限后的实际逻辑像素。
+    pub(crate) fn effective_px(&self, size_px: u32) -> u32 { self.eff(size_px) }
 
     fn text_width_raw(&mut self, text: &str, size_px: u32) -> usize {
         let mut w = 0f32;

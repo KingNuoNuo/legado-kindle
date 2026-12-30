@@ -227,20 +227,20 @@ impl App {
     /// 渲染与分页共用同一份 plan，避免多行引文/想法在大档位互相压叠或溢出卡片。
     fn rec_card_plan(&mut self, it: &RecordItem, w: i32) -> RecCardPlan {
         let lb_body = self.ui_line_box(FS_BODY);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let lb_item = self.ui_line_box(FS_ITEM_TITLE);
         let pad_top = 16i32;
         let left = 24i32;
         let content_right = w - 24 - if self.records_select { 50 } else { 0 };
         let time = fmt_rec_time(it.ts);
-        let time_w = self.ui_ink_width(&time, FS_SECONDARY);
+        let time_w = self.ui_ink_width(&time, FS_META);
         let mut plan = RecCardPlan { time, ..Default::default() };
         let mut y = pad_top;
         match it.kind {
             0 | 1 | 2 => {
                 let head = format!("《{}》 · {}", truncate(&clean_book_title(&it.book_title), 16), truncate(&chapter_label(it), 22));
                 let head_max = (content_right - left - time_w - 16).max(120);
-                plan.head = self.ui_fit_text(&head, FS_SECONDARY, head_max);
+                plan.head = self.ui_fit_text(&head, FS_META, head_max);
                 plan.head_cy = y + lb_sec.height / 2;
                 y += lb_sec.height + 10;
                 let quote_max = (content_right - 24 - 48).max(120);
@@ -277,7 +277,7 @@ impl App {
                 plan.top_row_cy = y + row_h / 2;
                 plan.badge_y = y + (row_h - plan.badge_h) / 2;
                 let meta = format!("{} · {}", if it.source.trim().is_empty() { "词典".to_string() } else { it.source.clone() }, fmt_rec_time(it.ts));
-                let meta_w = self.ui_ink_width(&meta, FS_SECONDARY);
+                let meta_w = self.ui_ink_width(&meta, FS_META);
                 let word_max = (content_right - 116).max(120);
                 let mut word_fit = self.ui_fit_text(&it.word, FS_ITEM_TITLE, word_max);
                 let word_w = self.ui_ink_width(&word_fit, FS_ITEM_TITLE);
@@ -287,7 +287,7 @@ impl App {
                     word_fit = self.ui_fit_text(&it.word, FS_ITEM_TITLE, w2);
                 }
                 plan.word = word_fit;
-                plan.meta = self.ui_fit_text(&meta, FS_SECONDARY, (content_right - 24).max(120));
+                plan.meta = self.ui_fit_text(&meta, FS_META, (content_right - 24).max(120));
                 plan.meta_inline = meta_inline;
                 if meta_inline {
                     plan.meta_cy = plan.top_row_cy;
@@ -361,7 +361,7 @@ impl App {
         if style == 0 { canvas.fill_round_rect(x, y, w, h, 10, 208); }
         else { canvas.fill_round_rect(x, y, w, h, 10, 255); }
         canvas.stroke_round_rect(x, y, w, h, 10, 2.0, G_BORDER);
-        let size = FS_CAPTION;
+        let size = FS_META;
         let (_, tw, mn, mx) = self.ui_measure_ink(label, size);
         let tx = x + (w - tw) / 2;
         let ih = (mx - mn).max(1);
@@ -392,7 +392,7 @@ impl App {
         draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
         let plan = self.rec_card_plan(it, w);
         let lb_body = self.ui_line_box(FS_BODY);
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let selected = self.records_selected.contains(&it.key);
         let content_right = w - 24 - if self.records_select { 50 } else { 0 };
         if self.records_select {
@@ -409,8 +409,8 @@ impl App {
         match it.kind {
             0 | 1 | 2 => {
                 let head_cy = y + plan.head_cy;
-                self.ui_draw_text_ink(canvas, x + 24, head_cy, &plan.head, FS_SECONDARY, G_MUTED);
-                self.ui_draw_text_ink_right(canvas, x + content_right, head_cy, &plan.time, FS_SECONDARY, G_MUTED_SOFT);
+                self.ui_draw_text_ink(canvas, x + 24, head_cy, &plan.head, FS_META, G_MUTED);
+                self.ui_draw_text_ink_right(canvas, x + content_right, head_cy, &plan.time, FS_META, G_MUTED_SOFT);
 
                 // 引文块：按实际行盒高度堆叠，左侧竖条覆盖整段文字高度
                 canvas.fill_rect(x + 28, y + plan.quote_y, 6, plan.quote_bar_h, 0);
@@ -422,7 +422,7 @@ impl App {
                 if it.kind == 0 {
                     let badge_y = y + plan.note_badge_y;
                     canvas.fill_round_rect(x + 48, badge_y, 88, plan.note_badge_h, plan.note_badge_h / 2, 0);
-                    self.draw_centered_text(canvas, x + 48, badge_y, 88, plan.note_badge_h, "想法", FS_SECONDARY, 255);
+                    self.draw_centered_text(canvas, x + 48, badge_y, 88, plan.note_badge_h, "想法", FS_META, 255);
                     for (i, line) in plan.note_lines.iter().enumerate() {
                         let top = y + plan.note_y + i as i32 * plan.note_step;
                         let base = top + lb_body.ascent;
@@ -434,23 +434,23 @@ impl App {
                     let ph = plan.footer_h;
                     let py = footer_cy - ph / 2;
                     canvas.stroke_round_rect(x + 48, py, 88, ph, ph / 2, 2.0, G_BORDER);
-                    self.draw_centered_text(canvas, x + 48, py, 88, ph, "书签", FS_SECONDARY, G_MUTED);
+                    self.draw_centered_text(canvas, x + 48, py, 88, ph, "书签", FS_META, G_MUTED);
                 } else {
                     self.draw_record_style_tag(canvas, x + 48, y + plan.style_tag_y, it.style);
                 }
-                self.ui_draw_text_ink_right(canvas, x + content_right, footer_cy, "定位原文 →", FS_SECONDARY, G_MUTED);
+                self.ui_draw_text_ink_right(canvas, x + content_right, footer_cy, "定位原文 →", FS_META, G_MUTED);
             }
             _ => {
                 let row_cy = y + plan.top_row_cy;
                 let badge_y = y + plan.badge_y;
                 canvas.fill_round_rect(x + 24, badge_y, 80, plan.badge_h, plan.badge_h / 2, 255);
                 canvas.stroke_round_rect(x + 24, badge_y, 80, plan.badge_h, plan.badge_h / 2, 2.0, G_BORDER);
-                self.draw_centered_text(canvas, x + 24, badge_y, 80, plan.badge_h, "查词", FS_SECONDARY, G_MUTED);
+                self.draw_centered_text(canvas, x + 24, badge_y, 80, plan.badge_h, "查词", FS_META, G_MUTED);
                 self.ui_draw_text_ink(canvas, x + 116, row_cy, &plan.word, FS_ITEM_TITLE, G_INK);
                 if plan.meta_inline {
-                    self.ui_draw_text_ink_right(canvas, x + content_right, row_cy, &plan.meta, FS_SECONDARY, G_MUTED_SOFT);
+                    self.ui_draw_text_ink_right(canvas, x + content_right, row_cy, &plan.meta, FS_META, G_MUTED_SOFT);
                 } else {
-                    self.ui_draw_text_ink(canvas, x + 24, y + plan.meta_cy, &plan.meta, FS_SECONDARY, G_MUTED_SOFT);
+                    self.ui_draw_text_ink(canvas, x + 24, y + plan.meta_cy, &plan.meta, FS_META, G_MUTED_SOFT);
                 }
                 for (i, line) in plan.meaning_lines.iter().enumerate() {
                     let top = y + plan.meaning_y + i as i32 * plan.meaning_step;
@@ -458,8 +458,8 @@ impl App {
                     self.ui_draw_text_baseline(canvas, x + 48, base, line, FS_BODY, G_INK2);
                 }
                 let footer_cy = y + plan.footer_cy;
-                self.ui_draw_text_ink(canvas, x + 48, footer_cy, "已存入查词记录", FS_SECONDARY, G_MUTED_SOFT);
-                self.ui_draw_text_ink_right(canvas, x + content_right, footer_cy, "查看出处 →", FS_SECONDARY, G_MUTED);
+                self.ui_draw_text_ink(canvas, x + 48, footer_cy, "已存入查词记录", FS_META, G_MUTED_SOFT);
+                self.ui_draw_text_ink_right(canvas, x + content_right, footer_cy, "查看出处 →", FS_META, G_MUTED);
             }
         }
     }
@@ -501,24 +501,24 @@ impl App {
         let bfit = self.ui_fit_text(&bstate, FS_BODY, 760);
         self.ui_draw_text_ink(canvas, 78, bar_y + 36, &bfit, FS_BODY, G_INK2);
         let act = "立即备份   设置 ›";
-        self.ui_draw_text_ink_right(canvas, sw() - 56 - 22, bar_y + 36, act, FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink_right(canvas, sw() - 56 - 22, bar_y + 36, act, FS_META, G_MUTED);
         // 搜索与书籍筛选
         let sr_y = 284;
         let editing = self.keyboard.open && self.keyboard_target == KeyboardTarget::RecordsSearch;
         draw_ui_card(canvas, 56, sr_y, 760, 76, if editing { G_INK } else { G_BORDER }, if editing { 3.0 } else { 2.0 });
         let kw = if editing { self.ime.display() } else { self.records_search.clone() };
         if kw.trim().is_empty() && !editing {
-            self.ui_draw_text_ink(canvas, 84, sr_y + 38, "搜索书名 / 引文 / 想法 / 词条", FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_ink(canvas, 84, sr_y + 38, "搜索书名 / 引文 / 想法 / 词条", FS_META, G_MUTED);
         } else if editing {
             let cur = self.ime.display_cursor();
             self.ui_draw_input_text(canvas, 84, sr_y + 38, &kw, cur, FS_CONTROL, 630, G_INK);
-            let cw = self.ui_text_width("清除", FS_SECONDARY ) as i32;
-            self.ui_draw_text_ink(canvas, 56 + 760 - 24 - cw, sr_y + 38, "清除", FS_SECONDARY, G_MUTED);
+            let cw = self.ui_text_width("清除", FS_META ) as i32;
+            self.ui_draw_text_ink(canvas, 56 + 760 - 24 - cw, sr_y + 38, "清除", FS_META, G_MUTED);
         } else {
             let shown = self.ui_fit_text(&kw, FS_BODY, 630);
             self.ui_draw_text_ink(canvas, 84, sr_y + 38, &shown, FS_BODY, G_INK);
-            let cw = self.ui_text_width("清除", FS_SECONDARY ) as i32;
-            self.ui_draw_text_ink(canvas, 56 + 760 - 24 - cw, sr_y + 38, "清除", FS_SECONDARY, G_MUTED);
+            let cw = self.ui_text_width("清除", FS_META ) as i32;
+            self.ui_draw_text_ink(canvas, 56 + 760 - 24 - cw, sr_y + 38, "清除", FS_META, G_MUTED);
         }
         let book_label = match &self.records_book {
             Some(id) => self.books.iter().find(|b| b.id == *id)
@@ -544,8 +544,8 @@ impl App {
                 match &pl.row {
                     RecRow::Header(text) => {
                         let t = self.ui_fit_text(text, FS_BODY, 700);
-                        let lb_sec = self.ui_line_box(FS_SECONDARY);
-                        self.ui_draw_text_ink(canvas, 56, pl.y + pl.h / 2, &t, FS_SECONDARY, G_MUTED);
+                        let lb_sec = self.ui_line_box(FS_META);
+                        self.ui_draw_text_ink(canvas, 56, pl.y + pl.h / 2, &t, FS_META, G_MUTED);
                         let _ = lb_sec;
                     }
                     RecRow::Card(idx) => {
@@ -558,12 +558,12 @@ impl App {
         }
         if !self.message.is_empty() {
             let msg = self.message.clone();
-            let m = self.ui_fit_text(&msg, FS_SECONDARY, sw() - 240);
-            let mw = self.ui_text_width(&m, FS_SECONDARY ) as i32;
+            let m = self.ui_fit_text(&msg, FS_META, sw() - 240);
+            let mw = self.ui_text_width(&m, FS_META ) as i32;
             let bx = (sw() - mw) / 2 - 18;
             canvas.fill_round_rect(bx, 1522, mw + 36, 44, 12, 255);
             canvas.stroke_round_rect(bx, 1522, mw + 36, 44, 12, 2.0, G_BORDER);
-            self.ui_font.draw_text(canvas, (sw() - mw) / 2, 1530, &m, FS_SECONDARY, G_INK2);
+            self.ui_font.draw_text(canvas, (sw() - mw) / 2, 1530, &m, FS_META, G_INK2);
         }
         // 底部
         let py = SUB_BOTTOM_Y80;
@@ -790,12 +790,12 @@ impl App {
             let t = self.ui_fit_text(title, FS_BODY, 800);
             self.ui_draw_text(canvas, 84, ry + 26, &t, FS_BODY, G_INK);
             let cnt = format!("{} 条", count);
-            let cw = self.ui_text_width(&cnt, FS_SECONDARY ) as i32;
-            self.ui_font.draw_text(canvas, sw() - 56 - 28 - cw, ry + 32, &cnt, FS_SECONDARY, G_MUTED);
+            let cw = self.ui_text_width(&cnt, FS_META ) as i32;
+            self.ui_font.draw_text(canvas, sw() - 56 - 28 - cw, ry + 32, &cnt, FS_META, G_MUTED);
             if active {
                 let tip = "当前";
-                let tw = self.ui_text_width(tip, FS_SECONDARY ) as i32;
-                self.ui_font.draw_text(canvas, sw() - 56 - 28 - cw - 24 - tw, ry + 34, tip, FS_SECONDARY, G_MUTED_SOFT);
+                let tw = self.ui_text_width(tip, FS_META ) as i32;
+                self.ui_font.draw_text(canvas, sw() - 56 - 28 - cw - 24 - tw, ry + 34, tip, FS_META, G_MUTED_SOFT);
             }
         }
         let py = top + h - 110;
@@ -1060,7 +1060,7 @@ impl App {
     }
 
     fn records_export_layout(&mut self) -> ExportLayout {
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let lb_body = self.ui_line_box(FS_BODY);
         let lb_ctrl = self.ui_line_box(FS_CONTROL);
         let chip_h = (lb_ctrl.height + 16).max(56);
@@ -1084,7 +1084,7 @@ impl App {
         y += file_h + 20;
         let preview_y = y;
         let preview_h = (1472 - preview_y).max(200);
-        let label_w = self.ui_ink_width("文件名", FS_SECONDARY).max(self.ui_ink_width("保存位置", FS_SECONDARY));
+        let label_w = self.ui_ink_width("文件名", FS_META).max(self.ui_ink_width("保存位置", FS_META));
         let file_label_x = 84;
         let file_val_x = file_label_x + label_w + 20;
         let btn_text_w = self.ui_ink_width("导出 Markdown", FS_CONTROL);
@@ -1108,7 +1108,7 @@ impl App {
         let books_n = items.iter().map(|i| i.book_id.as_str()).collect::<HashSet<_>>().len();
         // 导出范围标题行：左标题、右统计，按墨迹中心线对齐
         let info = format!("已选 {} 条 · {} 本书", items.len(), books_n);
-        let _ = self.draw_pair_row(canvas, 56, sw() - 56, L.label_cy, "导出范围", FS_SECONDARY, G_MUTED, &info, FS_SECONDARY, G_MUTED, 24);
+        let _ = self.draw_pair_row(canvas, 56, sw() - 56, L.label_cy, "导出范围", FS_META, G_MUTED, &info, FS_META, G_MUTED, 24);
         let book_label = if self.records_export_scope == 2 {
             self.records_export_book.as_ref().and_then(|id| self.books.iter().find(|b| b.id == *id))
                 .map(|b| format!("《{}》", truncate(&clean_book_title(&b.title), 8)))
@@ -1123,7 +1123,7 @@ impl App {
             self.draw_rec_chip(canvas, *cx, L.chips_y, *cw, L.chips_h, label, self.records_export_scope as usize == i);
         }
         // 包含内容
-        self.ui_draw_text_ink(canvas, 56, L.inc_label_cy, "包含内容", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, 56, L.inc_label_cy, "包含内容", FS_META, G_MUTED);
         let inc_names = ["想法", "划线", "书签", "查词"];
         for i in 0..4 {
             let cx = 56 + i as i32 * 212;
@@ -1139,14 +1139,14 @@ impl App {
             ("显示样式标签", "标注 反白 / 下划线 / 波浪线"),
             ("仅导出有笔记的条目", "忽略纯划线、书签与查词"),
         ];
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let text_max = sw() - 56 - 28 - 92 - 24 - 84;
         for (i, (name, sub)) in opts.iter().enumerate() {
             let ry = L.opts_y + i as i32 * L.opt_row_h;
             if i > 0 { canvas.fill_rect(80, ry, sw() - 160, 1, 226); }
             let nfit = self.ui_fit_text(name, FS_BODY, text_max);
-            let sfit = self.ui_fit_text(sub, FS_SECONDARY, text_max);
-            self.ui_draw_pair_lines(canvas, 84, ry, L.opt_row_h, &nfit, FS_BODY, G_INK, &sfit, FS_SECONDARY, G_MUTED);
+            let sfit = self.ui_fit_text(sub, FS_META, text_max);
+            self.ui_draw_pair_lines(canvas, 84, ry, L.opt_row_h, &nfit, FS_BODY, G_INK, &sfit, FS_META, G_MUTED);
             let on = self.records_export_opts & (1 << i) != 0;
             let sw_y = ry + (L.opt_row_h - 48) / 2;
             self.draw_toggle_switch(canvas, sw() - 56 - 28 - 92, sw_y, on);
@@ -1160,17 +1160,17 @@ impl App {
         let cy1 = top + L.file_row_h / 2;
         let cy2 = top + L.file_row_h + L.file_gap + L.file_row_h / 2;
         let val_max = (sw() - 56 - 28 - L.file_val_x).max(80);
-        self.ui_draw_text_ink(canvas, L.file_label_x, cy1, "文件名", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, L.file_label_x, cy1, "文件名", FS_META, G_MUTED);
         let ffit = self.ui_fit_text(&fname, FS_BODY, val_max);
         self.ui_draw_text_ink(canvas, L.file_val_x, cy1, &ffit, FS_BODY, G_INK);
-        self.ui_draw_text_ink(canvas, L.file_label_x, cy2, "保存位置", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, L.file_label_x, cy2, "保存位置", FS_META, G_MUTED);
         let loc = format!("{}/export/", self.store.root.display());
         let lfit = self.ui_fit_text(&loc, FS_BODY, val_max);
         self.ui_draw_text_ink(canvas, L.file_val_x, cy2, &lfit, FS_BODY, G_INK2);
         // Markdown 预览
         draw_ui_card(canvas, 56, L.preview_y, sw() - 112, L.preview_h, G_BORDER, 2.0);
         let pre_pad = 20i32;
-        self.ui_draw_text_ink(canvas, 84, L.preview_y + pre_pad + lb_sec.height / 2, "Markdown 预览", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, 84, L.preview_y + pre_pad + lb_sec.height / 2, "Markdown 预览", FS_META, G_MUTED);
         let lines_top = L.preview_y + pre_pad + lb_sec.height + 10;
         let pre_step = lb_sec.height + 2;
         let max_lines = ((L.preview_y + L.preview_h - 12 - lines_top) / pre_step).clamp(1, 18) as usize;
@@ -1184,7 +1184,7 @@ impl App {
                     if lines.len() >= max_lines { break; }
                 }
             } else {
-                for l in self.ui_wrap_text(para, FS_SECONDARY, (sw() - 112 - 56 - 8) as usize) {
+                for l in self.ui_wrap_text(para, FS_META, (sw() - 112 - 56 - 8) as usize) {
                     lines.push(l);
                     if lines.len() >= max_lines { break; }
                 }
@@ -1194,20 +1194,20 @@ impl App {
         for (i, line) in lines.iter().take(max_lines).enumerate() {
             if line.is_empty() { continue; }
             let base = lines_top + i as i32 * pre_step + lb_sec.ascent;
-            self.ui_draw_text_baseline(canvas, 84, base, line, FS_SECONDARY, G_INK2);
+            self.ui_draw_text_baseline(canvas, 84, base, line, FS_META, G_INK2);
         }
         if !self.message.is_empty() {
             let msg = self.message.clone();
-            let m = self.ui_fit_text(&msg, FS_SECONDARY, sw() - 200);
-            self.ui_draw_text_ink_center(canvas, sw() / 2, 1496, &m, FS_SECONDARY, G_MUTED);
+            let m = self.ui_fit_text(&msg, FS_META, sw() - 200);
+            self.ui_draw_text_ink_center(canvas, sw() / 2, 1496, &m, FS_META, G_MUTED);
         }
         // 底部
         let by = SUB_BOTTOM_Y80;
         self.draw_button(canvas, 56, by, 260, BOTTOM_ROW_H, "取消", FS_CONTROL, false);
         let hint_max = (sw() - 56 - L.primary_w - 16 - 356).max(0);
         if hint_max > 60 {
-            let hint = self.ui_fit_text("UTF-8 编码 · 导出后可经 Web 服务下载", FS_SECONDARY, hint_max);
-            self.ui_draw_text_ink(canvas, 356, by + BOTTOM_ROW_H / 2, &hint, FS_SECONDARY, G_MUTED);
+            let hint = self.ui_fit_text("UTF-8 编码 · 导出后可经 Web 服务下载", FS_META, hint_max);
+            self.ui_draw_text_ink(canvas, 356, by + BOTTOM_ROW_H / 2, &hint, FS_META, G_MUTED);
         }
         self.draw_button(canvas, sw() - 56 - L.primary_w, by, L.primary_w, BOTTOM_ROW_H, "导出 Markdown", FS_CONTROL, true);
     }
@@ -1221,12 +1221,12 @@ impl App {
         let title = format!("已导出 {} 条记录", res.count);
         self.ui_draw_text_ink_center(canvas, sw() / 2, 414, &title, FS_TITLE, G_INK);
         let sub = format!("包含 想法 {} · 划线 {} · 书签 {} · 查词 {}", res.counts[0], res.counts[1], res.counts[2], res.counts[3]);
-        let sub_fit = self.ui_fit_text(&sub, FS_SECONDARY, sw() - 120);
-        self.ui_draw_text_ink_center(canvas, sw() / 2, 482, &sub_fit, FS_SECONDARY, G_MUTED);
+        let sub_fit = self.ui_fit_text(&sub, FS_META, sw() - 120);
+        self.ui_draw_text_ink_center(canvas, sw() / 2, 482, &sub_fit, FS_META, G_MUTED);
         let cx = 186;
         let cy = 552;
         let card_w = 900;
-        let lb_sec = self.ui_line_box(FS_SECONDARY);
+        let lb_sec = self.ui_line_box(FS_META);
         let lb_body = self.ui_line_box(FS_BODY);
         let row_h = lb_body.height.max(lb_sec.height);
         let row_gap = 10i32;
@@ -1240,22 +1240,22 @@ impl App {
             ("编码", "UTF-8".to_string()),
             ("导出时间", format_ts_full(res.ts)),
         ];
-        let label_w = self.ui_ink_width("保存位置", FS_SECONDARY).max(self.ui_ink_width("导出时间", FS_SECONDARY));
+        let label_w = self.ui_ink_width("保存位置", FS_META).max(self.ui_ink_width("导出时间", FS_META));
         let val_x = cx + 32 + label_w + 20;
         for (i, (k, v)) in rows.iter().enumerate() {
             let rcy = cy + pad + i as i32 * (row_h + row_gap) + row_h / 2;
-            self.ui_draw_text_ink(canvas, cx + 32, rcy, k, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_ink(canvas, cx + 32, rcy, k, FS_META, G_MUTED);
             let vfit = self.ui_fit_text(v, FS_BODY, (cx + card_w - 28 - val_x).max(80));
             self.ui_draw_text_ink(canvas, val_x, rcy, &vfit, FS_BODY, G_INK2);
         }
         if !res.url.is_empty() {
             let web = format!("Web 下载：{}", res.url);
-            let wf = self.ui_fit_text(&web, FS_SECONDARY, sw() - 160);
-            self.ui_draw_text_ink_center(canvas, sw() / 2, 980, &wf, FS_SECONDARY, G_MUTED);
+            let wf = self.ui_fit_text(&web, FS_META, sw() - 160);
+            self.ui_draw_text_ink_center(canvas, sw() / 2, 980, &wf, FS_META, G_MUTED);
         } else {
             let tip = "Web 服务未开启：可在文件管理中查看导出文件";
-            let tf = self.ui_fit_text(tip, FS_SECONDARY, sw() - 160);
-            self.ui_draw_text_ink_center(canvas, sw() / 2, 980, &tf, FS_SECONDARY, G_MUTED_SOFT);
+            let tf = self.ui_fit_text(tip, FS_META, sw() - 160);
+            self.ui_draw_text_ink_center(canvas, sw() / 2, 980, &tf, FS_META, G_MUTED_SOFT);
         }
         let by = SUB_BOTTOM_Y80;
         self.draw_button(canvas, 56, by, 260, BOTTOM_ROW_H, "返回", FS_CONTROL, false);
@@ -1352,16 +1352,16 @@ impl App {
             format!("{} · {}", fmt_when(self.config.records_last_backup), if self.records_backup_ok { "成功" } else { "失败" })
         } else { "尚未备份".to_string() };
         let big_fit = self.ui_fit_text(&big, FS_ITEM_TITLE, sw() - 112 - 28 - 24 - 240);
-        let sub = self.ui_fit_text(&format!("本机 backup/records/ · 当前 {} 份", files.len()), FS_SECONDARY, sw() - 112 - 56);
-        let h0 = self.ui_ink_height("上次备份", FS_SECONDARY);
+        let sub = self.ui_fit_text(&format!("本机 backup/records/ · 当前 {} 份", files.len()), FS_META, sw() - 112 - 56);
+        let h0 = self.ui_ink_height("上次备份", FS_META);
         let h1 = self.ui_ink_height(&big_fit, FS_ITEM_TITLE);
-        let h2 = self.ui_ink_height(&sub, FS_SECONDARY);
+        let h2 = self.ui_ink_height(&sub, FS_META);
         let g = Self::UI_TEXT_PAIR_GAP;
         let total_bk = h0 + g + h1 + g + h2;
         let top_bk = cy + ((150 - total_bk) / 2).max(4);
-        self.ui_draw_text_ink(canvas, 84, top_bk + h0 / 2, "上次备份", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, 84, top_bk + h0 / 2, "上次备份", FS_META, G_MUTED);
         self.ui_draw_text_ink(canvas, 84, top_bk + h0 + g + h1 / 2, &big_fit, FS_ITEM_TITLE, G_INK);
-        self.ui_draw_text_ink(canvas, 84, top_bk + h0 + g + h1 + g + h2 / 2, &sub, FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, 84, top_bk + h0 + g + h1 + g + h2 / 2, &sub, FS_META, G_MUTED);
         if running {
             self.draw_button(canvas, 912, cy + 42, 220, 56, "备份中…", FS_CONTROL, false);
         } else {
@@ -1397,18 +1397,18 @@ impl App {
         let inc = "全部包含";
         let inc_w = self.ui_ink_width(inc, FS_BODY);
         let sub_max = (sw() - 112 - 28 - inc_w - 24).max(120);
-        let sub_c = self.ui_fit_text("笔记与划线 · 查词记录 · 书签 · 阅读历史", FS_SECONDARY, sub_max);
+        let sub_c = self.ui_fit_text("笔记与划线 · 查词记录 · 书签 · 阅读历史", FS_META, sub_max);
         let h1 = self.ui_ink_height("备份内容", FS_BODY).max(self.ui_ink_height(inc, FS_BODY));
-        let (c1, c2) = self.ui_pair_centers_first_h(ry4, 100, h1, &sub_c, FS_SECONDARY);
+        let (c1, c2) = self.ui_pair_centers_first_h(ry4, 100, h1, &sub_c, FS_META);
         self.ui_draw_text_ink(canvas, 84, c1, "备份内容", FS_BODY, G_INK);
         self.ui_draw_text_ink_right(canvas, sw() - 56 - 28, c1, inc, FS_BODY, G_INK2);
-        self.ui_draw_text_ink(canvas, 84, c2, &sub_c, FS_SECONDARY, G_MUTED_SOFT);
+        self.ui_draw_text_ink(canvas, 84, c2, &sub_c, FS_META, G_MUTED_SOFT);
         // 最近备份
-        let lb_sec_k = self.ui_line_box(FS_SECONDARY);
+        let lb_sec_k = self.ui_line_box(FS_META);
         let keep_cy = 866 + lb_sec_k.height / 2;
-        self.ui_draw_text_ink(canvas, 56, keep_cy, "最近备份", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, 56, keep_cy, "最近备份", FS_META, G_MUTED);
         let keep_tip = if self.config.auto_backup_keep == 0 { "全部保留".to_string() } else { format!("自动保留最近 {} 份", self.config.auto_backup_keep) };
-        self.ui_draw_text_ink_right(canvas, sw() - 56, keep_cy, &keep_tip, FS_SECONDARY, G_MUTED_SOFT);
+        self.ui_draw_text_ink_right(canvas, sw() - 56, keep_cy, &keep_tip, FS_META, G_MUTED_SOFT);
         for i in 0..4usize {
             let Some(p) = files.get(i) else { break };
             let ry = 906 + i as i32 * 96;
@@ -1420,11 +1420,11 @@ impl App {
                 .map(|d| d.as_secs() as i64).unwrap_or(0);
             let title = format!("{} · {}", fmt_when(ts), format_size(size));
             let title_fit = self.ui_fit_text(&title, FS_BODY, sw() - 112 - 24 - 170 - 24);
-            self.ui_draw_pair_lines(canvas, 80, ry, 86, &title_fit, FS_BODY, G_INK, "本机", FS_CAPTION, G_MUTED_SOFT);
+            self.ui_draw_pair_lines(canvas, 80, ry, 86, &title_fit, FS_BODY, G_INK, "本机", FS_META, G_MUTED_SOFT);
             self.draw_button(canvas, sw() - 56 - 20 - 150, ry + 15, 150, 56, "恢复", FS_CONTROL, false);
         }
         if files.is_empty() {
-            self.ui_draw_text_centered(canvas, 56, 920, sw() - 112, 120, "还没有备份，点「立即备份」生成第一份", FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 920, sw() - 112, 120, "还没有备份，点「立即备份」生成第一份", FS_META, G_MUTED);
         }
         // 说明卡：按字体行盒动态堆叠（最多 3 行，超长省略）
         let iy = 1300;
@@ -1434,31 +1434,31 @@ impl App {
             "· 开启后立即备份一次；之后仅在内容有变化时写入新文件",
             "· 恢复会覆盖当前笔记与查词记录，操作前会二次确认",
         ];
-        let lb_sec_i = self.ui_line_box(FS_SECONDARY);
+        let lb_sec_i = self.ui_line_box(FS_META);
         let step_i = lb_sec_i.height + 2;
         let total_i = step_i * 3 - 2;
         let top_i = iy + ((160 - total_i) / 2).max(4);
         for (i, line) in lines.iter().enumerate() {
-            let fit = self.ui_fit_text(line, FS_SECONDARY, sw() - 112 - 56);
+            let fit = self.ui_fit_text(line, FS_META, sw() - 112 - 56);
             let base = top_i + i as i32 * step_i + lb_sec_i.ascent;
-            self.ui_draw_text_baseline(canvas, 84, base, &fit, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_baseline(canvas, 84, base, &fit, FS_META, G_MUTED);
         }
         let msg = if !self.records_backup_msg.is_empty() { self.records_backup_msg.clone() } else { self.message.clone() };
         if !msg.is_empty() {
-            let m = self.ui_fit_text(&msg, FS_SECONDARY, sw() - 200);
-            self.ui_draw_text_ink_center(canvas, sw() / 2, 1496, &m, FS_SECONDARY, if self.records_backup_ok { G_INK2 } else { G_MUTED });
+            let m = self.ui_fit_text(&msg, FS_META, sw() - 200);
+            self.ui_draw_text_ink_center(canvas, sw() / 2, 1496, &m, FS_META, if self.records_backup_ok { G_INK2 } else { G_MUTED });
         }
         let py = SUB_BOTTOM_Y80;
         self.draw_button(canvas, 56, py, 260, BOTTOM_ROW_H, "返回", FS_CONTROL, false);
-        self.ui_draw_text_ink(canvas, 356, py + BOTTOM_ROW_H / 2, "设置修改后立即生效", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_ink(canvas, 356, py + BOTTOM_ROW_H / 2, "设置修改后立即生效", FS_META, G_MUTED);
     }
 
     fn draw_rec_toggle_row(&mut self, canvas: &mut Canvas, y: i32, label: &str, sub: &str, on: bool) {
         const ROW_H: i32 = 100;
         draw_ui_card(canvas, 56, y, sw() - 112, ROW_H, G_BORDER, 2.0);
         let label_fit = self.ui_fit_text(label, FS_BODY, sw() - 56 - 28 - 120);
-        let sub_fit = self.ui_fit_text(sub, FS_SECONDARY, sw() - 56 - 28 - 120);
-        self.ui_draw_pair_lines(canvas, 84, y, ROW_H, &label_fit, FS_BODY, G_INK, &sub_fit, FS_SECONDARY, G_MUTED_SOFT);
+        let sub_fit = self.ui_fit_text(sub, FS_META, sw() - 56 - 28 - 120);
+        self.ui_draw_pair_lines(canvas, 84, y, ROW_H, &label_fit, FS_BODY, G_INK, &sub_fit, FS_META, G_MUTED_SOFT);
         self.draw_toggle_switch(canvas, sw() - 56 - 28 - 92, y + (ROW_H - 48) / 2, on);
     }
 

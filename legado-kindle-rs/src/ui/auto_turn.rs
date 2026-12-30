@@ -94,12 +94,12 @@ impl App {
         draw_ui_card(canvas, AP_X, AP_Y, AP_W, AP_H, 68, 4.0);
         self.ui_font.draw_text(canvas, AP_X + 44, AP_Y + 34, "自动翻页", FS_TITLE, G_INK);
         let state = if self.config.auto_page_turn { "已开启" } else { "已关闭" };
-        let sw = self.ui_text_width(state, FS_SECONDARY) as i32;
-        self.ui_draw_text_ink(canvas, AP_X + AP_W - 44 - sw, AP_Y + 48, state, FS_SECONDARY, G_MUTED);
+        let sw = self.ui_text_width(state, FS_META) as i32;
+        self.ui_draw_text_ink(canvas, AP_X + AP_W - 44 - sw, AP_Y + 48, state, FS_META, G_MUTED);
 
         // 自动翻页开关
         self.ui_font.draw_text(canvas, AP_X + 44, AP_Y + 122, "自动翻页", FS_ITEM_TITLE, G_INK);
-        self.ui_font.draw_text(canvas, AP_X + 44, AP_Y + 166, "按设定间隔自动翻到下一页", FS_SECONDARY, G_MUTED);
+        self.ui_font.draw_text(canvas, AP_X + 44, AP_Y + 166, "按设定间隔自动翻到下一页", FS_META, G_MUTED);
         self.draw_toggle_switch(canvas, AP_X + AP_W - 44 - 92, AP_Y + 122, self.config.auto_page_turn);
         canvas.fill_rect(AP_X + 44, AP_Y + 198, AP_W - 88, 2, G_SUNK);
 
@@ -113,7 +113,7 @@ impl App {
 
         // 定时提醒
         self.ui_font.draw_text(canvas, AP_X + 44, AP_Y + 360, "定时提醒", FS_ITEM_TITLE, G_INK);
-        self.ui_font.draw_text(canvas, AP_X + 44, AP_Y + 404, "弹出「还再看吗？」，不点会自动停止", FS_SECONDARY, G_MUTED);
+        self.ui_font.draw_text(canvas, AP_X + 44, AP_Y + 404, "弹出「还再看吗？」，不点会自动停止", FS_META, G_MUTED);
         self.draw_toggle_switch(canvas, AP_X + AP_W - 44 - 92, AP_Y + 360, self.config.auto_page_reminder);
         canvas.fill_rect(AP_X + 44, AP_Y + 436, AP_W - 88, 2, G_SUNK);
 
@@ -219,8 +219,8 @@ impl App {
         self.ui_font.draw_text(canvas, AR_X + (AR_W - tw) / 2, AR_Y + 64, title, FS_TITLE, G_INK);
         let timeout = self.config.auto_page_reminder_timeout_secs.max(1);
         let detail = format!("自动翻页中，{} 秒内不操作将自动停止", timeout);
-        let dw = self.ui_text_width(&detail, FS_SECONDARY) as i32;
-        self.ui_font.draw_text(canvas, AR_X + (AR_W - dw) / 2, AR_Y + 166, &detail, FS_SECONDARY, G_MUTED);
+        let dw = self.ui_text_width(&detail, FS_META) as i32;
+        self.ui_font.draw_text(canvas, AR_X + (AR_W - dw) / 2, AR_Y + 166, &detail, FS_META, G_MUTED);
         let by = AR_Y + AR_H - 120;
         self.draw_button(canvas, AR_X + 60, by, 380, 78, "继续看", FS_CONTROL, true);
         self.draw_button(canvas, AR_X + AR_W - 60 - 380, by, 380, 78, "停止", FS_CONTROL, false);

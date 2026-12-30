@@ -763,8 +763,8 @@ impl App {
         let icon_size = 30i32;
         let icon_x = SHELF_MAIN_X + 338;
         self.draw_conn_icon(canvas, icon_x, 208 + (64 - icon_size) / 2, icon_size, connected, G_INK, 255);
-        let txt = self.ui_fit_text(&status_txt, FS_SECONDARY, 330);
-        self.ui_draw_text(canvas, icon_x + icon_size + 10, 226, &txt, FS_SECONDARY, G_MUTED);
+        let txt = self.ui_fit_text(&status_txt, FS_META, 330);
+        self.ui_draw_text(canvas, icon_x + icon_size + 10, 226, &txt, FS_META, G_MUTED);
         let manage_label = if self.shelf_manage { "完成" } else { "管理" };
         self.draw_button(canvas, SHELF_MAIN_R - 160, 208, 160, 64, manage_label, FS_CONTROL, self.shelf_manage);
 
@@ -774,7 +774,7 @@ impl App {
             let area_h = (BOTTOM_ROW_Y - 16 - 280).max(80);
             self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280, SHELF_MAIN_R - SHELF_MAIN_X, area_h, msg, FS_TITLE, 85);
             if self.shelf_search.trim().is_empty() && !self.fnreader.loading {
-                self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280 + area_h / 2 + 40, SHELF_MAIN_R - SHELF_MAIN_X, 40, "在 FnReader 上添加书籍后点「同步」", FS_SECONDARY, G_MUTED);
+                self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280 + area_h / 2 + 40, SHELF_MAIN_R - SHELF_MAIN_X, 40, "在 FnReader 上添加书籍后点「同步」", FS_META, G_MUTED);
             }
         } else {
             for i in 0..SHELF_LIB_ROWS {
@@ -813,11 +813,11 @@ impl App {
                 let author = format!("{} · ", truncate(&clean_book_author(&b.author), 14));
                 let tail = if b.chapter_count > 0 { format!("{} 章", b.chapter_count) } else { "章节未获取".to_string() };
                 let meta_raw = format!("{}{}", author, tail);
-                let meta = self.ui_fit_text(&meta_raw, FS_SECONDARY, text_max);
+                let meta = self.ui_fit_text(&meta_raw, FS_META, text_max);
                 let row1_bottom = top_cy + title_h / 2;
                 let bottom_top = bottom_cy - 25;
                 let meta_cy = (row1_bottom + bottom_top) / 2;
-                self.ui_draw_text_ink(canvas, tx, meta_cy, &meta, FS_SECONDARY, G_MUTED);
+                self.ui_draw_text_ink(canvas, tx, meta_cy, &meta, FS_META, G_MUTED);
                 let bar_w = 210i32;
                 let bar_y = bottom_cy - 4;
                 canvas.fill_rect(tx, bar_y, bar_w, 8, G_SUNK);
@@ -825,8 +825,8 @@ impl App {
                 let plabel = if pct >= 100 { "已读完".to_string() } else if pct > 0 { format!("已读 {}%", pct) } else { "未读".to_string() };
                 let label_x = tx + bar_w + 14;
                 let label_max = if manage { (tx + text_max - label_x).max(60) } else { (1064 - 16 - label_x).max(60) };
-                let plabel_fit = self.ui_fit_text(&plabel, FS_SECONDARY, label_max);
-                self.ui_draw_text_ink(canvas, label_x, bottom_cy, &plabel_fit, FS_SECONDARY, G_MUTED);
+                let plabel_fit = self.ui_fit_text(&plabel, FS_META, label_max);
+                self.ui_draw_text_ink(canvas, label_x, bottom_cy, &plabel_fit, FS_META, G_MUTED);
                 if !manage {
                     self.draw_star_icon(canvas, 1172, top_cy, 22, b.favorite);
                     self.draw_button(canvas, 1064, y + 148, 132, 50, "阅读", FS_CONTROL, true);
@@ -1047,9 +1047,9 @@ impl App {
         let title = "连接飞牛书库";
         let tw = self.ui_font.text_width(title, FS_TITLE ) as i32;
         self.ui_font.draw_text(canvas, cx - tw / 2, 486, title, FS_TITLE, G_INK);
-        self.ui_draw_text_centered(canvas, GX, 540, GW, 40, "在 NAS 上运行 FnReader，把书架、缓存和进度带到书库。", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_centered(canvas, GX, 540, GW, 40, "在 NAS 上运行 FnReader，把书架、缓存和进度带到书库。", FS_META, G_MUTED);
         self.draw_button(canvas, 566, 630, 408, 84, "测试并连接", FS_CONTROL, true);
-        self.ui_draw_text_centered(canvas, GX, 760, GW, 40, "也可从「我的 → 飞牛书库」进入设置子页", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text_centered(canvas, GX, 760, GW, 40, "也可从「我的 → 飞牛书库」进入设置子页", FS_META, G_MUTED);
     }
 
     fn fnreader_status_title(&self) -> &'static str {
@@ -1067,16 +1067,16 @@ impl App {
         let val = if value.is_empty() { String::new() } else { self.ui_fit_text(value, FS_BODY, max_w) };
         let label_max = if val.is_empty() { 1100 } else { 1160 - 56 - max_w - 24 };
         let label_fit = self.ui_fit_text(label, FS_BODY, label_max.max(120));
-        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_SECONDARY, 1100) };
+        let s = if sub.is_empty() { String::new() } else { self.ui_fit_text(sub, FS_META, 1100) };
         let mut h1 = self.ui_ink_height(&label_fit, FS_BODY);
         if !val.is_empty() { h1 = h1.max(self.ui_ink_height(&val, FS_BODY)); }
-        let (cy1, cy2) = self.ui_pair_centers_first_h(y, 104, h1, &s, FS_SECONDARY);
+        let (cy1, cy2) = self.ui_pair_centers_first_h(y, 104, h1, &s, FS_META);
         self.ui_draw_text_ink(canvas, 84, cy1, &label_fit, FS_BODY, G_INK);
         if !val.is_empty() {
             self.ui_draw_text_ink_right(canvas, 56 + 1160 - 28, cy1, &val, FS_BODY, G_INK2);
         }
         if !s.is_empty() {
-            self.ui_draw_text_ink(canvas, 84, cy2, &s, FS_SECONDARY, G_MUTED_SOFT);
+            self.ui_draw_text_ink(canvas, 84, cy2, &s, FS_META, G_MUTED_SOFT);
         }
         if let Some(on) = toggle {
             self.draw_toggle_switch(canvas, 56 + 1160 - 28 - 92, y + (104 - 48) / 2, on);
@@ -1087,8 +1087,8 @@ impl App {
         draw_icon(canvas, Icon::Back, 44, 14, 68, 0);
         self.ui_font.draw_text(canvas, 126, 22, "飞牛书库", FS_TITLE, G_INK);
         let meta = "FnReader";
-        let mw = self.ui_font.text_width(meta, FS_SECONDARY) as i32;
-        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_SECONDARY, G_MUTED);
+        let mw = self.ui_font.text_width(meta, FS_META) as i32;
+        self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
         canvas.fill_rect(56, 94, SCREEN_W as i32 - 112, 2, G_SUNK);
 
         // 状态卡：服务名 + 连接状态（右侧）+ 详情（错误 / 版本 + 地址）+ 启用开关
@@ -1098,7 +1098,7 @@ impl App {
         let name = "飞牛书库";
         self.ui_font.draw_text(canvas, 84, 142, name, FS_TITLE, G_INK);
         let nw = self.ui_font.text_width(name, FS_TITLE ) as i32;
-        self.ui_font.draw_text(canvas, 84 + nw + 18, 150, status_title, FS_SECONDARY, if status == 2 { G_INK } else { G_MUTED });
+        self.ui_font.draw_text(canvas, 84 + nw + 18, 150, status_title, FS_META, if status == 2 { G_INK } else { G_MUTED });
         // 先把要用的字段拷成 owned，避免与后面的 &mut self 绘制调用冲突
         let err = self.fnreader.error.clone();
         let version = self.fnreader.version.clone();
@@ -1113,8 +1113,8 @@ impl App {
         } else {
             "填写服务器地址与访问令牌后点「测试连接」".to_string()
         };
-        let d = self.ui_fit_text(&detail, FS_SECONDARY, 900);
-        self.ui_draw_text(canvas, 84, 196, &d, FS_SECONDARY, G_MUTED);
+        let d = self.ui_fit_text(&detail, FS_META, 900);
+        self.ui_draw_text(canvas, 84, 196, &d, FS_META, G_MUTED);
         // 顶部状态卡：胶囊开关（与列表里的开关一致）
         self.draw_toggle_switch(canvas, 56 + 1160 - 28 - 92, 118 + (140 - 48) / 2, enabled);
 
@@ -1143,13 +1143,13 @@ impl App {
             let value = if i == 2 && self.fnreader.test_result.starts_with("失败") { truncate(value, 34) } else { value.clone() };
             self.fnreader_row(canvas, y, label, &value, sub, *tg);
         }
-        self.ui_draw_text(canvas, 56, 1112, "令牌只保存在本机配置（fnreader.json）；FnReader 需与 Kindle 同一局域网可访问。", FS_SECONDARY, G_MUTED);
-        self.ui_draw_text(canvas, 56, 1150, "需要 WebView / 验证码的书源不支持。", FS_SECONDARY, G_MUTED);
-        self.ui_draw_text(canvas, 56, 1188, "也可在网页端「在线资源」填写服务器地址与访问令牌。", FS_SECONDARY, G_MUTED);
+        self.ui_draw_text(canvas, 56, 1112, "令牌只保存在本机配置（fnreader.json）；FnReader 需与 Kindle 同一局域网可访问。", FS_META, G_MUTED);
+        self.ui_draw_text(canvas, 56, 1150, "需要 WebView / 验证码的书源不支持。", FS_META, G_MUTED);
+        self.ui_draw_text(canvas, 56, 1188, "也可在网页端「在线资源」填写服务器地址与访问令牌。", FS_META, G_MUTED);
 
         if !self.message.is_empty() {
             let m = truncate(&self.message, 52);
-            self.ui_draw_text_centered(canvas, 56, 1530, SCREEN_W as i32 - 112, 38, &m, FS_SECONDARY, G_MUTED);
+            self.ui_draw_text_centered(canvas, 56, 1530, SCREEN_W as i32 - 112, 38, &m, FS_META, G_MUTED);
         }
         // 底部：返回 / 立即同步 / 完成
         self.draw_bottom_back(canvas);

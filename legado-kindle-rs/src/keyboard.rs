@@ -154,7 +154,7 @@ fn draw_letter_key(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w
     if hint.is_empty() {
         ui_font.draw_text_box_centered(canvas, x, y, w, h, ch, FS_TITLE, G_INK);
     } else {
-        ui_font.draw_text_box_centered(canvas, x, y + 12, w, 26, hint, FS_SECONDARY, G_HINT);
+        ui_font.draw_text_box_centered(canvas, x, y + 12, w, 26, hint, FS_META, G_HINT);
         ui_font.draw_text_box_centered(canvas, x, y + 42, w, h - 42, ch, FS_TITLE, G_INK);
     }
 }
@@ -211,19 +211,19 @@ fn draw_back_icon(canvas: &mut Canvas, cx: i32, cy: i32, color: u8, bg: u8) {
 fn draw_lang_key(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w: i32, h: i32, en_on: bool, disabled: bool) {
     if en_on && !disabled {
         key_face(canvas, x, y, w, h, 0, 0, 68, 14);
-        ui_font.draw_text(canvas, x + 48, y + 30, "中", FS_SECONDARY, 189);
-        ui_font.draw_text(canvas, x + 66, y + 40, "/", FS_SECONDARY, 189);
+        ui_font.draw_text(canvas, x + 48, y + 30, "中", FS_META, 189);
+        ui_font.draw_text(canvas, x + 66, y + 40, "/", FS_META, 189);
         ui_font.draw_text(canvas, x + 72, y + 62, "英", FS_ITEM_TITLE, 255);
     } else if disabled {
         key_face(canvas, x, y, w, h, 240, 222, 0, 14);
         ui_font.draw_text(canvas, x + 42, y + 26, "中", FS_ITEM_TITLE, G_DISABLED);
-        ui_font.draw_text(canvas, x + 72, y + 50, "/", FS_SECONDARY, G_DISABLED);
-        ui_font.draw_text(canvas, x + 86, y + 70, "英", FS_SECONDARY, G_DISABLED);
+        ui_font.draw_text(canvas, x + 72, y + 50, "/", FS_META, G_DISABLED);
+        ui_font.draw_text(canvas, x + 86, y + 70, "英", FS_META, G_DISABLED);
     } else {
         key_face(canvas, x, y, w, h, G_FN_FILL, G_FN_BORDER, G_FN_DEPTH, 14);
         ui_font.draw_text(canvas, x + 42, y + 26, "中", FS_ITEM_TITLE, G_INK);
-        ui_font.draw_text(canvas, x + 72, y + 50, "/", FS_SECONDARY, G_SLASH);
-        ui_font.draw_text(canvas, x + 86, y + 70, "英", FS_SECONDARY, 119);
+        ui_font.draw_text(canvas, x + 72, y + 50, "/", FS_META, G_SLASH);
+        ui_font.draw_text(canvas, x + 86, y + 70, "英", FS_META, 119);
     }
 }
 
@@ -235,7 +235,7 @@ fn draw_primary_key(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, 
 fn draw_small_btn(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w: i32, h: i32, label: &str) {
     canvas.fill_round_rect(x, y, w, h, 8, 240);
     canvas.stroke_round_rect(x, y, w, h, 8, 2.0, G_KEY_BORDER);
-    ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_SECONDARY, G_INK);
+    ui_font.draw_text_box_centered(canvas, x, y, w, h, label, FS_META, G_INK);
 }
 
 /// 键盘顶栏大按钮（方案 A）：白底圆角键帽 + 4px 键深，收起为灰底。
@@ -293,7 +293,7 @@ fn cand_font_size(text: &str) -> u32 {
         0..=2 => FS_TITLE,
         3..=4 => FS_ITEM_TITLE,
         5..=6 => FS_BODY,
-        _ => FS_SECONDARY,
+        _ => FS_META,
     }
 }
 
@@ -386,7 +386,7 @@ pub fn render_input_dialog(canvas: &mut Canvas, ui_font: &mut FontCtx, body_font
         canvas.fill_rect(tx + pw + 2, cy - 18, 3, 36, G_INK);
     }
     if !hint.is_empty() {
-        body_font.draw_text(canvas, DIALOG_X + 38, DIALOG_Y + 182, &clip(hint, 44), FS_SECONDARY, G_MUTED);
+        body_font.draw_text(canvas, DIALOG_X + 38, DIALOG_Y + 182, &clip(hint, 44), FS_META, G_MUTED);
     }
 }
 
@@ -451,7 +451,7 @@ fn draw_header_echo(
         if !ph.is_empty() && avail > 20 {
             let shown = fit_text_w(body_font, ph, FS_BODY, avail);
             if !shown.is_empty() {
-                body_font.draw_text_ink_left_center_y(canvas, ph_x, mid_y, &shown, FS_SECONDARY, G_HINT);
+                body_font.draw_text_ink_left_center_y(canvas, ph_x, mid_y, &shown, FS_META, G_HINT);
             }
         }
         return;
@@ -529,10 +529,10 @@ pub fn render(
     let mut echo_x0 = 24;
     if !title.is_empty() {
         let max_title_w = (ECHO_RIGHT_X - 24 - 30 - ECHO_MIN_W).max(0);
-        let max_title_chars = (max_title_w / FS_SECONDARY as i32).max(1) as usize;
+        let max_title_chars = (max_title_w / FS_META as i32).max(1) as usize;
         let title_shown = clip(title, max_title_chars);
-        let tw = ui_font.text_width(&title_shown, FS_SECONDARY) as i32;
-        ui_font.draw_text_ink_left_center_y(canvas, 24, hdr_mid, &title_shown, FS_SECONDARY, G_MUTED);
+        let tw = ui_font.text_width(&title_shown, FS_META) as i32;
+        ui_font.draw_text_ink_left_center_y(canvas, 24, hdr_mid, &title_shown, FS_META, G_MUTED);
         let div_x = 24 + tw + 14;
         canvas.fill_rect(div_x, hdr_mid - 12, 2, 24, G_DIVIDER);
         echo_x0 = div_x + 2 + 14;
@@ -542,10 +542,10 @@ pub fn render(
         let max_status_w = ECHO_RIGHT_X - 16 - echo_x0 - ECHO_MIN_W;
         if max_status_w >= 60 {
             let status_clipped = clip(status, 14);
-            let shown = fit_text_w(body_font, &status_clipped, FS_SECONDARY, max_status_w);
+            let shown = fit_text_w(body_font, &status_clipped, FS_META, max_status_w);
             if !shown.is_empty() {
-                let sw = body_font.text_width(&shown, FS_SECONDARY) as i32;
-                body_font.draw_text_ink_left_center_y(canvas, ECHO_RIGHT_X - sw, hdr_mid, &shown, FS_SECONDARY, G_MUTED);
+                let sw = body_font.text_width(&shown, FS_META) as i32;
+                body_font.draw_text_ink_left_center_y(canvas, ECHO_RIGHT_X - sw, hdr_mid, &shown, FS_META, G_MUTED);
                 echo_right = ECHO_RIGHT_X - sw - 16;
             }
         }
@@ -570,7 +570,7 @@ pub fn render(
                 KeyPage::Symbols => "特殊符号",
             }
         };
-        body_font.draw_text_box_centered(canvas, 20, CAND_Y, sw - 40, CAND_H * 2 + CAND_GAP, page_hint, FS_SECONDARY, G_MUTED);
+        body_font.draw_text_box_centered(canvas, 20, CAND_Y, sw - 40, CAND_H * 2 + CAND_GAP, page_hint, FS_META, G_MUTED);
     }
     // 三行内容键
     if let Some(rows) = page_rows(kb.page) {
@@ -1030,7 +1030,7 @@ mod tests {
         assert_eq!(cand_font_size("你好"), FS_TITLE);
         assert_eq!(cand_font_size("诡秘之主"), FS_ITEM_TITLE);
         assert_eq!(cand_font_size("异常生物见闻"), FS_BODY);
-        assert_eq!(cand_font_size("异常生物见闻录"), FS_SECONDARY);
+        assert_eq!(cand_font_size("异常生物见闻录"), FS_META);
         assert_eq!(cand_font_size("hello"), FS_BODY);
         assert!(CHAR_Y + CAND_H <= ROW_Y[0], "候选栏不能与键区重叠");
         assert!(ROW_Y[3] + KEY_H <= crate::fb::SCREEN_H as i32, "键区不能超出屏幕");
