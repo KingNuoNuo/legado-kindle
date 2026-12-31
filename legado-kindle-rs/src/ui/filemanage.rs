@@ -79,7 +79,7 @@ impl FileManageState {
     }
 }
 
-fn fm_size(bytes: u64) -> String {
+pub(super) fn fm_size(bytes: u64) -> String {
     if bytes >= 1024 * 1024 * 1024 { format!("{:.1} GB", bytes as f64 / 1073741824.0) }
     else if bytes == 0 { "0 B".to_string() } else { human_size(bytes) }
 }
@@ -92,7 +92,7 @@ fn fmt_mtime(ts: i64) -> String {
     format!("{:02}/{:02} {:02}:{:02}", tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
 }
 
-fn stat_us() -> (u64, u64, u64) {
+pub(super) fn stat_us() -> (u64, u64, u64) {
     let c = std::ffi::CString::new(FM_ROOT).unwrap();
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 { return (0, 0, 0); }

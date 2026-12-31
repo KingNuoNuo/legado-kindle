@@ -1,4 +1,4 @@
-//! OPDS 书库（Atom 目录）：配置、状态、书架合并与界面（结构对齐飞牛书库）。
+//! OPDS书库（Atom 目录）：配置、状态、书架合并与界面（结构对齐飞牛书库）。
 //!
 //! - 配置落盘 `{data}/opds.json`：`{ enabled, base_url, username, password, last_sync }`；
 //! - 同步 `shelf` 抓取目录（BFS 导航）并合并进 `library.json`，来源标记 `source_url = "opds:{base}"`；
@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-/// OPDS 书库配置（`opds.json`）。
+/// OPDS书库配置（`opds.json`）。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct OpdsConfig {
     #[serde(default)]
@@ -32,7 +32,7 @@ impl Default for OpdsConfig {
     }
 }
 
-/// OPDS 书库运行状态（不落盘）。
+/// OPDS书库运行状态（不落盘）。
 #[derive(Clone)]
 pub(super) struct OpdsState {
     pub config: OpdsConfig,
@@ -224,7 +224,7 @@ impl App {
         v
     }
 
-    /// 左栏「OPDS 书库」开关：切换启用状态；首次开启但未配置地址时自动进入配置子页。
+    /// 左栏「OPDS书库」开关：切换启用状态；首次开启但未配置地址时自动进入配置子页。
     pub(super) fn toggle_opds_enabled(&mut self) {
         if self.opds.config.enabled {
             self.opds.config.enabled = false;
@@ -232,7 +232,7 @@ impl App {
             self.opds.error.clear();
             self.opds.status = 0;
             self.save_opds_config();
-            self.message = "OPDS 书库：已关闭".to_string();
+            self.message = "OPDS书库：已关闭".to_string();
             self.flash = true;
             return;
         }
@@ -255,9 +255,9 @@ impl App {
         self.start_opds_test();
         if self.pending.is_none() {
             self.opds.enable_on_test_ok = false;
-            self.message = "OPDS 书库连接失败，未开启".to_string();
+            self.message = "OPDS书库连接失败，未开启".to_string();
         } else {
-            self.message = "OPDS 书库：正在连接…".to_string();
+            self.message = "OPDS书库：正在连接…".to_string();
         }
         self.flash = true;
     }
@@ -284,7 +284,7 @@ impl App {
             return;
         }
         if !self.opds_configured() {
-            self.message = "请先启用 OPDS 书库并填写目录地址".to_string();
+            self.message = "请先启用 OPDS书库并填写目录地址".to_string();
             self.flash = true;
             return;
         }
@@ -299,14 +299,14 @@ impl App {
         };
         self.opds.loading = true;
         self.opds.error.clear();
-        self.message = "正在同步 OPDS 书库…".to_string();
+        self.message = "正在同步 OPDS书库…".to_string();
         self.flash = true;
         let ok = self.send_job(PendingJob::OpdsShelf { started }, req, Duration::from_secs(60));
         if !ok {
             self.opds.loading = false;
             self.opds.status = 2;
             self.opds.error = "后台任务启动失败".to_string();
-            self.message = "OPDS 书库同步失败：后台任务启动失败".to_string();
+            self.message = "OPDS书库同步失败：后台任务启动失败".to_string();
             self.flash = true;
         }
     }
@@ -327,12 +327,12 @@ impl App {
                 self.opds.error.clear();
                 let title = v.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
                 if !title.is_empty() { self.opds.title = title; }
-                self.message = format!("OPDS 书库已同步 · {} 本（{} ms）", applied, ms);
+                self.message = format!("OPDS书库已同步 · {} 本（{} ms）", applied, ms);
             }
             Err(e) => {
                 self.opds.status = 2;
                 self.opds.error = e.clone();
-                self.message = format!("OPDS 书库同步失败：{}", truncate(&e, 30));
+                self.message = format!("OPDS书库同步失败：{}", truncate(&e, 30));
             }
         }
         self.flash = true;
@@ -392,7 +392,7 @@ impl App {
                     self.opds.enable_on_test_ok = false;
                     self.opds.config.enabled = true;
                     self.save_opds_config();
-                    self.message = "OPDS 书库：已开启".to_string();
+                    self.message = "OPDS书库：已开启".to_string();
                 }
                 if self.opds_configured() {
                     self.start_opds_sync();
@@ -408,7 +408,7 @@ impl App {
                 if enabling {
                     self.opds.config.enabled = false;
                     self.save_opds_config();
-                    self.message = format!("OPDS 书库连接失败，未开启：{}", truncate(&e, 30));
+                    self.message = format!("OPDS书库连接失败，未开启：{}", truncate(&e, 30));
                 }
             }
         }
@@ -576,12 +576,12 @@ impl App {
         canvas.fill_round_rect(cx - 60, 340, 120, 120, 26, 0);
         let gw = self.ui_text_width("O", 72) as i32;
         self.ui_draw_text_ink(canvas, cx - gw / 2, 400, "O", FS_DISPLAY, 255);
-        let title = "连接 OPDS 书库";
+        let title = "连接 OPDS书库";
         let tw = self.ui_font.text_width(title, FS_TITLE ) as i32;
         self.ui_font.draw_text(canvas, cx - tw / 2, 486, title, FS_TITLE, G_INK);
         self.ui_draw_text_centered(canvas, GX, 540, GW, 40, "填入 OPDS 目录地址，把远端书目、封面和下载带到书库。", FS_META, G_MUTED);
         self.draw_button(canvas, 566, 630, 408, 84, "测试并连接", FS_CONTROL, true);
-        self.ui_draw_text_centered(canvas, GX, 760, GW, 40, "也可从「我的 → OPDS 书库」进入设置子页", FS_META, G_MUTED);
+        self.ui_draw_text_centered(canvas, GX, 760, GW, 40, "也可从「我的 → OPDS书库」进入设置子页", FS_META, G_MUTED);
     }
 
     fn opds_status_title(&self) -> &'static str {
@@ -616,7 +616,7 @@ impl App {
 
     pub(super) fn render_opds_settings(&mut self, canvas: &mut Canvas) {
         draw_icon(canvas, Icon::Back, 44, 14, 68, 0);
-        self.ui_font.draw_text(canvas, 126, 22, "OPDS 书库", FS_TITLE, G_INK);
+        self.ui_font.draw_text(canvas, 126, 22, "OPDS书库", FS_TITLE, G_INK);
         let meta = "OPDS 1.2";
         let mw = self.ui_font.text_width(meta, FS_META) as i32;
         self.ui_font.draw_text(canvas, SCREEN_W as i32 - 56 - mw, 32, meta, FS_META, G_MUTED);
@@ -625,7 +625,7 @@ impl App {
         draw_ui_card(canvas, 56, 118, 1160, 140, G_BORDER, 2.0);
         let status = self.opds.status;
         let status_title = self.opds_status_title();
-        let name = "OPDS 书库";
+        let name = "OPDS书库";
         self.ui_font.draw_text(canvas, 84, 142, name, FS_TITLE, G_INK);
         let nw = self.ui_font.text_width(name, FS_TITLE ) as i32;
         self.ui_font.draw_text(canvas, 84 + nw + 18, 150, status_title, FS_META, if status == 2 { G_INK } else { G_MUTED });
@@ -664,7 +664,7 @@ impl App {
             ("用户名（可选）".to_string(), user_val, "点击编辑 · Basic 认证用户名，公开目录可留空", None),
             ("密码（可选）".to_string(), pass_val, "点击编辑 · Basic 认证密码，公开目录可留空", None),
             ("测试连接".to_string(), test_val, "校验地址与认证，读取 OPDS 目录首页（Atom XML）", None),
-            ("启用 OPDS 书库".to_string(), String::new(), "关闭后书架隐藏「OPDS 书库」来源并停用同步", Some(self.opds.config.enabled)),
+            ("启用 OPDS书库".to_string(), String::new(), "关闭后书架隐藏「OPDS书库」来源并停用同步", Some(self.opds.config.enabled)),
             ("同步书架".to_string(), sync_val, "遍历 OPDS 目录并将可下载书目合并到本机书架", None),
         ];
         for (i, (label, value, sub, tg)) in rows.iter().enumerate() {
@@ -708,7 +708,7 @@ impl App {
             self.opds.error.clear();
             self.opds.status = if self.opds_configured() { 1 } else { 0 };
             self.save_opds_config();
-            self.message = if self.opds.config.enabled { "OPDS 书库：已启用".to_string() } else { "OPDS 书库：已停用".to_string() };
+            self.message = if self.opds.config.enabled { "OPDS书库：已启用".to_string() } else { "OPDS书库：已停用".to_string() };
             self.flash = true;
             return;
         }
@@ -747,18 +747,18 @@ impl App {
                 self.opds.error.clear();
                 self.opds.status = if self.opds_configured() { 1 } else { 0 };
                 self.save_opds_config();
-                self.message = if self.opds.config.enabled { "OPDS 书库：已启用".to_string() } else { "OPDS 书库：已停用".to_string() };
+                self.message = if self.opds.config.enabled { "OPDS书库：已启用".to_string() } else { "OPDS书库：已停用".to_string() };
                 self.flash = true;
             }
             _ => self.start_opds_sync(),
         }
     }
 
-    // ===== OPDS 书库列表 =====
+    // ===== OPDS书库列表 =====
 
     fn opds_status_line(&self) -> String {
         if self.opds.loading {
-            return "正在同步 OPDS 书库…".to_string();
+            return "正在同步 OPDS书库…".to_string();
         }
         if self.opds.status == 2 && !self.opds.error.is_empty() {
             return truncate(&self.opds.error, 22);
@@ -777,7 +777,7 @@ impl App {
         ((n + SHELF_LIB_ROWS - 1) / SHELF_LIB_ROWS).max(1)
     }
 
-    /// OPDS 书库列表：搜索框 + 状态行（同步 / 设置 / 管理）+ 5 行列表 + 底部「同步书架」/ 管理模式。
+    /// OPDS书库列表：搜索框 + 状态行（同步 / 设置 / 管理）+ 5 行列表 + 底部「同步书架」/ 管理模式。
     pub(super) fn render_opds_lib(&mut self, canvas: &mut Canvas) {
         let books = self.opds_lib_books();
         let pages = ((books.len() + SHELF_LIB_ROWS - 1) / SHELF_LIB_ROWS).max(1);
@@ -793,7 +793,7 @@ impl App {
         }
         let max_w = (SHELF_MAIN_R - SHELF_MAIN_X) - 64 - 100;
         if q0.trim().is_empty() {
-            self.ui_draw_text_ink(canvas, SHELF_MAIN_X + 64, 158, "搜索 OPDS 书库 / 书名 / 作者", FS_BODY, G_MUTED);
+            self.ui_draw_text_ink(canvas, SHELF_MAIN_X + 64, 158, "搜索 OPDS书库 / 书名 / 作者", FS_BODY, G_MUTED);
             if editing { self.ui_draw_input_text(canvas, SHELF_MAIN_X + 64, 158, "", 0, FS_CONTROL, max_w.max(80), G_INK); }
         } else {
             if editing {
@@ -830,7 +830,7 @@ impl App {
         self.draw_button(canvas, SHELF_MAIN_R - 160, 208, 160, 64, manage_label, FS_CONTROL, self.shelf_manage);
 
         if books.is_empty() {
-            let msg = if !self.shelf_search.trim().is_empty() { "没有找到匹配的书籍" } else { "OPDS 书库还没有书" };
+            let msg = if !self.shelf_search.trim().is_empty() { "没有找到匹配的书籍" } else { "OPDS书库还没有书" };
             let area_h = (BOTTOM_ROW_Y - 16 - 280).max(80);
             self.ui_draw_text_centered(canvas, SHELF_MAIN_X, 280, SHELF_MAIN_R - SHELF_MAIN_X, area_h, msg, FS_TITLE, 85);
             if self.shelf_search.trim().is_empty() && !self.opds.loading {

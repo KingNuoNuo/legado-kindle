@@ -16,7 +16,7 @@ use std::time::Instant;
 const PANEL_X: i32 = 56;
 const PANEL_Y: i32 = 140;
 const PANEL_W: i32 = 1160;
-const PANEL_H: i32 = 920;
+const PANEL_H: i32 = 960;
 const BTN_BACK: (i32, i32, i32, i32) = (1040, 168, 140, 62);
 
 // 更换封面弹窗（候选预览网格）
@@ -63,6 +63,21 @@ pub(super) struct CoverCandidate {
     pub referer: String,
     pub path: String,
     pub reverse_proxy: bool,
+}
+
+#[derive(Clone, Copy)]
+struct BookActionsLayout {
+    label1_cy: i32,
+    continue_rect: (i32, i32, i32, i32),
+    row_cover: (i32, i32, i32, i32),
+    row_edit: (i32, i32, i32, i32),
+    label2_cy: i32,
+    tiles1_y: i32,
+    tiles2_y: i32,
+    tile_h: i32,
+    label3_cy: i32,
+    row_remove: (i32, i32, i32, i32),
+    row_delete: (i32, i32, i32, i32),
 }
 
 #[derive(Clone)]
@@ -445,7 +460,7 @@ impl App {
             let (_, _, smn, smx) = self.ui_measure_ink(&sub_fit, FS_META);
             (smx - smn).max(1)
         };
-        let gap = if sh > 0 { 2 } else { 0 };
+        let gap = if sh > 0 { crate::typography::SPACE_PAIR } else { 0 };
         let total = th + gap + sh;
         let top = y + ((h - total).max(0)) / 2;
         self.ui_draw_text_ink(canvas, x + 18, top + th / 2, &title_fit, FS_BODY, G_INK);
@@ -459,6 +474,49 @@ impl App {
         canvas.fill_round_rect(x, y, w, h, 16, 250);
         canvas.stroke_round_rect(x, y, w, h, 16, 2.0, G_BORDER);
         self.ui_draw_text_centered(canvas, x, y, w, h, label, FS_CONTROL, G_INK);
+    }
+
+    /// 右栏操作区动态布局：按当前字号档位计算每组标题与卡片高度，保证字-字、字-框间距不低于全局最小值
+    fn book_actions_layout(&mut self) -> BookActionsLayout {
+        use crate::typography::{SPACE_MIN, SPACE_PAIR, SPACE_PAD_Y, SPACE_SECTION};
+        let rx = 534i32;
+        let rw = 646i32;
+        let ink_h = |app: &mut Self, s: &str, sz: u32| -> i32 {
+            let (_, _, mn, mx) = app.ui_measure_ink(s, sz);
+            (mx - mn).max(1)
+        };
+        let label_h = ink_h(self, "阅读", FS_META)
+            .max(ink_h(self, "整理与缓存", FS_META))
+            .max(ink_h(self, "书架与文件", FS_META));
+        let mut row_h = |app: &mut Self, t: &str, sub: &str| -> i32 {
+            let th = ink_h(app, t, FS_BODY);
+            let sh = ink_h(app, sub, FS_META);
+            (th + SPACE_PAIR + sh + 2 * SPACE_PAD_Y).max(84)
+        };
+        let h_cover = row_h(self, "更换封面", "网络封面 · 本地图片 · 恢复默认");
+        let h_edit = row_h(self, "编辑信息", "修改书名与作者");
+        let h_remove = row_h(self, "移出书架", "仅移除书架记录，保留原文件");
+        let h_delete = row_h(self, "! 删除书籍", "删除本地文件与缓存，不可恢复");
+        let tile_h = (ink_h(self, "清理本书缓存", FS_CONTROL) + 2 * SPACE_PAD_Y).max(78);
+        // 继续阅读保持固定 280/92（设计基准），其上的分组标题按字底距框 8px 倒推
+        let cont_y = 280i32;
+        let cont_h = 92i32;
+        let label1_cy = cont_y - SPACE_MIN - label_h / 2;
+        let mut y = cont_y + cont_h + 12;
+        let row_cover = (rx, y, rw, h_cover); y += h_cover + 12;
+        let row_edit = (rx, y, rw, h_edit); y += h_edit + SPACE_SECTION;
+        let label2_cy = y + label_h / 2; y += label_h + SPACE_MIN;
+        let tiles1_y = y; y += tile_h + 12;
+        let tiles2_y = y; y += tile_h + SPACE_SECTION;
+        let label3_cy = y + label_h / 2; y += label_h + SPACE_MIN;
+        let row_remove = (rx, y, rw, h_remove); y += h_remove + 12;
+        let row_delete = (rx, y, rw, h_delete);
+        BookActionsLayout {
+            label1_cy, continue_rect: (rx, cont_y, rw, cont_h),
+            row_cover, row_edit, label2_cy,
+            tiles1_y, tiles2_y, tile_h,
+            label3_cy, row_remove, row_delete,
+        }
     }
 
     pub(super) fn render_book_actions(&mut self, canvas: &mut Canvas) {
@@ -494,51 +552,44 @@ impl App {
         self.ui_draw_text(canvas, 92, 168, "书籍操作", FS_TITLE, G_INK);
         self.draw_button(canvas, BTN_BACK.0, BTN_BACK.1, BTN_BACK.2, BTN_BACK.3, "取消", FS_CONTROL, false);
 
-        // 左栏：封面 + 元数据（相当于即时书籍详情）
+        // 左栏：封面按可用空间动态放大，底部按钮贴近卡片下沿，减少底部留白
         canvas.fill_round_rect(92, 252, 410, 780, 20, 248);
         canvas.stroke_round_rect(92, 252, 410, 780, 20, 2.0, G_BORDER);
-        self.draw_cover_box(canvas, 202, 272, 190, 260, b);
-        // 书名最多两行（优先换行，仅超长时末尾省略），作者与元数据按墨迹高度向下排布
         let title_lines = self.ui_wrap_title_2(&clean_book_title(&b.title), FS_ITEM_TITLE, 370);
-        let mut ty = 548i32;
+        let mut title_shown: Vec<String> = Vec::new();
+        let mut title_hs: Vec<i32> = Vec::new();
         for line in title_lines.iter() {
             if line.trim().is_empty() { continue; }
-            let (_, iw, mn, mx) = self.ui_measure_ink(line, FS_ITEM_TITLE);
-            let lh = (mx - mn).max(1);
-            self.ui_draw_text_ink(canvas, 92 + (410 - iw) / 2, ty + lh / 2, line, FS_ITEM_TITLE, G_INK);
-            ty += lh + 2;
+            let (_, _, mn, mx) = self.ui_measure_ink(line, FS_ITEM_TITLE);
+            title_shown.push(line.clone());
+            title_hs.push((mx - mn).max(1));
         }
+        let ntl = title_hs.len() as i32;
+        let title_total: i32 = title_hs.iter().sum::<i32>() + crate::typography::SPACE_MIN * (ntl - 1).max(0);
         let author_text = truncate(&clean_book_author(&b.author), 18);
         let author = self.ui_fit_text(&author_text, FS_META, 370);
         let (_, _, amn, amx) = self.ui_measure_ink(&author, FS_META);
         let ah = (amx - amn).max(1);
-        let author_top = ty + 4;
-        if !author.trim().is_empty() {
-            let (_, aw, _, _) = self.ui_measure_ink(&author, FS_META);
-            self.ui_draw_text_ink(canvas, 92 + (410 - aw) / 2, author_top + ah / 2, &author, FS_META, G_MUTED);
-        }
-        let meta_start = author_top + ah + 16;
-
         let fmt = book_type_label(b).to_uppercase();
         let line_fmt = if b.chapter_count > 0 { format!("{} · {} 章", if fmt.is_empty() { "BOOK" } else { &fmt }, b.chapter_count) } else { format!("{} · 章节未获取", if fmt.is_empty() { "BOOK" } else { &fmt }) };
-        let line_prog = format!("第 {} 章 · 已读 {}%", chap + 1, pct);
+        let line_prog = format!("第{}章 · 已读{}%", chap + 1, pct);
         let source = if self.is_fnreader_book(b) {
             "飞牛书库".to_string()
         } else if self.is_opds_book(b) {
-            "OPDS 书库".to_string()
+            "OPDS书库".to_string()
         } else if self.is_bookorbit_book(b) {
             "BookOrbit".to_string()
         } else if b.is_online {
             "在线书源".to_string()
         } else if !b.source_path.trim().is_empty() {
-            format!("本地文件 · {}", Path::new(&b.source_path).file_name().and_then(|s| s.to_str()).unwrap_or(""))
+            let stem = Path::new(&b.source_path).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            if stem.is_empty() { "本地文件".to_string() } else { stem.to_string() }
         } else {
             "未知来源".to_string()
         };
         let cache_rec = self.cache_records.get(&b.book_url).map(|r| r.success).unwrap_or(0);
         let line_cache = if cache_rec > 0 { format!("已缓存 {} 章", cache_rec) } else { "未缓存".to_string() };
         let meta: [(&str, String); 4] = [("格式", line_fmt), ("进度", line_prog), ("来源", source), ("缓存", line_cache)];
-        // 元数据行按实际字形墨迹高度堆叠、标签与值按实测宽度对齐，进度条与「进度」行保留墨迹间距
         let mut label_w = 0i32;
         for (k, _) in meta.iter() {
             let (_, kw, _, _) = self.ui_measure_ink(k, FS_META);
@@ -549,6 +600,40 @@ impl App {
         let meta_gap = 12i32;
         let bar_h = 8i32;
         let bar_gap = 10i32;
+        let mut meta_total = 0i32;
+        for (i, (k, v)) in meta.iter().enumerate() {
+            let val = self.ui_fit_text(v, FS_META, value_max_w);
+            let (_, _, kmn, kmx) = self.ui_measure_ink(k, FS_META);
+            let (_, _, vmn, vmx) = self.ui_measure_ink(&val, FS_META);
+            let row_h = ((kmx - kmn).max(1)).max((vmx - vmn).max(1));
+            meta_total += row_h;
+            if i == 1 { meta_total += bar_gap + bar_h + bar_gap; }
+            else if i < meta.len() - 1 { meta_total += meta_gap; }
+        }
+        // 按钮贴近卡片下沿（16px 内边距），剩余高度全部让给封面
+        let btn_y = 940i32;
+        let cover_top = 272i32;
+        let text_total = title_total + crate::typography::SPACE_MIN + ah + 16 + meta_total;
+        let avail_ch = btn_y - 16 - text_total - 16 - cover_top;
+        let cover_h = avail_ch.clamp(160, 420);
+        let cover_w = ((cover_h as f32) * 190.0 / 260.0).round() as i32;
+        let cover_x = 92 + (410 - cover_w) / 2;
+        self.draw_cover_box(canvas, cover_x, cover_top, cover_w, cover_h, b);
+        let title_top = cover_top + cover_h + 16;
+        let mut ty = title_top;
+        for (i, line) in title_shown.iter().enumerate() {
+            let lh = title_hs[i];
+            let iw = self.ui_ink_width(line, FS_ITEM_TITLE);
+            self.ui_draw_text_ink(canvas, 92 + (410 - iw) / 2, ty + lh / 2, line, FS_ITEM_TITLE, G_INK);
+            if i + 1 < title_shown.len() { ty += lh + crate::typography::SPACE_MIN; }
+        }
+        let author_top = title_top + title_total + crate::typography::SPACE_MIN;
+        if !author.trim().is_empty() {
+            let (_, aw, _, _) = self.ui_measure_ink(&author, FS_META);
+            self.ui_draw_text_ink(canvas, 92 + (410 - aw) / 2, author_top + ah / 2, &author, FS_META, G_MUTED);
+        }
+        // 元数据行按实际字形墨迹高度堆叠、标签与值按实测宽度对齐，进度条与「进度」行保留墨迹间距
+        let meta_start = author_top + ah + 16;
         let mut cy = meta_start;
         for (i, (k, v)) in meta.iter().enumerate() {
             let val = self.ui_fit_text(v, FS_META, value_max_w);
@@ -564,33 +649,39 @@ impl App {
                 canvas.fill_rect(116, cy, 362, bar_h, G_SUNK);
                 canvas.fill_rect(116, cy, (362.0 * pct as f32 / 100.0).round() as i32, bar_h, G_INK);
                 cy += bar_h + bar_gap;
-            } else {
+            } else if i < meta.len() - 1 {
                 cy += meta_gap;
             }
         }
-        self.draw_button(canvas, 116, 900, 362, 76, "书籍详情 ›", FS_CONTROL, false);
+        self.draw_button(canvas, 116, btn_y, 362, 76, "书籍详情 ›", FS_CONTROL, false);
 
-        // 右栏：分组操作
+        // 右栏：分组操作（按当前档位动态计算高度与间距）
+        let lay = self.book_actions_layout();
         let rx = 534i32;
         let rw = 646i32;
-        self.ui_draw_text(canvas, rx, 246, "阅读", FS_META, G_MUTED);
-        self.draw_button(canvas, rx, 280, rw, 92, "继续阅读", FS_CONTROL, true);
-        self.draw_action_row(canvas, rx, 384, rw, 84, "更换封面", "自动搜索网络封面 · 本地图片 · 恢复默认", false);
-        self.draw_action_row(canvas, rx, 480, rw, 84, "编辑信息", "修改书名与作者", false);
-        self.ui_draw_text(canvas, rx, 584, "整理与缓存", FS_META, G_MUTED);
+        self.ui_draw_text_ink(canvas, rx, lay.label1_cy, "阅读", FS_META, G_MUTED);
+        let c = lay.continue_rect;
+        self.draw_button(canvas, c.0, c.1, c.2, c.3, "继续阅读", FS_CONTROL, true);
+        let r = lay.row_cover;
+        self.draw_action_row(canvas, r.0, r.1, r.2, r.3, "更换封面", "网络封面 · 本地图片 · 恢复默认", false);
+        let r = lay.row_edit;
+        self.draw_action_row(canvas, r.0, r.1, r.2, r.3, "编辑信息", "修改书名与作者", false);
+        self.ui_draw_text_ink(canvas, rx, lay.label2_cy, "整理与缓存", FS_META, G_MUTED);
         let fav = b.favorite;
         let tw = (rw - 24) / 3;
         let t1 = [if fav { "取消喜爱" } else { "喜爱" }, "收藏夹", "分类"];
         for (i, label) in t1.iter().enumerate() {
-            self.draw_tile(canvas, rx + i as i32 * (tw + 12), 616, tw, 78, label);
+            self.draw_tile(canvas, rx + i as i32 * (tw + 12), lay.tiles1_y, tw, lay.tile_h, label);
         }
         let tw2 = (rw - 12) / 2;
         let read_label = if pct >= 100 { "标记未读" } else { "标记已读" };
-        self.draw_tile(canvas, rx, 704, tw2, 78, read_label);
-        self.draw_tile(canvas, rx + tw2 + 12, 704, tw2, 78, "清理本书缓存");
-        self.ui_draw_text(canvas, rx, 802, "书架与文件", FS_META, G_MUTED);
-        self.draw_action_row(canvas, rx, 834, rw, 84, "移出书架", "仅移除书架记录，保留原文件", false);
-        self.draw_action_row(canvas, rx, 930, rw, 94, "! 删除书籍", "删除本地文件与缓存，需二次确认，不可恢复", true);
+        self.draw_tile(canvas, rx, lay.tiles2_y, tw2, lay.tile_h, read_label);
+        self.draw_tile(canvas, rx + tw2 + 12, lay.tiles2_y, tw2, lay.tile_h, "清理本书缓存");
+        self.ui_draw_text_ink(canvas, rx, lay.label3_cy, "书架与文件", FS_META, G_MUTED);
+        let r = lay.row_remove;
+        self.draw_action_row(canvas, r.0, r.1, r.2, r.3, "移出书架", "仅移除书架记录，保留原文件", false);
+        let r = lay.row_delete;
+        self.draw_action_row(canvas, r.0, r.1, r.2, r.3, "! 删除书籍", "删除本地文件与缓存，不可恢复", true);
     }
 
     fn render_cover_picker(&mut self, canvas: &mut Canvas, b: &Book, st: &BookActionsState) {
@@ -737,11 +828,12 @@ impl App {
             self.flash = true;
             return;
         }
+        let lay = self.book_actions_layout();
         // 左栏详情按钮 / 右栏继续阅读
-        if hit((116, 900, 362, 76), x, y) || hit((534, 280, 646, 92), x, y) {
+        if hit((116, 940, 362, 76), x, y) || hit(lay.continue_rect, x, y) {
             let id = b.id.clone();
             self.book_actions = None;
-            if hit((116, 900, 362, 76), x, y) {
+            if hit((116, 940, 362, 76), x, y) {
                 self.open_detail_for_book(&id, Screen::Shelf);
                 self.flash = true;
             } else {
@@ -751,7 +843,7 @@ impl App {
         }
         let rx = 534i32;
         let rw = 646i32;
-        if hit((rx, 384, rw, 84), x, y) {
+        if hit(lay.row_cover, x, y) {
             // 更换封面：打开候选网格弹窗并自动搜索
             if self.pending.is_some() {
                 self.message = "正在处理中，请稍候...".to_string();
@@ -771,7 +863,7 @@ impl App {
             self.flash = true;
             return;
         }
-        if hit((rx, 480, rw, 84), x, y) {
+        if hit(lay.row_edit, x, y) {
             if let Some(st) = self.book_actions.as_mut() { st.view = 2; }
             self.message.clear();
             self.flash = true;
@@ -779,9 +871,9 @@ impl App {
         }
         // 整理与缓存
         let tw = (rw - 24) / 3;
-        if y >= 616 && y < 694 {
+        if y >= lay.tiles1_y && y < lay.tiles1_y + lay.tile_h {
             for i in 0..3 {
-                if hit((rx + i * (tw + 12), 616, tw, 78), x, y) {
+                if hit((rx + i * (tw + 12), lay.tiles1_y, tw, lay.tile_h), x, y) {
                     let id = b.id.clone();
                     match i {
                         0 => {
@@ -805,20 +897,20 @@ impl App {
             }
         }
         let tw2 = (rw - 12) / 2;
-        if y >= 704 && y < 782 {
-            if hit((rx, 704, tw2, 78), x, y) {
+        if y >= lay.tiles2_y && y < lay.tiles2_y + lay.tile_h {
+            if hit((rx, lay.tiles2_y, tw2, lay.tile_h), x, y) {
                 let b2 = b.clone();
                 self.toggle_mark_read(&b2);
                 return;
             }
-            if hit((rx + tw2 + 12, 704, tw2, 78), x, y) {
+            if hit((rx + tw2 + 12, lay.tiles2_y, tw2, lay.tile_h), x, y) {
                 let b2 = b.clone();
                 self.clear_book_cache(&b2);
                 return;
             }
         }
         // 移出书架 / 删除书籍
-        if hit((rx, 834, rw, 84), x, y) {
+        if hit(lay.row_remove, x, y) {
             self.book_actions = None;
             self.dialog = Some(Dialog {
                 text: format!("移出书架《{}》？", truncate(&clean_book_title(&b.title), 16)),
@@ -828,7 +920,7 @@ impl App {
             self.flash = false;
             return;
         }
-        if hit((rx, 930, rw, 94), x, y) {
+        if hit(lay.row_delete, x, y) {
             self.book_actions = None;
             let local_file = !b.source_path.trim().is_empty() && Path::new(&b.source_path).is_file();
             let detail = if local_file {

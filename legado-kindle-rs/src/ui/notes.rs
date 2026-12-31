@@ -121,10 +121,10 @@ impl App {
     }
 
     fn sel_page_geom(&mut self) -> Option<SelGeom> {
-        let (chapter, page_idx, lines, jus, start_char) = match &self.reader {
+        let (chapter, page_idx, page_cnt, lines, jus, start_char) = match &self.reader {
             Some(r) => {
                 let p = r.pages.get(r.page)?;
-                (r.chapter, r.page, p.lines.clone(), p.justify.clone(), p.start_char)
+                (r.chapter, r.page, r.pages.len(), p.lines.clone(), p.justify.clone(), p.start_char)
             }
             None => return None,
         };
@@ -136,7 +136,7 @@ impl App {
         let do_justify = self.config.text_justify;
         let spacing_px = self.config.letter_spacing * size as f32;
         let punct_mode = self.config.punct_mode();
-        let (_, tops) = reader_page_layout(&self.config, page_idx, &lines, &jus);
+        let (_, tops) = reader_page_layout(&self.config, page_idx, &lines, &jus, page_idx + 1 < page_cnt);
         let mut bases = Vec::with_capacity(lines.len());
         let mut base = start_char;
         for line in lines.iter() {

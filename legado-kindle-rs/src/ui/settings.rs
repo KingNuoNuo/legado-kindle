@@ -231,9 +231,13 @@ impl App {
     /// 生成设置页两栏统一布局：空间不足时先压缩行间距（6→4→2），再按需压缩行高（不低于 84），
     /// 保证所有行 + 分组标题都落在底部导航栏上方。
     pub(super) fn settings_layout(&self) -> SettingsLayout {
-        let top = 138i32;
+        use crate::typography::SPACE_MIN;
+        // 分组标题按当前档位实际字号预留：字上 8px、字高、字下 8px，避免大字号时压到卡片框
+        let meta_eff = self.ui_font.effective_px(FS_META) as i32;
+        let header_band = meta_eff + 2 * SPACE_MIN;
+        let top = 138i32.max(94 + header_band);
         let bottom_limit = NAV_Y - 8;
-        let header_span = 2 * 50; // 两个分组标题额外占用的纵向高度（16 + 34）
+        let header_span = 2 * header_band; // 两个分组标题额外占用的纵向高度
         let group_gaps = 2 + 4 + 3; // 3/5/4 行分组内部行间距数量
         let mut h = self.settings_row_want_height();
         let mut gap = 6i32;
@@ -254,21 +258,21 @@ impl App {
         let g1 = top;
         let display = [slot(g1), slot(g1 + h + gap), slot(g1 + 2 * (h + gap))];
         let g1_end = g1 + 3 * h + 2 * gap;
-        let header_content_y = g1_end + 16;
-        let g2 = header_content_y + 34;
+        let header_content_y = g1_end + SPACE_MIN;
+        let g2 = header_content_y + meta_eff + SPACE_MIN;
         let content = [
             slot(g2), slot(g2 + h + gap), slot(g2 + 2 * (h + gap)),
             slot(g2 + 3 * (h + gap)), slot(g2 + 4 * (h + gap)),
         ];
         let g2_end = g2 + 5 * h + 4 * gap;
-        let header_system_y = g2_end + 16;
-        let g3 = header_system_y + 34;
+        let header_system_y = g2_end + SPACE_MIN;
+        let g3 = header_system_y + meta_eff + SPACE_MIN;
         let system = [
             slot(g3), slot(g3 + h + gap), slot(g3 + 2 * (h + gap)), slot(g3 + 3 * (h + gap)),
         ];
         SettingsLayout {
             row_h: h, row_gap: gap,
-            header_display_y: 104, header_content_y, header_system_y,
+            header_display_y: g1 - SPACE_MIN - meta_eff, header_content_y, header_system_y,
             display, content, system,
         }
     }
@@ -281,7 +285,7 @@ impl App {
         let left = rx + 102;
         let label_w = self.ui_text_width("界面字号", FS_BODY) as i32;
         let avail_left = left + label_w + 16;
-        let gap = 6i32;
+        let gap = crate::typography::SPACE_MIN;
         let mut pad = 14i32;
         let mut widths: Vec<i32> = Vec::new();
         loop {
@@ -291,7 +295,7 @@ impl App {
                 widths.push((tw + pad * 2).max(56));
             }
             let total: i32 = widths.iter().sum::<i32>() + gap * (tiers.len() as i32 - 1);
-            if avail_left + total <= right || pad <= 6 { break; }
+            if avail_left + total <= right || pad <= crate::typography::SPACE_PAD_X { break; }
             pad -= 2;
         }
         let total: i32 = widths.iter().sum::<i32>() + gap * (tiers.len() as i32 - 1);
@@ -417,6 +421,7 @@ impl App {
             Ok(mut f) => {
                 f.scale = self.ui_font.scale;
                 self.font = f;
+                self.config.reader_style = 0;
                 self.config.font_path = path.to_string();
                 for fam in 0..4u8 {
                     if font_path_for(fam).as_str() == path { self.config.font_family = fam; break; }
@@ -649,7 +654,7 @@ impl App {
                     1 => { self.open_replace_screen(0, Screen::Settings); }
                     2 => { self.open_file_manage(Screen::Settings); }
                     3 => { self.open_backup_restore(); }
-                    _ => { self.open_stats_screen(); }
+                    _ => { self.stats_back = Screen::Settings; self.open_stats_screen(); }
                 }
                 return;
             }
@@ -986,7 +991,7 @@ impl App {
         let _ = self.draw_pair_row(canvas, 56, sw() - 56, L.thanks_title_cy, "感谢名单", FS_BODY, G_INK, "排名不分先后", FS_META, G_MUTED_SOFT, 24);
         let entries: [(&str, &str); 5] = [
             ("开源阅读", "github.com/gedoor/legado"),
-            ("OPDS 书库项目", "github.com/opds-community/specs"),
+            ("OPDS书库项目", "github.com/opds-community/specs"),
             ("飞牛书库", "github.com/TZYLXS/FnReader"),
             ("BookOrbit", "github.com/bookorbit/bookorbit"),
             ("KOReader", "github.com/koreader/koreader"),

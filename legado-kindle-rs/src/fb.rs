@@ -22,6 +22,12 @@ pub fn is_landscape() -> bool { orientation() != ORIENT_PORTRAIT }
 pub fn sw() -> i32 { if is_landscape() { SCREEN_H as i32 } else { SCREEN_W as i32 } }
 /// 当前逻辑屏幕高度（横屏时为 1272）
 pub fn sh() -> i32 { if is_landscape() { SCREEN_W as i32 } else { SCREEN_H as i32 } }
+/// 逻辑画布以 300 PPI 为基准；不同 PPI 机型按比例换算固定像素尺寸，避免写死像素在其它屏上失真
+static DEVICE_DPI: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(300);
+pub fn set_device_dpi(dpi: u32) { if dpi > 0 { DEVICE_DPI.store(dpi, std::sync::atomic::Ordering::Relaxed); } }
+pub fn ppi_scale() -> f32 { (DEVICE_DPI.load(std::sync::atomic::Ordering::Relaxed) as f32 / 300.0).clamp(0.5, 2.0) }
+/// 把 300 PPI 基准像素换算为当前设备逻辑像素
+pub fn ppi(px: i32) -> i32 { ((px as f32) * ppi_scale()).round() as i32 }
 /// 旧版 KPW6 帧缓冲总长度（保留常量，供外部工具/测试引用）
 pub const FB_TOTAL: usize = 1272 * 3392;
 
@@ -1306,8 +1312,9 @@ impl Framebuffer {
             quant_bit: 0,
             alt: AltBuffer::default(),
             swipe: SwipeData { direction, steps: SWIPE_STEPS },
-            hist_bw_waveform_mode: WAVEFORM_GLR16,
-            hist_gray_waveform_mode: WAVEFORM_GLR16,
+            // 历史波形用 GC16：每次 swipe 同时清掉上一页残留，无需额外整屏 GC16
+            hist_bw_waveform_mode: WAVEFORM_GC16,
+            hist_gray_waveform_mode: WAVEFORM_GC16,
             ts_pxp: 0,
             ts_epdc: 0,
         };

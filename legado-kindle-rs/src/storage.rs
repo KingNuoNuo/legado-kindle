@@ -903,10 +903,20 @@ impl Store {
     }
 
     /// 旧版 toc.json 缺少 level 字段（本地书目录层级未落盘），需要重解析一次补齐。
+    /// 每次书只尝试一次：无论补齐是否成功都写 `.toc_levels` 标记，避免每次打开都提示整理。
     pub fn toc_needs_levels(&self, id: &str) -> bool {
         if id.is_empty() || id.contains('/') || id.contains('\\') { return false; }
-        let p = self.cache_dir.join("books").join(id).join("toc.json");
+        let d = self.cache_dir.join("books").join(id);
+        if d.join(".toc_levels").is_file() { return false; }
+        let p = d.join("toc.json");
         fs::read_to_string(&p).map(|s| !s.contains("\"level\"")).unwrap_or(false)
+    }
+
+    pub fn mark_toc_levels_checked(&self, id: &str) {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return; }
+        let d = self.cache_dir.join("books").join(id);
+        let _ = fs::create_dir_all(&d);
+        let _ = fs::write(d.join(".toc_levels"), b"1");
     }
 
     /// 解析文件并生成书籍数据（章节/图片/封面），不修改 library.json；可在后台线程调用。

@@ -7,6 +7,7 @@ mod fb;
 mod frontlight;
 mod fsutil;
 mod highlight;
+mod hyphen;
 mod icon;
 mod image;
 mod ime;
@@ -505,6 +506,7 @@ fn main() {
     let mut list_only = false;
     let mut scan_only = false;
     let mut render_pgm: Option<String> = None;
+    let mut splash_show = false;
     let mut script_path: Option<String> = None;
     let mut fb_save: Option<String> = None;
     let mut fb_restore: Option<String> = None;
@@ -521,6 +523,7 @@ fn main() {
             "--list" => { list_only = true; i += 1; }
             "--scan" => { scan_only = true; i += 1; }
             "--render-pgm" if i + 1 < args.len() => { render_pgm = Some(args[i + 1].clone()); i += 2; }
+            "--splash-show" => { splash_show = true; i += 1; }
             "--script" if i + 1 < args.len() => { script_path = Some(args[i + 1].clone()); i += 2; }
             "--fb-save" if i + 1 < args.len() => { fb_save = Some(args[i + 1].clone()); i += 2; }
             "--fb-restore" if i + 1 < args.len() => { fb_restore = Some(args[i + 1].clone()); i += 2; }
@@ -553,6 +556,25 @@ fn main() {
         match fb::restore_visible(&fb_path, &inp) {
             Ok(()) => println!("restored {}", inp),
             Err(e) => { eprintln!("fb restore failed: {}", e); std::process::exit(1); }
+        }
+        return;
+    }
+
+    // run.sh 启动最早期调用：只打开帧缓冲并显示开屏图后退出，抢在系统过渡白屏前占屏
+    if splash_show {
+        let profile = device::detect();
+        if profile.supported {
+            match Framebuffer::open(&fb_path, &profile) {
+                Ok(mut f) => {
+                    f.partial_refresh = true;
+                    if let Some(splash) = load_screensaver_splash(&data_dir) {
+                        let t = std::time::Instant::now();
+                        f.present_boot(&splash);
+                        eprintln!("boot: early splash shown {}ms", t.elapsed().as_millis());
+                    }
+                }
+                Err(e) => eprintln!("early splash fb open failed: {}", e),
+            }
         }
         return;
     }
@@ -627,6 +649,7 @@ fn main() {
 
     // 尽早打开帧缓冲并显示开屏图作为首帧：不再依赖 fbink 进程和 run.sh 的 dd 屏幕备份
     let profile = device::detect();
+    fb::set_device_dpi(profile.dpi);
     eprintln!("device: model={} name={} supported={} backend={} by={} firmware={} usid={}", profile.id, profile.name, profile.supported, profile.backend.label(), profile.detected_by, profile.firmware, profile.usid_prefix);
     // 前置灯/暖光按机型选择 sysfs 路径与 0 档语义（须在 App::new / 前光预读之前配置）
     frontlight::configure(profile.id);
@@ -646,7 +669,8 @@ fn main() {
         f.set_page_animation(config.page_anim && !config.dark_mode);
         f.partial_refresh = true;
         f.refresh_mode = config.refresh_mode;
-        if script_path.is_none() {
+        let splash_already_shown = std::env::var("LEGADO_SPLASH_SHOWN").ok().as_deref() == Some("1");
+        if script_path.is_none() && !splash_already_shown {
             if let Some(splash) = load_screensaver_splash(&store.root) {
                 let t = std::time::Instant::now();
                 f.present_boot(&splash);
@@ -700,6 +724,7 @@ fn main() {
     eprintln!("boot: app_new {}ms", boot_t0.elapsed().as_millis());
 
     let canvas_view = fb::probe_view(&fb_path);
+    if let Some(v) = canvas_view { app.apply_device_scale(v.scale); }
     let mut canvas = match canvas_view {
         Some(v) => {
             eprintln!("canvas: phys={}x{} scale={:.4} offset=({:.1},{:.1})",

@@ -263,9 +263,12 @@ pub struct ReadConfig {
     /// 应用内更新加速服务 id（direct / gh-proxy / fastgit / tvv / imciel），空或未知按 direct
     #[serde(default)]
     pub update_accel: String,
-    /// 书架样式：0 网格封面，1 列表，2 微信读书，3 Kindle，4 Apple Books，5 掌阅，6 双列信息卡，7 纸书目录
+    /// 书架样式：0 网格封面，1 列表，2 微信读书，3 Kindle，4 Apple Books，5 掌阅，6 双列信息卡，7 纸书目录，8 可爱风
     #[serde(default)]
     pub shelf_style: u8,
+    /// 可爱风每日书签收藏的名言下标
+    #[serde(default)]
+    pub cute_quote_favs: Vec<u16>,
     /// 离线缓存请求间隔（毫秒，0 表示不限速；默认 1500，对齐 legado-eink）
     #[serde(default = "default_cache_interval_ms")]
     pub cache_interval_ms: u64,
@@ -444,6 +447,9 @@ pub struct ReadConfig {
     /// 排版模板（最多 6 个）
     #[serde(default)]
     pub layout_templates: Vec<LayoutTemplate>,
+    /// 阅读风格：0 自定义，1..=6 对应内置六种风格（接管页眉页脚/题头/页边等专属渲染）
+    #[serde(default)]
+    pub reader_style: u8,
 }
 
 /// 全局下划线样式（墨水屏统一黑色）
@@ -790,6 +796,8 @@ pub struct HlRange {
 }
 
 impl ReadConfig {
+    /// 当前阅读风格（0 自定义，1..=6 内置风格）
+    pub fn style(&self) -> u8 { self.reader_style.min(6) }
     pub fn effective_indent_chars(&self) -> usize {
         if self.indent { self.indent_chars.clamp(1, 4) as usize } else { 0 }
     }
@@ -936,6 +944,7 @@ impl Default for ReadConfig {
             update_url: String::new(),
             update_accel: "direct".to_string(),
             shelf_style: 0,
+            cute_quote_favs: Vec::new(),
             cache_interval_ms: 1500,
             lib_categories: Vec::new(),
             lib_collections: Vec::new(),
@@ -1004,6 +1013,7 @@ impl Default for ReadConfig {
             orientation_v2: false,
             landscape_page_mode: 0,
             layout_templates: Vec::new(),
+            reader_style: 0,
         }
     }
 }

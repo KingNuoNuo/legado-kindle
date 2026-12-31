@@ -41,7 +41,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
 <div class="card"><h2><span class="dot"></span>筛选</h2>
 <div class="grid3">
 <div><label class="fl">删除标记</label><select id="fDeleted"><option value="">全部记录</option><option value="0">仅未删除</option><option value="1">仅已删除</option></select></div>
-<div><label class="fl">精华标记</label><select id="fFeatured"><option value="">全部记录</option><option value="1">仅精华</option><option value="0">非精华</option></select></div>
+<div><label class="fl">优质反馈</label><select id="fFeatured"><option value="">全部记录</option><option value="1">仅优质反馈</option><option value="0">非优质反馈</option></select></div>
 <div><label class="fl">应用</label><select id="fApp"><option value="">全部应用</option></select></div>
 <div><label class="fl">状态</label><select id="fStatus"><option value="">全部状态</option><option value="new">待处理</option><option value="triaged">已分诊</option><option value="in_progress">处理中</option><option value="resolved">已解决</option><option value="closed">已关闭</option><option value="wontfix">不处理</option></select></div>
 <div><label class="fl">问题类型</label><select id="fCat"><option value="">全部类型</option><option value="crash">闪退 / 崩溃</option><option value="display">显示 / 排版</option><option value="source_search">书源 / 搜索</option><option value="transfer_file">传书 / 文件</option><option value="other">其他</option></select></div>
@@ -53,7 +53,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
 <div class="card" id="detailCard" style="display:none"><h2><span class="dot"></span>反馈详情 <span id="detailId" class="tiny"></span></h2><div id="detailBody"></div>
 <div class="sep"></div>
 <div class="grid2"><div><label class="fl">处理状态</label><select id="dStatus"><option value="new">待处理</option><option value="triaged">已分诊</option><option value="in_progress">处理中</option><option value="resolved">已解决</option><option value="closed">已关闭</option><option value="wontfix">不处理</option></select></div><div><label class="fl">管理员备注（最多 2000 字）</label><textarea id="dNote" maxlength="2000" placeholder="填写处理进展或结论（用户查询时可见）"></textarea></div></div>
-<div class="row" style="margin-top:10px"><button class="btn primary" id="saveFbBtn">保存修改</button><button class="btn gold" id="dFeaturedBtn" type="button">加精华</button><button class="btn danger" id="dDeletedBtn" type="button">删除</button><span class="tiny" id="saveHint"></span></div>
+<div class="row" style="margin-top:10px"><button class="btn primary" id="saveFbBtn">保存修改</button><button class="btn gold" id="dFeaturedBtn" type="button">设为优质反馈</button><button class="btn danger" id="dDeletedBtn" type="button">删除</button><span class="tiny" id="saveHint"></span></div>
 <div id="detailMsg" class="msg"></div>
 </div>
 </div>
@@ -154,7 +154,7 @@ function renderFeedbackList(){
     const it=el('div','item');
     const main=el('div','nm');
     const top=el('div','');top.appendChild(document.createTextNode(f.id+' '));top.appendChild(stBadge(f.status));
-    if(f.featured)top.appendChild(el('span','badge gold','精华'));
+    if(f.featured)top.appendChild(el('span','badge gold','优质反馈'));
     if(f.deleted)top.appendChild(el('span','badge red','已删除'));
     top.appendChild(el('span','tiny','  '+(CAT_LABEL[f.category]||f.category)+' · '+(f.app_id||'')+' · '+fmt(f.created_at)));
     main.appendChild(top);main.appendChild(el('div','ds',f.description||''));
@@ -175,10 +175,10 @@ async function loadDetail(id){
   const kv=el('div','kv');
   const add=(k,v,pre)=>{kv.appendChild(el('div','k',k));const d=el('div','v');if(pre){const p=el('div','pre');p.textContent=(v===undefined||v===null||v==='')?'-':String(v);d.appendChild(p);}else d.textContent=(v===undefined||v===null||v==='')?'-':String(v);kv.appendChild(d);};
   add('应用',f.app_id);add('类型',CAT_LABEL[f.category]||f.category);add('状态',STATUS[f.status]||f.status);
-  add('精华标记',f.featured?('已加精华（'+fmt(f.featured_at)+'）'):'未加精华');
+  add('优质反馈',f.featured?('已设为优质反馈（'+fmt(f.featured_at)+'）'):'未设为优质反馈');
   add('删除标记',f.deleted?('已删除（'+fmt(f.deleted_at)+'）'):'未删除');
   const fbBtn=$('dFeaturedBtn');
-  fbBtn.textContent=f.featured?'取消精华':'加精华';
+  fbBtn.textContent=f.featured?'取消优质反馈':'设为优质反馈';
   fbBtn.classList.toggle('gold',!f.featured);
   const delBtn=$('dDeletedBtn');
   delBtn.style.display='';
@@ -210,10 +210,10 @@ async function loadDetail(id){
 $('dFeaturedBtn').addEventListener('click',async()=>{
   const id=$('detailId').textContent;if(!id||!currentDetail)return;
   const next=!currentDetail.featured;
-  setMsg('saveHint',next?'加精华中…':'取消精华中…');
+  setMsg('saveHint',next?'设置中…':'取消中…');
   const r=await api('/api/v1/admin/feedback/'+encodeURIComponent(id),{method:'PATCH',body:{featured:next}});
   if(!r.ok){setMsg('detailMsg',r.data.message||'操作失败','err');setMsg('saveHint','');return;}
-  setMsg('detailMsg',next?'已加精华':'已取消精华','ok');setMsg('saveHint','');await loadFeedback();await loadDetail(id);
+  setMsg('detailMsg',next?'已设为优质反馈':'已取消优质反馈','ok');setMsg('saveHint','');await loadFeedback();await loadDetail(id);
 });
 $('dDeletedBtn').addEventListener('click',async()=>{
   const id=$('detailId').textContent;if(!id||!currentDetail)return;

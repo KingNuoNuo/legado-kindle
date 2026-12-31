@@ -13,6 +13,8 @@ pub(super) const READER_STYLE_PRESETS: [&str; 6] = [
 
 /// 应用内置阅读风格：只改版式相关的排版与页眉页脚，不动字体文件与替换/转换开关
 pub(super) fn apply_reader_style_preset(c: &mut ReadConfig, idx: usize) {
+    // 记录风格标识：1..=6 接管专属渲染，手动改冲突项时清 0 退回自定义
+    c.reader_style = idx as u8 + 1;
     // 公共基线：取消下划线/压缩空行，统一缩进与标点
     c.indent = true;
     c.indent_chars = 2;
@@ -98,13 +100,13 @@ pub(super) fn apply_reader_style_preset(c: &mut ReadConfig, idx: usize) {
             c.title_top_spacing = 48; c.title_bottom_spacing = 36;
         }
         5 => {
-            // 沉浸页边：去掉页眉页脚，宽版心大留白
+            // 沉浸页边：左右竖排页边注 + 底部刻度进度，版心最宽
             c.font_size = 46.0; c.line_height = 1.80; c.paragraph_spacing = 0.16;
-            c.margin_left = 128; c.margin_right = 128; c.margin_top = 64; c.margin_bottom = 64;
-            c.show_header = false; c.header_font_size = 24;
+            c.margin_left = 104; c.margin_right = 104; c.margin_top = 56; c.margin_bottom = 20;
+            c.show_header = true; c.header_font_size = 24;
             c.tip_header_left = 0; c.tip_header_middle = 0; c.tip_header_right = 0;
             c.show_header_line = false;
-            c.show_footer = false; c.footer_font_size = 22;
+            c.show_footer = true; c.footer_font_size = 22;
             c.tip_footer_left = 0; c.tip_footer_middle = 0; c.tip_footer_right = 0;
             c.show_footer_line = false;
             c.title_mode = 0; c.title_size = 0;
@@ -116,7 +118,8 @@ pub(super) fn apply_reader_style_preset(c: &mut ReadConfig, idx: usize) {
 
 /// 比较与内置风格相关的排版字段是否一致
 pub(super) fn reader_style_fields_match(a: &ReadConfig, b: &ReadConfig) -> bool {
-    (a.font_size - b.font_size).abs() < 0.01
+    a.reader_style == b.reader_style
+        && (a.font_size - b.font_size).abs() < 0.01
         && (a.line_height - b.line_height).abs() < 0.01
         && (a.paragraph_spacing - b.paragraph_spacing).abs() < 0.01
         && (a.letter_spacing - b.letter_spacing).abs() < 0.01
@@ -396,6 +399,7 @@ impl App {
                 self.bright_toolbar = false;
                 self.layout_panel = true;
                 self.layout_tab = 0;
+                self.layout_picker = None;
                 self.message.clear();
                 self.flash = false;
             }
@@ -499,6 +503,7 @@ impl App {
         if self.layout_panel {
             if x < LP_X() || x >= LP_X() + LP_W || y < LP_Y() || y >= LP_Y() + LP_H {
                 self.layout_panel = false;
+                self.layout_picker = None;
                 self.font_picker = false;
                 self.flash = true;
                 return;
@@ -572,8 +577,8 @@ impl App {
         if self.tap_note_open(x, y) { return; }
         // 2. 沉浸阅读：未显示导航/工具栏时，按点击区域配置执行动作
         if !self.reader_chrome {
-            if self.config.show_header && y < PAGE_HEADER_H { return; }
-            if self.config.show_footer && y >= sh() - PAGE_FOOTER_H { return; }
+            if self.config.show_header && y < reader_header_h(&self.config) { return; }
+            if self.config.show_footer && y >= sh() - reader_footer_h(&self.config) { return; }
             self.reader_click_tap(x, y);
             return;
         }
@@ -594,12 +599,31 @@ impl App {
         }
         if x < LP_X() || x >= LP_X() + LP_W || y < LP_Y() || y >= LP_Y() + LP_H {
             self.layout_panel = false;
+            self.layout_picker = None;
             self.font_picker = false;
             self.flash = true;
             return;
         }
+        // 下拉选择器展开时优先处理：点选项应用并关闭，点其他位置仅关闭
+        if let Some(p) = self.layout_picker.clone() {
+            let (px, py, pw, ph, row_h, cols, col_w, pad) = self.layout_picker_geom(&p);
+            if x >= px && x < px + pw && y >= py && y < py + ph {
+                let c = ((x - px - pad) / col_w).max(0);
+                let r = ((y - py - pad) / row_h).max(0);
+                let idx = (r * cols + c) as usize;
+                if idx < p.options.len() {
+                    self.layout_picker = None;
+                    self.apply_layout_picker(p.kind, idx);
+                    return;
+                }
+            }
+            self.layout_picker = None;
+            self.flash = false;
+            return;
+        }
         if x >= LP_DONE_X() && x < LP_DONE_X() + LP_DONE_W && y >= LP_DONE_Y() && y < LP_DONE_Y() + LP_DONE_H {
             self.layout_panel = false;
+            self.layout_picker = None;
             self.font_picker = false;
             self.flash = true;
             return;
@@ -614,6 +638,7 @@ impl App {
                 let bx = LP_X() + LP_PAD + i * LP_TAB_STEP;
                 if x >= bx && x < bx + LP_TAB_W {
                     self.layout_tab = i as u8;
+                    self.layout_picker = None;
                     self.message.clear();
                     self.flash = false;
                     return;
@@ -629,7 +654,7 @@ impl App {
                     let bx = LP_X() + LP_PAD + col * LP_COL_STEP;
                     let by = LP_CARD_Y() + row * LP_ROW_STEP;
                     if x >= bx && x < bx + LP_CARD_W && y >= by && y < by + LP_CARD_H {
-                        if y >= by + 48 && y < by + 100 {
+                        if y >= by + 56 && y < by + 108 {
                             if x >= bx + 12 && x < bx + 12 + 54 {
                                 self.adjust_layout_param(i as i32, -1);
                             } else if x >= bx + LP_CARD_W - 12 - 54 && x < bx + LP_CARD_W - 12 {
@@ -645,10 +670,22 @@ impl App {
                         let bx = x0 + i * LP_CHIP1_STEP;
                         if x >= bx && x < bx + LP_CHIP1_W {
                             match i {
-                                0 => self.cycle_layout_option(0),
-                                1 => self.cycle_layout_option(1),
-                                2 => self.cycle_layout_option(2),
-                                3 => { self.config.screen_orientation = (self.config.screen_orientation + 1) % 3; self.layout_after_change(true); }
+                                0 => self.open_font_picker(),
+                                1 => {
+                                    let opts: Vec<String> = ["关", "1 字", "2 字", "3 字", "4 字"].iter().map(|s| s.to_string()).collect();
+                                    let cur = self.config.effective_indent_chars();
+                                    self.open_layout_picker(0, opts, cur, bx, LP_CHIP1_Y(), LP_CHIP1_W, LP_CHIP_H);
+                                }
+                                2 => {
+                                    let opts: Vec<String> = LP_PUNCT_MODES.iter().map(|s| s.to_string()).collect();
+                                    let cur = self.config.punct_mode() as usize;
+                                    self.open_layout_picker(1, opts, cur, bx, LP_CHIP1_Y(), LP_CHIP1_W, LP_CHIP_H);
+                                }
+                                3 => {
+                                    let opts: Vec<String> = LP_ORIENT_MODES.iter().map(|s| s.to_string()).collect();
+                                    let cur = self.config.screen_orientation.min(2) as usize;
+                                    self.open_layout_picker(2, opts, cur, bx, LP_CHIP1_Y(), LP_CHIP1_W, LP_CHIP_H);
+                                }
                                 _ => {}
                             }
                             return;
@@ -660,17 +697,25 @@ impl App {
                         let bx = x0 + i * LP_CHIP2_STEP;
                         if x >= bx && x < bx + LP_CHIP2_W {
                             match i {
-                                0 => { self.config.landscape_page_mode = (self.config.landscape_page_mode + 1) % 2; self.layout_after_change(true); }
-                                1 => { self.config.hanging_punctuation = !self.config.hanging_punctuation; self.layout_after_change(true); }
-                                2 => { self.config.text_darken = (self.config.text_darken + 1) % 3; self.layout_after_change(false); }
+                                0 => {
+                                    let opts: Vec<String> = LP_LANDSCAPE_MODES.iter().map(|s| s.to_string()).collect();
+                                    let cur = self.config.landscape_page_mode.min(1) as usize;
+                                    self.open_layout_picker(3, opts, cur, bx, LP_CHIP2_Y(), LP_CHIP2_W, LP_CHIP_H);
+                                }
+                                1 => {
+                                    let opts: Vec<String> = ["关", "开"].iter().map(|s| s.to_string()).collect();
+                                    let cur = if self.config.hanging_punctuation { 1 } else { 0 };
+                                    self.open_layout_picker(13, opts, cur, bx, LP_CHIP2_Y(), LP_CHIP2_W, LP_CHIP_H);
+                                }
+                                2 => {
+                                    let opts: Vec<String> = LP_DARKEN_MODES.iter().map(|s| s.to_string()).collect();
+                                    let cur = self.config.text_darken.min(2) as usize;
+                                    self.open_layout_picker(4, opts, cur, bx, LP_CHIP2_Y(), LP_CHIP2_W, LP_CHIP_H);
+                                }
                                 3 => {
-                                    if self.config.dark_mode {
-                                        self.message = "夜间模式下翻页动画已关闭".to_string();
-                                        self.flash = false;
-                                    } else {
-                                        self.config.page_anim = !self.config.page_anim;
-                                        self.layout_after_change(false);
-                                    }
+                                    let opts: Vec<String> = ["关", "开"].iter().map(|s| s.to_string()).collect();
+                                    let cur = if self.config.page_anim && !self.config.dark_mode { 1 } else { 0 };
+                                    self.open_layout_picker(14, opts, cur, bx, LP_CHIP2_Y(), LP_CHIP2_W, LP_CHIP_H);
                                 }
                                 _ => {}
                             }
@@ -682,21 +727,24 @@ impl App {
             1 => {
                 // 标题位置分段
                 if y >= ct && y < ct + 64 && x >= LP_X() + LP_PAD && x < LP_X() + LP_PAD + LP_W - LP_PAD * 2 {
-                    let opt_x0 = LP_X() + LP_PAD + 122;
-                    let opt_w = (LP_W - LP_PAD * 2 - 122 - 12 - 20) / 3;
+                    let (_, tplw, _, _) = self.ui_measure_ink("标题位置", FS_META);
+                    let tplx = LP_X() + LP_PAD + 14;
+                    let opt_x0 = tplx + tplw + 12;
+                    let opt_w = ((LP_W - LP_PAD * 2) - 12 - (opt_x0 - (LP_X() + LP_PAD)) - 20) / 3;
                     for i in 0..3i32 {
                         let ox = opt_x0 + i * (opt_w + 10);
                         if x >= ox && x < ox + opt_w {
+                            self.leave_reader_style();
                             self.config.title_mode = i as u8;
                             self.layout_after_change(true);
                             return;
                         }
                     }
                 }
-                let cards = [(LP_X() + LP_PAD, ct + 84, 0u8), (LP_X() + LP_PAD + 558, ct + 84, 1u8), (LP_X() + LP_PAD, ct + 228, 2u8), (LP_X() + LP_PAD + 558, ct + 228, 3u8)];
+                let cards = [(LP_X() + LP_PAD, ct + 84, 0u8), (LP_X() + LP_PAD + 558, ct + 84, 1u8), (LP_X() + LP_PAD, ct + 234, 2u8), (LP_X() + LP_PAD + 558, ct + 234, 3u8)];
                 for (bx, by, kind) in cards {
-                    if x >= bx && x < bx + 538 && y >= by && y < by + 130 {
-                        if y >= by + 58 && y < by + 114 {
+                    if x >= bx && x < bx + 538 && y >= by && y < by + 142 {
+                        if y >= by + 66 && y < by + 122 {
                             if x >= bx + 12 && x < bx + 68 { self.adjust_layout_extra(kind, -1); }
                             else if x >= bx + 538 - 68 && x < bx + 538 - 12 { self.adjust_layout_extra(kind, 1); }
                         }
@@ -709,15 +757,15 @@ impl App {
                         if x >= bx && x < bx + 354 {
                             match i {
                                 0 => {
-                                    self.config.title_weight = match self.config.title_weight() { -1 => 1, 1 => 0, _ => -1 };
-                                    self.layout_after_change(true);
+                                    let opts: Vec<String> = LP_TITLE_WEIGHTS.iter().map(|s| s.to_string()).collect();
+                                    let cur = match self.config.title_weight() { -1 => 0, 1 => 1, _ => 2 };
+                                    self.open_layout_picker(5, opts, cur, bx, ct + 384, 354, 72);
                                 }
-                                1 => { self.config.title_underline = !self.config.title_underline; self.layout_after_change(true); }
+                                1 => { self.leave_reader_style(); self.config.title_underline = !self.config.title_underline; self.layout_after_change(true); }
                                 2 => {
-                                    let opts = ["", "黑体", "宋体", "文楷"];
-                                    let cur = opts.iter().position(|o| *o == self.config.title_font).unwrap_or(0);
-                                    self.config.title_font = opts[(cur + 1) % opts.len()].to_string();
-                                    self.layout_after_change(true);
+                                    let opts: Vec<String> = ["跟随正文", "黑体", "宋体", "文楷"].iter().map(|s| s.to_string()).collect();
+                                    let cur = match self.config.title_font.as_str() { "黑体" => 1, "宋体" => 2, "文楷" => 3, _ => 0 };
+                                    self.open_layout_picker(6, opts, cur, bx, ct + 384, 354, 72);
                                 }
                                 _ => {}
                             }
@@ -753,9 +801,9 @@ impl App {
                 }
                 let cards = [(LP_X() + LP_PAD, 4u8), (LP_X() + LP_PAD + 558, 5u8)];
                 for (bx, kind) in cards {
-                    let by = ct + 338;
-                    if x >= bx && x < bx + 538 && y >= by && y < by + 130 {
-                        if y >= by + 58 && y < by + 114 {
+                    let by = ct + 330;
+                    if x >= bx && x < bx + 538 && y >= by && y < by + 142 {
+                        if y >= by + 66 && y < by + 122 {
                             if x >= bx + 12 && x < bx + 68 { self.adjust_layout_extra(kind, -1); }
                             else if x >= bx + 538 - 68 && x < bx + 538 - 12 { self.adjust_layout_extra(kind, 1); }
                         }
@@ -766,8 +814,8 @@ impl App {
             3 => {
                 let cards = [(LP_X() + LP_PAD, 6u8), (LP_X() + LP_PAD + 558, 7u8)];
                 for (bx, kind) in cards {
-                    if x >= bx && x < bx + 538 && y >= ct && y < ct + 130 {
-                        if y >= ct + 58 && y < ct + 114 {
+                    if x >= bx && x < bx + 538 && y >= ct && y < ct + 142 {
+                        if y >= ct + 66 && y < ct + 122 {
                             if x >= bx + 12 && x < bx + 68 { self.adjust_layout_extra(kind, -1); }
                             else if x >= bx + 538 - 68 && x < bx + 538 - 12 { self.adjust_layout_extra(kind, 1); }
                         }
@@ -778,14 +826,15 @@ impl App {
                     for i in 0..4i32 {
                         let bx = LP_X() + LP_PAD + i * 277;
                         if x >= bx && x < bx + 263 {
-                            match i {
-                                0 => self.config.show_header = !self.config.show_header,
-                                1 => self.config.show_footer = !self.config.show_footer,
-                                2 => self.config.show_header_line = !self.config.show_header_line,
-                                3 => self.config.show_footer_line = !self.config.show_footer_line,
-                                _ => {}
-                            }
-                            self.layout_after_change(true);
+                            let (kind, on) = match i {
+                                0 => (15u8, self.config.show_header),
+                                1 => (16, self.config.show_footer),
+                                2 => (17, self.config.show_header_line),
+                                3 => (18, self.config.show_footer_line),
+                                _ => (15, false),
+                            };
+                            let opts: Vec<String> = ["关", "开"].iter().map(|s| s.to_string()).collect();
+                            self.open_layout_picker(kind, opts, if on { 1 } else { 0 }, bx, ct + 154, 263, 72);
                             return;
                         }
                     }
@@ -796,16 +845,16 @@ impl App {
                             let bx = LP_X() + LP_PAD + i * 370;
                             if x >= bx && x < bx + 354 {
                                 let idx = base + i as u8;
-                                match idx {
-                                    0 => self.config.tip_header_left = (self.config.tip_header_left + 1) % 10,
-                                    1 => self.config.tip_header_middle = (self.config.tip_header_middle + 1) % 10,
-                                    2 => self.config.tip_header_right = (self.config.tip_header_right + 1) % 10,
-                                    3 => self.config.tip_footer_left = (self.config.tip_footer_left + 1) % 10,
-                                    4 => self.config.tip_footer_middle = (self.config.tip_footer_middle + 1) % 10,
-                                    5 => self.config.tip_footer_right = (self.config.tip_footer_right + 1) % 10,
-                                    _ => {}
-                                }
-                                self.layout_after_change(true);
+                                let cur = match idx {
+                                    0 => self.config.tip_header_left,
+                                    1 => self.config.tip_header_middle,
+                                    2 => self.config.tip_header_right,
+                                    3 => self.config.tip_footer_left,
+                                    4 => self.config.tip_footer_middle,
+                                    _ => self.config.tip_footer_right,
+                                };
+                                let opts: Vec<String> = LP_TIP_NAMES.iter().map(|s| s.to_string()).collect();
+                                self.open_layout_picker(7 + idx, opts, cur.min(9) as usize, bx, row_y, 354, 72);
                                 return;
                             }
                         }
@@ -815,13 +864,15 @@ impl App {
             _ => {
                 let x0 = LP_X() + LP_PAD;
                 let pitch_x = LP_TPL_W + LP_TPL_GAP;
+                let (lb_b, card_h, row_step, del_w) = self.layout_tpl_metrics();
+                let lb_m = self.ui_line_box(FS_META).height;
                 // 内置阅读风格样张（3 列 × 2 行）
-                let style_y = ct + LP_TPL_TOP;
-                if y >= style_y && y < style_y + 2 * LP_TPL_STEP && x >= x0 {
+                let style_y = ct + lb_b + 8;
+                if y >= style_y && y < style_y + 2 * row_step && x >= x0 {
                     let rel_x = x - x0;
                     let col = (rel_x / pitch_x) as usize;
-                    let row = ((y - style_y) / LP_TPL_STEP) as usize;
-                    if col < LP_TPL_COLS as usize && rel_x % pitch_x <= LP_TPL_W && (y - style_y) % LP_TPL_STEP <= LP_TPL_H {
+                    let row = ((y - style_y) / row_step) as usize;
+                    if col < LP_TPL_COLS as usize && rel_x % pitch_x <= LP_TPL_W && (y - style_y) % row_step <= card_h {
                         let idx = row * LP_TPL_COLS as usize + col;
                         if idx < READER_STYLE_PRESETS.len() {
                             self.layout_apply_style_preset(idx);
@@ -830,24 +881,23 @@ impl App {
                     }
                 }
                 // 我的模板（3 列 × 2 行，最多 LP_MAX_TEMPLATES 个）
-                let my_y = style_y + 2 * LP_TPL_STEP + LP_TPL_GAP_SECTION;
-                let base_y = my_y + LP_TPL_TOP;
-                if y >= base_y && y < base_y + 2 * LP_TPL_STEP && x >= x0 {
+                let my_y = style_y + 2 * row_step + LP_TPL_GAP_SECTION;
+                let base_y = my_y + lb_b + 8;
+                if y >= base_y && y < base_y + 2 * row_step && x >= x0 {
                     let rel_x = x - x0;
                     let col = (rel_x / pitch_x) as usize;
-                    let row = ((y - base_y) / LP_TPL_STEP) as usize;
-                    if col >= LP_TPL_COLS as usize || rel_x % pitch_x > LP_TPL_W || (y - base_y) % LP_TPL_STEP > LP_TPL_H {
+                    let row = ((y - base_y) / row_step) as usize;
+                    if col >= LP_TPL_COLS as usize || rel_x % pitch_x > LP_TPL_W || (y - base_y) % row_step > card_h {
                         return;
                     }
                     let i = row * LP_TPL_COLS as usize + col;
                     let bx = x0 + col as i32 * pitch_x;
-                    let by = base_y + row as i32 * LP_TPL_STEP;
+                    let by = base_y + row as i32 * row_step;
                     if i < self.config.layout_templates.len() {
-                        let dw = 80;
-                        let dh = 46;
-                        let dx = bx + LP_TPL_W - 10 - dw;
-                        let dy = by + (LP_TPL_H - dh) / 2;
-                        if x >= dx && x < dx + dw && y >= dy && y < dy + dh {
+                        let del_h = (lb_m + 16).max(40);
+                        let dx = bx + LP_TPL_W - 10 - del_w;
+                        let dy = by + (card_h - del_h) / 2;
+                        if x >= dx && x < dx + del_w && y >= dy && y < dy + del_h {
                             self.layout_delete_template(i);
                         } else {
                             self.layout_apply_template(i);
@@ -861,6 +911,67 @@ impl App {
         }
     }
 
+    fn open_layout_picker(&mut self, kind: u8, options: Vec<String>, current: usize, ax: i32, ay: i32, aw: i32, ah: i32) {
+        self.layout_picker = Some(LayoutPicker { kind, options, current, ax, ay, aw, ah });
+        self.flash = false;
+    }
+
+    fn apply_layout_picker(&mut self, kind: u8, idx: usize) {
+        match kind {
+            0 => {
+                self.leave_reader_style();
+                self.config.indent = idx > 0;
+                if idx > 0 { self.config.indent_chars = idx as u8; }
+                self.layout_after_change(true);
+            }
+            1 => { self.leave_reader_style(); self.config.punct_compress = idx as u8; self.layout_after_change(true); }
+            2 => {
+                self.config.screen_orientation = idx as u8;
+                // 先同步全局朝向，后续重排与缓存键才能按新画布尺寸计算，避免横竖屏互切后沿用旧方向分页
+                crate::fb::set_orientation(idx as u8);
+                self.layout_after_change(true);
+            }
+            3 => { self.config.landscape_page_mode = idx as u8; self.layout_after_change(true); }
+            4 => { self.config.text_darken = idx as u8; self.layout_after_change(false); }
+            5 => {
+                self.leave_reader_style();
+                self.config.title_weight = match idx { 0 => -1, 1 => 1, _ => 0 };
+                self.layout_after_change(true);
+            }
+            6 => {
+                self.leave_reader_style();
+                self.config.title_font = match idx { 1 => "黑体", 2 => "宋体", 3 => "文楷", _ => "" }.to_string();
+                self.layout_after_change(true);
+            }
+            7 => { self.config.tip_header_left = idx as u8; self.layout_after_change(true); }
+            8 => { self.config.tip_header_middle = idx as u8; self.layout_after_change(true); }
+            9 => { self.config.tip_header_right = idx as u8; self.layout_after_change(true); }
+            10 => { self.config.tip_footer_left = idx as u8; self.layout_after_change(true); }
+            11 => { self.config.tip_footer_middle = idx as u8; self.layout_after_change(true); }
+            12 => { self.config.tip_footer_right = idx as u8; self.layout_after_change(true); }
+            13 => { self.leave_reader_style(); self.config.hanging_punctuation = idx == 1; self.layout_after_change(true); }
+            14 => {
+                if idx == 1 && self.config.dark_mode {
+                    self.message = "夜间模式下翻页动画已关闭".to_string();
+                    self.flash = false;
+                } else {
+                    self.config.page_anim = idx == 1;
+                    self.layout_after_change(false);
+                }
+            }
+            15 => { self.config.show_header = idx == 1; self.layout_after_change(true); }
+            16 => { self.config.show_footer = idx == 1; self.layout_after_change(true); }
+            17 => { self.config.show_header_line = idx == 1; self.layout_after_change(true); }
+            18 => { self.config.show_footer_line = idx == 1; self.layout_after_change(true); }
+            _ => {}
+        }
+    }
+
+    /// 内置风格仅允许调节字号：改动其它排版项时退回自定义
+    fn leave_reader_style(&mut self) {
+        if self.config.style() != 0 { self.config.reader_style = 0; }
+    }
+
     pub(super) fn layout_after_change(&mut self, reflow: bool) {
         self.store.save_config(&self.config);
         if reflow && self.reader.is_some() { self.layout_keep_offset(None); }
@@ -871,6 +982,7 @@ impl App {
     pub(super) fn adjust_layout_param(&mut self, idx: i32, delta: i32) {
         {
             let c = &mut self.config;
+            if idx != 0 { c.reader_style = 0; }
             match idx {
                 0 => c.font_size = (c.font_size + 2.0 * delta as f32).clamp(20.0, 80.0),
                 1 => {
@@ -903,6 +1015,7 @@ impl App {
     pub(super) fn adjust_layout_extra(&mut self, kind: u8, delta: i32) {
         {
             let c = &mut self.config;
+            if kind <= 5 { c.reader_style = 0; }
             match kind {
                 0 => {
                     let cur = if c.title_size == 0 { c.font_size.round() as i32 } else { c.title_size as i32 };
@@ -935,6 +1048,7 @@ impl App {
     }
 
     pub(super) fn cycle_layout_option(&mut self, idx: i32) {
+        if idx != 0 { self.leave_reader_style(); }
         match idx {
             0 => { self.open_font_picker(); return; }
             1 => {
@@ -1010,6 +1124,7 @@ impl App {
             c.title_weight = t.title_weight; c.title_font = t.title_font.clone(); c.title_underline = t.title_underline;
             c.compress_empty_lines = t.compress_empty_lines;
             c.text_darken = t.text_darken;
+            c.reader_style = 0;
             if let Some(tips) = &t.tips { c.apply_template_tips(tips); }
             c.font_path.clone()
         };
@@ -1063,6 +1178,7 @@ impl App {
             c.show_header_line = d.show_header_line; c.show_footer_line = d.show_footer_line;
             c.compress_empty_lines = d.compress_empty_lines;
             c.text_darken = d.text_darken;
+            c.reader_style = d.reader_style;
             c.font_path.clone()
         };
         if let Ok(mut f) = FontCtx::load(&font_path) { f.scale = self.ui_font.scale; self.font = f; }

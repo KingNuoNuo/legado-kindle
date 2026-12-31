@@ -6,6 +6,7 @@ const FB_PER_PAGE: usize = 4;
 const FS_FB_AUX: u32 = FS_META;
 const FB_TAB_ALL: u8 = 0;
 const FB_TAB_MINE: u8 = 1;
+const FB_TAB_FEATURED: u8 = 2;
 
 /// 公开未解决反馈条目（仅摘要与官方回复，不含联系方式/日志/附件/设备标识）
 #[derive(Clone)]
@@ -18,6 +19,7 @@ pub struct FeedbackOpenItem {
     pub created_at: i64,
     pub updated_at: i64,
     pub mine: bool,
+    pub featured: bool,
 }
 
 impl FeedbackOpenItem {
@@ -35,7 +37,12 @@ impl FeedbackOpenItem {
             created_at,
             updated_at,
             mine: v.get("mine").and_then(|x| x.as_bool()).unwrap_or(false),
+            featured: v.get("featured").and_then(|x| x.as_bool()).unwrap_or(false),
         }
+    }
+
+    pub fn is_open(&self) -> bool {
+        matches!(self.status.as_str(), "new" | "triaged" | "in_progress")
     }
 }
 
@@ -93,6 +100,7 @@ struct FbListGeom {
     notice_lines: Vec<String>,
     all: (i32, i32, i32, i32),
     mine: (i32, i32, i32, i32),
+    featured: (i32, i32, i32, i32),
     refresh: (i32, i32, i32, i32),
     hint: (i32, i32, i32, i32),
     hint_btn: (i32, i32, i32, i32),
@@ -199,12 +207,15 @@ impl App {
                 self.feedback_total = parsed.get("total").and_then(|x| x.as_u64()).map(|v| v as usize).unwrap_or(items.len());
                 self.feedback_mine_total = parsed.get("mine_total").and_then(|x| x.as_u64()).map(|v| v as usize)
                     .unwrap_or_else(|| items.iter().filter(|i| i.mine).count());
+                self.feedback_featured_total = parsed.get("featured_total").and_then(|x| x.as_u64()).map(|v| v as usize)
+                    .unwrap_or_else(|| items.iter().filter(|i| i.featured).count());
                 self.feedback_notice = parsed.get("notice").and_then(|x| x.as_str()).unwrap_or("")
                     .trim().chars().take(200).collect();
                 self.feedback_items = items;
                 self.feedback_loaded = true;
                 self.feedback_error = None;
                 if self.feedback_tab == FB_TAB_MINE && self.feedback_mine_total == 0 { self.feedback_tab = FB_TAB_ALL; }
+                if self.feedback_tab == FB_TAB_FEATURED && self.feedback_featured_total == 0 { self.feedback_tab = FB_TAB_ALL; }
                 let pages = self.feedback_pages();
                 if self.feedback_page >= pages { self.feedback_page = pages - 1; }
                 self.message.clear();
@@ -225,7 +236,11 @@ impl App {
 
     fn feedback_filtered_indices(&self) -> Vec<usize> {
         self.feedback_items.iter().enumerate()
-            .filter(|(_, it)| self.feedback_tab == FB_TAB_ALL || it.mine)
+            .filter(|(_, it)| match self.feedback_tab {
+                FB_TAB_MINE => it.mine && it.is_open(),
+                FB_TAB_FEATURED => it.featured,
+                _ => it.is_open(),
+            })
             .map(|(i, _)| i)
             .collect()
     }
@@ -266,11 +281,14 @@ impl App {
         let tab_h = (lb_sec.height + 18).max(48);
         let all_text = format!("全部未解决 {}", self.feedback_total);
         let mine_text = format!("我的 {}", self.feedback_mine_total);
+        let featured_text = format!("优质反馈 {}", self.feedback_featured_total);
         let all_w = (self.ui_text_width(&all_text, FS_BODY) as i32 + 44).max(140);
         let mine_w = (self.ui_text_width(&mine_text, FS_BODY) as i32 + 44).max(100);
+        let featured_w = (self.ui_text_width(&featured_text, FS_BODY) as i32 + 44).max(140);
         let gap = 12;
         let all = (56, tab_y, all_w, tab_h);
         let mine = (56 + all_w + gap, tab_y, mine_w, tab_h);
+        let featured = (56 + all_w + gap + mine_w + gap, tab_y, featured_w, tab_h);
         let refresh_w = (self.ui_text_width("刷新", FS_BODY) as i32 + 44).max(112);
         let refresh = (sw() - 56 - refresh_w, tab_y, refresh_w, tab_h);
         let hint_y = tab_y + tab_h + 8;
@@ -286,7 +304,7 @@ impl App {
         let card_gap = 10;
         let list_h = (list_bottom - list_top).max(240);
         let card_h = ((list_h - card_gap * (FB_PER_PAGE as i32 - 1)) / FB_PER_PAGE as i32).max(120);
-        FbListGeom { notice, notice_lines, all, mine, refresh, hint, hint_btn, list_top, list_bottom, card_h, card_gap, info_y }
+        FbListGeom { notice, notice_lines, all, mine, featured, refresh, hint, hint_btn, list_top, list_bottom, card_h, card_gap, info_y }
     }
 
     fn fb_state_layout(&mut self, g: &FbListGeom, empty: bool, msg: &str) -> FbStateLayout {
@@ -403,9 +421,10 @@ impl App {
         canvas.fill_round_rect(ix, iy, iw, ih, iw / 2, 255);
         canvas.stroke_round_rect(ix, iy, iw, ih, iw / 2, 3.0, G_INK);
         self.ui_draw_text_centered(canvas, ix, iy, iw, ih, if empty { "✓" } else { "!" }, FS_TITLE, G_INK);
-        let title = if empty { "暂无未解决反馈" } else { "无法加载未解决反馈" };
+        let feat_tab = self.feedback_tab == FB_TAB_FEATURED;
+        let title = if empty { if feat_tab { "暂无优质反馈" } else { "暂无未解决反馈" } } else { if feat_tab { "无法加载优质反馈" } else { "无法加载未解决反馈" } };
         self.ui_draw_text_centered(canvas, lay.title.0, lay.title.1, lay.title.2, lay.title.3, title, FS_ITEM_TITLE, G_INK);
-        let hint = if empty { "问题都已处理完成，或还没有人提交反馈" } else { "请检查 Kindle 是否已连接 WiFi，或稍后重试" };
+        let hint = if empty { if feat_tab { "近一个月暂无设为优质的反馈" } else { "问题都已处理完成，或还没有人提交反馈" } } else { "请检查 Kindle 是否已连接 WiFi，或稍后重试" };
         self.ui_draw_text_centered(canvas, lay.hint.0, lay.hint.1, lay.hint.2, lay.hint.3, hint, FS_BODY, G_MUTED);
         if let Some((sx, sy, sw_, sh_)) = lay.sub {
             let shown = self.ui_fit_text(msg, FS_FB_AUX, sw_ - 80);
@@ -423,8 +442,13 @@ impl App {
         let pill_h = (lb_cap.height + 8).max(28);
         let row_cy = y + pad_top + pill_h / 2;
         let cw = self.fb_pill(canvas, x + pad_x, row_cy, fb_category_label(&it.category), FS_FB_AUX, 0);
+        let mut px = x + pad_x + cw + 8;
+        if it.featured {
+            let fw = self.fb_pill(canvas, px, row_cy, "优质反馈", FS_FB_AUX, 2);
+            px += fw + 8;
+        }
         let tag = if it.mine { "我的" } else { "其他用户" };
-        self.fb_pill(canvas, x + pad_x + cw + 8, row_cy, tag, FS_FB_AUX, if it.mine { 1 } else { 0 });
+        self.fb_pill(canvas, px, row_cy, tag, FS_FB_AUX, if it.mine { 1 } else { 0 });
         let st = fb_status_label(&it.status);
         let st_w = self.fb_pill_width(st, FS_FB_AUX);
         self.fb_pill(canvas, x + w - pad_x - st_w, row_cy, st, FS_FB_AUX, fb_status_style(&it.status));
@@ -471,6 +495,8 @@ impl App {
             "加载中".to_string()
         } else if self.feedback_error.is_some() && self.feedback_items.is_empty() {
             "未连接".to_string()
+        } else if self.feedback_tab == FB_TAB_FEATURED {
+            format!("优质反馈 {}", self.feedback_featured_total)
         } else if self.feedback_loaded || !self.feedback_items.is_empty() {
             format!("未解决 {}", self.feedback_total)
         } else { String::new() };
@@ -481,8 +507,10 @@ impl App {
         }
         let all_text = format!("全部未解决 {}", self.feedback_total);
         let mine_text = format!("我的 {}", self.feedback_mine_total);
+        let featured_text = format!("优质反馈 {}", self.feedback_featured_total);
         self.fb_chip(canvas, g.all, &all_text, self.feedback_tab == FB_TAB_ALL);
         self.fb_chip(canvas, g.mine, &mine_text, self.feedback_tab == FB_TAB_MINE);
+        self.fb_chip(canvas, g.featured, &featured_text, self.feedback_tab == FB_TAB_FEATURED);
         fb_btn_st(canvas, &mut self.ui_font, g.refresh.0, g.refresh.1, g.refresh.2, g.refresh.3, "刷新", FS_BODY, false, false);
         self.draw_feedback_hintbar(canvas, g.hint, g.hint_btn);
         let page_indices = self.feedback_page_indices();
@@ -503,7 +531,9 @@ impl App {
             }
         }
         let pages = self.feedback_pages();
-        let info = if self.feedback_tab == FB_TAB_MINE {
+        let info = if self.feedback_tab == FB_TAB_FEATURED {
+            format!("第 {} / {} 页 · 近一个月优质反馈 {} 条", self.feedback_page + 1, pages, self.feedback_featured_total)
+        } else if self.feedback_tab == FB_TAB_MINE {
             format!("第 {} / {} 页 · 我的未解决 {} 条", self.feedback_page + 1, pages, self.feedback_mine_total)
         } else {
             format!("第 {} / {} 页 · 未解决 {} 条（我的 {} 条）", self.feedback_page + 1, pages, self.feedback_total, self.feedback_mine_total)
@@ -520,6 +550,7 @@ impl App {
         let hit = |r: (i32, i32, i32, i32)| x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3;
         if hit(g.all) { self.feedback_tab = FB_TAB_ALL; self.feedback_page = 0; self.flash = true; return; }
         if hit(g.mine) { self.feedback_tab = FB_TAB_MINE; self.feedback_page = 0; self.flash = true; return; }
+        if hit(g.featured) { self.feedback_tab = FB_TAB_FEATURED; self.feedback_page = 0; self.flash = true; return; }
         if hit(g.refresh) { self.request_feedback_open(); self.flash = true; return; }
         if hit(g.hint) {
             if self.web.is_some() { self.screen = Screen::FeedbackHint; }
@@ -599,7 +630,7 @@ impl App {
         let rel_item_h = 16 + pill_h + 2 + lb_sec.height + 2 + lb_cap.height;
         let rel_title_h = lb_author.height;
         let rel_gap = 8;
-        let rel_candidates: Vec<FeedbackOpenItem> = self.feedback_items.iter().filter(|it| it.id != item.id).take(5).cloned().collect();
+        let rel_candidates: Vec<FeedbackOpenItem> = self.feedback_items.iter().filter(|it| it.id != item.id && it.is_open()).take(5).cloned().collect();
         let desc_text = if item.description.trim().is_empty() { "（无描述）" } else { item.description.trim() };
         let desc_w = (w - 2 * pad).max(120);
         let mut desc_lines = self.ui_wrap_text(desc_text, FS_BODY, desc_w as usize);
@@ -660,8 +691,13 @@ impl App {
         draw_ui_card(canvas, sx, sy, sw_, sh_, G_BORDER, 2.0);
         let row_cy = sy + pad + lay.pill_h / 2;
         let cw = self.fb_pill(canvas, sx + pad, row_cy, fb_category_label(&item.category), FS_FB_AUX, 0);
+        let mut px = sx + pad + cw + 8;
+        if item.featured {
+            let fw = self.fb_pill(canvas, px, row_cy, "优质反馈", FS_FB_AUX, 2);
+            px += fw + 8;
+        }
         let tag = if item.mine { "我的" } else { "其他用户" };
-        self.fb_pill(canvas, sx + pad + cw + 8, row_cy, tag, FS_FB_AUX, if item.mine { 1 } else { 0 });
+        self.fb_pill(canvas, px, row_cy, tag, FS_FB_AUX, if item.mine { 1 } else { 0 });
         let st = fb_status_label(&item.status);
         let st_w = self.fb_pill_width(st, FS_FB_AUX);
         self.fb_pill(canvas, sx + sw_ - pad - st_w, row_cy, st, FS_FB_AUX, fb_status_style(&item.status));
@@ -770,7 +806,7 @@ impl App {
             draw_ui_card(canvas, rx, ry, rw, rh, G_BORDER, 2.0);
             self.ui_draw_text_baseline(canvas, rx + pad, ry + pad + lb_author.ascent, "其他未解决反馈", FS_BODY, G_INK);
             let rel_items: Vec<FeedbackOpenItem> = self.feedback_items.iter()
-                .filter(|x| x.id != item.id)
+                .filter(|x| x.id != item.id && x.is_open())
                 .take(lay.related_rects.len())
                 .cloned()
                 .collect();

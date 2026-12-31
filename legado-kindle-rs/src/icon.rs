@@ -370,7 +370,7 @@ pub fn status_battery_width(ink_h: f32) -> f32 {
 /// 电池状态图标（设备信息卡三格用）：按 56×28 网格等比缩放，墨迹 ink_h 高 × 2*ink_h 宽。
 /// 外壳 50×28（描边 3，圆角 6.5）、内白 44×22；内腔填充 36×14，宽度 = 36 × 电量%（<5% 至少 3px）；
 /// 正极 5×9 圆角帽紧贴外壳右侧。pct = None 时只画空壳。
-pub fn draw_status_battery(canvas: &mut Canvas, x: f32, cy: f32, ink_h: f32, pct: Option<u32>, gray: u8) {
+pub fn draw_status_battery(canvas: &mut Canvas, x: f32, cy: f32, ink_h: f32, pct: Option<u32>, charging: bool, gray: u8) {
     let s = ink_h.max(6.0) / 28.0;
     let ox = x.round() as i32;
     let oy = (cy - ink_h * 0.5).round() as i32;
@@ -387,6 +387,21 @@ pub fn draw_status_battery(canvas: &mut Canvas, x: f32, cy: f32, ink_h: f32, pct
     let tw = ((5.0 * s).round() as i32).max(1);
     let th = ((9.0 * s).round() as i32).max(1);
     canvas.fill_round_rect(tx, ty, tw, th, (2.5 * s).round() as i32, gray);
+    // 充电中：内腔改画闪电标识，不画电量填充
+    if charging {
+        let cx = (ox + w / 2) as f32;
+        let cyf = oy as f32 + ink_h * 0.5;
+        let pts = [
+            (cx + 2.0 * s, cyf - 7.5 * s),
+            (cx - 4.0 * s, cyf + 1.0 * s),
+            (cx - 0.5 * s, cyf + 1.0 * s),
+            (cx - 1.5 * s, cyf + 7.5 * s),
+            (cx + 4.0 * s, cyf - 1.0 * s),
+            (cx + 0.5 * s, cyf - 1.0 * s),
+        ];
+        canvas.fill_polygon(&pts, gray);
+        return;
+    }
     // 电量填充（内腔 36×14，内缩 7）
     if let Some(p) = pct {
         let p = p.min(100);

@@ -18,7 +18,7 @@ axum + SQLite 实现的多应用反馈服务，配套 legado-kindle Web `/bug` �
 
 | 路径 | 说明 |
 |---|---|
-| `/` | **服务端 Web 查询/管理台**：公共进度查询（反馈编号 + 查询凭证，无需登录）；管理员输入令牌后可筛选/查看反馈详情与附件、流转状态与备注、删除/恢复、加精华/取消精华，并维护多应用注册表 |
+| `/` | **服务端 Web 查询/管理台**：公共进度查询（反馈编号 + 查询凭证，无需登录）；管理员输入令牌后可筛选/查看反馈详情与附件、流转状态与备注、删除/恢复、设为优质反馈/取消优质反馈，并维护多应用注册表 |
 | `/query` | 独立公共进度查询页（同首页查询区） |
 | `/admin` | 同首页服务台（兼容入口） |
 
@@ -64,11 +64,11 @@ curl -s http://127.0.0.1:28633/api/v1/admin/apps \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"id":"weread-eink","name":"微信读书墨水版","platform":"android","description":"E-ink 版微信读书","notice":"本周六凌晨服务维护","categories":["crash","display","other"],"ip_hour":10,"ip_day":30,"device_hour":5}'
 
-# 查询反馈（按应用/状态/类型/删除标记/精华标记筛选）
+# 查询反馈（按应用/状态/类型/删除标记/优质反馈筛选）
 curl -s "http://127.0.0.1:28633/api/v1/admin/feedback?app_id=legado-kindle&status=new&deleted=0&featured=1&limit=50" \
   -H "Authorization: Bearer $ADMIN_TOKEN"
 
-# 查看详情 / 更新状态与备注 / 加精华（featured: true/false）/ 删除或恢复（deleted: true/false）
+# 查看详情 / 更新状态与备注 / 设为优质反馈（featured: true/false）/ 删除或恢复（deleted: true/false）
 curl -s http://127.0.0.1:28633/api/v1/admin/feedback/FB-20261223-0018 -H "Authorization: Bearer $ADMIN_TOKEN"
 curl -s -X PATCH http://127.0.0.1:28633/api/v1/admin/feedback/FB-20261223-0018 \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
@@ -81,7 +81,7 @@ curl -s -X PATCH http://127.0.0.1:28633/api/v1/admin/feedback/FB-20261223-0018 \
   -d '{"deleted":false}'
 
 # 应用接口支持 PATCH notice 设置/清空置顶公告（最多 200 字，空串表示不显示，管理台应用管理页也可编辑）；
-# 列表支持 deleted=1（仅已删除）/ deleted=0（仅未删除）、featured=1（仅精华）/ featured=0（非精华）筛选；
+# 列表支持 deleted=1（仅已删除）/ deleted=0（仅未删除）、featured=1（仅优质反馈）/ featured=0（非优质反馈）筛选；
 # 列表项与详情返回 deleted/deleted_at、featured/featured_at；删除为软删除（保留记录，可恢复）。
 
 # 轮换应用提交令牌（"-" 清除；令牌仅返回一次）

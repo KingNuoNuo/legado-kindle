@@ -344,13 +344,21 @@ fi
 recover_stale_session
 
 [ -f "$BIN" ] || { echo "找不到 $BIN"; release_lock_file "$INSTANCE_LOCK"; exit 1; }
-# 从 /mnt/us（vfat/fuse）复制到 /tmp 运行，避免 noexec 或升级时文件被占用
+# 直接从 /mnt/us 上的主程序显示开屏图（fuse.fsp 可执行，无需等复制完成），其余启动步骤都放在开屏图之后
+if "$BIN" --data "$ROOT" --splash-show >/dev/null 2>&1; then
+  export LEGADO_SPLASH_SHOWN=1
+fi
+# 从 /mnt/us（vfat/fuse）复制到 /tmp 运行，避免升级时文件被占用；此时开屏图已占屏
 if cp "$BIN" /tmp/legado-kindle-run 2>/dev/null; then
   chmod +x /tmp/legado-kindle-run 2>/dev/null
   RUNBIN=/tmp/legado-kindle-run
 else
   chmod +x "$BIN" 2>/dev/null
   RUNBIN=$BIN
+fi
+if [ "$LEGADO_SPLASH_SHOWN" != "1" ]; then
+  "$RUNBIN" --data "$ROOT" --splash-show >/dev/null 2>&1 || true
+  export LEGADO_SPLASH_SHOWN=1
 fi
 # 机型白名单：低于 KPW3 或未知机型直接退出，不打断原厂界面
 if "$RUNBIN" --device-info > /tmp/legado-device-info.txt 2>/dev/null; then

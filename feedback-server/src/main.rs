@@ -14,7 +14,7 @@ use axum::{
 };
 use db::*;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -23,6 +23,8 @@ use validate::*;
 const MAX_BODY: usize = 10 * 1024 * 1024;
 const DEFAULT_BIND: &str = "0.0.0.0:28633";
 const STATUSES: &[&str] = &["new", "triaged", "in_progress", "resolved", "closed", "wontfix"];
+/// 优质反馈公开展示窗口：设为优质反馈后 30 天内可见。
+const FEATURED_WINDOW_SECS: i64 = 30 * 24 * 3600;
 
 #[derive(Clone)]
 struct AppState {
@@ -534,16 +536,29 @@ async fn list_open_feedback(
     // 可选设备标识：用于给每项打 mine 标记（只比较 device_hash，不返回设备标识或哈希）
     let dev = header_str(&headers, "x-feedback-device").trim().to_string();
     let dev_valid = !dev.is_empty() && valid_device_id(&dev);
-    let rows = with_db(&state, |c| list_open(c, app_id.as_deref(), limit).unwrap_or_default());
+    let since = now_ts() - FEATURED_WINDOW_SECS;
+    // 优质反馈置顶：最近 30 天内设为优质反馈的记录（不限状态），随后补未解决记录并去重
+    let featured_rows = with_db(&state, |c| list_featured_recent(c, app_id.as_deref(), since, limit).unwrap_or_default());
+    let featured_ids: HashSet<String> = featured_rows.iter().map(|f| f.id.clone()).collect();
+    let mut rows = featured_rows;
+    for f in with_db(&state, |c| list_open(c, app_id.as_deref(), limit).unwrap_or_default()) {
+        if rows.len() >= limit as usize { break; }
+        if !featured_ids.contains(&f.id) { rows.push(f); }
+    }
     let items: Vec<Value> = rows
         .iter()
         .map(|f| {
             let mut item = open_item_json(f);
             let mine = dev_valid && hash_device(&state, &f.app_id, &dev) == f.device_hash;
-            if let Some(o) = item.as_object_mut() { o.insert("mine".to_string(), json!(mine)); }
+            let featured = f.featured_at.map(|t| t >= since).unwrap_or(false);
+            if let Some(o) = item.as_object_mut() {
+                o.insert("mine".to_string(), json!(mine));
+                o.insert("featured".to_string(), json!(featured));
+            }
             item
         })
         .collect();
+    let featured_total = items.iter().filter(|v| v.get("featured").and_then(|x| x.as_bool()).unwrap_or(false)).count();
     let total = with_db(&state, |c| count_open(c, app_id.as_deref()).unwrap_or(0));
     let mine_total = if dev_valid {
         match app_id.as_deref() {
@@ -556,7 +571,7 @@ async fn list_open_feedback(
         Some(a) => with_db(&state, |c| get_app(c, a).ok().flatten()).map(|x| x.notice.trim().to_string()).unwrap_or_default(),
         None => String::new(),
     };
-    json_resp(StatusCode::OK, json!({ "items": items, "limit": limit, "total": total, "mine_total": mine_total, "notice": notice }))
+    json_resp(StatusCode::OK, json!({ "items": items, "limit": limit, "total": total, "mine_total": mine_total, "featured_total": featured_total, "notice": notice }))
 }
 
 // ---------- 管理接口 ----------
@@ -860,7 +875,7 @@ async fn admin_list_feedback(State(state): State<AppState>, headers: HeaderMap, 
         Some("") | None => None,
         Some(_) => return err_resp(StatusCode::BAD_REQUEST, "INVALID_ENUM", "deleted", "deleted 只支持 1 或 0"),
     };
-    // featured："1" 仅精华，"0" 仅非精华，缺省为全部
+    // featured："1" 仅优质反馈，"0" 仅非优质反馈，缺省为全部
     let featured_filter = match q.get("featured").map(|s| s.trim()) {
         Some("1") => Some(true),
         Some("0") => Some(false),

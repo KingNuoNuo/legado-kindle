@@ -127,7 +127,7 @@
 - **应用注册表 `app`**：`id`（小写 slug，`^[a-z][a-z0-9_-]{1,31}$`）、`name`、`platform`、`description`、`contact_url`、`enabled`、`categories`（允许的问题类型，空=全部）、`ip_hour` / `ip_day` / `device_hour`（按应用独立限流）、`submit_token_hash`（可选，提交需 `X-Feedback-App-Token`）、`admin_token_hash`（可选，应用级管理令牌）、时间戳。
 - **默认应用**：首次启动自动写入 `legado-kindle`（名称 Legado Kindle，平台 kindle），兼容一期设备端；请求缺省 `app_id` 时按 `legado-kindle` 处理。
 - **服务端 Web 查询/管理界面（不提供反馈表单）**：
-  - `GET /`：服务端 Web 查询/管理台：顶部为无需登录的公共进度查询（反馈编号 + 查询凭证），下方为管理员登录后的反馈管理（按应用/状态/类型/删除标记/精华标记筛选、详情、附件、状态/备注、删除/恢复、加精华/取消精华）与应用管理（新增、启停、分类、限流、令牌轮换）。
+  - `GET /`：服务端 Web 查询/管理台：顶部为无需登录的公共进度查询（反馈编号 + 查询凭证），下方为管理员登录后的反馈管理（按应用/状态/类型/删除标记/精华标记筛选、详情、附件、状态/备注、删除/恢复、设为优质反馈/取消优质反馈）与应用管理（新增、启停、分类、限流、令牌轮换）。
   - `GET /query`：独立公共进度查询页，输入反馈编号 + 查询凭证（`X-Feedback-Token`）查看状态、处理备注与附件信息。
   - `GET /admin`：与首页相同的服务台（兼容入口）。令牌仅存浏览器会话，不写入页面。
   - **定位说明**：多应用是服务端接收能力（按 `app_id` 隔离、限流、管理），不是客户端的多应用入口。Kindle 客户端只反馈自己（`app_id=legado-kindle`，页面在设备 `http://<设备IP>:1122/bug`）；其它 APP 的客户端各自按自己的 `app_id` 提交，服务端无需改代码。
@@ -139,7 +139,7 @@
   - `GET /api/v1/feedback?limit=20&app_id=`：按设备返回最近反馈；设备标识由请求头 `X-Feedback-Device`（8–128 位）提供，服务端以 `sha256(salt|app_id|device)` 存 `device_hash`，不存明文；缺省时回退为 IP+UA 哈希。
 - **管理接口（`Authorization: Bearer <FEEDBACK_ADMIN_TOKEN>`，或应用级 `X-Feedback-App-Token` 限定本应用）**：
   - `GET /api/v1/admin/apps`、`POST /api/v1/admin/apps`、`PATCH /api/v1/admin/apps/{app_id}`：新增/启停/改名/配置分类与限流/轮换提交令牌与管理令牌（令牌只存哈希，创建或轮换时明文返回一次）。
-  - `GET /api/v1/admin/feedback?app_id=&status=&category=&deleted=&featured=&limit=&offset=`、`GET/PATCH /api/v1/admin/feedback/{id}`（流转状态、管理员备注、软删除/恢复 `deleted`、加精华/取消 `featured`）、`GET /api/v1/admin/feedback/{id}/images/{idx}`（读取附件）。
+  - `GET /api/v1/admin/feedback?app_id=&status=&category=&deleted=&featured=&limit=&offset=`、`GET/PATCH /api/v1/admin/feedback/{id}`（流转状态、管理员备注、软删除/恢复 `deleted`、设为优质反馈/取消 `featured`）、`GET /api/v1/admin/feedback/{id}/images/{idx}`（读取附件）。
 - **隔离**：幂等键唯一约束为 `(app_id, idempotency_key)`；反馈列表、限流、统计、管理令牌均按 `app_id` 作用域；反馈编号仍全局递增，不可枚举。
 - **扩展字段**：请求体可选 `meta` JSON 对象（≤8 KB）落库为 `meta_json`，供各应用携带自有诊断字段，不改变公共契约。
 - **新反馈邮件通知**：新反馈落库成功后异步通过系统 `curl` 发送 SMTPS/STARTTLS 邮件到 `FEEDBACK_NOTIFY_TO`（默认 `724788032@qq.com`），标题固定「一隅阅读用户反馈」；SMTP 凭据仅从环境变量读取，未配置时关闭。幂等重放不重复发送，发送失败不影响提交返回。

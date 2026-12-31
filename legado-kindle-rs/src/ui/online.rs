@@ -1235,7 +1235,7 @@ impl App {
                         self.message = format!("加载正文失败: {}", e);
                         if matches!(target, ChapterLoad::Open { .. }) {
                             if let Some(r) = self.reader.as_mut() {
-                                r.pages = vec![Page { lines: vec!["（加载失败）".to_string()], start_char: 0, justify: vec![false], hl: Vec::new() }];
+                                r.pages = vec![Page { lines: vec!["（加载失败）".to_string()], start_char: 0, justify: vec![false], hl: Vec::new(), drop_lines: vec![false] }];
                                 r.page = 0;
                             }
                         } else if let Some((pc, pp)) = prev {

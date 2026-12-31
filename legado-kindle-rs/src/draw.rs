@@ -6,6 +6,14 @@ use std::collections::HashMap;
 static TEXT_DARKEN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub fn set_text_darken(level: u8) { TEXT_DARKEN.store(level.min(2), std::sync::atomic::Ordering::Relaxed); }
 
+/// 低缩放设备（物理宽小于 1272）整屏等比缩小时，字形抗锯齿边缘中灰占比升高、字干变淡；
+/// 按缩放缺口给覆盖率做线性增益 + 偏置补偿（scale >= 1 不处理）。返回 (gain/256, bias)。
+fn scaled_cov_gain(canvas_scale: f32) -> (i32, i32) {
+    let deficit = (1.0 - canvas_scale).clamp(0.0, 0.5);
+    if deficit < 0.005 { return (256, 0); }
+    (((1.0 + deficit * 1.6) * 256.0).round() as i32, (deficit * 80.0).round() as i32)
+}
+
 pub struct Canvas {
     /// 逻辑设计尺寸（UI 布局按 1272×1696 计算）
     pub width: usize,
@@ -514,6 +522,8 @@ pub struct LineBox {
 
 /// UI 文字缩放后的最小逻辑字号：注释组收口到 FS_META=26 后，按档位缩放仍不低于 30（KPW3 约 6.1pt）。
 pub const MIN_UI_EFF_PX: u32 = 30;
+/// 全局界面文字最小行距（逻辑像素）：用于按字形墨迹高度堆叠的多行文字（行盒度量本身已含约 0.27em 内建行距，不再重复叠加）
+pub const MIN_UI_LINE_GAP: i32 = crate::typography::SPACE_MIN;
 const GLYPH_CACHE_CAP: usize = 6000;
 const GLYPH_CACHE_EVICT: usize = 750;
 const ADV_CACHE_CAP: usize = 20000;
@@ -544,6 +554,9 @@ pub struct FontCtx {
     pub scale: f32,
     /// 缩放后的最小逻辑字号（0 表示不限制）；封面固定美术绘制期间临时置 0 以保持原尺寸。
     pub(crate) min_eff_px: u32,
+    /// 画布缩放补偿（逻辑像素）：物理分辨率小于 1272 逻辑宽时整屏等比缩小，
+    /// 界面字号统一加补偿量以保持物理字号；`min_eff_px == 0`（封面固定美术）时不生效。
+    pub(crate) eff_boost_px: u32,
 }
 
 /// 单行输入框裁剪后的可视文本窗口（供绘制与点击定位光标共用）。
@@ -575,7 +588,7 @@ impl FontCtx {
     pub fn load(path: &str) -> Result<Self, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("read font {}: {}", path, e))?;
         let font = Font::from_bytes(bytes.as_slice(), FontSettings::default()).map_err(|e| format!("parse font: {}", e))?;
-        Ok(FontCtx { font, cache: HashMap::new(), glyph_tick: 0, space_cache: HashMap::new(), adv_cache: HashMap::new(), coverage: HashMap::new(), scratch_chars: Vec::new(), scratch_marks: Vec::new(), scratch_adv: Vec::new(), scratch_weights: Vec::new(), scratch_xs: Vec::new(), scratch_ws: Vec::new(), scratch_styles: Vec::new(), scratch_cls: Vec::new(), scratch_compressed: Vec::new(), scale: 1.0, min_eff_px: MIN_UI_EFF_PX })
+        Ok(FontCtx { font, cache: HashMap::new(), glyph_tick: 0, space_cache: HashMap::new(), adv_cache: HashMap::new(), coverage: HashMap::new(), scratch_chars: Vec::new(), scratch_marks: Vec::new(), scratch_adv: Vec::new(), scratch_weights: Vec::new(), scratch_xs: Vec::new(), scratch_ws: Vec::new(), scratch_styles: Vec::new(), scratch_cls: Vec::new(), scratch_compressed: Vec::new(), scale: 1.0, min_eff_px: MIN_UI_EFF_PX, eff_boost_px: 0 })
     }
 
     /// 当前字体是否包含该字符的真实字形（空白/控制字符视为可用）。
@@ -635,7 +648,8 @@ impl FontCtx {
     fn eff(&self, size_px: u32) -> u32 {
         let scaled = if (self.scale - 1.0).abs() < 0.001 { size_px as f32 }
             else { ((size_px as f32) * self.scale).round() };
-        scaled.max(self.min_eff_px as f32).max(1.0) as u32
+        let base = scaled.max(self.min_eff_px as f32).max(1.0) as u32;
+        if self.min_eff_px == 0 { base } else { base + self.eff_boost_px }
     }
 
     /// 当前字号经档位缩放与最小字号下限后的实际逻辑像素。
@@ -752,6 +766,7 @@ impl FontCtx {
     fn draw_text_raw(&mut self, canvas: &mut Canvas, x: i32, line_top: i32, text: &str, size_px: u32, color: u8) {
         // 字形按物理像素尺寸直接栅格化，位置映射到物理坐标，避免整幅位图缩放导致发虚
         let psize = ((size_px as f32) * canvas.scale).round().max(1.0) as u32;
+        let (cov_gain, cov_bias) = scaled_cov_gain(canvas.scale);
         let mut pen_x = canvas.px(x as f32);
         let baseline = canvas.py(line_top as f32) + psize as f32;
         let pw = canvas.phys_w as i32;
@@ -783,6 +798,8 @@ impl FontCtx {
                         for i in 0..cols {
                             let cov = src[i] as i32;
                             if cov == 0 { continue; }
+                            let cov = if cov_gain == 256 && cov_bias == 0 { cov }
+                                else { (((cov * cov_gain) >> 8) + cov_bias).min(255) };
                             let old = dst[i] as i32;
                             if color_i == 0 && old == 255 { dst[i] = (255 - cov) as u8; continue; }
                             if color_i == 255 && old == 0 { dst[i] = cov as u8; continue; }
@@ -898,8 +915,8 @@ impl FontCtx {
         }
         let lead = chars.iter().take_while(|&&c| c == '\u{3000}').count();
         let is_word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '\'' | '’' | '-' | '_' | '@' | '#');
-        let no_start = |c: char| matches!(c, '，' | '。' | '、' | '；' | '：' | '！' | '？' | '）' | '》' | '」' | '』' | '】' | '〉' | '”' | '’' | '…' | '—' | '·' | '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '%');
-        let no_end = |c: char| matches!(c, '（' | '《' | '「' | '『' | '【' | '〈' | '“' | '‘' | '(' | '[' | '{' | '￥' | '$');
+        let no_start = |c: char| matches!(c, '，' | '。' | '、' | '；' | '：' | '！' | '？' | '）' | '》' | '」' | '』' | '】' | '〉' | '〕' | '〗' | '｝' | '”' | '’' | '…' | '—' | '～' | '·' | '％' | '‰' | '℃' | '°' | '′' | '″' | '〃' | '©' | '®' | '™' | '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '%');
+        let no_end = |c: char| matches!(c, '（' | '《' | '「' | '『' | '【' | '〈' | '〔' | '〖' | '｛' | '“' | '‘' | '〝' | '〞' | '［' | '｟' | '‹' | '(' | '[' | '{' | '￥' | '$');
         weights.clear();
         weights.resize(n, 0.0);
         let mut total_w = 0f32;
@@ -914,8 +931,11 @@ impl FontCtx {
             weights[i] = 1.0;
             total_w += 1.0;
         }
+        // 两端对齐限幅：单处间隙过大（如绕排/短行被拉到版心宽）时放弃对齐，避免字间出现夸张空白
         let extra = if justify && target_w > 0 && total_w > 0.0 && natural < target_w as f32 - 1.0 {
-            (target_w as f32 - natural) / total_w
+            let e = (target_w as f32 - natural) / total_w;
+            let cap = (target_w as f32 * 0.25).min(size_px as f32 * 2.0);
+            if e <= cap { e } else { 0.0 }
         } else { 0.0 };
         xs.clear();
         xs.resize(n, 0);
@@ -1298,11 +1318,13 @@ impl FontCtx {
         let w = w.max(1);
         let h = h.max(1);
         let text_w = self.text_width_raw(text, sz) as i32;
-        if text_w <= w {
+        // 字到框左右内边距至少 SPACE_PAD_X
+        let pad_x = if w >= 24 { crate::typography::SPACE_PAD_X } else { 0 };
+        if text_w <= w - pad_x * 2 {
             self.draw_text_ink_centered_raw(canvas, x, y, w, h, text, sz, color);
             return;
         }
-        let inner_w = (w - 8).max(8) as usize;
+        let inner_w = (w - pad_x * 2).max(8) as usize;
         let lines = self.wrap_text_raw(text, sz, inner_w);
         if lines.len() > 1 {
             let mut heights = Vec::with_capacity(lines.len());
@@ -1310,7 +1332,7 @@ impl FontCtx {
                 let (_l, _w, mn, mx) = self.measure_ink_raw(line, sz);
                 heights.push((mx - mn).max(1));
             }
-            let gap = if h >= 24 { 2 } else { 0 };
+            let gap = if h >= 24 { MIN_UI_LINE_GAP } else { 0 };
             let total: i32 = heights.iter().sum::<i32>() + gap * (lines.len() as i32 - 1);
             if total <= h {
                 let mut band_top = y + (h - total) / 2;

@@ -71,7 +71,7 @@ const NUM_ROWS: [&str; 3] = ["1234567890", "-/:;()$&@\"", ".,?!'\"#%+"];
 const SYM_ROWS: [&str; 3] = ["@#$%&*()-_", "+=[]{}|/\\`", "~^;:'\"<>?"];
 
 const G_INK: u8 = 0;
-const G_MUTED: u8 = 102;
+const G_MUTED: u8 = 64;
 const G_KEY_BORDER: u8 = 198;
 const G_KEY_DEPTH: u8 = 188;
 const G_FN_FILL: u8 = 200;

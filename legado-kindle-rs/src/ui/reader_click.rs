@@ -73,25 +73,6 @@ struct PickerGeom {
     has_footer: bool,
 }
 
-fn picker_geom(unique_menu: bool) -> PickerGeom {
-    let w = SHEET_W;
-    let x = (sw() - w) / 2;
-    let h = if unique_menu { 856 } else { 830 };
-    let y = sh() - SHEET_BOTTOM - h;
-    let rule_y = y + 108;
-    let close = (x + w - SHEET_PAD_X - 126, y + 20, 126, 64);
-    if unique_menu {
-        let banner = (x + SHEET_PAD_X, rule_y + 18, w - SHEET_PAD_X * 2, 56);
-        let grid_y = banner.1 + banner.3 + 16;
-        PickerGeom { x, y, w, h, rule_y, banner: Some(banner), grid_y, close, footer_y: 0, has_footer: false }
-    } else {
-        let grid_y = rule_y + 22;
-        PickerGeom {
-            x, y, w, h, rule_y, banner: None, grid_y, close,
-            footer_y: grid_y + 634 + 16, has_footer: true,
-        }
-    }
-}
 
 fn picker_item_rect(g: &PickerGeom, idx: usize) -> (i32, i32, i32, i32) {
     let row = (idx / 2) as i32;
@@ -172,6 +153,31 @@ fn draw_click_action_icon(canvas: &mut Canvas, action: i8, x: i32, y: i32, size:
 }
 
 impl App {
+    /// 动作选择底部面板几何：头部高度按当前 UI 字号的实际行高计算，避免大字号时标题与副标题重叠
+    fn picker_geom(&self, unique_menu: bool) -> PickerGeom {
+        let w = SHEET_W;
+        let x = (sw() - w) / 2;
+        let title_lh = self.ui_line_box(FS_TITLE).height;
+        let sub_lh = self.ui_line_box(22).height;
+        let rule_off = 20 + title_lh + 10 + sub_lh + 10;
+        let h = if unique_menu {
+            rule_off + 90 + 634 + 24
+        } else {
+            rule_off + 22 + 634 + 16 + self.ui_line_box(20).height + 18
+        };
+        let y = sh() - SHEET_BOTTOM - h;
+        let rule_y = y + rule_off;
+        let close = (x + w - SHEET_PAD_X - 126, y + 20, 126, 64);
+        if unique_menu {
+            let banner = (x + SHEET_PAD_X, rule_y + 18, w - SHEET_PAD_X * 2, 56);
+            let grid_y = banner.1 + banner.3 + 16;
+            PickerGeom { x, y, w, h, rule_y, banner: Some(banner), grid_y, close, footer_y: 0, has_footer: false }
+        } else {
+            let grid_y = rule_y + 22;
+            PickerGeom { x, y, w, h, rule_y, banner: None, grid_y, close, footer_y: grid_y + 634 + 16, has_footer: true }
+        }
+    }
+
     fn click_zone_at(&self, x: i32, y: i32) -> usize {
         click_zone_in(x, y, sw(), sh())
     }
@@ -343,7 +349,7 @@ impl App {
         let zone = zone as usize;
         if zone >= 9 { return; }
         let unique = self.is_unique_menu_zone(zone);
-        let g = picker_geom(unique);
+        let g = self.picker_geom(unique);
         dim_canvas(canvas, 55);
 
         canvas.fill_round_rect(g.x + 6, g.y + 8, g.w, g.h, 20, 80);
@@ -351,9 +357,10 @@ impl App {
         canvas.stroke_round_rect(g.x, g.y, g.w, g.h, 20, 2.0, G_BORDER);
 
         let cur_action = self.config.click_actions.get(zone).copied().unwrap_or(-1);
+        let title_lh = self.ui_line_box(FS_TITLE).height;
         self.ui_draw_text(canvas, g.x + SHEET_PAD_X, g.y + 20, "选择操作", FS_TITLE, G_INK);
         let sub = format!("点击「{}」格子 · 当前：{}", ZONE_NAMES[zone], action_label(cur_action));
-        self.ui_draw_text(canvas, g.x + SHEET_PAD_X, g.y + 68, &sub, 22, G_MUTED);
+        self.ui_draw_text(canvas, g.x + SHEET_PAD_X, g.y + 20 + title_lh + 10, &sub, 22, G_MUTED);
         self.draw_button(canvas, g.close.0, g.close.1, g.close.2, g.close.3, "关闭", 24, false);
         canvas.fill_rect(g.x + SHEET_PAD_X, g.rule_y, g.w - SHEET_PAD_X * 2, 2, G_SUNK);
 
@@ -406,8 +413,10 @@ impl App {
         } else {
             ("至少保留 1 个「菜单」".to_string(), "选中后立即保存并返回九宫格".to_string())
         };
-        self.ui_draw_text_centered(canvas, tx + 8, ty + 14, tw - 16, 28, &line1, 20, G_INK2);
-        self.ui_draw_text_centered(canvas, tx + 8, ty + 42, tw - 16, 26, &line2, 19, G_MUTED);
+        let (cy1, cy2) = self.ui_pair_centers(ty, th, &line1, 20, &line2, 19);
+        let cx = tx + tw / 2;
+        self.ui_draw_text_ink_center(canvas, cx, cy1, &line1, 20, G_INK2);
+        self.ui_draw_text_ink_center(canvas, cx, cy2, &line2, 19, G_MUTED);
 
         if g.has_footer {
             let fy = g.footer_y;
@@ -424,18 +433,30 @@ impl App {
         canvas.fill_round_rect(x + 8, y + 10, w, h, 20, 80);
         canvas.fill_round_rect(x, y, w, h, 20, 255);
         canvas.stroke_round_rect(x, y, w, h, 20, 2.0, G_BORDER);
+        let title_lh = self.ui_line_box(FS_TITLE).height;
         self.ui_draw_text(canvas, x + 32, y + 28, "恢复默认点击区域？", FS_TITLE, G_INK);
         let n = self.config.click_customized_count();
         let body = format!("将恢复 legado 默认的九宫格映射，并清除全部 {} 处自定义修改。", n);
-        self.ui_draw_text(canvas, x + 32, y + 92, &body, FS_BODY, G_INK2);
+        let body_lh = self.ui_line_box(FS_BODY).height;
+        let body_lines = self.ui_wrap_text(&body, FS_BODY, (w - 64) as usize);
+        let mut by = y + 28 + title_lh + 12;
+        let mut body_bottom = by;
+        for line in &body_lines {
+            self.ui_draw_text(canvas, x + 32, by, line, FS_BODY, G_INK2);
+            body_bottom = by + body_lh;
+            by += body_lh;
+        }
 
         let sx = x + 32;
-        let sy = y + 152;
+        let sy = body_bottom + 16;
         let sw_ = w - 64;
         let sh_ = 82;
         canvas.fill_round_rect(sx, sy, sw_, sh_, 12, 242);
-        self.ui_draw_text_ink(canvas, sx + 22, sy + 26, "左上 / 上中 / 左中 / 左下 → 上一页", 22, G_INK2);
-        self.ui_draw_text_ink(canvas, sx + 22, sy + 57, "右上 / 右中 / 下中 / 右下 → 下一页 · 正中 → 菜单", 22, G_INK2);
+        let l1 = "左上 / 上中 / 左中 / 左下 → 上一页";
+        let l2 = "右上 / 右中 / 下中 / 右下 → 下一页 · 正中 → 菜单";
+        let (cy1, cy2) = self.ui_pair_centers(sy, sh_, l1, 22, l2, 22);
+        self.ui_draw_text_ink(canvas, sx + 22, cy1, l1, 22, G_INK2);
+        self.ui_draw_text_ink(canvas, sx + 22, cy2, l2, 22, G_INK2);
 
         let (lb, rb) = reset_dialog_button_rects(x, y, w, h);
         self.draw_button(canvas, lb.0, lb.1, lb.2, lb.3, "取消", FS_BODY, false);
@@ -483,7 +504,7 @@ impl App {
             return;
         }
         let unique = self.is_unique_menu_zone(z);
-        let g = picker_geom(unique);
+        let g = self.picker_geom(unique);
         if hit_rect(x, y, g.close) || !hit_rect(x, y, (g.x, g.y, g.w, g.h)) {
             self.reader_click_pick = None;
             self.flash = true;

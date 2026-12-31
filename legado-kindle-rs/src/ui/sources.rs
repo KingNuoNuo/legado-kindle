@@ -2098,7 +2098,7 @@ impl App {
         };
         let title_h = self.ui_ink_height(cookie_title, FS_META);
         let line_hs: Vec<i32> = cookie_lines.iter().map(|l| self.ui_ink_height(l, FS_BODY)).collect();
-        let line_gap = 6i32;
+        let line_gap = crate::draw::MIN_UI_LINE_GAP;
         let body_total: i32 = line_hs.iter().sum::<i32>() + line_gap * (line_hs.len() as i32 - 1).max(0);
         let total2 = title_h + Self::UI_TEXT_PAIR_GAP + body_total;
         let top2 = card2_y + ((card2_h - total2) / 2).max(4);

@@ -98,6 +98,19 @@ pub const FS_CONTROL: u32 = 28;
 /// Meta：作者、注释、辅助说明、标签、页码、状态信息、角标（统一 26，KPW3 标准档约 6.0pt）
 pub const FS_META: u32 = 26;
 
+// ===== 全局最小间距 token（逻辑像素，不随档位缩小） =====
+
+/// 字 ↔ 字（多行行距）、字 ↔ 图标、字 ↔ 分割线/描边、相邻控件的最小间距
+pub const SPACE_MIN: i32 = 8;
+/// 双行文字（主文字 + 辅助文字）的默认间距
+pub const SPACE_PAIR: i32 = 10;
+/// 文字到框（按钮/胶囊/卡片）左右内边距的最小值
+pub const SPACE_PAD_X: i32 = 12;
+/// 文字到框（按钮/胶囊/卡片）上下内边距的最小值
+pub const SPACE_PAD_Y: i32 = 8;
+/// 分组标题与区块之间的默认间距
+pub const SPACE_SECTION: i32 = 16;
+
 /// 语义角色枚举：供需要按角色计算布局（而非直接取像素值）的地方使用。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {

@@ -117,7 +117,7 @@ pub struct FeedbackRow {
     pub updated_at: i64,
     /// 用户删除（软删除）时间戳；为 None 表示未删除。记录保留，仅标记。
     pub deleted_at: Option<i64>,
-    /// 管理端精华标记时间戳；为 None 表示未加精华。
+    /// 管理端优质反馈标记时间戳；为 None 表示未设为优质反馈。
     pub featured_at: Option<i64>,
 }
 
@@ -570,6 +570,25 @@ pub fn list_open(conn: &Connection, app_id: Option<&str>, limit: i64) -> rusqlit
     Ok(rows.filter_map(|r| r.ok()).collect())
 }
 
+/// 公开优质反馈列表：未删除、最近窗口内设为优质反馈的记录，按设优先后倒序。
+pub fn list_featured_recent(conn: &Connection, app_id: Option<&str>, since: i64, limit: i64) -> rusqlite::Result<Vec<FeedbackRow>> {
+    let mut sql = format!(
+        "SELECT {} FROM feedback WHERE deleted_at IS NULL AND featured_at IS NOT NULL AND featured_at >= ?1",
+        FB_COLS
+    );
+    let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(since)];
+    if let Some(a) = app_id {
+        args.push(Box::new(a.to_string()));
+        sql.push_str(&format!(" AND app_id = ?{}", args.len()));
+    }
+    args.push(Box::new(limit));
+    sql.push_str(&format!(" ORDER BY featured_at DESC, created_at DESC LIMIT ?{}", args.len()));
+    let mut stmt = conn.prepare(&sql)?;
+    let refs: Vec<&dyn rusqlite::ToSql> = args.iter().map(|b| b.as_ref()).collect();
+    let rows = stmt.query_map(refs.as_slice(), row_to_feedback)?;
+    Ok(rows.filter_map(|r| r.ok()).collect())
+}
+
 /// 统计公开未解决列表总数（可按应用过滤）。
 pub fn count_open(conn: &Connection, app_id: Option<&str>) -> rusqlite::Result<i64> {
     let mut sql = String::from("SELECT COUNT(*) FROM feedback WHERE deleted_at IS NULL AND status IN ('new','triaged','in_progress')");
@@ -598,9 +617,9 @@ pub fn update_feedback_admin(conn: &Connection, id: &str, status: Option<&str>, 
     update_feedback_admin_ext(conn, id, status, admin_note, None, None)
 }
 
-/// 管理端更新：可同时设置软删除标记与精华标记。
+/// 管理端更新：可同时设置软删除标记与优质反馈标记。
 /// `deleted` 为 Some(true) 表示标记为已删除（保留原时间），Some(false) 表示恢复（未删除）。
-/// `featured` 为 Some(true) 表示加精华（保留原时间），Some(false) 表示取消精华。
+/// `featured` 为 Some(true) 表示设为优质反馈（保留原时间），Some(false) 表示取消优质反馈。
 pub fn update_feedback_admin_ext(
     conn: &Connection,
     id: &str,
@@ -693,6 +712,7 @@ pub fn open_item_json(f: &FeedbackRow) -> Value {
         "admin_note": f.admin_note,
         "created_at": f.created_at,
         "updated_at": f.updated_at,
+        "featured": f.featured_at.is_some(),
     })
 }
 
@@ -788,7 +808,7 @@ mod tests {
         assert!(row.featured_at.is_none());
         assert_eq!(list_admin(&conn, Some(DEFAULT_APP_ID), None, None, None, None, 10, 0).unwrap().len(), 2);
 
-        // 加精华写入时间，重复加精华保持原时间
+        // 设为优质反馈写入时间，重复设置保持原时间
         assert!(update_feedback_admin_ext(&conn, "FB-TEST-1", None, None, None, Some(true)).unwrap());
         let first = get_feedback(&conn, "FB-TEST-1").unwrap().unwrap().featured_at.expect("featured_at");
         assert!(first > 0);
@@ -816,7 +836,7 @@ mod tests {
         assert_eq!(detail["featured"], true);
         assert_eq!(detail["deleted"], false);
 
-        // 取消精华清空时间
+        // 取消优质反馈清空时间
         assert!(update_feedback_admin_ext(&conn, "FB-TEST-1", None, None, None, Some(false)).unwrap());
         assert!(get_feedback(&conn, "FB-TEST-1").unwrap().unwrap().featured_at.is_none());
 
@@ -870,12 +890,37 @@ mod tests {
 
         let item = open_item_json(&rows[0]);
         let obj = item.as_object().unwrap();
-        let allowed = ["id", "app_id", "category", "description", "status", "admin_note", "created_at", "updated_at"];
+        let allowed = ["id", "app_id", "category", "description", "status", "admin_note", "created_at", "updated_at", "featured"];
         for k in obj.keys() {
             assert!(allowed.contains(&k.as_str()), "unexpected field: {k}");
         }
         for hidden in ["contact", "steps", "log_text", "images", "device_hash", "ip_hash", "user_agent"] {
             assert!(item.get(hidden).is_none(), "公开列表不应包含 {hidden}");
         }
+    }
+
+    #[test]
+    fn featured_recent_list_respects_window_and_deleted() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        seed_default_app(&conn).unwrap();
+        insert_sample(&conn, "FB-F-1", "f1");
+        insert_sample(&conn, "FB-F-2", "f2");
+        insert_sample(&conn, "FB-F-3", "f3");
+        let now = now_ts();
+        // 1：窗口内设为优质反馈
+        assert!(update_feedback_admin_ext(&conn, "FB-F-1", None, None, None, Some(true)).unwrap());
+        // 2：窗口内设为优质反馈但已删除
+        assert!(update_feedback_admin_ext(&conn, "FB-F-2", None, None, None, Some(true)).unwrap());
+        assert!(update_feedback_admin_ext(&conn, "FB-F-2", None, None, Some(true), None).unwrap());
+        // 3：设为优质反馈超过 30 天
+        assert!(update_feedback_admin_ext(&conn, "FB-F-3", None, None, None, Some(true)).unwrap());
+        conn.execute("UPDATE feedback SET featured_at = ?1 WHERE id = 'FB-F-3'", params![now - 31 * 24 * 3600]).unwrap();
+
+        let rows = list_featured_recent(&conn, Some(DEFAULT_APP_ID), now - 30 * 24 * 3600, 50).unwrap();
+        let ids: Vec<&str> = rows.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, vec!["FB-F-1"], "仅窗口内且未删除的优质反馈");
+        let wider = list_featured_recent(&conn, Some(DEFAULT_APP_ID), now - 60 * 24 * 3600, 50).unwrap();
+        assert!(wider.iter().all(|f| f.id != "FB-F-2"), "已删除记录不出现");
     }
 }

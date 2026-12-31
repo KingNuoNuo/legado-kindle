@@ -1000,7 +1000,7 @@ impl App {
     }
 
     pub(super) fn handle_dialog_tap(&mut self, x: i32, y: i32) {
-        let single = matches!(self.dialog.as_ref().map(|d| &d.action), Some(DialogAction::ProxyAutoUnavailable));
+        let single = matches!(self.dialog.as_ref().map(|d| &d.action), Some(DialogAction::ProxyAutoUnavailable | DialogAction::Notice));
         if single {
             if y >= 980 && y <= 1100 && x >= 446 && x <= 826 {
                 self.dialog = None;
@@ -1064,6 +1064,7 @@ impl App {
             DialogAction::ResetNetworkSettings => { self.reset_network_settings(); }
             DialogAction::DisableProxy => { self.set_reverse_proxy_enabled(false); }
             DialogAction::ProxyAutoUnavailable => {}
+            DialogAction::Notice => {}
             DialogAction::DeleteHighlight(idx) => {
                 if idx < self.highlight_rules.len() {
                     let name = self.highlight_rules[idx].display_name();
@@ -1318,6 +1319,7 @@ impl App {
             self.tap_shelf_lib(x, y);
             return;
         }
+        if self.config.shelf_style == 8 && self.tap_shelf_cute(x, y) { return; }
         let quick_n = self.shelf_books().len();
         if quick_n <= 1 {
             let qy = self.shelf_quick_y(quick_n);
