@@ -875,6 +875,8 @@ fn main() {
     let mut auto_reminder_due: Option<std::time::Instant> = None;
     /// 自动翻页期间保持屏幕唤醒（preventScreenSaver）
     let mut auto_awake = AutoAwakeGuard::new();
+    /// 阅读页时钟上次重绘的分钟键（unix 分钟）；None 表示当前未显示时钟
+    let mut reader_clock_min: Option<u64> = None;
 
     loop {
         if app.quit { eprintln!("quit requested"); break; }
@@ -940,6 +942,18 @@ fn main() {
         app.tick_auto_turn_reminder();
         // 发布设备当前输入框快照，供 Web 端「在线输入」轮询自动跟随
         app.sync_remote_input_snapshot();
+        // 阅读页显示时钟时，分钟跳变触发一次重绘，避免页眉时间停在翻页那一刻
+        let unix_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let clock_min = unix_ms / 60_000;
+        let reader_clock_shown = app.reader_clock_visible() && !screensaver_active && !cover_closed;
+        if reader_clock_shown {
+            if reader_clock_min != Some(clock_min) {
+                reader_clock_min = Some(clock_min);
+                app.flash = true;
+            }
+        } else {
+            reader_clock_min = None;
+        }
         if app.flash && !screensaver_active {
             let overlay = app.overlay_open();
             let t0 = std::time::Instant::now();
@@ -1048,6 +1062,11 @@ fn main() {
         }
         if let Some(ms) = keys.next_scan_ms() {
             merge_wake_ms(&mut next_wake, now, ms as i64);
+        }
+        if reader_clock_shown {
+            // 对齐下一分钟整点后 20ms 唤醒，刷新时钟
+            let rem_ms = 60_000u64 - (unix_ms % 60_000) + 20;
+            merge_wake_ms(&mut next_wake, now, rem_ms as i64);
         }
         let mut auto_active = app.auto_turn_bar_visible() && !screensaver_active && !cover_closed;
         let auto_interval = std::time::Duration::from_secs(app.config.auto_page_interval.max(1) as u64);

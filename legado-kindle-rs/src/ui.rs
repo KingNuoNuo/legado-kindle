@@ -1575,12 +1575,39 @@ fn resegment_text(text: &str) -> String {
     out.join("\n")
 }
 
-/// 系统本地时间 HH:MM（遵循 /etc/localtime 时区）
+/// 解析 Kindle 固件注入的 KINDLE_TZ（形如 "GMT+07:59"，东正西负，单位秒）。
+fn parse_kindle_tz_offset(s: &str) -> Option<i64> {
+    let t = s.trim();
+    let t = t.strip_prefix("GMT").or_else(|| t.strip_prefix("UTC")).unwrap_or(t);
+    let (sign, rest) = if let Some(r) = t.strip_prefix('+') { (1i64, r) }
+        else if let Some(r) = t.strip_prefix('-') { (-1i64, r) }
+        else { return None; };
+    let (hs, ms) = rest.split_once(':').unwrap_or((rest, "0"));
+    let h: i64 = hs.parse().ok()?;
+    let m: i64 = ms.parse().ok()?;
+    if !(0..=18).contains(&h) || !(0..60).contains(&m) { return None; }
+    Some(sign * (h * 3600 + m * 60))
+}
+
+fn hm_from_offset_secs(secs: i64, offset: i64) -> String {
+    let day = (secs + offset).rem_euclid(86400);
+    format!("{:02}:{:02}", day / 3600, (day % 3600) / 60)
+}
+
+/// 系统本地时间 HH:MM（遵循 /etc/localtime 时区）。
+/// 部分老固件没有 /etc/localtime 时 musl 会回退 UTC，此时用固件注入的 KINDLE_TZ 兜底。
 fn system_time_hm() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as libc::time_t)
         .unwrap_or(0);
+    if fs::metadata("/etc/localtime").is_err() {
+        if let Ok(tz) = std::env::var("KINDLE_TZ") {
+            if let Some(off) = parse_kindle_tz_offset(&tz) {
+                return hm_from_offset_secs(secs as i64, off);
+            }
+        }
+    }
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
     if ok { format!("{:02}:{:02}", tm.tm_hour, tm.tm_min) } else { "--:--".to_string() }
@@ -4566,6 +4593,18 @@ mod tests {
         assert_eq!(&s[2..3], ":");
         assert!(s[..2].chars().all(|c| c.is_ascii_digit()));
         assert!(s[3..].chars().all(|c| c.is_ascii_digit()));
+    }
+
+    #[test]
+    fn kindle_tz_fallback_parses_offset() {
+        assert_eq!(parse_kindle_tz_offset("GMT+07:59"), Some(28740));
+        assert_eq!(parse_kindle_tz_offset("GMT+08:00"), Some(28800));
+        assert_eq!(parse_kindle_tz_offset("GMT-05:00"), Some(-18000));
+        assert_eq!(parse_kindle_tz_offset("GMT+00:00"), Some(0));
+        assert_eq!(parse_kindle_tz_offset("bogus"), None);
+        assert_eq!(hm_from_offset_secs(0, 28800), "08:00");
+        assert_eq!(hm_from_offset_secs(16 * 3600, 28800), "00:00");
+        assert_eq!(hm_from_offset_secs(0, -18000), "19:00");
     }
 
     #[test]

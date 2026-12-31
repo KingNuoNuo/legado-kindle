@@ -293,6 +293,32 @@ impl App {
         self.status_cache = Some(StatusCache { key, x: sx, y: sy, w, h, buf: tmp.buf });
     }
 
+    /// 阅读页当前是否在正文界面显示时钟（页眉/页脚「时间」或内置微信读书/KOReader 页眉右上时间）。
+    /// 供主循环在分钟跳变时触发一次重绘，避免时间停在翻页那一刻。
+    pub(crate) fn reader_clock_visible(&self) -> bool {
+        if self.screen != Screen::Reader || self.overlay_open() || self.reader_chrome { return false; }
+        let Some(r) = self.reader.as_ref() else { return false; };
+        // 固定版式整页图（PDF/固定 EPUB）隐藏页眉页脚
+        if let Some(p) = r.pages.get(r.page) {
+            let mut it = p.lines.iter().filter(|l| !l.trim().is_empty());
+            if let (Some(line), None) = (it.next(), it.next()) {
+                if crate::image::parse_marker(line).is_some() { return false; }
+            }
+        } else {
+            return false;
+        }
+        let c = &self.config;
+        let style = c.style();
+        let has_time = |a: u8, b: u8, d: u8| matches!(a, 3 | 9) || matches!(b, 3 | 9) || matches!(d, 3 | 9);
+        if c.show_header {
+            if matches!(style, 2 | 4) { return true; }
+            if !matches!(style, 1 | 3 | 6) && has_time(c.tip_header_left, c.tip_header_middle, c.tip_header_right) { return true; }
+        }
+        if c.show_footer && !matches!(style, 1 | 2 | 3 | 4 | 6)
+            && has_time(c.tip_footer_left, c.tip_footer_middle, c.tip_footer_right) { return true; }
+        false
+    }
+
     /// 页眉章名高亮：按章号/标题/字号/可用宽度/标题规则签名缓存，避免每帧重新 fit_text 与匹配。
     pub(super) fn title_hl_cached(&mut self, chapter_idx: usize, chapter_title: &str, hsize: u32, title_max: i32) -> (String, Vec<HlSpan>) {
         let mut sig = 0xcbf29ce484222325u64;
