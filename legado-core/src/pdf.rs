@@ -1,20 +1,12 @@
 //! PDF 支持（hayro 纯 Rust 光栅化）：
 //! 导入时把每页登记为「整页图片」章节（复用固定版式 EPUB 的正文图片管线），
 //! 打开页面时由 extract_pdf_pages 按需把 PDF 页渲染成灰度 raw 写入 images/<hash>.bin。
-use anyhow::{anyhow, bail, Context, Result};
-use hayro::hayro_interpret::font::{FontData, FontQuery};
-use hayro::hayro_interpret::InterpreterSettings;
-use hayro::hayro_syntax::Pdf;
-use hayro::hayro_syntax::object::{Array, Dict, MaybeRef, Name, Object, ObjectIdentifier, String as PdfString};
-use hayro::hayro_syntax::xref::XRef;
-use hayro::vello_cpu::color::palette::css::WHITE;
-use hayro::{PixmapSettings, RenderCache, RenderSettings};
+use anyhow::{anyhow, bail, Result};
+use legado_doc::{Document, Fit, OpenOptions, Outline, RectF, RenderRequest};
 pub use legado_ipc::image::GrayImage;
 use legado_ipc::image::{image_marker, PDF_RENDER_MAX_SIDE};
 use legado_ipc::local_book::{Chapter, PdfOutlineItem, PdfRenderOptions};
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::path::Path;
 use std::time::Instant;
 
 /// 单页渲染目标上限（覆盖 7 寸 300PPI 的 1272×1696，小屏由阅读器缩放）
@@ -261,524 +253,62 @@ fn page_spec_with_crop(spec: &PageSpec, left: usize, top: usize, cw: usize, ch: 
     PageSpec { idx: spec.idx, w: spec.w, h: spec.h, crop: Some((cx, cy, cw2, ch2)) }
 }
 
-fn open_pdf(path: &Path) -> Result<Pdf> {
-    let meta = std::fs::metadata(path).with_context(|| format!("读取 PDF 失败: {}", path.display()))?;
+fn open_doc(path: &Path, data_dir: &Path, font_override: Option<&Path>) -> Result<Document> {
+    let meta = std::fs::metadata(path).map_err(|_| anyhow!("read PDF failed: {}", path.display()))?;
     if meta.len() > MAX_INPUT {
-        bail!("PDF 过大: {} 字节（上限 {}）", meta.len(), MAX_INPUT);
+        bail!("PDF too large: {} bytes (limit {})", meta.len(), MAX_INPUT);
     }
-    let bytes = std::fs::read(path).with_context(|| format!("读取 PDF 失败: {}", path.display()))?;
-    Pdf::new(Arc::new(bytes)).map_err(|e| {
-        let s = e.to_string();
-        if s.contains("decrypt") {
-            anyhow!("PDF 已加密，需要口令（暂不支持）")
-        } else {
-            anyhow!("PDF 无法解析: {}", s)
-        }
-    })
-}
-
-/// 回退字体：优先环境变量 / 应用 assets / 设备自带中文宋体。
-fn resolve_font_path(data_dir: &Path) -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("LEGADO_PDF_FONT") {
-        let pb = PathBuf::from(p);
-        if pb.is_file() { return Some(pb); }
-    }
-    let root = data_dir.parent().unwrap_or(data_dir);
-    let cands = [
-        root.join("assets").join("pdf-font.ttf"),
-        root.join("assets").join("ui-font.ttf"),
-        data_dir.join("pdf-font.ttf"),
-        PathBuf::from("/usr/java/lib/fonts/STSongMedium.ttf"),
-        PathBuf::from("/usr/java/lib/fonts/STHeitiMedium.ttf"),
-    ];
-    cands.into_iter().find(|p| p.is_file())
-}
-
-static FONT_CACHE: OnceLock<Mutex<Option<(PathBuf, FontData)>>> = OnceLock::new();
-
-fn load_fallback_font(data_dir: &Path) -> Option<(FontData, u32)> {
-    let path = resolve_font_path(data_dir)?;
-    let cache = FONT_CACHE.get_or_init(|| Mutex::new(None));
-    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((p, d)) = guard.as_ref() {
-        if p == &path { return Some((d.clone(), 0)); }
-    }
-    match std::fs::read(&path) {
-        Ok(bytes) => {
-            let d: FontData = Arc::new(bytes);
-            *guard = Some((path, d.clone()));
-            Some((d, 0))
-        }
-        Err(e) => {
-            eprintln!("pdf fallback font load failed: {} ({})", path.display(), e);
-            None
-        }
-    }
-}
-
-fn build_settings(cjk: Option<(FontData, u32)>) -> InterpreterSettings {
-    InterpreterSettings {
-        font_resolver: Arc::new(move |query| match query {
-            FontQuery::Standard(s) => Some(s.get_font_data()),
-            FontQuery::Fallback(f) => {
-                if let Some((data, idx)) = &cjk {
-                    // 未嵌入的 CJK 字体统一用回退字体（含拉丁字形）
-                    return Some((data.clone(), *idx));
-                }
-                let sf = f.pick_standard_font();
-                Some(sf.get_font_data())
-            }
-        }),
-        ..Default::default()
-    }
-}
-
-fn render_pixmap_gray(pix: &hayro::vello_cpu::Pixmap) -> GrayImage {
-    let w = pix.width() as usize;
-    let h = pix.height() as usize;
-    let rgba = pix.data_as_u8_slice();
-    let mut px = Vec::with_capacity(w * h);
-    for p in rgba.chunks_exact(4) {
-        let (r, g, b) = (p[0] as u32, p[1] as u32, p[2] as u32);
-        px.push(((299 * r + 587 * g + 114 * b) / 1000) as u8);
-    }
-    GrayImage::new(w, h, px)
-}
-
-fn render_page_with_crop<'a>(
-    pdf: &'a Pdf,
-    cache: &RenderCache<'a>,
-    settings: &InterpreterSettings,
-    idx: usize,
-    max_w: u32,
-    max_h: u32,
-    crop: Option<CropBox>,
-) -> Result<(GrayImage, u128)> {
-    let max_w = max_w.clamp(16, MAX_SIDE);
-    let max_h = max_h.clamp(16, MAX_SIDE);
-    let pages = pdf.pages();
-    let page = pages.get(idx).ok_or_else(|| anyhow!("页索引越界: {} (共 {} 页)", idx, pages.len()))?;
-    let (pw, ph) = page.render_dimensions();
-    if !(pw.is_finite() && ph.is_finite()) || pw <= 0.0 || ph <= 0.0 {
-        return Err(anyhow!("页面尺寸非法: {}x{}", pw, ph));
-    }
-    let (bx0, by0, bx1, by1) = match crop {
-        Some(b) if b.width() > 0.0 && b.height() > 0.0 => (
-            b.x0.clamp(0.0, 1.0), b.y0.clamp(0.0, 1.0),
-            b.x1.clamp(0.0, 1.0), b.y1.clamp(0.0, 1.0),
-        ),
-        _ => (0.0, 0.0, 1.0, 1.0),
+    let bytes = std::fs::read(path).map_err(|_| anyhow!("read PDF failed: {}", path.display()))?;
+    let opts = OpenOptions {
+        password: None,
+        font_dir: Some(data_dir.to_path_buf()),
+        font_file: font_override.map(|p| p.to_path_buf()),
     };
-    let (bx0, by0, bx1, by1) = if bx1 <= bx0 || by1 <= by0 {
-        (0.0, 0.0, 1.0, 1.0)
-    } else {
-        (bx0, by0, bx1, by1)
-    };
-    let crop_w_pt = pw * (bx1 - bx0);
-    let crop_h_pt = ph * (by1 - by0);
-    if !(crop_w_pt > 0.0 && crop_h_pt > 0.0) {
-        return Err(anyhow!("裁剪区域非法: {}x{}", crop_w_pt, crop_h_pt));
-    }
-    // 裁剪区等比适配目标尺寸；hayro 无平移矩阵，先整页渲染再像素裁剪
-    let mut scale = (max_w as f32 / crop_w_pt).min(max_h as f32 / crop_h_pt);
-    if !scale.is_finite() || scale <= 0.0 {
-        return Err(anyhow!("页面缩放比例非法: {}", scale));
-    }
-    // 限制裁剪前整页位图单边不超过硬上限，防止窄裁剪放大时内存暴涨
-    let full_side = (pw * scale).max(ph * scale);
-    if full_side > MAX_SIDE as f32 {
-        scale *= MAX_SIDE as f32 / full_side;
-    }
-    let t0 = Instant::now();
-    let pix = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        hayro::render(
-            page,
-            cache,
-            settings,
-            &RenderSettings::default(),
-            &PixmapSettings { x_scale: scale, y_scale: scale, bg_color: WHITE },
-        )
-    }))
-    .map_err(|_| anyhow!("渲染 panic（页面 {}）", idx))?;
-    let ms = t0.elapsed().as_millis();
-    let img = render_pixmap_gray(&pix);
-    if img.w == 0 || img.h == 0 { return Err(anyhow!("渲染结果为空")); }
-    let img = if (bx0, by0, bx1, by1) != (0.0, 0.0, 1.0, 1.0) {
-        let sx0 = ((bx0 * img.w as f32).round() as usize).min(img.w.saturating_sub(1));
-        let sy0 = ((by0 * img.h as f32).round() as usize).min(img.h.saturating_sub(1));
-        let sx1 = ((bx1 * img.w as f32).round() as usize).clamp(sx0 + 1, img.w);
-        let sy1 = ((by1 * img.h as f32).round() as usize).clamp(sy0 + 1, img.h);
-        img.crop(sx0, sy0, sx1 - sx0, sy1 - sy0)
-    } else {
-        img
-    };
-    Ok((img, ms))
+    Document::open_bytes(bytes, &opts).map_err(|e| anyhow!("PDF parse failed: {e}"))
 }
 
-fn render_page_with<'a>(
-    pdf: &'a Pdf,
-    cache: &RenderCache<'a>,
-    settings: &InterpreterSettings,
-    idx: usize,
-    max_w: u32,
-    max_h: u32,
-) -> Result<(GrayImage, u128)> {
-    render_page_with_crop(pdf, cache, settings, idx, max_w, max_h, None)
+fn doc_gray_to_ipc(img: legado_doc::GrayImage) -> GrayImage {
+    GrayImage::new(img.width as usize, img.height as usize, img.data)
 }
 
-/// 已打开的 PDF 文档（逐页渲染；bench 可跨页复用 RenderCache）。
-pub struct PdfDoc {
-    pub open_ms: u128,
-    pub file_len: usize,
-    pdf: Pdf,
-    settings: InterpreterSettings,
-}
-
-impl PdfDoc {
-    pub fn open(path: &Path, data_dir: &Path, font_override: Option<&Path>) -> Result<Self> {
-        let t0 = Instant::now();
-        let file_len = std::fs::metadata(path).map(|m| m.len() as usize).unwrap_or(0);
-        let pdf = open_pdf(path)?;
-        let cjk = match font_override {
-            Some(fp) => std::fs::read(fp).ok().map(|b| { let d: FontData = Arc::new(b); (d, 0u32) }),
-            None => load_fallback_font(data_dir),
-        };
-        Ok(Self { open_ms: t0.elapsed().as_millis(), file_len, pdf, settings: build_settings(cjk) })
-    }
-
-    pub fn page_count(&self) -> usize {
-        self.pdf.pages().len()
-    }
-
-    pub fn page_dims(&self, idx: usize) -> Option<(f32, f32)> {
-        self.pdf.pages().get(idx).map(|p| p.render_dimensions())
-    }
-
-    pub fn page_sizes(&self) -> Vec<(f32, f32)> {
-        self.pdf.pages().iter().map(|p| p.render_dimensions()).collect()
-    }
-
-    /// 渲染单页为灰度图（每次新建 RenderCache；常驻会话按页请求时用）。
-    pub fn render_page_gray(&self, idx: usize, max_w: u32, max_h: u32) -> Result<GrayImage> {
-        let cache = RenderCache::new();
-        render_page_with(&self.pdf, &cache, &self.settings, idx, max_w, max_h).map(|(img, _)| img)
-    }
-
-    /// 按目标尺寸 + 可选裁剪框渲染单页灰度。
-    /// crop=None 时行为与 render_page_gray 完全一致；crop=Some(box) 时只输出裁剪区并等比适配 max_w x max_h。
-    pub fn render_page_cropped(&self, idx: usize, max_w: u32, max_h: u32, crop: Option<CropBox>) -> Result<GrayImage> {
-        let cache = RenderCache::new();
-        render_page_with_crop(&self.pdf, &cache, &self.settings, idx, max_w, max_h, crop).map(|(img, _)| img)
-    }
-
-    /// 顺序渲染多页（复用同一个 RenderCache），回调返回 false 可提前停止。
-    pub fn render_pages_stream<F>(&self, max_w: u32, max_h: u32, max_pages: Option<usize>, mut on_page: F) -> usize
-    where
-        F: FnMut(usize, Result<(GrayImage, u128)>) -> bool,
-    {
-        let pages = self.page_count();
-        let n = match max_pages { Some(m) => pages.min(m), None => pages };
-        let cache = RenderCache::new();
-        let mut done = 0usize;
-        for i in 0..n {
-            let r = render_page_with(&self.pdf, &cache, &self.settings, i, max_w, max_h);
-            done += 1;
-            if !on_page(i, r) { break; }
-        }
-        done
-    }
-}
-
-/// 解码 PDF 文本字符串（UTF-16BE/LE、UTF-8 或 PDFDocEncoding 近似）。
-fn decode_pdf_text(bytes: &[u8]) -> String {
-    fn utf16(data: &[u8], be: bool) -> String {
-        let units: Vec<u16> = data
-            .chunks_exact(2)
-            .map(|c| if be { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) })
-            .collect();
-        String::from_utf16_lossy(&units)
-    }
-    let s = if bytes.starts_with(&[0xFE, 0xFF]) {
-        utf16(&bytes[2..], true)
-    } else if bytes.starts_with(&[0xFF, 0xFE]) {
-        utf16(&bytes[2..], false)
-    } else if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        String::from_utf8_lossy(&bytes[3..]).into_owned()
-    } else if let Ok(s) = std::str::from_utf8(bytes) {
-        s.to_string()
-    } else {
-        // PDFDocEncoding 近似：控制区与 0x80-0xA0 常见印刷符号映射，其余按 Latin-1
-        let mut out = String::with_capacity(bytes.len());
-        for &b in bytes {
-            let ch = match b {
-                0x18 => '˘', 0x19 => 'ˇ', 0x1A => 'ˆ', 0x1B => '˙', 0x1C => '˝', 0x1D => '˛', 0x1E => '˚', 0x1F => '˜',
-                0x80 => '•', 0x81 => '†', 0x82 => '‡', 0x83 => '…', 0x84 => '—', 0x85 => '–', 0x86 => 'ƒ', 0x87 => '⁄',
-                0x88 => '‹', 0x89 => '›', 0x8A => '−', 0x8B => '‰', 0x8C => '„', 0x8D => '“', 0x8E => '”', 0x8F => '‘',
-                0x90 => '’', 0x91 => '‚', 0x92 => '™', 0x93 => 'ﬁ', 0x94 => 'ﬂ', 0x95 => 'Ł', 0x96 => 'Œ', 0x97 => 'Š',
-                0x98 => 'Ÿ', 0x99 => 'Ž', 0x9A => 'ı', 0x9B => 'ł', 0x9C => 'œ', 0x9D => 'š', 0x9E => 'ž', 0xA0 => '€',
-                _ => b as char,
-            };
-            if !ch.is_control() { out.push(ch); }
-        }
-        out
-    };
-    s.trim_matches(|c: char| c.is_whitespace() || c == '\0').to_string()
-}
-
-/// 从可能为间接引用的字符串/名称对象取出字节（名称树键）。
-fn dest_key_bytes<'a>(v: MaybeRef<Object<'a>>, xref: &'a XRef) -> Option<Vec<u8>> {
-    match v {
-        MaybeRef::Ref(r) => {
-            let id: ObjectIdentifier = r.into();
-            if let Some(s) = xref.get::<PdfString>(id) { Some(s.as_bytes().to_vec()) }
-            else { xref.get::<Name>(id).map(|n| n.as_ref().to_vec()) }
-        }
-        MaybeRef::NotRef(obj) => match obj {
-            Object::String(s) => Some(s.as_bytes().to_vec()),
-            Object::Name(n) => Some(n.as_ref().to_vec()),
-            _ => None,
-        },
-    }
-}
-
-/// 目标数组（显式目标）首项通常为页对象间接引用，也兼容页索引/名称。
-fn dest_page_from_array<'a>(
-    arr: &Array<'a>,
-    page_refs: &HashMap<ObjectIdentifier, usize>,
-    named: &HashMap<Vec<u8>, usize>,
-) -> Option<usize> {
-    match arr.raw_iter().next()? {
-        MaybeRef::Ref(r) => page_refs.get(&ObjectIdentifier::new(r.obj_number, r.gen_number)).copied(),
-        MaybeRef::NotRef(obj) => match obj {
-            Object::Number(n) => {
-                let i = n.as_i64();
-                if i >= 0 && i < 100_000 { Some(i as usize) } else { None }
-            }
-            Object::Dict(d) => d.obj_id().and_then(|id| page_refs.get(&id).copied()),
-            Object::Name(n) => named.get(n.as_ref()).copied(),
-            Object::String(s) => named.get(s.as_bytes()).copied(),
-            _ => None,
-        },
-    }
-}
-
-/// 从字典的指定键解析目标页：数组 / 命名目标 / 间接目标字典 /D。
-fn dest_from_dict<'a>(
-    dict: &Dict<'a>,
-    key: &[u8],
-    xref: &'a XRef,
-    page_refs: &HashMap<ObjectIdentifier, usize>,
-    named: &HashMap<Vec<u8>, usize>,
-    depth: usize,
-) -> Option<usize> {
-    if depth > 8 { return None; }
-    if let Some(arr) = dict.get::<Array>(key) {
-        return dest_page_from_array(&arr, page_refs, named);
-    }
-    if let Some(name) = dict.get::<Name>(key) {
-        return named.get(name.as_ref()).copied();
-    }
-    if let Some(s) = dict.get::<PdfString>(key) {
-        return named.get(s.as_bytes()).copied();
-    }
-    if let Some(inner) = dict.get::<Dict>(key) {
-        if let Some(p) = dest_from_dict(&inner, b"D", xref, page_refs, named, depth + 1) { return Some(p); }
-        if let Some(p) = dest_from_dict(&inner, b"Dest", xref, page_refs, named, depth + 1) { return Some(p); }
-    }
-    None
-}
-
-/// 解析命名目标值（可能为间接引用/数组/目标字典）。
-fn dest_value_page<'a>(
-    v: MaybeRef<Object<'a>>,
-    xref: &'a XRef,
-    page_refs: &HashMap<ObjectIdentifier, usize>,
-    named: &HashMap<Vec<u8>, usize>,
-    depth: usize,
-) -> Option<usize> {
-    if depth > 8 { return None; }
-    match v {
-        MaybeRef::Ref(r) => {
-            let id: ObjectIdentifier = r.into();
-            if let Some(arr) = xref.get::<Array>(id) {
-                return dest_page_from_array(&arr, page_refs, named);
-            }
-            if let Some(d) = xref.get::<Dict>(id) {
-                return dest_from_dict(&d, b"D", xref, page_refs, named, depth + 1)
-                    .or_else(|| dest_from_dict(&d, b"Dest", xref, page_refs, named, depth + 1));
-            }
-            if let Some(s) = xref.get::<PdfString>(id) {
-                return named.get(s.as_bytes()).copied();
-            }
-            xref.get::<Name>(id).and_then(|n| named.get(n.as_ref()).copied())
-        }
-        MaybeRef::NotRef(obj) => match obj {
-            Object::Array(arr) => dest_page_from_array(&arr, page_refs, named),
-            Object::Dict(d) => dest_from_dict(&d, b"D", xref, page_refs, named, depth + 1)
-                .or_else(|| dest_from_dict(&d, b"Dest", xref, page_refs, named, depth + 1)),
-            Object::Name(n) => named.get(n.as_ref()).copied(),
-            Object::String(s) => named.get(s.as_bytes()).copied(),
-            _ => None,
-        },
-    }
-}
-
-/// 递归收集 PDF /Names /Dests 名称树（键为字符串/名称，值为目标）。
-fn collect_name_tree<'a>(
-    node: &Dict<'a>,
-    xref: &'a XRef,
-    page_refs: &HashMap<ObjectIdentifier, usize>,
-    named: &mut HashMap<Vec<u8>, usize>,
-    visited: &mut HashSet<ObjectIdentifier>,
-    depth: usize,
-) {
-    if depth > 32 || named.len() >= 4096 { return; }
-    if let Some(id) = node.obj_id() {
-        if !visited.insert(id) { return; }
-    }
-    if let Some(names) = node.get::<Array>(b"Names") {
-        let mut it = names.raw_iter();
-        let mut pending: Vec<(Vec<u8>, usize)> = Vec::new();
-        loop {
-            let Some(k) = it.next() else { break; };
-            let Some(v) = it.next() else { break; };
-            let Some(kb) = dest_key_bytes(k, xref) else { continue; };
-            if let Some(p) = dest_value_page(v, xref, page_refs, named, 0) {
-                pending.push((kb, p));
+fn flatten_outline(items: &[Outline], level: u8, out: &mut Vec<PdfOutlineItem>) {
+    if out.len() >= 2000 { return; }
+    for item in items {
+        if out.len() >= 2000 { break; }
+        if let Some(page) = item.page {
+            if !item.title.is_empty() {
+                out.push(PdfOutlineItem { title: item.title.clone(), page, level: level.min(4) });
             }
         }
-        for (kb, p) in pending {
-            named.entry(kb).or_insert(p);
-        }
-    }
-    if let Some(kids) = node.get::<Array>(b"Kids") {
-        for kid in kids.iter::<Dict>() {
-            collect_name_tree(&kid, xref, page_refs, named, visited, depth + 1);
-        }
+        flatten_outline(&item.children, level.saturating_add(1), out);
     }
 }
 
-/// 收集命名目标：目录 /Dests 字典与 /Names /Dests 名称树。
-fn collect_named_dests<'a>(
-    root: &Dict<'a>,
-    xref: &'a XRef,
-    page_refs: &HashMap<ObjectIdentifier, usize>,
-) -> HashMap<Vec<u8>, usize> {
-    let mut named: HashMap<Vec<u8>, usize> = HashMap::new();
-    if let Some(dests) = root.get::<Dict>(b"Dests") {
-        let mut pending: Vec<(Vec<u8>, usize)> = Vec::new();
-        for (k, v) in dests.entries() {
-            if let Some(p) = dest_value_page(v, xref, page_refs, &named, 0) {
-                pending.push((k.as_ref().to_vec(), p));
-            }
-        }
-        for (k, p) in pending {
-            named.entry(k).or_insert(p);
-        }
-    }
-    if let Some(names) = root.get::<Dict>(b"Names") {
-        if let Some(tree) = names.get::<Dict>(b"Dests") {
-            let mut visited = HashSet::new();
-            collect_name_tree(&tree, xref, page_refs, &mut named, &mut visited, 0);
-        }
-    }
-    named
-}
-
-/// 解析单个大纲条目的目标页：/Dest 或 /A GoTo 动作。
-fn outline_entry_page<'a>(
-    item: &Dict<'a>,
-    xref: &'a XRef,
-    page_refs: &HashMap<ObjectIdentifier, usize>,
-    named: &HashMap<Vec<u8>, usize>,
-) -> Option<usize> {
-    if let Some(p) = dest_from_dict(item, b"Dest", xref, page_refs, named, 0) {
-        return Some(p);
-    }
-    if let Some(action) = item.get::<Dict>(b"A") {
-        let is_goto = action.get::<Name>(b"S").map(|s| s.as_ref() == b"GoTo").unwrap_or(false);
-        if is_goto {
-            return dest_from_dict(&action, b"D", xref, page_refs, named, 0);
-        }
-    }
-    None
-}
-
-/// 顺序遍历大纲树（First/Next，递归 First 子项）。
-fn walk_outline<'a>(
-    mut cur: Option<Dict<'a>>,
-    depth: usize,
-    xref: &'a XRef,
-    page_refs: &HashMap<ObjectIdentifier, usize>,
-    named: &HashMap<Vec<u8>, usize>,
-    page_count: usize,
-    out: &mut Vec<PdfOutlineItem>,
-    visited: &mut HashSet<ObjectIdentifier>,
-) {
-    while let Some(item) = cur {
-        if depth > 16 || out.len() >= 2000 { break; }
-        if let Some(id) = item.obj_id() {
-            if !visited.insert(id) { break; }
-        }
-        let title = item.get::<PdfString>(b"Title").map(|s| decode_pdf_text(s.as_bytes())).unwrap_or_default();
-        if !title.is_empty() {
-            if let Some(p) = outline_entry_page(&item, xref, page_refs, named) {
-                if p < page_count {
-                    let dup = out.last().map(|e| e.page == p && e.title == title).unwrap_or(false);
-                    if !dup {
-                        out.push(PdfOutlineItem { title, page: p, level: depth.min(4) as u8 });
-                    }
-                }
-            }
-        }
-        if let Some(first) = item.get::<Dict>(b"First") {
-            walk_outline(Some(first), depth + 1, xref, page_refs, named, page_count, out, visited);
-        }
-        cur = item.get::<Dict>(b"Next");
-    }
+fn outline_items(doc: &Document) -> Vec<PdfOutlineItem> {
+    let mut out = Vec::new();
+    flatten_outline(&doc.outline(), 0, &mut out);
+    out
 }
 
 /// 从 PDF 源文件解析内嵌大纲（旧书懒补目录用）。
 pub fn extract_pdf_outline_from_path(path: &Path) -> Result<Vec<PdfOutlineItem>> {
-    let pdf = open_pdf(path)?;
-    Ok(extract_pdf_outline(&pdf))
-}
-
-/// 解析 PDF 内嵌书签/大纲（Catalog /Outlines），按文档顺序展开为章节目录（标题、0 基页索引）。
-/// 无大纲或结构损坏时返回空列表，由调用方回退到按页目录。
-pub fn extract_pdf_outline(pdf: &Pdf) -> Vec<PdfOutlineItem> {
-    let xref = pdf.xref();
-    let page_count = pdf.pages().len();
-    if page_count == 0 { return Vec::new(); }
-    let Some(root) = xref.get::<Dict>(xref.root_id()) else { return Vec::new(); };
-    let Some(outlines) = root.get::<Dict>(b"Outlines") else { return Vec::new(); };
-    let Some(first) = outlines.get::<Dict>(b"First") else { return Vec::new(); };
-    let mut page_refs: HashMap<ObjectIdentifier, usize> = HashMap::new();
-    for (i, p) in pdf.pages().iter().enumerate() {
-        if let Some(id) = p.raw().obj_id() {
-            page_refs.insert(id, i);
-        }
-    }
-    let named = collect_named_dests(&root, xref, &page_refs);
-    let mut out: Vec<PdfOutlineItem> = Vec::new();
-    let mut visited: HashSet<ObjectIdentifier> = HashSet::new();
-    if let Some(id) = outlines.obj_id() { visited.insert(id); }
-    walk_outline(Some(first), 0, xref, &page_refs, &named, page_count, &mut out, &mut visited);
-    out
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let doc = open_doc(path, dir, None)?;
+    Ok(outline_items(&doc))
 }
 
 /// 导入时懒解析：只读页尺寸建目录/图片索引 + 解析内嵌大纲 + 渲染首页封面，不渲染正文页面。
 pub fn parse_pdf_lazy(path: &Path, data_dir: &Path) -> Result<ParsedPdf> {
-    let pdf = open_pdf(path)?;
-    let outline = extract_pdf_outline(&pdf);
-    let pages = pdf.pages();
-    let n = pages.len();
-    if n == 0 { bail!("PDF 没有页面"); }
-    if n > MAX_PAGES { bail!("PDF 页数过多: {}", n); }
+    let doc = open_doc(path, data_dir, None)?;
+    let outline = outline_items(&doc);
+    let n = doc.page_count();
+    if n == 0 { bail!("PDF has no pages"); }
+    if n > MAX_PAGES { bail!("PDF page count too large: {}", n); }
     let mut chapters = Vec::with_capacity(n);
     let mut image_index = Vec::with_capacity(n);
-    for (i, page) in pages.iter().enumerate() {
-        let (pw, ph) = page.render_dimensions();
+    for i in 0..n {
+        let Ok(info) = doc.page_info(i) else { continue; };
+        let (pw, ph) = (info.width_pt, info.height_pt);
         if !(pw.is_finite() && ph.is_finite()) || pw <= 0.0 || ph <= 0.0 { continue; }
         let (w, h) = target_dims(pw, ph, PDF_PAGE_MAX_W, PDF_PAGE_MAX_H);
         let hash = page_hash(path, i, w, h);
@@ -790,14 +320,89 @@ pub fn parse_pdf_lazy(path: &Path, data_dir: &Path) -> Result<ParsedPdf> {
         });
         image_index.push((hash, format!("page:{}:{}:{}", i, w, h)));
     }
-    if chapters.is_empty() { bail!("PDF 没有有效页面"); }
-    // 封面：首页缩略图（600×900 内），失败不影响导入
+    if chapters.is_empty() { bail!("PDF has no valid pages"); }
     let cover = {
-        let settings = build_settings(load_fallback_font(data_dir));
-        let cache = RenderCache::new();
-        render_page_with(&pdf, &cache, &settings, 0, 600, 900).ok().map(|(img, _)| img)
+        let req = RenderRequest {
+            page: 0, width: 600, height: 900, fit: Fit::Contain,
+            include_text: false, include_links: false, crop: None,
+        };
+        doc.render_page(&req).ok().map(|pi| doc_gray_to_ipc(pi.image))
     };
     Ok(ParsedPdf { chapters, image_index, cover, outline })
+}
+
+/// 已打开的 PDF 文档（逐页渲染；bench 可跨页复用渲染缓存）。
+pub struct PdfDoc {
+    pub open_ms: u128,
+    pub file_len: usize,
+    doc: Document,
+    page_sizes: Vec<(f32, f32)>,
+}
+
+impl PdfDoc {
+    pub fn open(path: &Path, data_dir: &Path, font_override: Option<&Path>) -> Result<Self> {
+        let t0 = Instant::now();
+        let file_len = std::fs::metadata(path).map(|m| m.len() as usize).unwrap_or(0);
+        let doc = open_doc(path, data_dir, font_override)?;
+        let page_sizes = (0..doc.page_count())
+            .map(|i| doc.page_info(i).map(|p| (p.width_pt, p.height_pt)).unwrap_or((0.0, 0.0)))
+            .collect();
+        Ok(Self { open_ms: t0.elapsed().as_millis(), file_len, doc, page_sizes })
+    }
+
+    pub fn page_count(&self) -> usize { self.doc.page_count() }
+
+    pub fn page_dims(&self, idx: usize) -> Option<(f32, f32)> { self.page_sizes.get(idx).copied() }
+
+    pub fn page_sizes(&self) -> Vec<(f32, f32)> { self.page_sizes.clone() }
+
+    fn render_request(&self, idx: usize, max_w: u32, max_h: u32, crop: Option<RectF>) -> RenderRequest {
+        RenderRequest {
+            page: idx, width: max_w, height: max_h, fit: Fit::Contain,
+            include_text: false, include_links: false, crop,
+        }
+    }
+
+    /// 渲染单页为灰度图（每次新建渲染缓存；常驻会话按页请求时用）。
+    pub fn render_page_gray(&self, idx: usize, max_w: u32, max_h: u32) -> Result<GrayImage> {
+        let req = self.render_request(idx, max_w, max_h, None);
+        self.doc.render_page(&req).map(|pi| doc_gray_to_ipc(pi.image)).map_err(|e| anyhow!("{e}"))
+    }
+
+    /// 按目标尺寸 + 可选裁剪框渲染单页灰度。
+    pub fn render_page_cropped(&self, idx: usize, max_w: u32, max_h: u32, crop: Option<CropBox>) -> Result<GrayImage> {
+        let crop = crop.map(|b| RectF::new(b.x0, b.y0, b.width(), b.height()));
+        let req = self.render_request(idx, max_w, max_h, crop);
+        self.doc.render_page(&req).map(|pi| doc_gray_to_ipc(pi.image)).map_err(|e| anyhow!("{e}"))
+    }
+
+    /// 顺序渲染多页（复用同一个渲染缓存），回调返回 false 可提前停止。
+    pub fn render_pages_stream<F>(&self, max_w: u32, max_h: u32, max_pages: Option<usize>, mut on_page: F) -> usize
+    where
+        F: FnMut(usize, Result<(GrayImage, u128)>) -> bool,
+    {
+        let pages = self.page_count();
+        let n = match max_pages { Some(m) => pages.min(m), None => pages };
+        let base = self.render_request(0, max_w, max_h, None);
+        let Some(pdf) = self.doc.pdf() else {
+            for i in 0..n {
+                let t0 = Instant::now();
+                let r = self.render_page_gray(i, max_w, max_h).map(|img| (img, t0.elapsed().as_millis()));
+                if !on_page(i, r) { break; }
+            }
+            return n;
+        };
+        let mut last = Instant::now();
+        let mut done = 0usize;
+        pdf.render_pages_stream(&base, Some(n), |i, r| {
+            let ms = last.elapsed().as_millis();
+            last = Instant::now();
+            done += 1;
+            let mapped = r.map(|pi| (doc_gray_to_ipc(pi.image), ms)).map_err(|e| anyhow!("{e}"));
+            on_page(i, mapped)
+        });
+        done
+    }
 }
 
 /// 按 images.idx 的 page 规格在目标尺寸内渲染单页（默认渲染参数）。
@@ -847,8 +452,6 @@ pub fn extract_pdf_pages(
 }
 
 /// 按书籍排版参数提取/重渲染 PDF 页并写入 sink（YDR1 灰度 raw）。
-/// 首次渲染某页时检测白边并把裁剪框规格放入 updated_specs 供调用方回写 images.idx；
-/// 关闭自动裁边时不检测、不写裁剪规格。
 pub fn extract_pdf_pages_opts(
     path: &Path,
     data_dir: &Path,
