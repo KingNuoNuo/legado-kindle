@@ -3271,6 +3271,7 @@ impl App {
         let _ = write!(&mut w, "{}|{}|{}|{}|{}|{}|{}|{}|", c.font_path, c.font_family, c.indent as u8, c.indent_chars, c.paragraph_spacing, c.letter_spacing, c.text_weight, c.text_justify as u8);
         let _ = write!(&mut w, "{}|{}|{}|{}|{}|{}|{}|{}|", c.hanging_punctuation as u8, c.punct_compress, c.chinese_convert as u8, c.header_font_size, c.footer_font_size, c.underline_mode, c.underline_width, c.underline_distance);
         let _ = write!(&mut w, "{}|{}|{}|{}|{}|{}|{}|{}|", c.underline_body_enabled as u8, c.underline_title_enabled as u8, c.title_mode, c.title_size, c.title_weight, c.title_underline as u8, c.compress_empty_lines as u8, c.text_darken);
+        let _ = write!(&mut w, "{}|", c.title_font);
         for line in lines { w.push_char('\u{1f}'); w.push_str(line); }
         for j in justifies { w.push_char(if *j { '1' } else { '0' }); }
         let total_hl = page_hl.len().max(note_hl.len()).max(lines.len());
@@ -3387,13 +3388,8 @@ impl App {
             } else if page_idx == 0 && self.config.title_mode() != 2 && !fixed_page {
                 let ts = self.config.title_size_px(size);
                 let ty = top + self.config.title_top_spacing as i32;
-                let title_s = fit_text(&mut self.font, &chapter_title, ts, max_w);
-                if !title_s.is_empty() {
-                    let tw = self.font.text_width(&title_s, ts) as i32;
-                    let tx = if self.config.title_mode() == 1 { ml + (max_w - tw).max(0) / 2 } else { ml };
-                    let tw_w = match self.config.title_weight() { 1 => 150, 0 => 0, _ => weight };
-                    self.font.draw_reading_line(&mut tmp, tx, ty, &title_s, ts, 0, 0, false, false, 0.0, tw_w, 0, &[], self.config.title_underline_deco());
-                }
+                let centered = self.config.title_mode() == 1;
+                self.draw_title_line(&mut tmp, &chapter_title, ml, ty, ts, max_w, centered);
             }
             let page_avail_h = lines_per_page.max(1) as f32 * line_h as f32;
             let mut cacheable = true;
@@ -3765,49 +3761,63 @@ impl App {
         self.draw_toggle_switch(canvas, x, y, on);
     }
 
-    fn draw_layout_switch(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, label: &str, on: bool, big: bool, font: u32) {
-        draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
+    /// 内置阅读风格激活时，与风格冲突或由风格专属渲染接管的排版项锁定为只读
+    fn lp_locked(&self) -> bool { self.config.style() != 0 }
+
+    fn draw_layout_switch(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, label: &str, on: bool, big: bool, font: u32, dim: bool) {
+        draw_ui_card(canvas, x, y, w, h, if dim { G_BORDER_SOFT } else { G_BORDER }, 2.0);
         let lb = self.ui_line_box(font);
         let ty = y + ((h - lb.height) / 2).max(0);
-        self.ui_font.draw_text(canvas, x + 14, ty, label, font, 0);
+        self.ui_font.draw_text(canvas, x + 14, ty, label, font, if dim { 180 } else { 0 });
         let (tw, th) = (92, 48);
-        self.draw_layout_capsule(canvas, x + w - 14 - tw, y + (h - th) / 2, on, big);
+        self.draw_layout_capsule(canvas, x + w - 14 - tw, y + (h - th) / 2, on && !dim, big);
+        if dim { canvas.fill_round_rect(x + w - 14 - tw, y + (h - th) / 2, tw, th, th / 2, 190); }
     }
 
-    fn draw_layout_chip(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, key: &str, value: &str, arrow: bool, font: u32) {
-        draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
+    fn draw_layout_chip(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, key: &str, value: &str, arrow: bool, font: u32, dim: bool) {
+        draw_ui_card(canvas, x, y, w, h, if dim { G_BORDER_SOFT } else { G_BORDER }, 2.0);
         let lb = self.ui_line_box(font);
         let ty = y + ((h - lb.height) / 2).max(0);
-        self.ui_font.draw_text(canvas, x + 14, ty, key, font, G_MUTED);
+        self.ui_font.draw_text(canvas, x + 14, ty, key, font, if dim { 180 } else { G_MUTED });
         let kw = self.ui_font.text_width(key, font) as i32;
         let vx = x + 14 + kw + 8;
         let max_w = (x + w - if arrow { 32 } else { 14 }) - vx;
         // 大字号下按钮宽度放不下完整取值时不再省略号截断：只显示名称 + 箭头，点开下拉小弹窗看完整选项
         let vw = self.ui_font.text_width(value, font) as i32;
         if max_w > 20 && vw <= max_w {
-            self.ui_font.draw_text(canvas, vx, ty, value, font, 0);
+            self.ui_font.draw_text(canvas, vx, ty, value, font, if dim { 180 } else { 0 });
         }
-        if arrow {
+        if arrow && !dim {
             let aw = self.ui_font.text_width(">", font) as i32;
             self.ui_font.draw_text(canvas, x + w - 12 - aw, ty, ">", font, G_MUTED_SOFT);
         }
     }
 
-    fn draw_layout_tall_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, label: &str, val: &str, frac: f32) {
+    fn draw_layout_tall_card(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, label: &str, val: &str, frac: f32, dim: bool) {
         let h = 142;
-        draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
-        self.ui_font.draw_text(canvas, x + 18, y + 12, label, FS_META, G_MUTED);
+        draw_ui_card(canvas, x, y, w, h, if dim { G_BORDER_SOFT } else { G_BORDER }, 2.0);
+        let ink = if dim { 180 } else { 0 };
+        self.ui_font.draw_text(canvas, x + 18, y + 12, label, FS_META, if dim { 190 } else { G_MUTED });
         let vw = self.ui_font.text_width(val, FS_BODY ) as i32;
-        self.ui_font.draw_text(canvas, x + w - 18 - vw, y + 8, val, FS_BODY, 0);
-        self.draw_button(canvas, x + 12, y + 66, 56, 56, "-", FS_CONTROL, false);
-        self.draw_button(canvas, x + w - 12 - 56, y + 66, 56, 56, "+", FS_CONTROL, false);
+        self.ui_font.draw_text(canvas, x + w - 18 - vw, y + 8, val, FS_BODY, ink);
+        for (bx, s) in [(x + 12, "-"), (x + w - 12 - 56, "+")] {
+            if dim {
+                canvas.fill_round_rect(bx, y + 66, 56, 56, 12, G_SURFACE_ALT);
+                canvas.stroke_round_rect(bx, y + 66, 56, 56, 12, 1.5, G_BORDER_SOFT);
+                let sw = self.ui_font.text_width(s, FS_CONTROL) as i32;
+                let lb = self.ui_line_box(FS_CONTROL);
+                self.ui_font.draw_text(canvas, bx + (56 - sw) / 2, y + 66 + (56 - lb.height) / 2, s, FS_CONTROL, 190);
+            } else {
+                self.draw_button(canvas, bx, y + 66, 56, 56, s, FS_CONTROL, false);
+            }
+        }
         let tx1 = x + 82;
         let tx2 = x + w - 82;
         let twd = tx2 - tx1;
         if twd > 10 {
             canvas.fill_rect(tx1, y + 90, twd, 10, G_SUNK);
             let fw = (twd as f32 * frac.clamp(0.0, 1.0)).round() as i32;
-            if fw > 0 { canvas.fill_rect(tx1, y + 90, fw, 10, 0); }
+            if fw > 0 { canvas.fill_rect(tx1, y + 90, fw, 10, ink); }
         }
     }
 
@@ -3876,6 +3886,99 @@ impl App {
             3 => "粗宋".to_string(),
             _ => self.current_font_name(),
         }
+    }
+
+    /// 按 title_font/title_weight 解析标题字形文件路径；None 表示跟随正文。
+    fn title_font_path(&self) -> Option<String> {
+        let bold = match self.config.title_weight() {
+            1 => true,
+            0 => false,
+            _ => self.config.text_weight > 0,
+        };
+        match self.config.title_font.as_str() {
+            "黑体" => {
+                let p = if bold { "/usr/java/lib/fonts/STHeitiBold.ttf" } else { "/usr/java/lib/fonts/STHeitiMedium.ttf" };
+                std::path::Path::new(p).is_file().then(|| p.to_string())
+            }
+            "宋体" => {
+                let p = if bold { "/usr/java/lib/fonts/STSongBold.ttf" } else { "/usr/java/lib/fonts/STSongMedium.ttf" };
+                std::path::Path::new(p).is_file().then(|| p.to_string())
+            }
+            "文楷" => {
+                let rd = std::fs::read_dir("/mnt/us/fonts").ok()?;
+                let mut cands: Vec<(bool, String)> = Vec::new();
+                for ent in rd.flatten() {
+                    let p = ent.path();
+                    if !p.is_file() { continue; }
+                    let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                    if ext != "ttf" && ext != "otf" && ext != "ttc" { continue; }
+                    let name = super::settings::font_display_name(&p).to_lowercase();
+                    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                    if !(name.contains("文楷") || name.contains("wenkai") || stem.contains("文楷") || stem.contains("wenkai") || stem.contains("lxgw")) { continue; }
+                    let is_bold = name.contains("bold") || name.contains("粗") || stem.contains("bold");
+                    cands.push((is_bold, p.display().to_string()));
+                }
+                cands.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                if bold {
+                    if let Some((_, p)) = cands.iter().find(|(b, _)| *b) { return Some(p.clone()); }
+                }
+                cands.into_iter().next().map(|(_, p)| p)
+            }
+            _ => {
+                if !bold { return None; }
+                let bold_p = match self.config.font_path.as_str() {
+                    "/usr/java/lib/fonts/STHeitiMedium.ttf" | "/usr/java/lib/fonts/STHeitiBold.ttf" => "/usr/java/lib/fonts/STHeitiBold.ttf",
+                    "/usr/java/lib/fonts/STSongMedium.ttf" | "/usr/java/lib/fonts/STSongBold.ttf" => "/usr/java/lib/fonts/STSongBold.ttf",
+                    _ => return None,
+                };
+                std::path::Path::new(bold_p).is_file().then(|| bold_p.to_string())
+            }
+        }
+    }
+
+    /// 懒加载标题字体；切换 title_font/title_weight 后自动重建。
+    fn ensure_title_font(&mut self) {
+        let key = self.title_font_path().unwrap_or_default();
+        if let Some((k, _)) = &self.title_font {
+            if *k == key { return; }
+        }
+        let loaded = if key.is_empty() {
+            None
+        } else {
+            match FontCtx::load(&key) {
+                Ok(mut f) => {
+                    f.scale = self.ui_font.scale;
+                    f.eff_boost_px = self.font.eff_boost_px;
+                    Some(f)
+                }
+                Err(_) => None,
+            }
+        };
+        self.title_font = Some((key, loaded));
+    }
+
+    /// 按 title_font/title_weight 用真实字形绘制标题：不传 150 描边伪粗。
+    fn draw_title_line(&mut self, canvas: &mut Canvas, text: &str, x: i32, ty: i32, ts: u32, max_w: i32, centered: bool) {
+        self.ensure_title_font();
+        let ul = self.config.title_underline_deco();
+        let (slot, fallback) = (&mut self.title_font, &mut self.font);
+        let f = slot.as_mut().and_then(|(_, x)| x.as_mut()).unwrap_or(fallback);
+        let mut chars: Vec<char> = text.chars().collect();
+        let mut raw_w: f32 = chars.iter().map(|&c| f.advance(c, ts)).sum();
+        let mut s = text.to_string();
+        if raw_w > max_w as f32 {
+            while !chars.is_empty() {
+                chars.pop();
+                let mut t: String = chars.iter().collect();
+                t.push('…');
+                let mut w = 0f32;
+                for c in t.chars() { w += f.advance(c, ts); }
+                if w <= max_w as f32 || chars.is_empty() { s = t; raw_w = w; break; }
+            }
+        }
+        if s.is_empty() { return; }
+        let tx = if centered { x + (max_w - raw_w.ceil() as i32).max(0) / 2 } else { x };
+        f.draw_reading_line(canvas, tx, ty, &s, ts, 0, 0, false, false, 0.0, 0, 0, &[], ul);
     }
 
     fn layout_tip_name(&self, idx: u8) -> &'static str {
@@ -4062,7 +4165,8 @@ impl App {
 
     /// 掌阅题头（风格 5）章节首页题头：章序号 + 大标题 + 粗细线
     fn draw_style5_title(&mut self, canvas: &mut Canvas, chapter_title: &str, top: i32, ml: i32, max_w: i32, size: u32, chapter_idx: usize) {
-        let _ = ml;
+        if self.config.title_mode() == 2 { return; }
+        let left = self.config.title_mode() == 0;
         let ts = self.config.title_size_px(size);
         let top_sp = self.config.title_top_spacing as i32;
         let cx = sw() / 2;
@@ -4080,31 +4184,21 @@ impl App {
             _ => (format!("第 {} 章", chapter_idx + 1), trimmed.to_string()),
         };
         let osize = 28u32;
-        let ow = self.font.text_width(&ord, osize) as i32;
-        self.font.draw_text(canvas, cx - ow / 2, y, &ord, osize, G_MUTED);
+        self.ensure_title_font();
+        {
+            let (slot, fallback) = (&mut self.title_font, &mut self.font);
+            let f = slot.as_mut().and_then(|(_, x)| x.as_mut()).unwrap_or(fallback);
+            let ow = f.text_width(&ord, osize) as i32;
+            f.draw_text(canvas, if left { ml } else { cx - ow / 2 }, y, &ord, osize, G_MUTED);
+        }
         y += 42;
-        // draw_reading_line 按原始字号排版，量宽须用 advance 累加（text_width 会叠加 UI 缩放）
-        let mut chars: Vec<char> = big.chars().collect();
-        let mut raw_w: f32 = chars.iter().map(|&c| self.font.advance(c, ts)).sum();
-        let mut title_s = big.clone();
-        if raw_w > max_w as f32 {
-            while !chars.is_empty() {
-                chars.pop();
-                let mut s: String = chars.iter().collect();
-                s.push('…');
-                let mut w = 0f32;
-                for c in s.chars() { w += self.font.advance(c, ts); }
-                if w <= max_w as f32 || chars.is_empty() { title_s = s; raw_w = w; break; }
-            }
-        }
-        if !title_s.is_empty() {
-            let tw = raw_w.ceil() as i32;
-            self.font.draw_reading_line(canvas, cx - tw / 2, y, &title_s, ts, 0, 0, false, false, 0.0, 150, 0, &[], None);
-        }
-        y += (ts as f32 * 1.18).round() as i32 + 20;
+        self.draw_title_line(canvas, &big, if left { ml } else { cx - max_w / 2 }, y, ts, max_w, !left);
+        let lh = if self.config.title_line_spacing > 0.0 { self.config.title_line_spacing } else { 1.18 };
+        y += (ts as f32 * lh).round() as i32 + 20;
         let lw = max_w.min(520).max(200);
-        canvas.fill_rect(cx - lw / 2, y, lw, 4, 0);
-        canvas.fill_rect(cx - lw / 2, y + 8, lw, 2, G_BORDER_SOFT);
+        let lx = if left { ml } else { cx - lw / 2 };
+        canvas.fill_rect(lx, y, lw, 4, 0);
+        canvas.fill_rect(lx, y + 8, lw, 2, G_BORDER_SOFT);
     }
 
     fn reader_tip_text(&mut self, kind: u8, book_title: &str, chapter_title: &str, page_idx: usize, page_cnt: usize, chapter_idx: usize, chapter_cnt: usize) -> String {
@@ -4204,7 +4298,8 @@ impl App {
         canvas.stroke_round_rect(LP_X(), LP_Y(), LP_W, LP_H, 16, 3.0, 0);
         self.ui_font.draw_text(canvas, LP_X() + LP_PAD, LP_Y() + 24, "排版", FS_TITLE, 0);
         let tw = self.ui_font.text_width("排版", FS_TITLE) as i32;
-        self.ui_font.draw_text(canvas, LP_X() + LP_PAD + tw + 18, LP_Y() + 36, "正文实时重排", FS_META, 85);
+        let sub = if self.lp_locked() { "内置风格 · 灰项已锁定" } else { "正文实时重排" };
+        self.ui_font.draw_text(canvas, LP_X() + LP_PAD + tw + 18, LP_Y() + 36, sub, FS_META, 85);
         self.draw_button(canvas, LP_RESET_X(), LP_RESET_Y(), LP_RESET_W, LP_RESET_H, "恢复默认", FS_CONTROL, false);
         let tab = self.layout_tab.min(4);
         for (i, name) in LP_TABS.iter().enumerate() {
@@ -4224,25 +4319,36 @@ impl App {
         let ct = LP_CONTENT_Y();
         match tab {
             0 => {
+                let locked = self.lp_locked();
                 let values = self.layout_card_values();
                 for (i, label) in LP_CARDS.iter().enumerate() {
+                    let dim = locked && i != 0;
                     let col = (i % 3) as i32;
                     let row = (i / 3) as i32;
                     let x = LP_X() + LP_PAD + col * LP_COL_STEP;
                     let y = LP_CARD_Y() + row * LP_ROW_STEP;
-                    draw_ui_card(canvas, x, y, LP_CARD_W, LP_CARD_H, G_BORDER, 2.0);
-                    self.ui_font.draw_text(canvas, x + 14, y + 8, label, FS_META, G_MUTED);
+                    draw_ui_card(canvas, x, y, LP_CARD_W, LP_CARD_H, if dim { G_BORDER_SOFT } else { G_BORDER }, 2.0);
+                    self.ui_font.draw_text(canvas, x + 14, y + 8, label, FS_META, if dim { 190 } else { G_MUTED });
                     let vw = self.ui_font.text_width(&values[i], FS_BODY ) as i32;
-                    self.ui_font.draw_text(canvas, x + LP_CARD_W - 14 - vw, y + 4, &values[i], FS_BODY, 0);
-                    self.draw_button(canvas, x + 12, y + 56, 54, 52, "-", FS_CONTROL, false);
-                    self.draw_button(canvas, x + LP_CARD_W - 12 - 54, y + 56, 54, 52, "+", FS_CONTROL, false);
+                    self.ui_font.draw_text(canvas, x + LP_CARD_W - 14 - vw, y + 4, &values[i], FS_BODY, if dim { 180 } else { 0 });
+                    for (bx, s) in [(x + 12, "-"), (x + LP_CARD_W - 12 - 54, "+")] {
+                        if dim {
+                            canvas.fill_round_rect(bx, y + 56, 54, 52, 12, G_SURFACE_ALT);
+                            canvas.stroke_round_rect(bx, y + 56, 54, 52, 12, 1.5, G_BORDER_SOFT);
+                            let sw = self.ui_font.text_width(s, FS_CONTROL) as i32;
+                            let lb = self.ui_line_box(FS_CONTROL);
+                            self.ui_font.draw_text(canvas, bx + (54 - sw) / 2, y + 56 + (52 - lb.height) / 2, s, FS_CONTROL, 190);
+                        } else {
+                            self.draw_button(canvas, bx, y + 56, 54, 52, s, FS_CONTROL, false);
+                        }
+                    }
                     let tx1 = x + 76;
                     let tx2 = x + LP_CARD_W - 76;
                     let twd = tx2 - tx1;
                     if twd > 10 {
                         canvas.fill_rect(tx1, y + 78, twd, 10, G_SUNK);
                         let fw = (twd as f32 * self.layout_card_fraction(i)).round() as i32;
-                        if fw > 0 { canvas.fill_rect(tx1, y + 78, fw, 10, 0); }
+                        if fw > 0 { canvas.fill_rect(tx1, y + 78, fw, 10, if dim { 180 } else { 0 }); }
                     }
                 }
                 let indent = self.config.effective_indent_chars();
@@ -4254,16 +4360,16 @@ impl App {
                 let row1 = [("字体", font_s.as_str()), ("缩进", indent_s.as_str()), ("挤压", punct_s), ("屏幕方向", orient_s)];
                 for (i, (k, v)) in row1.iter().enumerate() {
                     let x = LP_X() + LP_PAD + i as i32 * LP_CHIP1_STEP;
-                    self.draw_layout_chip(canvas, x, LP_CHIP1_Y(), LP_CHIP1_W, LP_CHIP_H, k, v, true, FS_CONTROL);
+                    self.draw_layout_chip(canvas, x, LP_CHIP1_Y(), LP_CHIP1_W, LP_CHIP_H, k, v, true, FS_CONTROL, locked && i <= 2);
                 }
                 let x0 = LP_X() + LP_PAD;
                 let y2 = LP_CHIP2_Y();
-                self.draw_layout_chip(canvas, x0, y2, LP_CHIP2_W, LP_CHIP_H, "横屏分页", land_s, true, FS_CONTROL);
-                self.draw_layout_chip(canvas, x0 + LP_CHIP2_STEP, y2, LP_CHIP2_W, LP_CHIP_H, "悬挂", if self.config.hanging_punctuation { "开" } else { "关" }, true, FS_CONTROL);
+                self.draw_layout_chip(canvas, x0, y2, LP_CHIP2_W, LP_CHIP_H, "横屏分页", land_s, true, FS_CONTROL, false);
+                self.draw_layout_chip(canvas, x0 + LP_CHIP2_STEP, y2, LP_CHIP2_W, LP_CHIP_H, "悬挂", if self.config.hanging_punctuation { "开" } else { "关" }, true, FS_CONTROL, locked);
                 let dark_s = LP_DARKEN_MODES[self.config.text_darken.min(2) as usize];
-                self.draw_layout_chip(canvas, x0 + LP_CHIP2_STEP * 2, y2, LP_CHIP2_W, LP_CHIP_H, "文字加深", dark_s, true, FS_CONTROL);
+                self.draw_layout_chip(canvas, x0 + LP_CHIP2_STEP * 2, y2, LP_CHIP2_W, LP_CHIP_H, "文字加深", dark_s, true, FS_CONTROL, locked);
                 let anim_s = if self.config.page_anim && !self.config.dark_mode { "开" } else { "关" };
-                self.draw_layout_chip(canvas, x0 + LP_CHIP2_STEP * 3, y2, LP_CHIP2_W, LP_CHIP_H, "翻页动画", anim_s, true, FS_CONTROL);
+                self.draw_layout_chip(canvas, x0 + LP_CHIP2_STEP * 3, y2, LP_CHIP2_W, LP_CHIP_H, "翻页动画", anim_s, true, FS_CONTROL, false);
             }
             1 => {
                 draw_ui_card(canvas, LP_X() + LP_PAD, ct, LP_W - LP_PAD * 2, 64, G_BORDER, 2.0);
@@ -4278,20 +4384,21 @@ impl App {
                 }
                 let ts = if self.config.title_size > 0 { format!("{} px", self.config.title_size) } else { format!("{} px", self.config.font_size.round() as i32) };
                 let tl = if self.config.title_line_spacing > 0.0 { format!("{:.2}", self.config.title_line_spacing) } else { format!("{:.2}", self.config.line_height) };
-                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD, ct + 84, 538, "标题字号", &ts, (self.config.title_size_px(self.config.font_size.round() as u32) as f32 - 20.0) / 52.0);
-                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD + 558, ct + 84, 538, "标题行距", &tl, (self.config.title_line_spacing.max(1.0) - 1.0) / 1.4);
-                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD, ct + 234, 538, "标题上间距", &format!("{} px", self.config.title_top_spacing), self.config.title_top_spacing as f32 / 80.0);
-                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD + 558, ct + 234, 538, "标题下间距", &format!("{} px", self.config.title_bottom_spacing), self.config.title_bottom_spacing as f32 / 80.0);
+                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD, ct + 84, 538, "标题字号", &ts, (self.config.title_size_px(self.config.font_size.round() as u32) as f32 - 20.0) / 52.0, false);
+                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD + 558, ct + 84, 538, "标题行距", &tl, (self.config.title_line_spacing.max(1.0) - 1.0) / 1.4, false);
+                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD, ct + 234, 538, "标题上间距", &format!("{} px", self.config.title_top_spacing), self.config.title_top_spacing as f32 / 80.0, false);
+                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD + 558, ct + 234, 538, "标题下间距", &format!("{} px", self.config.title_bottom_spacing), self.config.title_bottom_spacing as f32 / 80.0, false);
                 let tw_s = LP_TITLE_WEIGHTS[(self.config.title_weight().max(0)) as usize];
                 let tf_s = if self.config.title_font.trim().is_empty() { "跟随正文".to_string() } else { truncate(&self.config.title_font, 8) };
-                self.draw_layout_chip(canvas, LP_X() + LP_PAD, ct + 384, 354, 72, "标题字重", tw_s, true, FS_CONTROL);
-                self.draw_layout_switch(canvas, LP_X() + LP_PAD + 370, ct + 384, 354, 72, "标题下划线", self.config.title_underline, true, FS_CONTROL);
-                self.draw_layout_chip(canvas, LP_X() + LP_PAD + 740, ct + 384, 354, 72, "标题字体", &tf_s, true, FS_CONTROL);
+                self.draw_layout_chip(canvas, LP_X() + LP_PAD, ct + 384, 354, 72, "标题字重", tw_s, true, FS_CONTROL, false);
+                self.draw_layout_switch(canvas, LP_X() + LP_PAD + 370, ct + 384, 354, 72, "标题下划线", self.config.title_underline, true, FS_CONTROL, false);
+                self.draw_layout_chip(canvas, LP_X() + LP_PAD + 740, ct + 384, 354, 72, "标题字体", &tf_s, true, FS_CONTROL, false);
                 self.ui_font.draw_text(canvas, LP_X() + LP_PAD, ct + 484, "标题位置、字号与间距在章节首行实时生效", FS_META, G_MUTED);
             }
             2 => {
-                self.draw_layout_switch(canvas, LP_X() + LP_PAD, ct, 538, 72, "正文下划线", self.config.underline_body_enabled, true, FS_CONTROL);
-                self.draw_layout_switch(canvas, LP_X() + LP_PAD + 558, ct, 538, 72, "标题下划线", self.config.underline_title_enabled, true, FS_CONTROL);
+                let locked = self.lp_locked();
+                self.draw_layout_switch(canvas, LP_X() + LP_PAD, ct, 538, 72, "正文下划线", self.config.underline_body_enabled, true, FS_CONTROL, locked);
+                self.draw_layout_switch(canvas, LP_X() + LP_PAD + 558, ct, 538, 72, "标题下划线", self.config.underline_title_enabled, true, FS_CONTROL, locked);
                 let active = if self.config.underline_mode() == 0 { None } else { Some((self.config.underline_mode() - 1) as usize) };
                 for (i, name) in LP_UNDERLINE_STYLES.iter().enumerate() {
                     let col = (i % 3) as i32;
@@ -4299,30 +4406,31 @@ impl App {
                     let x = LP_X() + LP_PAD + col * LP_COL_STEP;
                     let y = ct + 100 + row * 118;
                     let on = active == Some(i);
-                    draw_ui_card(canvas, x, y, 352, 104, if on { 0 } else { G_BORDER }, if on { 3.0 } else { 2.0 });
-                    if on { canvas.fill_round_rect(x + 2, y + 2, 348, 100, 12, G_SURFACE_ALT); }
-                    self.ui_font.draw_text(canvas, x + 18, y + 12, name, FS_META, if on { 0 } else { G_MUTED });
+                    draw_ui_card(canvas, x, y, 352, 104, if locked { G_BORDER_SOFT } else if on { 0 } else { G_BORDER }, if on { 3.0 } else { 2.0 });
+                    if on && !locked { canvas.fill_round_rect(x + 2, y + 2, 348, 100, 12, G_SURFACE_ALT); }
+                    self.ui_font.draw_text(canvas, x + 18, y + 12, name, FS_META, if locked { 190 } else if on { 0 } else { G_MUTED });
                     self.draw_underline_sample(canvas, x, y, (i + 1) as u8);
                 }
-                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD, ct + 330, 538, "离文字距离", &format!("{:.1}", self.config.underline_distance()), self.config.underline_distance() / 8.0);
-                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD + 558, ct + 330, 538, "线条粗细", &format!("{:.1}", self.config.underline_width()), (self.config.underline_width() - 0.5) / 3.0);
+                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD, ct + 330, 538, "离文字距离", &format!("{:.1}", self.config.underline_distance()), self.config.underline_distance() / 8.0, locked);
+                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD + 558, ct + 330, 538, "线条粗细", &format!("{:.1}", self.config.underline_width()), (self.config.underline_width() - 0.5) / 3.0, locked);
                 self.ui_font.draw_text(canvas, LP_X() + LP_PAD, ct + 480, "高亮规则自带下划线时优先按规则绘制，其余位置使用这里的全局样式", FS_META, G_MUTED);
             }
             3 => {
-                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD, ct, 538, "页眉字号", &format!("{} px", self.config.header_size()), (self.config.header_size() as f32 - 20.0) / 20.0);
-                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD + 558, ct, 538, "页脚字号", &format!("{} px", self.config.footer_size()), (self.config.footer_size() as f32 - 16.0) / 24.0);
+                let locked = self.lp_locked();
+                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD, ct, 538, "页眉字号", &format!("{} px", self.config.header_size()), (self.config.header_size() as f32 - 20.0) / 20.0, false);
+                self.draw_layout_tall_card(canvas, LP_X() + LP_PAD + 558, ct, 538, "页脚字号", &format!("{} px", self.config.footer_size()), (self.config.footer_size() as f32 - 16.0) / 24.0, false);
                 let sy = ct + 154;
                 let sw = [("页眉显示", self.config.show_header), ("页脚显示", self.config.show_footer), ("页眉分隔线", self.config.show_header_line), ("页脚分隔线", self.config.show_footer_line)];
                 for (i, (label, on)) in sw.iter().enumerate() {
-                    self.draw_layout_chip(canvas, LP_X() + LP_PAD + i as i32 * 277, sy, 263, 72, label, if *on { "开" } else { "关" }, true, FS_CONTROL);
+                    self.draw_layout_chip(canvas, LP_X() + LP_PAD + i as i32 * 277, sy, 263, 72, label, if *on { "开" } else { "关" }, true, FS_CONTROL, locked && i >= 2);
                 }
                 let hdr = [("页眉左", self.config.tip_header_left), ("页眉中", self.config.tip_header_middle), ("页眉右", self.config.tip_header_right)];
                 for (i, (k, v)) in hdr.iter().enumerate() {
-                    self.draw_layout_chip(canvas, LP_X() + LP_PAD + i as i32 * 370, ct + 250, 354, 72, k, self.layout_tip_name(*v), true, FS_CONTROL);
+                    self.draw_layout_chip(canvas, LP_X() + LP_PAD + i as i32 * 370, ct + 250, 354, 72, k, self.layout_tip_name(*v), true, FS_CONTROL, locked);
                 }
                 let ftr = [("页脚左", self.config.tip_footer_left), ("页脚中", self.config.tip_footer_middle), ("页脚右", self.config.tip_footer_right)];
                 for (i, (k, v)) in ftr.iter().enumerate() {
-                    self.draw_layout_chip(canvas, LP_X() + LP_PAD + i as i32 * 370, ct + 346, 354, 72, k, self.layout_tip_name(*v), true, FS_CONTROL);
+                    self.draw_layout_chip(canvas, LP_X() + LP_PAD + i as i32 * 370, ct + 346, 354, 72, k, self.layout_tip_name(*v), true, FS_CONTROL, locked);
                 }
                 let hint = "页眉与页脚在阅读页顶部 / 底部实时生效，无需预览";
                 let hw = self.ui_font.text_width(hint, FS_META ) as i32;

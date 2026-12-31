@@ -979,6 +979,8 @@ pub struct App {
     pub stats: StatsState,
     /// 统计页衬线大数字字体（STSong，懒加载；加载失败回退正文字体）
     pub stats_serif: Option<FontCtx>,
+    /// 章节标题字体（按 title_font/title_weight 懒加载；key 为空表示跟随正文）
+    pub title_font: Option<(String, Option<FontCtx>)>,
     /// 我的页弹出面板：2 关于（备份与恢复已改为整屏页 Screen::BackupRestore）
     pub settings_panel: Option<u8>,
     /// 应用内自更新状态（设置 → 关于 → 软件更新）
@@ -1663,8 +1665,10 @@ pub(crate) fn reader_footer_h(cfg: &ReadConfig) -> i32 {
 
 /// 掌阅题头（风格 5）章节首页标题块高度
 fn style5_title_height(cfg: &ReadConfig, size: u32) -> i32 {
+    if cfg.title_mode() == 2 { return 0; }
     let ts = cfg.title_size_px(size);
-    cfg.title_top_spacing as i32 + crate::fb::ppi(42) + (ts as f32 * 1.18).round() as i32 + crate::fb::ppi(20) + crate::fb::ppi(14) + cfg.title_bottom_spacing as i32
+    let lh = if cfg.title_line_spacing > 0.0 { cfg.title_line_spacing } else { 1.18 };
+    cfg.title_top_spacing as i32 + crate::fb::ppi(42) + (ts as f32 * lh).round() as i32 + crate::fb::ppi(20) + crate::fb::ppi(14) + cfg.title_bottom_spacing as i32
 }
 
 /// 掌阅题头首字下沉字号（仅风格 5 生效，否则 0）
@@ -2133,7 +2137,7 @@ impl App {
             screen: Screen::Shelf, reader: None, shelf_page: 0, cute_quote_idx: 0, stats_back: Screen::Settings, library_back: Screen::Shelf, shelf_filter: 1, shelf_menu: false, source_page: 0,
             src_filter: SourceFilter::All, src_search: String::new(), src_sort: 0, src_sort_asc: true, src_page: 0, src_select: HashSet::new(), src_sheet: None, src_more: None, src_check: HashMap::new(), src_failed: HashSet::new(), src_check_keyword: "我的".to_string(), src_extra_groups: Vec::new(), src_group_page: 0, src_group_ctx: 0, src_group_old: String::new(), src_edit: None, src_edit_path: String::new(), src_import_items: Vec::new(), src_import_keep_name: false, src_import_keep_group: false, src_import_keep_enable: false, src_import_page: 0, src_debug_url: String::new(), src_debug_keyword: "我的".to_string(), src_debug_logs: Vec::new(), src_login_url: String::new(), src_login_cookie: String::new(), src_login_back: Screen::Sources, search_scope_url: None, net_input_field: 0, net_test_result: String::new(), net_test_ok: false, px_input_field: 0, px_test_result: String::new(), px_test_ok: false, fnreader: FnReaderState::default(), opds: OpdsState::default(), bookorbit: BookOrbitState::default(),
             lib_status: 0, lib_format: 0, lib_page: 0, lib_manage: false, lib_selected: HashSet::new(), lib_import_picker: false, lib_files: None,
-            shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, settings_panel: None, update_state: update::UpdateState::Idle, backup_view: 1, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
+            shelf_search: String::new(), shelf_sort: 0, shelf_status: 0, shelf_fmt: 0, shelf_cat_kind: 0, shelf_cat_name: String::new(), shelf_local_cat: 0, shelf_remote_kind: 0, shelf_remote_id: 0, shelf_remote_name: String::new(), shelf_sheet: None, book_actions: None, shelf_manage: false, shelf_selected: HashSet::new(), read_sessions, stats: StatsState::default(), stats_serif: None, title_font: None, settings_panel: None, update_state: update::UpdateState::Idle, backup_view: 1, backup_page: 0, webdav_backups: Vec::new(), webdav_field: 0, webdav_ime: Ime::new(), shelf_new_kind: 0, shelf_new_book: String::new(), cat_manage_page: 0, lib_scan_ts: 0, file_manage_back: Screen::Settings,
             import_job: None, open_job: None, image_job: None, pdf_render_job: None, pdf_outline_job: None, pdf_cfg: PdfSettings::default(), pdf_themes: Vec::new(), pdf_rerender_pending: false, pdf_pan_x: 0, pdf_pan_y: 0, pdf_pan_drag: None, pdf_aux_marker: None, pdf_rerender_tried: HashMap::new(), prefetch_recent: HashMap::new(),
             message: String::new(), flash: true, cover_flash_at: None, skip_wait_once: false, layout_panel: false, layout_tab: 0, layout_picker: None, font_picker: false, font_items: Vec::new(), font_previews: HashMap::new(), font_page: 0, bt_on: None, bt_checked: None, wifi_on_cached: None, wifi_conn_cached: None, wifi_checked: None, wifi_link_cached: None, wifi_link_checked: None, batt_percent_cached: None, batt_charging_cached: None, batt_checked: None, status_cache: None, title_hl_cache: None, bright_toolbar: false, reader_chrome: false, auto_turn_progress: 0.0, auto_turn_panel: false, auto_reminder_since: None, quit: false, progress_dirty: false, progress_dirty_turns: 0, dialog: None, load_modal: None,
             client,
@@ -3759,6 +3763,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
         self.font.eff_boost_px = boost;
         if let Some(f) = self.cover_font.as_mut() { f.eff_boost_px = boost; }
         if let Some(f) = self.stats_serif.as_mut() { f.eff_boost_px = 0; }
+        if let Some((_, Some(f))) = self.title_font.as_mut() { f.eff_boost_px = boost; }
     }
 
     /// 运行时切换 UI 字号档位：更新全局 Typography、下发字体缩放、持久化并整屏重绘。
@@ -3771,6 +3776,7 @@ fn cached_local_regex(pattern: &str) -> Option<regex::Regex> {
         self.font.scale = s;
         self.ui_font.scale = s;
         if let Some(f) = self.stats_serif.as_mut() { f.scale = 1.0; f.min_eff_px = crate::draw::MIN_UI_EFF_PX; f.eff_boost_px = 0; }
+        if let Some((_, Some(f))) = self.title_font.as_mut() { f.scale = s; f.eff_boost_px = self.font.eff_boost_px; }
         if let Some(f) = self.cover_font.as_mut() { f.scale = s; }
         self.font_previews.clear();
         self.title_hl_cache = None;

@@ -170,7 +170,7 @@ fn parse_font_name_table(nt: &[u8]) -> Option<String> {
     if name.is_empty() { None } else { Some(name) }
 }
 
-fn font_display_name(path: &std::path::Path) -> String {
+pub(super) fn font_display_name(path: &std::path::Path) -> String {
     type FontCache = std::collections::HashMap<String, (u64, u64, String)>;
     static CACHE: std::sync::LazyLock<std::sync::Mutex<FontCache>> =
         std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
