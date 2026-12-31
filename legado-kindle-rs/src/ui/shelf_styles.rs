@@ -1126,15 +1126,21 @@ impl App {
         let (qy, qh) = (1362i32, 144i32);
         let (qx, qw) = (56i32, sw() - 112);
         canvas.fill_round_rect(qx, qy, qw, qh, 10, 255);
-        super::cute_art::draw_icon_bookmark(canvas, 1136, qy + 8, 52, 224);
-        self.cute_draw_bold(canvas, 88, qy + 28, "每日书签", 25, G_INK);
+        // 丝带书签上移贴着卡片上边框（与主卡丝带一致，略跨在边框上）
+        let q_icon_h = 56i32;
+        let q_icon_x = qx + qw - 80;
+        super::cute_art::draw_icon_bookmark(canvas, q_icon_x, qy - 10, q_icon_h, 224);
         let qidx = self.cute_quote_current_index();
         let (quote, source) = self.cute_quote_at(qidx);
-        let quote_s = self.ui_fit_text(&format!("「{}」", quote), 25, 1040);
-        self.cute_draw_bold(canvas, 88, qy + 68, &quote_s, 25, G_INK);
-        let src_fit = self.ui_fit_text(&source, 20, 1040);
-        self.ui_draw_text_ink(canvas, 88, qy + 104, &src_fit, 20, G_MUTED);
+        let quote_max_w = (q_icon_x - 24 - 88).max(240);
+        let quote_s = self.ui_fit_text(&format!("「{}」", quote), 32, quote_max_w);
+        self.cute_draw_bold(canvas, 88, qy + 46, &quote_s, 32, G_INK);
         let (r_change, r_fav) = cute_quote_buttons();
+        // 出处行与右下角「换一句」按钮共用水平中心线
+        let src_cy = r_change.1 + r_change.3 / 2;
+        let src_max_w = (r_change.0 - 88 - 24).max(200);
+        let src_fit = self.ui_fit_text(&source, 21, src_max_w);
+        self.ui_draw_text_ink(canvas, 88, src_cy, &src_fit, 21, G_MUTED);
         self.cute_pill_btn(canvas, r_change, "换一句", 20, false, 4, false);
         let qfav = self.config.cute_quote_favs.contains(&(qidx as u16));
         let fav_label = if qfav { "已收藏" } else { "收藏" };
@@ -1259,7 +1265,7 @@ impl App {
         }
         // 每日书签卡右上角丝带 -> 当前书书签记录
         let (bx, by, bw) = (56i32, 1362i32, sw() - 112);
-        if x >= bx + bw - 92 && x <= bx + bw - 14 && y >= by + 4 && y <= by + 72 {
+        if x >= bx + bw - 92 && x <= bx + bw - 20 && y >= by - 12 && y <= by + 60 {
             self.cute_open_records(&hero.id, 3);
             return true;
         }
