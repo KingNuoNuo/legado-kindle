@@ -1041,7 +1041,7 @@ impl App {
         let remain = self.cute_remaining_text(hero);
         let remain_fit = self.ui_fit_text(&remain, 21, text_w);
         self.ui_draw_text_ink(canvas, tx, 644, &remain_fit, 21, G_MUTED);
-        super::cute_art::draw_cat_on_books_png(canvas, cat_x, 426, 196, 196);
+        super::cute_art::draw_cat_time_of_day(canvas, cat_x, 426, 196, 196, hour);
         let rects = cute_hero_buttons();
         self.cute_pill_btn(canvas, rects[0], "继续阅读", 24, true, 1, false);
         self.cute_pill_btn(canvas, rects[1], "记笔记", 24, false, 2, false);

@@ -4,9 +4,13 @@ use crate::draw::Canvas;
 
 /// v4 设计包 256×256 灰度位图（白底，裁掉空白边）
 const BEAR_MORNING_256: &[u8; 65536] = include_bytes!("../../assets/cute_bear_morning_256.gray");
+const BEAR_NOON_256: &[u8; 65536] = include_bytes!("../../assets/cute_bear_noon_256.gray");
 const BEAR_AFTERNOON_256: &[u8; 65536] = include_bytes!("../../assets/cute_bear_afternoon_256.gray");
 const BEAR_NIGHT_256: &[u8; 65536] = include_bytes!("../../assets/cute_bear_night_256.gray");
-const CAT_256: &[u8; 65536] = include_bytes!("../../assets/cute_cat_256.gray");
+const CAT_MORNING_256: &[u8; 65536] = include_bytes!("../../assets/cute_cat_morning_256.gray");
+const CAT_NOON_256: &[u8; 65536] = include_bytes!("../../assets/cute_cat_noon_256.gray");
+const CAT_AFTERNOON_256: &[u8; 65536] = include_bytes!("../../assets/cute_cat_afternoon_256.gray");
+const CAT_NIGHT_256: &[u8; 65536] = include_bytes!("../../assets/cute_cat_night_256.gray");
 
 const INK: u8 = 0;
 const P255: u8 = 255;
@@ -150,21 +154,34 @@ fn draw_gray_scaled(canvas: &mut Canvas, src: &[u8], src_w: usize, src_h: usize,
     }
 }
 
-/// 分时睡衣小熊（256px 灰度素材）：5–11 点早晨、12–17 点下午、其余夜间
+/// 分时槽位：5–10 点 0 早晨、11–13 点 1 中午、14–17 点 2 下午、其余 3 夜间（与分时问候一致）
+fn cute_time_slot(hour: u32) -> usize {
+    if (5..=10).contains(&hour) { 0 }
+    else if (11..=13).contains(&hour) { 1 }
+    else if (14..=17).contains(&hour) { 2 }
+    else { 3 }
+}
+
+/// 分时睡衣小熊（256px 灰度素材）
 pub(super) fn draw_bear_time_of_day(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, hour: u32) {
-    let src: &[u8; 65536] = if (5..=13).contains(&hour) {
-        BEAR_MORNING_256
-    } else if (14..=17).contains(&hour) {
-        BEAR_AFTERNOON_256
-    } else {
-        BEAR_NIGHT_256
+    let src: &[u8; 65536] = match cute_time_slot(hour) {
+        0 => BEAR_MORNING_256,
+        1 => BEAR_NOON_256,
+        2 => BEAR_AFTERNOON_256,
+        _ => BEAR_NIGHT_256,
     };
     draw_gray_scaled(canvas, src, 256, 256, x, y, w, h);
 }
 
-/// v4 主题插画：伴读小猫趴在书堆上（256px 灰度素材）
-pub(super) fn draw_cat_on_books_png(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32) {
-    draw_gray_scaled(canvas, CAT_256, 256, 256, x, y, w, h);
+/// 分时主题插画：伴读小猫趴在书堆上（256px 灰度素材）
+pub(super) fn draw_cat_time_of_day(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, hour: u32) {
+    let src: &[u8; 65536] = match cute_time_slot(hour) {
+        0 => CAT_MORNING_256,
+        1 => CAT_NOON_256,
+        2 => CAT_AFTERNOON_256,
+        _ => CAT_NIGHT_256,
+    };
+    draw_gray_scaled(canvas, src, 256, 256, x, y, w, h);
 }
 
 /// 睡衣小熊读书插画（viewBox 120×120）

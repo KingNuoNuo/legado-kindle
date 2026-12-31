@@ -179,6 +179,7 @@ def paste_img(name, x, y, w, h):
 
 GREETINGS = {
     'morning': ('bear_morning.png', '早上好呀，新的一天从读几页书开始！'),
+    'noon': ('bear_noon.png', '中午好呀，午饭过后，读几页刚刚好！'),
     'afternoon': ('bear_afternoon.png', '下午好呀，阳光正好，一起读会儿书吧！'),
     'night': ('bear_night.png', '晚上好呀，今天也是读书的好天气！'),
 }
@@ -244,7 +245,8 @@ while px_ <= bx1:
 icon_sprout(fill_x, by - 2, 42, INK)
 text(tx, 620, '预计还需 2.5 小时读完', 28, GRAY, 'lm')
 # 小猫
-paste_img('cat.png', 996, 402, 196, 196)
+CATS = {'morning': 'cat_morning.png', 'noon': 'cat_noon.png', 'afternoon': 'cat_afternoon.png', 'night': 'cat_night.png'}
+paste_img(CATS[VARIANT], 996, 402, 196, 196)
 
 # 按钮行
 def pill_btn(x, y, w, h, label, dark=False, icon=None, sz=32):
