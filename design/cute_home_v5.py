@@ -184,7 +184,7 @@ GREETINGS = {
     'night': ('bear_night.png', '晚上好呀，今天也是读书的好天气！'),
 }
 bear_file, hello = GREETINGS[VARIANT]
-paste_img(bear_file, 52, 116, 148, 148)
+paste_img(bear_file, 20, 104, 192, 192)
 hw = text(214, 154, hello, 46, INK, 'lm', bold=True)
 icon_book_open(214 + hw + 46, 154, 42, 255, INK)
 

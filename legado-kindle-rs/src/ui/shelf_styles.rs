@@ -990,7 +990,7 @@ impl App {
         }
         // ---------- 分时问候区 ----------
         let hello = self.cute_greeting_text(hour, yy, mm, dd);
-        super::cute_art::draw_bear_time_of_day(canvas, 52, 134, 148, 148, hour);
+        super::cute_art::draw_bear_time_of_day(canvas, 16, 106, 196, 196, hour);
         let gx = 214;
         let hfit = self.ui_fit_text(&hello, 34, (sw() - gx - 110).max(200));
         let hw = self.cute_draw_bold(canvas, gx, 172, &hfit, 34, G_INK);
