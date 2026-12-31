@@ -263,7 +263,7 @@ pub struct ReadConfig {
     /// 应用内更新加速服务 id（direct / gh-proxy / fastgit / tvv / imciel），空或未知按 direct
     #[serde(default)]
     pub update_accel: String,
-    /// 书架样式：0 网格封面，1 列表
+    /// 书架样式：0 网格封面，1 列表，2 微信读书，3 Kindle，4 Apple Books，5 掌阅，6 双列信息卡，7 纸书目录
     #[serde(default)]
     pub shelf_style: u8,
     /// 离线缓存请求间隔（毫秒，0 表示不限速；默认 1500，对齐 legado-eink）
@@ -441,7 +441,7 @@ pub struct ReadConfig {
     /// 横屏分页：0 单页 1 双页
     #[serde(default)]
     pub landscape_page_mode: u8,
-    /// 排版模板（最多 4 个）
+    /// 排版模板（最多 6 个）
     #[serde(default)]
     pub layout_templates: Vec<LayoutTemplate>,
 }
@@ -490,6 +490,63 @@ pub struct LayoutTemplate {
     pub title_underline: bool,
     pub compress_empty_lines: bool,
     pub text_darken: u8,
+    /// 页眉页脚设置（旧模板无此字段，应用时保持当前页眉页脚不变）
+    #[serde(default)]
+    pub tips: Option<TemplateTips>,
+}
+
+/// 模板附带的页眉页脚设置
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct TemplateTips {
+    pub header_font_size: u32,
+    pub footer_font_size: u32,
+    pub show_header: bool,
+    pub show_footer: bool,
+    pub show_header_line: bool,
+    pub show_footer_line: bool,
+    pub tip_header_left: u8,
+    pub tip_header_middle: u8,
+    pub tip_header_right: u8,
+    pub tip_footer_left: u8,
+    pub tip_footer_middle: u8,
+    pub tip_footer_right: u8,
+}
+
+impl ReadConfig {
+    /// 当前页眉页脚设置快照（保存模板用）
+    pub fn template_tips(&self) -> TemplateTips {
+        TemplateTips {
+            header_font_size: self.header_size(),
+            footer_font_size: self.footer_size(),
+            show_header: self.show_header,
+            show_footer: self.show_footer,
+            show_header_line: self.show_header_line,
+            show_footer_line: self.show_footer_line,
+            tip_header_left: self.tip_header_left,
+            tip_header_middle: self.tip_header_middle,
+            tip_header_right: self.tip_header_right,
+            tip_footer_left: self.tip_footer_left,
+            tip_footer_middle: self.tip_footer_middle,
+            tip_footer_right: self.tip_footer_right,
+        }
+    }
+
+    /// 应用模板附带的页眉页脚设置
+    pub fn apply_template_tips(&mut self, t: &TemplateTips) {
+        self.header_font_size = t.header_font_size.clamp(20, 40);
+        self.footer_font_size = t.footer_font_size.clamp(16, 40);
+        self.show_header = t.show_header;
+        self.show_footer = t.show_footer;
+        self.show_header_line = t.show_header_line;
+        self.show_footer_line = t.show_footer_line;
+        self.tip_header_left = t.tip_header_left;
+        self.tip_header_middle = t.tip_header_middle;
+        self.tip_header_right = t.tip_header_right;
+        self.tip_footer_left = t.tip_footer_left;
+        self.tip_footer_middle = t.tip_footer_middle;
+        self.tip_footer_right = t.tip_footer_right;
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

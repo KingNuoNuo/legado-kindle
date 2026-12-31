@@ -1245,6 +1245,30 @@ impl App {
             let idx = self.shelf_page * SHELF_PER_PAGE + row;
             return books.get(idx).cloned();
         }
+        let style = self.config.shelf_style;
+        if style >= 2 {
+            let g = super::shelf_styles::shelf_style_geom(style);
+            if x >= 56 && x <= sw() - 56 && y >= g.hero_y && y <= g.hero_y + g.hero_h {
+                return books.get(0).cloned();
+            }
+            if x < 56 || x > sw() - 56 || y < g.grid_top || y >= NAV_Y { return None; }
+            let grid_books = &books[1..];
+            let per_page = super::shelf_styles::shelf_style_per_page(style);
+            let page_start = self.shelf_page * per_page;
+            if page_start >= grid_books.len() { return None; }
+            let gy = y - g.grid_top;
+            let pitch_y = (g.cell_h + g.gap_y).max(1);
+            let row = (gy / pitch_y) as usize;
+            if row >= g.rows as usize || gy % pitch_y > g.cell_h { return None; }
+            let gx = x - 56;
+            let pitch_x = (g.cell_w + g.gap_x).max(1);
+            let col = (gx / pitch_x) as usize;
+            if col >= g.cols as usize || gx % pitch_x > g.cell_w { return None; }
+            let page_count = (grid_books.len() - page_start).min(per_page);
+            let idx = row * g.cols as usize + col;
+            if idx >= page_count { return None; }
+            return grid_books.get(page_start + idx).cloned();
+        }
         // 继续阅读大卡片整块可点
         if x >= 56 && x <= sw() - 56 && y >= SHELF_HERO_Y && y <= SHELF_HERO_Y + SHELF_HERO_H {
             return books.get(0).cloned();
@@ -1277,22 +1301,17 @@ impl App {
             self.flash = false;
             return;
         }
-        // 筛选胶囊：在读 / 书库
-        if y >= SHELF_CHIP_Y - 6 && y <= SHELF_CHIP_Y + SHELF_CHIP_H + 6 {
-            let mut cx = 56i32;
-            for (label, filter) in SHELF_FILTERS.iter() {
-                let tw = self.ui_font.text_width(label, FS_ITEM_TITLE) as i32;
-                let cw = tw + 56;
-                if x >= cx && x <= cx + cw {
-                    self.shelf_filter = *filter;
-                    self.shelf_page = 0;
-                    self.shelf_manage = false;
-                    self.shelf_selected.clear();
-                    self.message.clear();
-                    self.flash = true;
-                    return;
-                }
-                cx += cw + 14;
+        // 筛选切换：在读 / 书库（布局与绘制共用，兼容胶囊 / 文字标签 / 分段开关）
+        let style = self.config.shelf_style;
+        for (_, filter, tx, ty, tw, th) in super::shelf_styles::shelf_tabs_layout(&mut self.ui_font, style) {
+            if x >= tx && x <= tx + tw && y >= ty - 8 && y <= ty + th + 8 {
+                self.shelf_filter = filter;
+                self.shelf_page = 0;
+                self.shelf_manage = false;
+                self.shelf_selected.clear();
+                self.message.clear();
+                self.flash = true;
+                return;
             }
         }
         if self.shelf_filter == 0 {
