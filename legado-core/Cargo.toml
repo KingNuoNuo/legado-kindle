@@ -4,9 +4,11 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
-default = ["local-import", "services"]
+default = ["local-import", "services", "doc-engine"]
 # 本地书籍导入/解析、封面图片、本地备份（legado-parse + zip）
-local-import = ["dep:legado-parse", "dep:zip", "dep:hayro"]
+local-import = ["dep:legado-parse", "dep:zip", "dep:legado-doc", "legado-doc/pdf"]
+# 文档引擎（legado-doc）EPUB 路径；未启用或 LEGADO_DOC_* 关闭时回退旧路径
+doc-engine = ["local-import", "legado-doc/epub"]
 # 低频外部服务：更新 / OPDS / FNReader / BookOrbit / 在线封面检索
 services = ["local-import"]
 
@@ -30,7 +32,7 @@ base64 = "0.22"
 legado-parse = { path = "../legado-parse", optional = true }
 legado-ipc = { path = "../legado-ipc" }
 zip = { version = "0.6", default-features = false, features = ["deflate"], optional = true }
-hayro = { version = "0.10", optional = true }
+legado-doc = { path = "../legado-doc", default-features = false, optional = true }
 aes = "0.8"
 cbc = "0.1"
 des = "0.8"

@@ -723,6 +723,7 @@ fn book_summary(store: &Store, b: &Book) -> Value {
         "totalWordCount": 0,
         "_id": b.id,
         "_format": b.format,
+        "category": b.category,
     })
 }
 
@@ -731,6 +732,42 @@ fn chapter_json(ch: &Chapter, idx: usize, key: &str) -> Value {
 }
 
 fn save_library(store: &Store, lib: &[Book]) { store.save_library(lib); }
+
+/// 分类名称校验：去空白、限长，禁止与书架固定筛选重名
+fn check_category_name(raw: &str) -> Result<String, String> {
+    let name = raw.trim();
+    if name.is_empty() { return Err("请输入分类名称".to_string()); }
+    if name.chars().count() > 24 { return Err("分类名称最多 24 个字".to_string()); }
+    if name == "全部" || name == "未分类" { return Err("该名称为系统保留，请换一个".to_string()); }
+    if name.chars().any(|c| c == '\n' || c == '\r' || c == '\t') { return Err("分类名称不能包含控制字符".to_string()); }
+    Ok(name.to_string())
+}
+
+/// 分类列表：先按 lib_categories 配置顺序，再补上仅存在于书籍上的分类（与 App 端一致）
+fn merged_categories(cfg: &ReadConfig, lib: &[Book]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in &cfg.lib_categories {
+        let name = c.trim();
+        if name.is_empty() { continue; }
+        if !out.iter().any(|x| x == name) { out.push(name.to_string()); }
+    }
+    let mut extra: Vec<String> = Vec::new();
+    for b in lib {
+        let name = b.category.trim();
+        if name.is_empty() { continue; }
+        if out.iter().any(|x| x == name) || extra.iter().any(|x| x == name) { continue; }
+        extra.push(name.to_string());
+    }
+    extra.sort();
+    out.extend(extra);
+    out
+}
+
+fn book_matches_url(b: &Book, key: &str) -> bool {
+    let k2 = strip_tag_suffix(key);
+    b.id == k2 || book_key(b) == k2 || (!b.book_url.is_empty() && strip_tag_suffix(&b.book_url) == k2)
+        || (!b.source_path.is_empty() && b.source_path == k2)
+}
 
 fn save_source_list(store: &Store, sources: &[Value]) {
     if let Ok(s) = serde_json::to_string_pretty(sources) { let _ = fs::write(store.sources_path(), s); }
@@ -1986,6 +2023,148 @@ fn handle_api(store: &Store, method: &str, path: &str, query: &HashMap<String, S
         ("GET", "/bookshelf/list") => {
             let lib = store.load_library();
             Some(api_ok(Value::Array(lib.iter().map(|b| book_summary(store, b)).collect())))
+        }
+        ("GET", "/bookshelf/categories") => {
+            let cfg = store.load_config();
+            let lib = store.load_library();
+            Some(api_ok(Value::Array(merged_categories(&cfg, &lib).into_iter().map(Value::String).collect())))
+        }
+        ("POST", "/bookshelf/category/add") => {
+            let Some(v) = json_body(body) else { return Some(api_err("格式不对")); };
+            let raw = v.get("name").and_then(|x| x.as_str()).unwrap_or("");
+            let name = match check_category_name(raw) { Ok(n) => n, Err(e) => return Some(api_err(&e)) };
+            let mut cfg = store.load_config();
+            let lib = store.load_library();
+            if merged_categories(&cfg, &lib).iter().any(|c| c == &name) {
+                return Some(api_err(&format!("分类「{}」已存在", name)));
+            }
+            cfg.lib_categories.push(name.clone());
+            store.save_config_now(&cfg);
+            let mut r = api_ok(json!({"name": name})); r.3 = true; Some(r)
+        }
+        ("POST", "/bookshelf/category/rename") => {
+            let Some(v) = json_body(body) else { return Some(api_err("格式不对")); };
+            let old = v.get("old").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            let raw_new = v.get("new").and_then(|x| x.as_str()).unwrap_or("");
+            let new_name = match check_category_name(raw_new) { Ok(n) => n, Err(e) => return Some(api_err(&e)) };
+            if old.is_empty() { return Some(api_err("分类不存在")); }
+            let mut cfg = store.load_config();
+            let mut lib = store.load_library();
+            let cats = merged_categories(&cfg, &lib);
+            if !cats.iter().any(|c| c == &old) { return Some(api_err("分类不存在")); }
+            if old == new_name { return Some(api_ok(json!({"renamed": 0}))); }
+            if cats.iter().any(|c| c == &new_name) {
+                return Some(api_err(&format!("分类「{}」已存在", new_name)));
+            }
+            if let Some(slot) = cfg.lib_categories.iter_mut().find(|c| c.trim() == old) {
+                *slot = new_name.clone();
+            } else {
+                cfg.lib_categories.push(new_name.clone());
+            }
+            store.save_config_now(&cfg);
+            let mut moved = 0usize;
+            for b in lib.iter_mut() {
+                if b.category.trim() == old {
+                    b.category = new_name.clone();
+                    b.category_manual = true;
+                    moved += 1;
+                }
+            }
+            if moved > 0 { save_library(store, &lib); }
+            let mut r = api_ok(json!({"renamed": moved})); r.3 = true; Some(r)
+        }
+        ("POST", "/bookshelf/category/remove") => {
+            let Some(v) = json_body(body) else { return Some(api_err("格式不对")); };
+            let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            if name.is_empty() { return Some(api_err("分类不存在")); }
+            let mut cfg = store.load_config();
+            let mut lib = store.load_library();
+            let cats = merged_categories(&cfg, &lib);
+            if !cats.iter().any(|c| c == &name) { return Some(api_err("分类不存在")); }
+            let before = cfg.lib_categories.len();
+            cfg.lib_categories.retain(|c| c.trim() != name);
+            if cfg.lib_categories.len() != before { store.save_config_now(&cfg); }
+            let mut moved = 0usize;
+            for b in lib.iter_mut() {
+                if b.category.trim() == name {
+                    b.category.clear();
+                    b.category_manual = true;
+                    moved += 1;
+                }
+            }
+            if moved > 0 { save_library(store, &lib); }
+            let mut r = api_ok(json!({"removed": true, "moved": moved})); r.3 = true; Some(r)
+        }
+        ("POST", "/bookshelf/category/move") => {
+            let Some(v) = json_body(body) else { return Some(api_err("格式不对")); };
+            let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            let dir = v.get("dir").and_then(|x| x.as_i64()).unwrap_or(0);
+            if dir != -1 && dir != 1 { return Some(api_err("参数错误")); }
+            let mut cfg = store.load_config();
+            let lib = store.load_library();
+            let mut cats = merged_categories(&cfg, &lib);
+            let Some(idx) = cats.iter().position(|c| c == &name) else { return Some(api_err("分类不存在")); };
+            let ni = idx as i64 + dir;
+            if ni < 0 || ni as usize >= cats.len() {
+                return Some(api_ok(Value::Array(cats.into_iter().map(Value::String).collect())));
+            }
+            cats.swap(idx, ni as usize);
+            cfg.lib_categories = cats.clone();
+            store.save_config_now(&cfg);
+            let mut r = api_ok(Value::Array(cats.into_iter().map(Value::String).collect())); r.3 = true; Some(r)
+        }
+        ("POST", "/bookshelf/category/assign") => {
+            let Some(v) = json_body(body) else { return Some(api_err("格式不对")); };
+            let urls: Vec<String> = match v.get("urls") {
+                Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect(),
+                Some(Value::String(s)) => vec![s.clone()],
+                _ => Vec::new(),
+            };
+            if urls.is_empty() { return Some(api_err("请指定书籍")); }
+            let raw_cat = v.get("category").and_then(|x| x.as_str()).unwrap_or("");
+            let category = if raw_cat.trim().is_empty() { String::new() } else {
+                match check_category_name(raw_cat) { Ok(n) => n, Err(e) => return Some(api_err(&e)) }
+            };
+            let mut cfg = store.load_config();
+            let mut lib = store.load_library();
+            if !category.is_empty() {
+                let cats = merged_categories(&cfg, &lib);
+                if !cats.iter().any(|c| c == &category) {
+                    cfg.lib_categories.push(category.clone());
+                    store.save_config_now(&cfg);
+                }
+            }
+            let mut moved = 0usize;
+            for b in lib.iter_mut() {
+                if urls.iter().any(|u| book_matches_url(b, u)) {
+                    if b.category != category || !b.category_manual {
+                        b.category = category.clone();
+                        b.category_manual = true;
+                        moved += 1;
+                    }
+                }
+            }
+            if moved > 0 { save_library(store, &lib); }
+            let mut r = api_ok(json!({"updated": moved, "category": category})); r.3 = true; Some(r)
+        }
+        ("POST", "/bookshelf/book/rename") => {
+            let Some(v) = json_body(body) else { return Some(api_err("格式不对")); };
+            let url = v.get("url").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            let author = v.get("author").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            if url.is_empty() { return Some(api_err("未找到书籍")); }
+            if name.is_empty() { return Some(api_err("书名不能为空")); }
+            if name.chars().count() > 120 { return Some(api_err("书名过长")); }
+            if author.chars().count() > 60 { return Some(api_err("作者名过长")); }
+            let mut lib = store.load_library();
+            let Some(b) = lib.iter_mut().find(|b| book_matches_url(b, &url)) else { return Some(api_err("未找到书籍")); };
+            if b.title == name && b.author == author {
+                return Some(api_ok(json!({"name": name, "author": author})));
+            }
+            b.title = name.clone();
+            b.author = author.clone();
+            save_library(store, &lib);
+            let mut r = api_ok(json!({"name": name, "author": author})); r.3 = true; Some(r)
         }
         ("GET", "/getBookshelf") => {
             let lib = store.load_library();

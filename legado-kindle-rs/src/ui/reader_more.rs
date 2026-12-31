@@ -804,11 +804,17 @@ impl App {
                             let _ = self.store.save_chapters(&book_id, &chapters);
                             if let Some(b) = self.books.iter_mut().find(|b| b.id == book_id) { b.chapter_count = n; }
                             self.store.save_library(&self.books);
+                            // 完整替换内存目录并丢弃旧页缓存，按新目录重新加载当前章（否则读到旧页/空白页）
+                            let keep = self.reader.as_ref().and_then(|r| r.pages.get(r.page)).map(|p| p.start_char).unwrap_or(0);
+                            let cur = self.reader.as_ref().map(|r| r.chapter.min(n.saturating_sub(1))).unwrap_or(0);
                             if let Some(r) = self.reader.as_mut() {
                                 r.chapters = chapters.into_iter().map(|c| Chapter { title: c.title, text: String::new(), url: c.url, level: c.level }).collect();
-                                if r.chapter >= r.chapters.len() { r.chapter = r.chapters.len().saturating_sub(1); }
+                                r.pages.clear();
+                                r.alt_pages = None;
+                                r.page = 0;
+                                r.toc_page = 0;
                             }
-                            self.layout_keep_offset(None);
+                            self.ensure_chapter(cur, ChapterLoad::At { char_offset: keep });
                             self.message = format!("目录已更新：共 {} 章", n);
                         }
                     }
@@ -825,11 +831,20 @@ impl App {
                 match self.store.reimport_with_charset(&book, &cs) {
                     Ok(chapters) if !chapters.is_empty() => {
                         let n = chapters.len();
+                        let keep = self.reader.as_ref().and_then(|r| r.pages.get(r.page)).map(|p| p.start_char).unwrap_or(0);
                         let cur = self.reader.as_ref().map(|r| r.chapter).unwrap_or(0).min(n - 1);
-                        if let Some(r) = self.reader.as_mut() { r.chapter = cur; r.chapters = chapters; }
+                        if let Some(r) = self.reader.as_mut() {
+                            r.chapter = cur;
+                            r.chapters = chapters;
+                            r.pages.clear();
+                            r.alt_pages = None;
+                            r.page = 0;
+                            r.toc_page = 0;
+                        }
                         if let Some(b) = self.books.iter_mut().find(|b| b.id == book_id) { b.chapter_count = n; }
                         self.store.save_library(&self.books);
-                        self.layout_keep_offset(None);
+                        // 新目录生效后必须按新章节重新取正文并分页，不能只复用旧页缓存
+                        self.ensure_chapter(cur, ChapterLoad::At { char_offset: keep });
                         self.message = format!("目录已更新：共 {} 章", n);
                     }
                     Ok(_) => { self.message = "更新目录失败：解析结果为空".to_string(); }

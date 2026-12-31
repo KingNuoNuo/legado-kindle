@@ -9,7 +9,7 @@
 <style>
     .sub { font-size:12.5px; color:var(--ink2); margin:4px 0 16px; }
     .panel { background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow);
-             padding:16px; margin-bottom:14px; }
+             padding:13px 14px 14px; margin-bottom:14px; }
     .panel h2 { font-size:15px; font-weight:700; margin:0 0 12px; color:var(--ink);
                 display:flex; align-items:center; gap:8px; }
     .hint { font-size:12px; color:var(--ink3); font-weight:400; margin-left:auto; }
@@ -17,16 +17,76 @@
     .row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; align-items:center; }
     .grow { flex:1; min-width:0; }
 
-    /* 书籍条目 */
-    .bk { display:flex; gap:11px; padding:12px 0; border-top:1px solid var(--line); }
-    .bk:first-child { border-top:0; }
-    .bk .info { flex:1; min-width:0; }
-    .bk .nm { font-size:14px; font-weight:700; word-break:break-all; line-height:1.35;
-              display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-    .bk .meta { font-size:11.5px; color:var(--ink3); margin-top:3px; word-break:break-all; }
-    .bk .prog { font-size:11.5px; color:var(--ink2); margin-top:4px; }
-    .bk .ops { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-    .bk .chk { align-self:center; flex:0 0 auto; }
+    /* 书架头部 */
+    .panel-hd { display:flex; align-items:center; gap:7px; margin-bottom:10px; }
+    .panel-hd h2 { font-size:14.5px; font-weight:700; margin:0; flex:1; display:flex; align-items:baseline; gap:6px; }
+    .panel-hd h2 .hint { margin:0; font-size:11px; }
+    .search-row { display:flex; gap:8px; margin-bottom:10px; }
+    .search-row input { flex:1; min-width:0; border:1px solid var(--line); border-radius:10px;
+                        padding:8px 11px; font-size:12.5px; background:#fbfcfe; outline:none; }
+    .cat-strip { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+    .ws-pill { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; cursor:pointer;
+               border:1px solid var(--line); background:#fff; color:var(--ink2); border-radius:999px;
+               padding:5px 11px; font-size:12px; font-weight:600; font-family:inherit; line-height:1.3; }
+    .ws-pill small { font-size:10.5px; color:var(--ink3); font-weight:600; }
+    .ws-pill:hover { border-color:var(--accent); color:var(--accent); }
+    .ws-pill.on { background:var(--accent); border-color:var(--accent); color:#fff; box-shadow:0 3px 10px rgba(67,97,238,.25); }
+    .ws-pill.on small { color:rgba(255,255,255,.82); }
+    .ws-pill.add { border-style:dashed; color:var(--accent); background:#fbfcfe; }
+    .bar { display:flex; align-items:center; gap:7px; flex-wrap:wrap; padding:8px 11px; background:var(--accent-soft);
+           border-radius:10px; margin-bottom:10px; font-size:12.5px; color:var(--accent); font-weight:600; }
+    .bar .grow { flex:1; }
+    .bar .btn { padding:4px 9px; font-size:11.5px; border-radius:7px; }
+
+    /* 继续阅读（压缩版） */
+    .cont { display:flex; gap:12px; align-items:center; background:var(--card); border-radius:var(--radius);
+            box-shadow:var(--shadow); padding:11px 12px; margin-bottom:11px; }
+    .cont .cv { position:relative; flex:0 0 50px; width:50px; height:68px; border-radius:6px; overflow:hidden;
+                background:var(--accent-soft); color:var(--accent); display:flex; align-items:center;
+                justify-content:center; font-size:20px; font-weight:700; }
+    .cont .cv img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+    .cont .info { flex:1; min-width:0; }
+    .cont .tag { display:flex; align-items:center; justify-content:space-between; font-size:10.5px; font-weight:700;
+                 color:var(--accent); letter-spacing:.3px; }
+    .cont .tag .pct { font-weight:600; color:var(--ink2); letter-spacing:0; }
+    .cont .nm { font-size:15px; font-weight:700; line-height:1.3; margin-top:1px;
+                white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .cont .meta { font-size:11px; color:var(--ink2); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .cont .pbar { height:4px; border-radius:999px; background:var(--bg2); overflow:hidden; margin-top:6px; }
+    .cont .pbar i { display:block; height:100%; background:var(--accent); border-radius:999px; }
+    .cont .foot { display:flex; align-items:center; gap:8px; margin-top:6px; }
+    .cont .stat { flex:1; min-width:0; font-size:11px; color:var(--ink2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .cont .go { flex:0 0 auto; text-decoration:none; white-space:nowrap; }
+
+    /* 双列紧凑书籍卡 */
+    .shelf-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+    .bk-card { position:relative; display:flex; gap:8px; padding:8px 9px; border:1px solid var(--line);
+               border-radius:12px; background:#fff; min-width:0; cursor:pointer;
+               transition:border-color .15s, box-shadow .15s; }
+    .bk-card:hover { border-color:#c7d2ff; box-shadow:0 4px 14px rgba(24,39,75,.07); }
+    .bk-check { margin-top:1px; width:16px; height:16px; border-radius:50%; border:1.5px solid #c9d0de;
+                flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+                font-size:10px; color:#fff; cursor:pointer; }
+    .bk-check.on { background:var(--accent); border-color:var(--accent); }
+    .bk-cv { position:relative; flex:0 0 34px; width:34px; height:46px; border-radius:4px; overflow:hidden;
+             background:var(--accent-soft); color:var(--accent); display:flex; align-items:center;
+             justify-content:center; font-size:14px; font-weight:700; align-self:flex-start; }
+    .bk-cv img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+    .bk-info { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+    .bk-nm { font-size:13px; font-weight:700; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .bk-meta { font-size:10.5px; color:var(--ink3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .bk-foot { display:flex; align-items:center; gap:4px; margin-top:1px; min-width:0; }
+    .bk-foot .sp { flex:1; }
+    .cat-btn { border:1px dashed #cfd6e6; background:#fbfcfe; color:var(--ink2); border-radius:5px; padding:2px 5px;
+               font-size:10px; line-height:1.3; font-weight:600; cursor:pointer; white-space:nowrap; font-family:inherit; }
+    .cat-btn.has { border:0; background:#eef1ff; color:var(--accent); }
+    .prog-tag { font-size:10px; color:var(--ink2); background:#f0f2f6; border-radius:5px; padding:2px 5px; line-height:1.3; white-space:nowrap; }
+    .local-tag { font-size:10px; color:#1b7f55; background:#e6f7ef; border-radius:5px; padding:2px 5px; line-height:1.3; white-space:nowrap; }
+    .del-link { border:0; background:none; padding:0; font-size:10.5px; color:var(--ink3); cursor:pointer; font-family:inherit; white-space:nowrap; }
+    .del-link:hover { color:var(--danger); }
+    .bk-more { width:20px; height:20px; border:0; background:transparent; color:var(--ink3); font-size:15px; line-height:1;
+               border-radius:6px; cursor:pointer; padding:0; display:inline-flex; align-items:center; justify-content:center; }
+    .bk-more:hover { background:#f0f2f8; color:var(--ink); }
 
     /* 搜索候选 */
     .cand { display:flex; gap:10px; padding:10px 0; border-top:1px solid var(--line); align-items:flex-start; }
@@ -46,49 +106,109 @@
             border-top-color:var(--accent); border-radius:50%; animation:sp .7s linear infinite;
             vertical-align:-3px; margin-right:7px; }
     @keyframes sp { to { transform:rotate(360deg); } }
-    .bar { display:flex; align-items:center; gap:8px; padding:8px 11px; background:var(--accent-soft);
-           border-radius:10px; margin-bottom:10px; font-size:12.5px; color:var(--accent); font-weight:600; }
-    .bar .grow { flex:1; }
 
-    /* 继续阅读卡片 */
-    .cont { display:flex; gap:14px; background:var(--card); border-radius:var(--radius);
-            box-shadow:var(--shadow); padding:16px; margin-bottom:14px; }
-    .cont .cv { position:relative; flex:0 0 76px; width:76px; height:106px; border-radius:8px;
-                overflow:hidden; background:var(--accent-soft); color:var(--accent);
-                display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:700; }
-    .cont .cv img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
-    .cont .info { flex:1; min-width:0; display:flex; flex-direction:column; min-height:106px; }
-    .cont .tag { display:flex; align-items:center; justify-content:space-between; gap:8px;
-                 font-size:11px; font-weight:700; color:var(--accent); letter-spacing:.4px; }
-    .cont .tag .pct { font-weight:600; color:var(--ink2); letter-spacing:0; }
-    .cont .nm { font-size:16px; font-weight:700; line-height:1.35; margin-top:2px; word-break:break-all;
-                display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-    .cont .meta { font-size:11.5px; color:var(--ink2); margin-top:3px; word-break:break-all;
-                  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .cont .pbar { height:6px; border-radius:999px; background:var(--bg2); overflow:hidden; margin-top:auto; }
-    .cont .pbar i { display:block; height:100%; border-radius:999px; background:var(--accent); }
-    .cont .foot { display:flex; align-items:center; gap:8px; margin-top:7px; }
-    .cont .stat { flex:1; min-width:0; font-size:11.5px; color:var(--ink2); }
-    .cont .go { text-decoration:none; white-space:nowrap; flex:0 0 auto; }
+    /* 弹层 */
+    .modal { position:fixed; inset:0; z-index:70; display:flex; align-items:flex-end; justify-content:center; padding:12px; }
+    .modal[hidden] { display:none; }
+    .modal-backdrop { position:absolute; inset:0; background:rgba(20,26,44,.38); }
+    .sheet { position:relative; z-index:1; width:100%; max-width:520px; max-height:88vh; overflow:auto;
+             background:#fff; border-radius:18px 18px 14px 14px; padding:14px 14px 12px;
+             box-shadow:0 18px 48px rgba(24,39,75,.28); }
+    .sheet-grab { width:34px; height:4px; border-radius:99px; background:#d9deea; margin:0 auto 10px; }
+    .sheet-hd { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+    .sheet-hd b { font-size:14.5px; }
+    .sheet-hd .sub { margin:0; font-size:11.5px; color:var(--ink2); }
+    .sheet-x { margin-left:auto; border:0; background:transparent; color:var(--ink3); font-size:16px;
+               line-height:1; padding:4px 6px; cursor:pointer; font-family:inherit; }
+    .sheet-foot { margin-top:11px; display:flex; gap:8px; }
+    .sheet-foot .btn { flex:1; }
+    .hint-line { font-size:11.5px; color:var(--ink2); margin:9px 0 0; line-height:1.65; }
+    .cat-add-row { display:flex; gap:8px; margin-bottom:8px; }
+    .cat-add-row input { flex:1; min-width:0; border:1px solid var(--line); border-radius:10px; padding:8px 10px;
+                         font-size:12.5px; background:#fbfcfe; outline:none; }
+    .cat-mgr-row { display:flex; align-items:center; gap:5px; padding:7px 2px; border-top:1px solid #eef1f6; font-size:12.5px; }
+    .cat-mgr-row:first-of-type { border-top:0; }
+    .cat-mgr-row .nm { flex:1; min-width:0; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .cat-mgr-row .cnt { font-size:11px; color:var(--ink3); white-space:nowrap; }
+    .cat-mgr-row .btn { padding:4px 7px; font-size:11px; border-radius:7px; }
+    .cat-mgr-row input.rename-input { flex:1; min-width:0; border:1.5px solid var(--accent); border-radius:8px;
+                                      padding:5px 8px; font-size:12.5px; background:#fff; outline:none; }
+    .assign-row { display:flex; align-items:center; gap:9px; padding:9px 4px; border-top:1px solid #eef1f6;
+                  font-size:13px; cursor:pointer; }
+    .assign-row:first-of-type { border-top:0; }
+    .assign-row .radio { width:16px; height:16px; border-radius:50%; border:1.5px solid #c9d0de;
+                         display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; }
+    .assign-row.on .radio { border-color:var(--accent); }
+    .assign-row.on .radio::after { content:""; width:8px; height:8px; border-radius:50%; background:var(--accent); }
+    .assign-row .nm { flex:1; min-width:0; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .assign-row .cnt { font-size:11px; color:var(--ink3); }
+    .assign-row.add .nm { color:var(--accent); }
+    .edit-fields { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .edit-fields label { display:flex; flex-direction:column; gap:4px; font-size:11.5px; font-weight:700; color:var(--ink2); }
+    .edit-fields input { border:1px solid var(--line); border-radius:9px; padding:8px 10px; font-size:12.5px;
+                         background:#fbfcfe; outline:none; font-family:inherit; width:100%; }
+    .edit-cats { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+    .book-hd { display:flex; gap:10px; align-items:center; padding-bottom:10px; border-bottom:1px solid #eef1f6; margin-bottom:10px; }
+    .book-hd .bk-cv { flex:0 0 40px; width:40px; height:54px; }
+    .book-hd .nm { font-size:14px; font-weight:700; line-height:1.3; }
+    .book-hd .mt { font-size:11px; color:var(--ink2); margin-top:2px; }
+    .editor-foot { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:12px; padding-top:11px; border-top:1px solid #eef1f6; }
+    .editor-foot .sp { flex:1; }
+    .editor-foot .btn { padding:6px 11px; font-size:12px; border-radius:8px; }
+    .confirm-sheet { max-width:410px; margin:0 auto; }
+    .confirm-sheet h3 { margin:0 0 6px; font-size:14.5px; }
+    .confirm-sheet p { margin:0; font-size:12.5px; color:var(--ink2); line-height:1.7; }
+    .btn.danger-solid { background:var(--danger); border-color:var(--danger); color:#fff; }
+    .btn.danger-solid:hover { background:#c92a2a; border-color:#c92a2a; color:#fff; }
+    .btn.warn-solid { background:var(--warn); border-color:var(--warn); color:#fff; }
+    .btn.warn-solid:hover { background:#d9480f; border-color:#d9480f; color:#fff; }
+    #modalConfirm { z-index:80; align-items:center; }
+    @media (min-width:700px) { .modal { align-items:center; } }
+    @media (max-width:560px) {
+        .shelf-grid { grid-template-columns:1fr; }
+        .edit-fields { grid-template-columns:1fr; }
+    }
 
     /* 墨水屏模式：白底黑框、无阴影圆角 */
-    body[data-eink="on"] .cont { background:#fff; border:2px solid #000; border-radius:0;
-                                 box-shadow:none; padding:14px; }
+    body[data-eink="on"] .cont { background:#fff; border:2px solid #000; border-radius:0; box-shadow:none; padding:11px 12px; }
     body[data-eink="on"] .cont .cv { background:#fff; border:2px solid #000; border-radius:0; color:#000; }
-    body[data-eink="on"] .cont .cv img { filter:grayscale(1) contrast(1.05); }
+    body[data-eink="on"] .cont .cv img, body[data-eink="on"] .bk-cv img { filter:grayscale(1) contrast(1.05); }
     body[data-eink="on"] .cont .tag { color:#000; }
-    body[data-eink="on"] .cont .meta,
-    body[data-eink="on"] .cont .stat { color:#333; }
+    body[data-eink="on"] .cont .meta, body[data-eink="on"] .cont .stat { color:#333; }
     body[data-eink="on"] .cont .pbar { background:#fff; border:1px solid #000; border-radius:0; height:8px; }
-    body[data-eink="on"] .cont .pbar i { background:#000; border-radius:0; }
+    body[data-eink="on"] .cont .pbar i, body[data-eink="on"] .bk-prog i { background:#000; border-radius:0; }
     body[data-eink="on"] .cont .go { border-radius:0; }
+    body[data-eink="on"] .ws-pill { border:2px solid #000; border-radius:0; background:#fff; color:#000; box-shadow:none; }
+    body[data-eink="on"] .ws-pill.on { background:#000; color:#fff; }
+    body[data-eink="on"] .ws-pill.on small { color:#fff; }
+    body[data-eink="on"] .ws-pill.add { color:#000; border-style:dashed; }
+    body[data-eink="on"] .bk-card { background:#fff; border:2px solid #000; border-radius:0; box-shadow:none; }
+    body[data-eink="on"] .bk-cv { background:#fff; border:1px solid #000; border-radius:0; color:#000; }
+    body[data-eink="on"] .bk-nm { color:#000; }
+    body[data-eink="on"] .bk-meta, body[data-eink="on"] .prog-tag { color:#333; }
+    body[data-eink="on"] .bk-check { border:2px solid #000; }
+    body[data-eink="on"] .bk-check.on { background:#000; }
+    body[data-eink="on"] .cat-btn, body[data-eink="on"] .prog-tag, body[data-eink="on"] .local-tag {
+        border:1px solid #000; border-radius:0; background:#fff; color:#000; }
+    body[data-eink="on"] .cat-btn.has { background:#000; color:#fff; }
+    body[data-eink="on"] .del-link, body[data-eink="on"] .bk-more { color:#000; }
+    body[data-eink="on"] .sheet { border:2px solid #000; border-radius:0; box-shadow:none; }
+    body[data-eink="on"] .sheet-grab { display:none; }
+    body[data-eink="on"] .cat-mgr-row .btn, body[data-eink="on"] .editor-foot .btn,
+    body[data-eink="on"] .bar .btn, body[data-eink="on"] .panel-hd .btn { border:2px solid #000; border-radius:0; }
+    body[data-eink="on"] .cat-mgr-row input.rename-input,
+    body[data-eink="on"] .cat-add-row input, body[data-eink="on"] .edit-fields input,
+    body[data-eink="on"] .search-row input { border:2px solid #000; border-radius:0; background:#fff; }
+    body[data-eink="on"] .assign-row .radio { border:2px solid #000; }
+    body[data-eink="on"] .assign-row.on .radio::after { background:#000; }
+    body[data-eink="on"] .bar { background:#fff; border:2px solid #000; border-radius:0; color:#000; }
+    body[data-eink="on"] .btn.danger-solid, body[data-eink="on"] .btn.warn-solid { background:#000; border-color:#000; color:#fff; }
 </style>
 </head>
 <body>
 <div class="wrap">
     <div class="topbar"><a class="back ico" href="../index.html" data-ico="back"></a><h1>书架管理</h1>
     <span id="einkToggle" role="button" tabindex="0" class="einkBtn" style="display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:5px !important;flex:0 0 auto !important;white-space:nowrap !important;line-height:1 !important;font-family:inherit !important;font-size:12px !important;font-weight:700 !important;cursor:pointer !important;padding:7px 12px !important;border:1px solid #4361ee !important;border-radius:999px !important;background:#4361ee !important;background-color:#4361ee !important;color:#ffffff !important;box-shadow:0 2px 6px rgba(67,97,238,.28) !important;text-decoration:none !important;-webkit-appearance:none !important;appearance:none !important;" onclick="Eink.toggle()"><span class="ico" data-ico="einkOff" style="color:#ffffff !important"></span><span class="lbl" style="color:#ffffff !important">彩色</span></span>
-    
     </div>
     <div class="sub">管理 App 书架 · 按网址添加 · 按书源搜索添加</div>
     <hr class="rule"/>
@@ -103,14 +223,18 @@
     <div class="pane on" id="paneList">
         <div id="contCard"></div>
         <div class="panel">
-            <h2>我的书架<span class="hint" id="count">加载中…</span></h2>
-            <div class="row">
-                <input type="text" id="filter" class="grow" placeholder="按书名 / 作者 / 书源筛选"/>
+            <div class="panel-hd">
+                <h2>我的书架<span class="hint" id="count">加载中…</span></h2>
+                <button class="btn sm" id="btnCatMgr">分类管理</button>
                 <button class="btn sm" id="btnReload">刷新</button>
             </div>
+            <div class="search-row"><input type="text" id="filter" placeholder="按书名 / 作者 / 书源筛选"/></div>
+            <div class="cat-strip" id="catStrip"></div>
             <div class="bar" id="selBar" style="display:none">
                 <span class="grow" id="selText">已选 0 本</span>
-                <button class="btn sm danger" id="btnDelSel">删除所选</button>
+                <button class="btn sm" id="btnBatchCat">移动到分类</button>
+                <button class="btn sm" id="btnBatchRemoveCat">移出分类</button>
+                <button class="btn sm danger" id="btnDelSel">删除</button>
                 <button class="btn sm" id="btnClearSel">取消</button>
             </div>
             <div id="listBox"><div class="loading"><span class="spin"></span>读取中…</div></div>
@@ -149,14 +273,92 @@
     <div class="foot">一隅阅读 · 书架管理</div>
 </div>
 
+<!-- 分类管理弹层 -->
+<div class="modal" id="modalCatMgr" hidden>
+    <div class="modal-backdrop" data-close="modalCatMgr"></div>
+    <div class="sheet">
+        <div class="sheet-grab"></div>
+        <div class="sheet-hd"><b>分类管理</b><span class="sub">添加 / 重命名 / 排序 / 移除</span><button class="sheet-x" data-close="modalCatMgr">✕</button></div>
+        <div class="cat-add-row"><input type="text" id="newCatInput" placeholder="新分类名称，如：待读"/><button class="btn primary sm" id="btnAddCat">添加</button></div>
+        <div id="catMgrList"></div>
+        <p class="hint-line">重命名会同步更新该分类下所有书的归类；↑↓ 调整分类顺序；移除分类只删分类本身，书会回到「未分类」，与「删除书籍」无关。</p>
+        <div class="msg" id="catMgrMsg"></div>
+        <div class="sheet-foot"><button class="btn" data-close="modalCatMgr">完成</button></div>
+    </div>
+</div>
+
+<!-- 给书籍指定分类弹层 -->
+<div class="modal" id="modalAssign" hidden>
+    <div class="modal-backdrop" data-close="modalAssign"></div>
+    <div class="sheet">
+        <div class="sheet-grab"></div>
+        <div class="sheet-hd"><b id="assignTitle">分类</b><span class="sub" id="assignSub">单选</span><button class="sheet-x" data-close="modalAssign">✕</button></div>
+        <div id="assignList"></div>
+        <div class="assign-row add" id="btnAssignNew"><span class="radio"></span><span class="nm">＋ 新建分类并选中…</span></div>
+        <div class="cat-add-row" id="assignNewRow" hidden style="margin-top:8px">
+            <input type="text" id="assignNewInput" placeholder="新分类名称"/>
+            <button class="btn primary sm" id="btnAssignNewAdd">新建并选中</button>
+            <button class="btn sm" id="btnAssignNewCancel">取消</button>
+        </div>
+        <p class="hint-line">选「未分类」或底部「移出分类」只把书移出当前分类，书籍仍留在书架。</p>
+        <div class="msg" id="assignMsg"></div>
+        <div class="sheet-foot"><button class="btn danger" id="btnAssignNone">移出分类</button><button class="btn primary" id="btnAssignSave">保存</button></div>
+    </div>
+</div>
+
+<!-- 编辑书籍弹层 -->
+<div class="modal" id="modalBook" hidden>
+    <div class="modal-backdrop" data-close="modalBook"></div>
+    <div class="sheet">
+        <div class="sheet-grab"></div>
+        <div class="sheet-hd"><b id="editBookTitle">编辑书籍</b><span class="sub">重命名 / 移动分类 / 删除</span><button class="sheet-x" data-close="modalBook">✕</button></div>
+        <div class="book-hd" id="editBookHead"></div>
+        <div class="edit-fields">
+            <label>书名（重命名）<input type="text" id="bookNameInput"/></label>
+            <label>作者<input type="text" id="bookAuthorInput"/></label>
+        </div>
+        <div class="fld">移动到分类 <span style="font-weight:400;color:var(--ink3)">· 单选，保存后生效</span></div>
+        <div class="edit-cats" id="bookCatChips"></div>
+        <div class="msg" id="bookMsg"></div>
+        <div class="editor-foot">
+            <button class="btn danger" id="btnBookRemoveCat">移出分类</button>
+            <button class="btn danger" id="btnBookDelete">删除书籍</button>
+            <span class="sp"></span>
+            <button class="btn" data-close="modalBook">取消</button>
+            <button class="btn primary" id="btnBookSave">保存修改</button>
+        </div>
+    </div>
+</div>
+
+<!-- 确认弹层 -->
+<div class="modal" id="modalConfirm" hidden>
+    <div class="modal-backdrop" data-close="modalConfirm"></div>
+    <div class="sheet confirm-sheet">
+        <div class="sheet-grab"></div>
+        <h3 id="confirmTitle">确认</h3>
+        <p id="confirmText"></p>
+        <div class="msg err" id="confirmMsg"></div>
+        <div class="sheet-foot">
+            <button class="btn" data-close="modalConfirm">取消</button>
+            <button class="btn primary" id="confirmOk">确认</button>
+        </div>
+    </div>
+</div>
+
 <script>
 (function () {
     'use strict';
 
     var $ = function (id) { return document.getElementById(id); };
     var books = [];
+    var categories = [];
     var selected = new Set();
+    var activeCat = 'all'; /* all / none / 分类名 */
     var searching = false;
+    var renamingCat = null;
+    var assign = { urls: [], mode: 'single', book: null, pick: undefined };
+    var edit = { book: null, cat: '' };
+    var confirmCb = null;
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -169,7 +371,6 @@
         var name = String(b.name || '').replace(/\s+/g, ' ').trim();
         var intro = String(b.intro || '').replace(/\s+/g, ' ').trim();
         if (intro.length >= 10) {
-            /* 书源可能在 name 里夹带空格，去掉所有空白后再比对开头 */
             var head = intro.replace(/\s+/g, '').slice(0, 20);
             var sq = name.replace(/\s+/g, '');
             var idx = sq.indexOf(head);
@@ -203,6 +404,84 @@
         });
     }
 
+    function postJson(url, data) {
+        return api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    }
+
+    function openModal(id) { $(id).hidden = false; }
+    function closeModal(id) { $(id).hidden = true; if (id === 'modalConfirm') confirmCb = null; }
+    document.querySelectorAll('[data-close]').forEach(function (n) {
+        n.addEventListener('click', function () { closeModal(n.dataset.close); });
+    });
+
+    function showConfirm(opts) {
+        $('confirmTitle').textContent = opts.title || '确认';
+        $('confirmText').innerHTML = opts.text || '';
+        setMsg('confirmMsg', '');
+        var ok = $('confirmOk');
+        ok.textContent = opts.okText || '确认';
+        ok.className = 'btn ' + (opts.danger ? 'danger-solid' : (opts.warn ? 'warn-solid' : 'primary'));
+        ok.disabled = false;
+        confirmCb = opts.onOk;
+        openModal('modalConfirm');
+    }
+    $('confirmOk').addEventListener('click', function () {
+        if (!confirmCb) { closeModal('modalConfirm'); return; }
+        var btn = $('confirmOk');
+        btn.disabled = true;
+        var ret;
+        try { ret = confirmCb(); } catch (e) { ret = Promise.reject(e); }
+        if (ret && typeof ret.then === 'function') {
+            ret.then(function () { closeModal('modalConfirm'); }).catch(function (e) {
+                btn.disabled = false;
+                setMsg('confirmMsg', e.message || String(e), 'err');
+            });
+        } else {
+            closeModal('modalConfirm');
+        }
+    });
+
+    function findBook(url) {
+        for (var i = 0; i < books.length; i++) if (books[i].bookUrl === url) return books[i];
+        return null;
+    }
+
+    function pctOf(b) {
+        var total = parseInt(b.chapterCount, 10) || 0;
+        var idx = parseInt(b.durChapterIndex, 10) || 0;
+        if (total > 0) idx = Math.min(Math.max(idx, 0), total - 1);
+        var pct = total > 0 ? Math.round((idx + 1) / total * 100) : 0;
+        pct = Math.max(0, Math.min(100, pct));
+        var read = idx > 0 || (Number(b.lastRead) || 0) > 0;
+        return { pct: pct, read: read, total: total, idx: idx };
+    }
+
+    function coverHtml(b, cls) {
+        var title = cleanName(b);
+        var initial = title ? title.charAt(0) : '书';
+        var url = b.bookUrl || '';
+        var img = (b.hasCover && url)
+            ? '<img src="/cover?path=' + encodeURIComponent(url) + '" alt=""/>' : '';
+        return '<div class="' + (cls || 'bk-cv') + '"><span>' + esc(initial) + '</span>' + img + '</div>';
+    }
+
+    function bindCoverErrors(root) {
+        root.querySelectorAll('.bk-cv img, .cont .cv img, .book-hd .bk-cv img').forEach(function (img) {
+            img.addEventListener('error', function () { img.style.display = 'none'; });
+        });
+    }
+
+    function catCount(name) {
+        var n = 0;
+        for (var i = 0; i < books.length; i++) if ((books[i].category || '') === name) n++;
+        return n;
+    }
+    function unclassifiedCount() {
+        var n = 0;
+        for (var i = 0; i < books.length; i++) if (!books[i].category) n++;
+        return n;
+    }
+
     /* ---------- 继续阅读卡片 ---------- */
 
     function renderContinueCard() {
@@ -214,39 +493,56 @@
             return ((Number(b.lastRead) || 0) > (Number(best.lastRead) || 0)) ? b : best;
         }, null);
         var url = hero.bookUrl || '';
-        var total = parseInt(hero.chapterCount, 10) || 0;
-        var idx = parseInt(hero.durChapterIndex, 10) || 0;
-        if (total > 0) idx = Math.min(Math.max(idx, 0), total - 1);
-        var pct = total > 0 ? Math.round((idx + 1) / total * 100) : 0;
-        pct = Math.max(0, Math.min(100, pct));
-        var stat = total > 0
-            ? ('读至 第 ' + (idx + 1) + ' / ' + total + ' 章')
+        var pi = pctOf(hero);
+        var stat = pi.total > 0
+            ? ('读至 第 ' + (pi.idx + 1) + ' / ' + pi.total + ' 章')
             : (hero.isLocal ? '本地书籍' : '阅读进度未记录');
         var title = cleanName(hero);
-        var initial = title ? title.charAt(0) : '书';
-        var cover = hero.hasCover && url
-            ? '<img src="/cover?path=' + encodeURIComponent(url) + '" alt=""/>' : '';
         box.innerHTML = '<div class="cont">' +
-            '<div class="cv">' + esc(initial) + cover + '</div>' +
+            coverHtml(hero, 'cv') +
             '<div class="info">' +
             '<div class="tag"><span>继续阅读</span>' +
-            (total > 0 ? '<span class="pct">已读 ' + pct + '%</span>' : '') + '</div>' +
+            (pi.total > 0 ? '<span class="pct">已读 ' + pi.pct + '%</span>' : '') + '</div>' +
             '<div class="nm">' + esc(title) + '</div>' +
             '<div class="meta">' + esc(hero.author || '未知作者') + '</div>' +
-            '<div class="pbar"><i style="width:' + pct + '%"></i></div>' +
+            '<div class="pbar"><i style="width:' + pi.pct + '%"></i></div>' +
             '<div class="foot"><span class="stat">' + esc(stat) + '</span>' +
-            '<a class="btn primary sm go" href="/reader?url=' + encodeURIComponent(url) +
-            '">继续阅读</a></div></div></div>';
-        var img = box.querySelector('.cv img');
-        if (img) img.addEventListener('error', function () { img.style.display = 'none'; });
+            '<a class="btn primary sm go" href="/reader?url=' + encodeURIComponent(url) + '">继续阅读</a></div>' +
+            '</div></div>';
+        bindCoverErrors(box);
     }
 
-    /* ---------- 书架列表 ---------- */
+    /* ---------- 分类胶囊 ---------- */
+
+    function renderCatStrip() {
+        var html = '<button class="ws-pill' + (activeCat === 'all' ? ' on' : '') + '" data-filter="all">全部<small>' + books.length + '</small></button>' +
+            '<button class="ws-pill' + (activeCat === 'none' ? ' on' : '') + '" data-filter="none">未分类<small>' + unclassifiedCount() + '</small></button>';
+        categories.forEach(function (name) {
+            html += '<button class="ws-pill' + (activeCat === name ? ' on' : '') + '" data-filter="' + esc(name) + '">' +
+                esc(name) + '<small>' + catCount(name) + '</small></button>';
+        });
+        html += '<button class="ws-pill add" id="pillAddCat">＋ 新建</button>';
+        $('catStrip').innerHTML = html;
+    }
+
+    $('catStrip').addEventListener('click', function (e) {
+        var add = e.target.closest('#pillAddCat');
+        if (add) { openCatMgr(); return; }
+        var pill = e.target.closest('[data-filter]');
+        if (!pill) return;
+        activeCat = pill.dataset.filter;
+        renderCatStrip();
+        renderList();
+    });
+
+    /* ---------- 书籍列表 ---------- */
 
     function renderList() {
         var box = $('listBox');
         var kw = ($('filter').value || '').trim().toLowerCase();
         var list = books.filter(function (b) {
+            if (activeCat === 'none' && b.category) return false;
+            if (activeCat !== 'all' && activeCat !== 'none' && (b.category || '') !== activeCat) return false;
             if (!kw) return true;
             return (b.name || '').toLowerCase().indexOf(kw) >= 0
                 || (b.author || '').toLowerCase().indexOf(kw) >= 0
@@ -262,49 +558,66 @@
             return;
         }
 
-        box.innerHTML = list.map(function (b, i) {
+        box.innerHTML = '<div class="shelf-grid">' + list.map(function (b) {
             var url = b.bookUrl || '';
             var on = selected.has(url);
-            var prog = [];
-            if (b.durChapterTitle) prog.push('读到 ' + esc(b.durChapterTitle));
-            if (b.chapterCount) prog.push('共 ' + b.chapterCount + ' 章');
-            if (b.isLocal) prog.push('本地');
-
-            return '<div class="bk">' +
-                '<label class="chk"><input type="checkbox" data-url="' + esc(url) + '"' +
-                (on ? ' checked' : '') + '/></label>' +
-                '<div class="info">' +
-                '<div class="nm">' + esc(cleanName(b)) + '</div>' +
-                '<div class="meta">' + esc(b.author || '未知作者') +
-                ' · ' + esc(b.origin || '未知书源') + '</div>' +
-                (prog.length ? '<div class="prog">' + esc(prog.join(' · ')) + '</div>' : '') +
-                '<div class="ops">' +
-                '<button class="btn sm" data-read="' + esc(url) + '">阅读</button>' +
-                '<button class="btn sm danger" data-del="' + esc(url) + '">删除</button>' +
-                '</div></div></div>';
-        }).join('');
-
-        box.querySelectorAll('input[type=checkbox]').forEach(function (cb) {
-            cb.addEventListener('change', function () {
-                if (cb.checked) selected.add(cb.dataset.url);
-                else selected.delete(cb.dataset.url);
-                updateSelBar();
-            });
-        });
-        box.querySelectorAll('[data-read]').forEach(function (btn) {
-            btn.onclick = function () {
-                location.href = '/reader?url=' + encodeURIComponent(btn.getAttribute('data-read'));
-            };
-        });
-        box.querySelectorAll('[data-del]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                var url = btn.dataset.del;
-                var bk = books.find(function (x) { return x.bookUrl === url; });
-                if (!confirm('删除《' + (bk ? bk.name : url) + '》？')) return;
-                doDelete([url]);
-            });
-        });
+            var pi = pctOf(b);
+            return '<div class="bk-card" data-url="' + esc(url) + '">' +
+                '<span class="bk-check' + (on ? ' on' : '') + '" data-check="' + esc(url) + '">' + (on ? '✓' : '') + '</span>' +
+                coverHtml(b, 'bk-cv') +
+                '<div class="bk-info">' +
+                    '<div class="bk-nm">' + esc(cleanName(b)) + '</div>' +
+                    '<div class="bk-meta">' + esc(b.author || '未知作者') + ' · ' + esc(b.origin || '未知书源') + '</div>' +
+                    '<div class="bk-foot">' +
+                        (b.category
+                            ? '<button class="cat-btn has" data-cat="' + esc(url) + '">' + esc(b.category) + ' ▾</button>'
+                            : '<button class="cat-btn" data-cat="' + esc(url) + '">＋ 分类</button>') +
+                        '<span class="prog-tag">' + (pi.read ? ('读 ' + pi.pct + '%') : '未读') + '</span>' +
+                        (b.isLocal ? '<span class="local-tag">' + esc(b._format || '本地') + '</span>' : '') +
+                        '<span class="sp"></span>' +
+                        '<button class="del-link" data-del="' + esc(url) + '">删除</button>' +
+                        '<button class="bk-more" data-edit="' + esc(url) + '" title="编辑书籍">⋯</button>' +
+                    '</div>' +
+                '</div></div>';
+        }).join('') + '</div>';
+        bindCoverErrors(box);
     }
+
+    $('listBox').addEventListener('click', function (e) {
+        var chk = e.target.closest('[data-check]');
+        if (chk) {
+            var u = chk.dataset.check;
+            if (selected.has(u)) selected.delete(u); else selected.add(u);
+            renderList();
+            updateSelBar();
+            return;
+        }
+        var catBtn = e.target.closest('[data-cat]');
+        if (catBtn) {
+            var b = findBook(catBtn.dataset.cat);
+            if (b) openAssign([b.bookUrl], 'single', b);
+            return;
+        }
+        var editBtn = e.target.closest('[data-edit]');
+        if (editBtn) {
+            var eb = findBook(editBtn.dataset.edit);
+            if (eb) openBookEdit(eb);
+            return;
+        }
+        var delBtn = e.target.closest('[data-del]');
+        if (delBtn) {
+            var db = findBook(delBtn.dataset.del);
+            if (db) askDeleteBooks([db.bookUrl], [db]);
+            return;
+        }
+        var card = e.target.closest('.bk-card');
+        if (card) {
+            var url = card.dataset.url;
+            if (url) location.href = '/reader?url=' + encodeURIComponent(url);
+        }
+    });
+
+    /* ---------- 选择栏 ---------- */
 
     function updateSelBar() {
         var bar = $('selBar');
@@ -316,33 +629,375 @@
         $('selText').textContent = '已选 ' + selected.size + ' 本';
     }
 
+    $('btnClearSel').addEventListener('click', function () {
+        selected.clear();
+        updateSelBar();
+        renderList();
+    });
+    $('btnBatchCat').addEventListener('click', function () {
+        if (!selected.size) return;
+        openAssign(Array.from(selected), 'batch', null);
+    });
+    $('btnBatchRemoveCat').addEventListener('click', function () {
+        if (!selected.size) return;
+        var urls = Array.from(selected);
+        doAssign(urls, '');
+    });
+    $('btnDelSel').addEventListener('click', function () {
+        if (!selected.size) return;
+        var urls = Array.from(selected);
+        var picked = urls.map(findBook).filter(Boolean);
+        askDeleteBooks(urls, picked);
+    });
+
+    function askDeleteBooks(urls, picked) {
+        picked = picked || [];
+        var title = urls.length === 1 && picked[0]
+            ? ('删除《' + esc(cleanName(picked[0])) + '》？')
+            : ('确认删除所选 ' + urls.length + ' 本？');
+        var text = urls.length === 1
+            ? '将把这本书移出书架，并删除本地缓存与阅读进度，操作无法恢复。'
+            : '将把这些书移出书架并删除阅读记录与本地缓存，操作无法恢复。';
+        showConfirm({
+            title: title, text: text, okText: '删除书籍', danger: true,
+            onOk: function () { return doDelete(urls); }
+        });
+    }
+
     function doDelete(urls) {
         setMsg('listMsg', '正在删除…');
-        api('/bookshelf/delete', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(urls)
-        }).then(function (d) {
-            setMsg('listMsg', '已删除 ' + d.deleted + ' 本', 'ok');
+        return postJson('/bookshelf/delete', urls).then(function (d) {
             selected.clear();
             updateSelBar();
-            loadList();
+            closeModal('modalBook');
+            return reload().then(function () {
+                setMsg('listMsg', '已删除 ' + ((d && d.deleted) || urls.length) + ' 本', 'ok');
+            });
         }).catch(function (e) {
             setMsg('listMsg', '删除失败：' + e.message, 'err');
+            throw e;
+        });
+    }
+
+    /* ---------- 加载 ---------- */
+
+    function reload() {
+        return Promise.all([api('/bookshelf/list'), api('/bookshelf/categories')]).then(function (res) {
+            books = res[0] || [];
+            categories = res[1] || [];
+            var keys = {};
+            books.forEach(function (b) { keys[b.bookUrl] = 1; });
+            Array.from(selected).forEach(function (k) { if (!keys[k]) selected.delete(k); });
+            if (activeCat !== 'all' && activeCat !== 'none' && categories.indexOf(activeCat) < 0) activeCat = 'all';
+            renderCatStrip();
+            renderList();
+            updateSelBar();
+            if (!$('modalCatMgr').hidden) renderCatMgr();
+            return true;
         });
     }
 
     function loadList() {
         $('listBox').innerHTML = '<div class="loading"><span class="spin"></span>读取中…</div>';
         setMsg('listMsg', '');
-        api('/bookshelf/list').then(function (d) {
-            books = d || [];
-            renderList();
-        }).catch(function (e) {
+        reload().catch(function (e) {
             $('listBox').innerHTML = '<div class="empty">读取失败</div>';
             setMsg('listMsg', '读取失败：' + e.message, 'err');
         });
     }
+
+    $('btnReload').addEventListener('click', loadList);
+    $('filter').addEventListener('input', renderList);
+
+    /* ---------- 分类管理弹层 ---------- */
+
+    function openCatMgr() {
+        renamingCat = null;
+        setMsg('catMgrMsg', '');
+        $('newCatInput').value = '';
+        openModal('modalCatMgr');
+        renderCatMgr();
+    }
+    $('btnCatMgr').addEventListener('click', openCatMgr);
+
+    function renderCatMgr() {
+        var box = $('catMgrList');
+        if (!categories.length) {
+            box.innerHTML = '<div class="empty">暂无分类，先添加一个吧</div>';
+            return;
+        }
+        box.innerHTML = categories.map(function (name, i) {
+            var cnt = catCount(name);
+            if (renamingCat === name) {
+                return '<div class="cat-mgr-row" data-cat-row="' + esc(name) + '">' +
+                    '<input class="rename-input" type="text" value="' + esc(name) + '"/>' +
+                    '<span class="cnt">' + cnt + ' 本</span>' +
+                    '<button class="btn sm primary" data-cat-action="save">保存</button>' +
+                    '<button class="btn sm" data-cat-action="cancel">取消</button>' +
+                    '</div>';
+            }
+            return '<div class="cat-mgr-row" data-cat-row="' + esc(name) + '">' +
+                '<span class="nm">' + esc(name) + '</span><span class="cnt">' + cnt + ' 本</span>' +
+                '<button class="btn sm" data-cat-action="up"' + (i === 0 ? ' disabled' : '') + ' title="上移">↑</button>' +
+                '<button class="btn sm" data-cat-action="down"' + (i === categories.length - 1 ? ' disabled' : '') + ' title="下移">↓</button>' +
+                '<button class="btn sm" data-cat-action="rename">重命名</button>' +
+                '<button class="btn sm danger" data-cat-action="remove">移除</button>' +
+                '</div>';
+        }).join('');
+        if (renamingCat) {
+            var inp = box.querySelector('.rename-input');
+            if (inp) { inp.focus(); inp.select(); }
+        }
+    }
+
+    function addCategory(name, msgEl) {
+        name = String(name || '').trim();
+        if (!name) { setMsg(msgEl, '请输入分类名称', 'err'); return Promise.reject(new Error('请输入分类名称')); }
+        return postJson('/bookshelf/category/add', { name: name }).then(function () {
+            return reload();
+        });
+    }
+
+    $('btnAddCat').addEventListener('click', function () {
+        var inp = $('newCatInput');
+        setMsg('catMgrMsg', '');
+        addCategory(inp.value, 'catMgrMsg').then(function () {
+            inp.value = '';
+            setMsg('catMgrMsg', '已添加分类', 'ok');
+            renderCatMgr();
+        }).catch(function (e) { setMsg('catMgrMsg', e.message, 'err'); });
+    });
+    $('newCatInput').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') $('btnAddCat').click();
+    });
+
+    $('catMgrList').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-cat-action]');
+        if (!btn) return;
+        var row = btn.closest('[data-cat-row]');
+        if (!row) return;
+        var name = row.dataset.catRow;
+        var action = btn.dataset.catAction;
+        setMsg('catMgrMsg', '');
+        if (action === 'rename') {
+            renamingCat = name;
+            renderCatMgr();
+        } else if (action === 'cancel') {
+            renamingCat = null;
+            renderCatMgr();
+        } else if (action === 'save') {
+            var inp = row.querySelector('.rename-input');
+            var newName = (inp ? inp.value : '').trim();
+            if (!newName || newName === name) { renamingCat = null; renderCatMgr(); return; }
+            postJson('/bookshelf/category/rename', { old: name, new: newName }).then(function () {
+                if (activeCat === name) activeCat = newName;
+                renamingCat = null;
+                return reload().then(function () {
+                    renderCatMgr();
+                    setMsg('catMgrMsg', '已重命名为「' + newName + '」', 'ok');
+                });
+            }).catch(function (err) { setMsg('catMgrMsg', err.message, 'err'); });
+        } else if (action === 'up' || action === 'down') {
+            postJson('/bookshelf/category/move', { name: name, dir: action === 'up' ? -1 : 1 }).then(function () {
+                return reload().then(function () { renderCatMgr(); });
+            }).catch(function (err) { setMsg('catMgrMsg', err.message, 'err'); });
+        } else if (action === 'remove') {
+            var cnt = catCount(name);
+            var text = cnt > 0
+                ? ('该分类下 <b>' + cnt + ' 本</b>书将回到「未分类」，书籍、阅读进度、书签都不受影响。')
+                : '该分类下暂无书籍，移除后分类本身将被删除。';
+            showConfirm({
+                title: '移除分类「' + esc(name) + '」？',
+                text: text, okText: '移除分类', warn: true,
+                onOk: function () {
+                    return postJson('/bookshelf/category/remove', { name: name }).then(function () {
+                        if (activeCat === name) activeCat = 'all';
+                        return reload().then(function () {
+                            renderCatMgr();
+                            setMsg('catMgrMsg', '已移除分类「' + name + '」', 'ok');
+                        });
+                    });
+                }
+            });
+        }
+    });
+    $('catMgrList').addEventListener('keydown', function (e) {
+        if (!e.target.classList.contains('rename-input')) return;
+        var row = e.target.closest('[data-cat-row]');
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            var b = row && row.querySelector('[data-cat-action="save"]');
+            if (b) b.click();
+        } else if (e.key === 'Escape') {
+            renamingCat = null; renderCatMgr();
+        }
+    });
+
+    /* ---------- 分类指派弹层 ---------- */
+
+    function openAssign(urls, mode, book) {
+        if (!urls.length) return;
+        assign.urls = urls.slice();
+        assign.mode = mode;
+        assign.book = book || null;
+        if (mode === 'single' && book) {
+            assign.pick = book.category || '';
+        } else {
+            var first = findBook(urls[0]);
+            var common = first ? (first.category || '') : '';
+            for (var i = 1; i < urls.length; i++) {
+                var b = findBook(urls[i]);
+                if (!b || (b.category || '') !== common) { common = undefined; break; }
+            }
+            assign.pick = common;
+        }
+        setMsg('assignMsg', '');
+        $('assignNewRow').hidden = true;
+        $('assignNewInput').value = '';
+        openModal('modalAssign');
+        renderAssign();
+    }
+
+    function renderAssign() {
+        if (assign.mode === 'single' && assign.book) {
+            $('assignTitle').textContent = '《' + cleanName(assign.book) + '》的分类';
+            $('assignSub').textContent = '单选，一本书只属一个分类';
+        } else {
+            $('assignTitle').textContent = '移动 ' + assign.urls.length + ' 本书到分类';
+            $('assignSub').textContent = '选择目标分类';
+        }
+        var rows = [{ name: '', label: '未分类', cnt: unclassifiedCount() }];
+        categories.forEach(function (c) { rows.push({ name: c, label: c, cnt: catCount(c) }); });
+        $('assignList').innerHTML = rows.map(function (r) {
+            return '<div class="assign-row' + (assign.pick === r.name ? ' on' : '') + '" data-pick="' + esc(r.name) + '">' +
+                '<span class="radio"></span><span class="nm">' + esc(r.label) + '</span>' +
+                '<span class="cnt">' + r.cnt + ' 本</span></div>';
+        }).join('');
+        $('btnAssignSave').disabled = (assign.pick === undefined);
+    }
+
+    $('assignList').addEventListener('click', function (e) {
+        var row = e.target.closest('[data-pick]');
+        if (!row) return;
+        assign.pick = row.dataset.pick;
+        renderAssign();
+    });
+    $('btnAssignNew').addEventListener('click', function () {
+        $('assignNewRow').hidden = false;
+        $('assignNewInput').focus();
+    });
+    $('btnAssignNewCancel').addEventListener('click', function () {
+        $('assignNewRow').hidden = true;
+        $('assignNewInput').value = '';
+    });
+    $('btnAssignNewAdd').addEventListener('click', function () {
+        var name = $('assignNewInput').value.trim();
+        addCategory(name, 'assignMsg').then(function () {
+            assign.pick = name;
+            $('assignNewRow').hidden = true;
+            $('assignNewInput').value = '';
+            renderAssign();
+            setMsg('assignMsg', '已新建并选中「' + name + '」', 'ok');
+        }).catch(function (e) { setMsg('assignMsg', e.message, 'err'); });
+    });
+    $('btnAssignSave').addEventListener('click', function () {
+        if (assign.pick === undefined) return;
+        doAssign(assign.urls, assign.pick);
+    });
+    $('btnAssignNone').addEventListener('click', function () {
+        doAssign(assign.urls, '');
+    });
+
+    function doAssign(urls, category) {
+        setMsg('assignMsg', '');
+        return postJson('/bookshelf/category/assign', { urls: urls, category: category || '' }).then(function () {
+            closeModal('modalAssign');
+            selected.clear();
+            updateSelBar();
+            return reload().then(function () {
+                setMsg('listMsg', category
+                    ? ('已移动到分类「' + category + '」')
+                    : '已移出分类，书籍仍留在书架', 'ok');
+            });
+        }).catch(function (e) {
+            setMsg('assignMsg', '操作失败：' + e.message, 'err');
+            throw e;
+        });
+    }
+
+    /* ---------- 编辑书籍弹层 ---------- */
+
+    function openBookEdit(b) {
+        edit.book = b;
+        edit.cat = b.category || '';
+        setMsg('bookMsg', '');
+        $('editBookTitle').textContent = '编辑书籍';
+        $('editBookHead').innerHTML = coverHtml(b, 'bk-cv') +
+            '<div><div class="nm">' + esc(cleanName(b)) + '</div>' +
+            '<div class="mt">' + esc(b.origin || '未知书源') + (b.chapterCount ? ' · ' + b.chapterCount + ' 章' : '') + '</div></div>';
+        $('bookNameInput').value = cleanName(b);
+        $('bookAuthorInput').value = b.author || '';
+        $('btnBookSave').disabled = false;
+        renderEditCats();
+        openModal('modalBook');
+        bindCoverErrors($('editBookHead'));
+    }
+
+    function renderEditCats() {
+        var box = $('bookCatChips');
+        var names = [{ name: '', label: '未分类' }];
+        categories.forEach(function (c) { names.push({ name: c, label: c }); });
+        box.innerHTML = names.map(function (r) {
+            return '<button type="button" class="ws-pill' + (edit.cat === r.name ? ' on' : '') +
+                '" data-edit-pick="' + esc(r.name) + '">' + esc(r.label) + '</button>';
+        }).join('');
+    }
+    $('bookCatChips').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-edit-pick]');
+        if (!btn) return;
+        edit.cat = btn.dataset.editPick;
+        renderEditCats();
+    });
+
+    $('btnBookSave').addEventListener('click', function () {
+        if (!edit.book) return;
+        var name = $('bookNameInput').value.trim();
+        var author = $('bookAuthorInput').value.trim();
+        if (!name) { setMsg('bookMsg', '书名不能为空', 'err'); return; }
+        var b = edit.book;
+        var catChanged = (edit.cat || '') !== (b.category || '');
+        var btn = $('btnBookSave');
+        btn.disabled = true;
+        postJson('/bookshelf/book/rename', { url: b.bookUrl, name: name, author: author }).then(function () {
+            if (catChanged) {
+                return postJson('/bookshelf/category/assign', { urls: [b.bookUrl], category: edit.cat || '' });
+            }
+        }).then(function () {
+            closeModal('modalBook');
+            return reload().then(function () { setMsg('listMsg', '已保存修改', 'ok'); });
+        }).catch(function (e) {
+            btn.disabled = false;
+            setMsg('bookMsg', '保存失败：' + e.message, 'err');
+        });
+    });
+
+    $('btnBookRemoveCat').addEventListener('click', function () {
+        if (!edit.book) return;
+        var b = edit.book;
+        closeModal('modalBook');
+        doAssign([b.bookUrl], '');
+    });
+
+    $('btnBookDelete').addEventListener('click', function () {
+        if (!edit.book) return;
+        var b = edit.book;
+        showConfirm({
+            title: '删除《' + esc(cleanName(b)) + '》？',
+            text: '将把这本书移出书架，并删除本地缓存与阅读进度，操作无法恢复。',
+            okText: '删除书籍', danger: true,
+            onOk: function () { return doDelete([b.bookUrl]); }
+        });
+    });
 
     /* ---------- 网址添加 ---------- */
 
@@ -447,18 +1102,6 @@
 
     /* ---------- 事件绑定 ---------- */
 
-    $('btnReload').addEventListener('click', loadList);
-    $('filter').addEventListener('input', renderList);
-    $('btnClearSel').addEventListener('click', function () {
-        selected.clear();
-        updateSelBar();
-        renderList();
-    });
-    $('btnDelSel').addEventListener('click', function () {
-        if (!selected.size) return;
-        if (!confirm('删除所选 ' + selected.size + ' 本书？')) return;
-        doDelete(Array.from(selected));
-    });
     $('btnAddUrl').addEventListener('click', addByUrl);
     $('addUrl').addEventListener('keydown', function (e) {
         if (e.key === 'Enter') addByUrl();

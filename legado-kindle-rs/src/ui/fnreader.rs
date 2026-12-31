@@ -205,6 +205,7 @@ pub(super) fn merge_fnreader_shelf(lib: &mut Vec<Book>, shelf: &Value, base: &st
                     chapter: dur.min(total.saturating_sub(1)),
                     // 新书沿用 FnReader 书架上的章内位置（durChapterPos），首次打开即接着手机上的进度
                     char_offset: dur_pos,
+                    percent: if total > 0 { ((dur.min(total) as f32 / total as f32) * 100.0).floor().clamp(0.0, 99.0) as u8 } else { 0 },
                 },
                 bookmarks: Vec::new(),
                 is_online: true,

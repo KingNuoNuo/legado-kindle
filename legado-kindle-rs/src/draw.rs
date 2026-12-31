@@ -6,6 +6,14 @@ use std::collections::HashMap;
 static TEXT_DARKEN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub fn set_text_darken(level: u8) { TEXT_DARKEN.store(level.min(2), std::sync::atomic::Ordering::Relaxed); }
 
+/// 全局灰字灰度底线：灰字（非纯黑/纯白）最浅不得超过此值，保证 KPW3 等旧屏也能看清。
+/// 反白字（255）与纯墨字（0）不受影响；各业务里比它浅的灰字统一收口到该灰度。
+pub const TEXT_GRAY_FLOOR: u8 = 68;
+#[inline]
+pub fn clamp_text_gray(color: u8) -> u8 {
+    if color == 0 || color == 255 { color } else { color.min(TEXT_GRAY_FLOOR) }
+}
+
 /// 低缩放设备（物理宽小于 1272）整屏等比缩小时，字形抗锯齿边缘中灰占比升高、字干变淡；
 /// 按缩放缺口给覆盖率做线性增益 + 偏置补偿（scale >= 1 不处理）。返回 (gain/256, bias)。
 fn scaled_cov_gain(canvas_scale: f32) -> (i32, i32) {
@@ -764,6 +772,7 @@ impl FontCtx {
     }
 
     fn draw_text_raw(&mut self, canvas: &mut Canvas, x: i32, line_top: i32, text: &str, size_px: u32, color: u8) {
+        let color = clamp_text_gray(color);
         // 字形按物理像素尺寸直接栅格化，位置映射到物理坐标，避免整幅位图缩放导致发虚
         let psize = ((size_px as f32) * canvas.scale).round().max(1.0) as u32;
         let (cov_gain, cov_bias) = scaled_cov_gain(canvas.scale);
@@ -988,7 +997,7 @@ impl FontCtx {
         if cx1 <= cx0 || cy1 <= cy0 { return; }
         let col0 = (cx0 - left) as usize;
         let cols = (cx1 - cx0) as usize;
-        let color_i = color as i32;
+        let color_i = clamp_text_gray(color) as i32;
         let bitmap = &g.bitmap;
         let stride = gw;
         let dark = TEXT_DARKEN.load(std::sync::atomic::Ordering::Relaxed);

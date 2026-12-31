@@ -897,7 +897,7 @@ impl App {
                     if !mine && newer {
                         let count = book.chapter_count.max(1);
                         let chapter = if pct >= 0.999 { count - 1 } else { ((pct * count as f64).floor() as usize).min(count - 1) };
-                        let prog = ReadingProgress { chapter, char_offset: 0 };
+                        let prog = ReadingProgress { chapter, char_offset: 0, percent: (pct * 100.0).round().clamp(0.0, 100.0) as u8 };
                         if let Some(updated) = self.store.update_progress(book_id, prog) {
                             if let Some(x) = self.books.iter_mut().find(|x| x.id == updated.id) { *x = updated; }
                         }

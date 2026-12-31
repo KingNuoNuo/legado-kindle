@@ -1,0 +1,2460 @@
+//! Reflowable EPUB layout and pagination engine.
+//! - HTML tree via html5ever (crate::html), CSS cascade via crate::css.
+//! - Text shaping/fallback via cosmic-text; box layout helpers via taffy for flex/grid.
+//! - Page fragmentation, floats, tables, lists, columns, vertical writing, ruby basics.
+//! - Output: page display lists + TextRun (char offsets) + pending links + anchors.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use cosmic_text::{Attrs, Buffer, Family, Metrics, Shaping, Style as CTextStyle, Weight, Wrap};
+use markup5ever_rcdom::{Handle, NodeData};
+
+use crate::api::{
+    DocError, Fit, Link, LinkTarget, PageImage, RectF, ReflowOptions, Result, TextRun,
+};
+use crate::css::{
+    self, AlignItems, BgSize, Clear, Color, Display, FlexDirection, Float, JustifyContent,
+    ListStyleType, PageBreak, Position, Style, StyleSheet, TextAlign, VerticalAlign, WhiteSpace, WritingMode,
+};
+use crate::epub::fonts::Fonts;
+use crate::epub::{dirname, resolve_href, EpubDocument};
+use crate::gfx::{self, Affine2D};
+use crate::html::{self, HtmlDoc};
+use crate::svg;
+
+pub const MAX_PAGES_PER_CHAPTER: usize = 2000;
+const MAX_DEPTH: usize = 64;
+
+#[derive(Clone)]
+pub enum DrawOp {
+    Fill { rect: RectF, color: Color, radius: f32 },
+    Stroke { rect: RectF, color: Color, width: f32, radius: f32 },
+    Text(TextOp),
+    Image { rect: RectF, bytes: Arc<Vec<u8>> },
+    Svg { rect: RectF, svg: String },
+    /// Visual transform (CSS transform / relative positioning) and optional clip.
+    Group { affine: Affine2D, clip: Option<RectF>, ops: Vec<DrawOp> },
+}
+
+#[derive(Clone)]
+pub struct TextOp {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub font_size: f32,
+    pub line_height: f32,
+    pub color: Color,
+    pub family: String,
+    pub weight: u16,
+    pub italic: bool,
+    pub underline: bool,
+    pub letter_spacing: f32,
+    pub link: Option<String>,
+    pub char_start: usize,
+    pub char_len: usize,
+}
+
+#[derive(Clone)]
+pub struct PendingLink {
+    pub rect: RectF,
+    pub href: String,
+    pub target_chapter: Option<usize>,
+    pub anchor: Option<String>,
+    pub same_chapter: bool,
+}
+
+#[derive(Clone)]
+pub struct ReflowPageData {
+    pub ops: Vec<DrawOp>,
+    pub text_runs: Vec<TextRun>,
+    pub links: Vec<PendingLink>,
+    pub start_char: usize,
+    pub end_char: usize,
+    pub anchors: Vec<(String, f32)>,
+}
+
+pub struct ReflowChapter {
+    pub chapter_index: usize,
+    pub chapter_path: String,
+    pub text: String,
+    pub pages: Vec<ReflowPageData>,
+    pub anchors: HashMap<String, (usize, f32)>,
+}
+
+pub(crate) struct SourceText {
+    text: String,
+    nodes: HashMap<usize, (usize, String)>,
+}
+
+fn node_key(node: &Handle) -> usize {
+    Rc::as_ptr(node) as *const () as usize
+}
+
+fn normalize_text(raw: &str, preserve: bool) -> String {
+    if preserve { return raw.replace("\r\n", "\n").replace('\r', "\n"); }
+    let mut out = String::with_capacity(raw.len());
+    let mut last_space = false;
+    for ch in raw.chars() {
+        if ch.is_whitespace() {
+            if !last_space && !out.is_empty() { out.push(' '); last_space = true; }
+        } else {
+            out.push(ch);
+            last_space = false;
+        }
+    }
+    out.trim_end().to_string()
+}
+
+fn is_block_tag(tag: &str) -> bool {
+    matches!(tag,
+        "html" | "body" | "div" | "p" | "section" | "article" | "header" | "footer" | "nav" |
+        "main" | "figure" | "figcaption" | "blockquote" | "ul" | "ol" | "li" | "table" |
+        "tr" | "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" | "pre" | "dl" | "dt" | "dd")
+}
+
+fn build_source(node: &Handle, preserve: bool, out: &mut SourceText, depth: usize) {
+    if depth > MAX_DEPTH { return; }
+    match &node.data {
+        NodeData::Text { contents } => {
+            let raw = contents.borrow();
+            let norm = normalize_text(&raw, preserve);
+            if !norm.is_empty() {
+                let start = out.text.chars().count();
+                out.text.push_str(&norm);
+                out.nodes.insert(node_key(node), (start, norm));
+            }
+        }
+        NodeData::Element { .. } => {
+            let tag = html::local_name(node).unwrap_or_default();
+            if matches!(tag.as_str(), "head" | "script" | "style" | "title" | "meta" | "link" | "rt" | "rp" | "defs" | "symbol") {
+                return;
+            }
+            if tag == "br" {
+                out.text.push('\n');
+                return;
+            }
+            let pre = preserve || tag == "pre" || tag == "code";
+            if tag == "svg" {
+                // Include SVG <text> content in the source text layer.
+                let svg_text = svg::extract_svg_text(&html::serialize_node(node));
+                for tr in svg_text {
+                    let norm = normalize_text(&tr.text, false);
+                    if !norm.is_empty() {
+                        let start = out.text.chars().count();
+                        out.text.push_str(&norm);
+                        out.nodes.insert(node_key(node), (start, norm));
+                    }
+                }
+                return;
+            }
+            if matches!(tag.as_str(), "td" | "th") {
+                if !out.text.ends_with('\n') && !out.text.is_empty() { out.text.push('\t'); }
+            }
+            for c in html::children(node) {
+                build_source(&c, pre, out, depth + 1);
+            }
+            if is_block_tag(&tag) && !matches!(tag.as_str(), "td" | "th") {
+                if !out.text.ends_with('\n') { out.text.push('\n'); }
+            }
+        }
+        NodeData::Document => {
+            for c in html::children(node) {
+                build_source(&c, preserve, out, depth + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn chapter_source_text(doc: &EpubDocument, chapter: usize) -> Result<SourceText> {
+    let page = doc.reflow_chapter_page(chapter).ok_or(DocError::PageOutOfRange(chapter))?;
+    let bytes = doc.read_resource(&page.path).ok_or(DocError::InvalidFormat("missing chapter document"))?;
+    let content = String::from_utf8_lossy(&bytes).to_string();
+    let dom = HtmlDoc::parse(&content);
+    let mut src = SourceText { text: String::new(), nodes: HashMap::new() };
+    let body = html::find_first(&dom.document(), "body").unwrap_or_else(|| dom.document());
+    build_source(&body, false, &mut src, 0);
+    src.text = src.text.trim_end().to_string();
+    Ok(src)
+}
+
+pub fn chapter_text(doc: &EpubDocument, chapter: usize) -> Result<String> {
+    Ok(chapter_source_text(doc, chapter)?.text)
+}
+
+pub fn layout_chapter_cached(doc: &EpubDocument, chapter: usize, opts: &ReflowOptions) -> Result<Arc<ReflowChapter>> {
+    let key = opts.key();
+    if let Ok(cache) = doc.reflow_cache.lock() {
+        if let Some((_, _, c)) = cache.iter().find(|(ch, k, _)| *ch == chapter && *k == key) {
+            return Ok(c.clone());
+        }
+    }
+    let c = Arc::new(layout_chapter(doc, chapter, opts)?);
+    if let Ok(mut cache) = doc.reflow_cache.lock() {
+        cache.retain(|(ch, k, _)| !(*ch == chapter && *k == key));
+        cache.push((chapter, key, c.clone()));
+        while cache.len() > 4 { cache.remove(0); }
+    }
+    Ok(c)
+}
+
+fn is_no_start(c: char) -> bool {
+    matches!(c,
+        '，' | '。' | '、' | '；' | '：' | '！' | '？' | '）' | '》' | '」' | '』' | '】' | '〉' |
+        '〕' | '〗' | '｝' | '”' | '’' | '…' | '—' | '～' | '·' | '％' | '‰' | '℃' | '°' |
+        '′' | '″' | '〃' | '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '%')
+}
+
+fn is_no_end(c: char) -> bool {
+    matches!(c,
+        '（' | '《' | '「' | '『' | '【' | '〈' | '〔' | '〖' | '｛' | '“' | '‘' | '〝' | '〞' |
+        '［' | '｟' | '‹' | '(' | '[' | '{' | '￥' | '$')
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '\'' | '’' | '-' | '_' | '@' | '#' | '/' | '&' | '+')
+}
+
+fn font_family(families: &str) -> Family<'static> {
+    // cosmic-text Family::Name borrows; leak-free by matching common families and using
+    // a static fallback; custom families are resolved through fontdb by name lookup in shape().
+    let first = families.split(',').next().unwrap_or("serif").trim().trim_matches('"').trim_matches('\'');
+    match first.to_ascii_lowercase().as_str() {
+        "serif" | "songti" | "simsun" | "宋体" | "times" | "times new roman" | "noto serif cjk sc" => Family::Serif,
+        "sans-serif" | "sans" | "arial" | "helvetica" | "microsoft yahei" | "simhei" | "黑体" | "dengxian" => Family::SansSerif,
+        "monospace" | "courier" | "courier new" => Family::Monospace,
+        _ => Family::SansSerif,
+    }
+}
+
+const MAX_INTERNED_FAMILIES: usize = 128;
+
+fn intern_family(name: &str) -> Option<&'static str> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    let m = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut g = m.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = g.get(name) { return Some(*s); }
+    if g.len() >= MAX_INTERNED_FAMILIES { return None; }
+    let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
+    g.insert(name.to_string(), leaked);
+    Some(leaked)
+}
+
+fn first_family_name(families: &str) -> String {
+    families.split(',').next().unwrap_or("serif").trim().trim_matches('"').trim_matches('\'').to_string()
+}
+
+#[derive(Clone)]
+struct ShapedGlyph {
+    cache_key: cosmic_text::CacheKey,
+    x: f32,
+    w: f32,
+    origin_x: i32,
+    origin_y: i32,
+}
+
+struct Shaped {
+    width: f32,
+    baseline: f32,
+    line_height: f32,
+    glyphs: Vec<ShapedGlyph>,
+}
+
+fn shape_text(fonts: &mut Fonts, text: &str, style: &Style) -> Shaped {
+    let fs = style.font_size.max(1.0);
+    let lh = style.line_height.max(fs);
+    let mut attrs = Attrs::new()
+        .family(font_family(&style.font_family))
+        .weight(Weight(style.font_weight))
+        .style(if style.italic { CTextStyle::Italic } else { CTextStyle::Normal });
+    let custom = first_family_name(&style.font_family);
+    let known = matches!(custom.to_ascii_lowercase().as_str(),
+        "serif" | "sans-serif" | "monospace" | "cursive" | "fantasy" | "system-ui");
+    if !known && !custom.is_empty() {
+        // Prefer a registered custom family when available; otherwise fall back to matched class.
+        let db = fonts.cosmic.db();
+        if db.faces().any(|f| f.families.iter().any(|(n, _)| n.eq_ignore_ascii_case(&custom))) {
+            if let Some(interned) = intern_family(&custom) {
+                attrs = attrs.family(Family::Name(interned));
+            }
+        }
+    }
+    let mut buffer = Buffer::new_empty(Metrics::new(fs, lh));
+    buffer.set_size(None, None);
+    buffer.set_wrap(Wrap::None);
+    buffer.set_text(text, &attrs, Shaping::Advanced, None);
+    buffer.shape_until_scroll(&mut fonts.cosmic, false);
+    let mut glyphs = Vec::new();
+    let mut width = 0.0f32;
+    let mut baseline = fs * 0.8;
+    let mut used_lh = lh;
+    for run in buffer.layout_runs() {
+        baseline = run.line_y;
+        used_lh = run.line_height.max(lh);
+        for g in run.glyphs {
+            let pg = g.physical((0.0, 0.0), 1.0);
+            glyphs.push(ShapedGlyph {
+                cache_key: pg.cache_key,
+                x: g.x,
+                w: g.w,
+                origin_x: pg.x,
+                origin_y: pg.y,
+            });
+            let end = g.x + g.w + g.x_offset * g.font_size;
+            if end > width { width = end; }
+        }
+        if run.line_w > width { width = run.line_w; }
+    }
+    Shaped { width, baseline, line_height: used_lh, glyphs }
+}
+
+fn measure_width(fonts: &mut Fonts, text: &str, style: &Style) -> f32 {
+    if text.is_empty() { return 0.0; }
+    shape_text(fonts, text, style).width.max(0.0)
+}
+
+#[derive(Clone, Debug)]
+enum TokenKind {
+    Text,
+    Space,
+    Break,
+    Image { bytes: Arc<Vec<u8>>, w: f32, h: f32 },
+    Svg { svg: String, w: f32, h: f32 },
+    Ruby { rt: String },
+    InlineBlock {
+        lines: Vec<Line>,
+        width: f32,
+        height: f32,
+        style: Box<Style>,
+        pad: (f32, f32, f32, f32),
+        border: Option<(f32, Color)>,
+    },
+}
+
+#[derive(Clone, Debug)]
+struct Token {
+    kind: TokenKind,
+    text: String,
+    style: Style,
+    link: Option<String>,
+    char_start: usize,
+    char_len: usize,
+    width: f32,
+    height: f32,
+    no_start: bool,
+    no_end: bool,
+}
+
+#[derive(Clone, Debug)]
+struct PlacedToken {
+    token: Token,
+    x: f32,
+    extra_spacing: f32,
+    width: f32,
+}
+
+#[derive(Clone, Debug)]
+struct Line {
+    tokens: Vec<PlacedToken>,
+    height: f32,
+}
+
+struct PendingFloat {
+    rect: RectF,
+    side: Float,
+}
+
+struct LayoutState<'a> {
+    doc: &'a EpubDocument,
+    fonts: &'a mut Fonts,
+    opts: &'a ReflowOptions,
+    page_w: f32,
+    page_h: f32,
+    content_x: f32,
+    content_w: f32,
+    content_top: f32,
+    content_bottom: f32,
+    pages: Vec<ReflowPageData>,
+    cur_ops: Vec<DrawOp>,
+    cur_runs: Vec<TextRun>,
+    cur_links: Vec<PendingLink>,
+    cur_anchors: Vec<(String, f32)>,
+    y: f32,
+    page_start_char: usize,
+    source: SourceText,
+    sheet: StyleSheet,
+    page_path: String,
+    chapter_index: usize,
+    anchors: HashMap<String, (usize, f32)>,
+    width_cache: HashMap<String, f32>,
+    pending_margin: f32,
+    floats: Vec<PendingFloat>,
+    col_ctx: Option<ColumnCtx>,
+}
+
+#[derive(Clone, Copy)]
+struct ColumnCtx {
+    x0: f32,
+    col_w: f32,
+    col_h: f32,
+    cols: usize,
+    gap: f32,
+    current: usize,
+    page_top: f32,
+}
+
+impl<'a> LayoutState<'a> {
+    fn new(doc: &'a EpubDocument, fonts: &'a mut Fonts, opts: &'a ReflowOptions, source: SourceText, sheet: StyleSheet, chapter_index: usize, page_path: String) -> Self {
+        let (w, h) = opts.clamped().unwrap_or((600, 800));
+        let page_w = w as f32;
+        let page_h = h as f32;
+        let content_x = opts.margin_left.max(0.0);
+        let content_w = (page_w - opts.margin_left - opts.margin_right).max(40.0);
+        let content_top = opts.margin_top.max(0.0);
+        let content_bottom = (page_h - opts.margin_bottom).max(content_top + 20.0);
+        Self {
+            doc, fonts, opts, page_w, page_h, content_x, content_w, content_top, content_bottom,
+            pages: Vec::new(), cur_ops: Vec::new(), cur_runs: Vec::new(), cur_links: Vec::new(),
+            cur_anchors: Vec::new(), y: content_top, page_start_char: 0, source, sheet,
+            page_path, chapter_index, anchors: HashMap::new(), width_cache: HashMap::new(),
+            pending_margin: 0.0, floats: Vec::new(), col_ctx: None,
+        }
+    }
+
+    fn measure(&mut self, text: &str, style: &Style) -> f32 {
+        if text.is_empty() { return 0.0; }
+        if text.chars().count() > 64 { return measure_width(self.fonts, text, style); }
+        let key = format!("{}|{}|{}|{}|{}", style.font_size.to_bits(), style.font_weight, style.italic as u8, style.font_family, text);
+        if let Some(w) = self.width_cache.get(&key) { return *w; }
+        let w = measure_width(self.fonts, text, style);
+        if self.width_cache.len() > 4096 { self.width_cache.clear(); }
+        self.width_cache.insert(key, w);
+        w
+    }
+
+    fn page_left(&self) -> f32 {
+        self.col_ctx.map(|c| c.x0 + c.current as f32 * (c.col_w + c.gap)).unwrap_or(self.content_x)
+    }
+
+    fn page_width(&self) -> f32 {
+        self.col_ctx.map(|c| c.col_w).unwrap_or(self.content_w)
+    }
+
+    fn col_bottom(&self) -> f32 {
+        self.col_ctx.map(|c| c.page_top + c.col_h).unwrap_or(self.content_bottom)
+    }
+
+    fn emit_page(&mut self) {
+        if self.cur_ops.is_empty() && self.cur_runs.is_empty() && self.cur_links.is_empty() { return; }
+        if self.pages.len() >= MAX_PAGES_PER_CHAPTER {
+            self.cur_ops.clear(); self.cur_runs.clear(); self.cur_links.clear();
+            return;
+        }
+        let start = self.cur_runs.iter().map(|r| r.char_start).min().unwrap_or(self.page_start_char);
+        let end = self.cur_runs.iter().map(|r| r.char_start + r.char_len).max().unwrap_or(start);
+        let anchors = std::mem::take(&mut self.cur_anchors);
+        for (id, y) in &anchors {
+            self.anchors.insert(id.clone(), (self.pages.len(), *y));
+        }
+        let ops = std::mem::take(&mut self.cur_ops);
+        let text_runs = std::mem::take(&mut self.cur_runs);
+        let links = std::mem::take(&mut self.cur_links);
+        self.pages.push(ReflowPageData { ops, text_runs, links, start_char: start, end_char: end.max(start), anchors });
+    }
+
+    fn new_page(&mut self) {
+        let next_char = self.cur_runs.iter().map(|r| r.char_start + r.char_len).max()
+            .unwrap_or(self.page_start_char);
+        self.emit_page();
+        self.y = self.content_top;
+        self.page_start_char = next_char;
+        self.pending_margin = 0.0;
+        self.floats.clear();
+    }
+
+    fn ensure_space(&mut self, h: f32) -> bool {
+        let bottom = self.col_bottom();
+        if self.y + h > bottom + 0.5 && self.y > self.content_top + 0.5 {
+            if self.col_ctx.is_some() {
+                self.next_column();
+            } else {
+                self.new_page();
+            }
+            return true;
+        }
+        false
+    }
+
+    fn next_column(&mut self) {
+        let Some(mut c) = self.col_ctx else { self.new_page(); return; };
+        if c.current + 1 < c.cols {
+            c.current += 1;
+            self.col_ctx = Some(c);
+            self.y = c.page_top;
+            self.pending_margin = 0.0;
+            self.floats.clear();
+        } else {
+            self.col_ctx = None;
+            self.new_page();
+            let mut nc = c;
+            nc.current = 0;
+            nc.page_top = self.content_top;
+            nc.col_h = self.content_bottom - self.content_top;
+            self.col_ctx = Some(nc);
+            self.y = self.content_top;
+        }
+    }
+
+    fn add_anchor(&mut self, node: &Handle) {
+        if let Some(id) = html::attr(node, "id").or_else(|| html::attr(node, "name")) {
+            if !id.is_empty() {
+                self.cur_anchors.push((id, self.y));
+            }
+        }
+    }
+
+    fn style_for(&mut self, node: &Handle, ancestors: &[Handle], parent: Option<&Style>) -> Style {
+        let tag = html::local_name(node).unwrap_or_default();
+        let inline = html::attr(node, "style").unwrap_or_default();
+        let matched = self.sheet.collect_for(node, ancestors, &inline);
+        let aliases = self.fonts.aliases.clone();
+        let viewport = (self.page_w, self.page_h);
+        let mut s = Style::compute_with_base(&tag, parent, &matched, viewport, &aliases, self.opts.font_size);
+        // User reader settings: base body font family/size override root default when CSS doesn't set explicit values.
+        if parent.is_none() {
+            if s.font_family == "serif" && !self.opts.font_family.is_empty() {
+                s.font_family = self.opts.font_family.clone();
+            }
+            if (s.font_size - self.opts.font_size).abs() < 0.01 {
+                s.line_height = s.font_size * self.opts.line_height.max(1.0);
+            }
+        }
+        s
+    }
+
+    fn resolve_resource(&self, href: &str) -> Option<String> {
+        self.doc.resolve_resource(&self.page_path, href)
+    }
+
+    fn collect_css(&mut self) {
+        let mut sources: Vec<(String, String)> = Vec::new();
+        let page = match self.doc.reflow_chapter_page(self.chapter_index) { Some(p) => p, None => return };
+        let bytes = match self.doc.read_resource(&page.path) { Some(b) => b, None => return };
+        let content = String::from_utf8_lossy(&bytes).to_string();
+        let dom = HtmlDoc::parse(&content);
+        collect_css_sources(&dom.document(), &page.path, self.doc, &mut sources, 0);
+        for (base, css) in sources {
+            let sheet = css::parse_stylesheet(&css, (self.page_w, self.page_h));
+            for ff in &sheet.font_faces {
+                let path = if base.is_empty() {
+                    resolve_href(&dirname(&self.page_path), &ff.url)
+                } else {
+                    resolve_href(&base, &ff.url)
+                };
+                if let Some(bytes) = self.doc.read_resource(&path) {
+                    if let Some(family) = self.fonts.add_font((*bytes).clone()) {
+                        self.fonts.add_alias(&ff.family, &family);
+                    }
+                }
+            }
+            for mut rule in sheet.rules {
+                rule.order = self.sheet.rules.len();
+                self.sheet.rules.push(rule);
+            }
+            self.sheet.font_faces.extend(sheet.font_faces);
+        }
+    }
+
+    fn apply_page_margin(&mut self) {
+        if self.opts.margin_top != 0.0 || self.opts.margin_bottom != 0.0 || self.opts.margin_left != 0.0 || self.opts.margin_right != 0.0 {
+            return;
+        }
+        if let Some((t, r, b, l)) = self.sheet.page_margin {
+            let max_h = self.page_h * 0.4;
+            let max_w = self.page_w * 0.4;
+            let t = t.max(0.0).min(max_h);
+            let b = b.max(0.0).min(max_h);
+            let l = l.max(0.0).min(max_w);
+            let r = r.max(0.0).min(max_w);
+            self.content_x = l;
+            self.content_w = (self.page_w - l - r).max(40.0);
+            self.content_top = t;
+            self.content_bottom = (self.page_h - b).max(t + 20.0);
+            self.y = self.content_top;
+        }
+    }
+
+    fn add_link(&mut self, rect: RectF, href: &str) {
+        let href = href.trim();
+        if href.is_empty() { return; }
+        let low = href.to_ascii_lowercase();
+        if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("mailto:") {
+            self.cur_links.push(PendingLink { rect, href: href.to_string(), target_chapter: None, anchor: None, same_chapter: false });
+            return;
+        }
+        let (clean, frag) = match href.split_once('#') {
+            Some((a, b)) => (a, Some(b.to_string())),
+            None => (href, None),
+        };
+        if clean.is_empty() {
+            self.cur_links.push(PendingLink { rect, href: href.to_string(), target_chapter: Some(self.chapter_index), anchor: frag, same_chapter: true });
+            return;
+        }
+        let full = resolve_href(&dirname(&self.page_path), clean);
+        let key = crate::epub::norm_key(&full);
+        let target_ch = (0..self.doc.reflow_chapter_count())
+            .find(|&i| self.doc.reflow_chapter_path(i).map(|p| crate::epub::norm_key(p) == key).unwrap_or(false));
+        self.cur_links.push(PendingLink {
+            rect, href: href.to_string(), target_chapter: target_ch, anchor: frag,
+            same_chapter: target_ch == Some(self.chapter_index),
+        });
+    }
+}
+
+fn collect_css_sources(node: &Handle, page_path: &str, doc: &EpubDocument, out: &mut Vec<(String, String)>, depth: usize) {
+    if depth > 32 { return; }
+    match &node.data {
+        NodeData::Element { .. } => {
+            if let Some(tag) = html::local_name(node) {
+                if tag == "style" {
+                    let css = html::text_of(node);
+                    if !css.trim().is_empty() { out.push((dirname(page_path), css)); }
+                    return;
+                }
+                if tag == "link" {
+                    let rel = html::attr(node, "rel").unwrap_or_default().to_ascii_lowercase();
+                    if rel.split_whitespace().any(|r| r == "stylesheet") {
+                        if let Some(href) = html::attr(node, "href") {
+                            if let Some(path) = doc.resolve_resource(page_path, &href) {
+                                if let Some(bytes) = doc.read_resource(&path) {
+                                    out.push((dirname(&path), String::from_utf8_lossy(&bytes).to_string()));
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+            for c in html::children(node) { collect_css_sources(&c, page_path, doc, out, depth + 1); }
+        }
+        NodeData::Document => { for c in html::children(node) { collect_css_sources(&c, page_path, doc, out, depth + 1); } }
+        _ => {}
+    }
+}
+
+pub fn layout_chapter(doc: &EpubDocument, chapter: usize, opts: &ReflowOptions) -> Result<ReflowChapter> {
+    let page = doc.reflow_chapter_page(chapter).ok_or(DocError::PageOutOfRange(chapter))?;
+    let bytes = doc.read_resource(&page.path).ok_or(DocError::InvalidFormat("missing chapter document"))?;
+    let content = String::from_utf8_lossy(&bytes).to_string();
+    let dom = HtmlDoc::parse(&content);
+    let mut source = SourceText { text: String::new(), nodes: HashMap::new() };
+    let body = html::find_first(&dom.document(), "body").unwrap_or_else(|| dom.document());
+    build_source(&body, false, &mut source, 0);
+    let mut guard = doc.fonts.lock().map_err(|_| DocError::Io("font lock poisoned"))?;
+    if guard.is_none() { *guard = Some(Fonts::new(doc.font_dir(), doc.embedded_fonts())); }
+    let fonts = guard.as_mut().ok_or(DocError::Io("font init failed"))?;
+    if let Some(ff) = &opts.font_file {
+        if let Some(fam) = fonts.ensure_font_file(ff) {
+            fonts.add_alias("legado-user", &fam);
+            fonts.add_alias("serif", &fam);
+        }
+    }
+    let sheet = StyleSheet::default();
+    let mut st = LayoutState::new(doc, fonts, opts, source, sheet, chapter, page.path.clone());
+    st.collect_css();
+    st.apply_page_margin();
+    let html_node = html::find_first(&dom.document(), "html");
+    let mut ancestors: Vec<Handle> = Vec::new();
+    if let Some(h) = &html_node { if !Rc::ptr_eq(h, &body) { ancestors.push(h.clone()); } }
+    let body_style = st.style_for(&body, &ancestors, None);
+    if let Some(bg) = body_style.background_color {
+        st.cur_ops.push(DrawOp::Fill { rect: RectF::new(0.0, 0.0, st.page_w, st.page_h), color: bg, radius: 0.0 });
+    }
+    let containing = RectF::new(st.content_x, st.content_top, st.content_w, st.content_bottom - st.content_top);
+    st.layout_block(&body, &ancestors, Some(&body_style), containing, 0);
+    st.emit_page();
+    if st.pages.is_empty() {
+        st.pages.push(ReflowPageData { ops: Vec::new(), text_runs: Vec::new(), links: Vec::new(), start_char: 0, end_char: 0, anchors: Vec::new() });
+    }
+    let text = st.source.text.trim_end().to_string();
+    Ok(ReflowChapter { chapter_index: chapter, chapter_path: page.path.clone(), text, pages: st.pages, anchors: st.anchors })
+}
+
+// ---------------- inline collection ----------------
+impl<'a> LayoutState<'a> {
+    fn inline_tokens(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, link: Option<String>, out: &mut Vec<Token>, depth: usize) {
+        if depth > MAX_DEPTH { return; }
+        match &node.data {
+            NodeData::Text { contents } => {
+                let Some((start, norm)) = self.source.nodes.get(&node_key(node)).cloned() else {
+                    let raw = contents.borrow();
+                    let norm = normalize_text(&raw, false);
+                    if norm.is_empty() { return; }
+                    self.push_text_tokens(&norm, style, link, 0, &mut Vec::new(), out);
+                    return;
+                };
+                self.push_text_tokens(&norm, style, link, start, &mut Vec::new(), out);
+            }
+            NodeData::Element { .. } => {
+                let tag = html::local_name(node).unwrap_or_default();
+                if matches!(tag.as_str(), "script" | "style" | "head" | "title" | "meta" | "link" | "rt" | "rp" | "defs" | "symbol") { return; }
+                if tag == "br" {
+                    out.push(Token { kind: TokenKind::Break, text: String::new(), style: style.clone(), link: None, char_start: 0, char_len: 0, width: 0.0, height: style.line_height, no_start: false, no_end: false });
+                    return;
+                }
+                let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+                let cstyle = self.style_for(node, ancestors, Some(style));
+                if cstyle.display == Display::None { return; }
+                let mut clink = link.clone();
+                if tag == "a" || tag == "link" {
+                    if let Some(href) = html::attr(node, "href") { clink = Some(href); }
+                }
+                if cstyle.display == Display::InlineBlock && !matches!(tag.as_str(), "img" | "svg" | "image" | "ruby" | "rt") {
+                    let fs = cstyle.font_size.max(1.0);
+                    let vp = (self.page_w, self.page_h);
+                    let avail = self.page_width();
+                    let pt = cstyle.padding_top.resolve(avail, fs, vp).unwrap_or(0.0).max(0.0);
+                    let pr = cstyle.padding_right.resolve(avail, fs, vp).unwrap_or(0.0).max(0.0);
+                    let pb = cstyle.padding_bottom.resolve(avail, fs, vp).unwrap_or(0.0).max(0.0);
+                    let pl = cstyle.padding_left.resolve(avail, fs, vp).unwrap_or(0.0).max(0.0);
+                    let border = if cstyle.has_border && cstyle.border_width > 0.0 { Some((cstyle.border_width, cstyle.border_color)) } else { None };
+                    let bw = border.map(|(w, _)| w).unwrap_or(0.0);
+                    let mut inner: Vec<Token> = Vec::new();
+                    for c in html::children(node) {
+                        self.inline_tokens(&c, &child_anc, &cstyle, clink.clone(), &mut inner, depth + 1);
+                    }
+                    if inner.is_empty() { return; }
+                    let explicit_w = cstyle.width.as_ref().and_then(|l| l.resolve(avail, fs, vp));
+                    let pref = inner.iter().filter(|t| !matches!(t.kind, TokenKind::Break)).map(|t| t.width).sum::<f32>();
+                    let content_w = explicit_w.unwrap_or_else(|| pref.min(avail)).max(1.0);
+                    let lines = self.build_lines(inner, content_w, content_w, cstyle.text_align, cstyle.line_height);
+                    let measured_h = lines.iter().map(|l| l.height).sum::<f32>().max(cstyle.line_height);
+                    let explicit_h = cstyle.height.as_ref().and_then(|l| l.resolve(self.page_h, fs, vp));
+                    let content_h = explicit_h.unwrap_or(measured_h).max(1.0);
+                    let width = content_w + pl + pr + 2.0 * bw;
+                    let height = content_h + pt + pb + 2.0 * bw;
+                    out.push(Token {
+                        kind: TokenKind::InlineBlock { lines, width, height, style: Box::new(cstyle.clone()), pad: (pt, pr, pb, pl), border },
+                        text: String::new(), style: cstyle.clone(), link: clink, char_start: 0, char_len: 0,
+                        width, height, no_start: false, no_end: false,
+                    });
+                    return;
+                }
+                if tag == "img" {
+                    if let Some(src) = html::attr(node, "src") {
+                        if let Some(path) = self.resolve_resource(&src) {
+                            if let Some(bytes) = self.doc.read_resource(&path) {
+                                let (iw, ih) = image_dims(&bytes).unwrap_or((300, 200));
+                                let attr_w = attr_len(node, "width", self.page_width(), style.font_size);
+                                let attr_h = attr_len(node, "height", self.page_h, style.font_size);
+                                let cw = cstyle.width.as_ref().and_then(|l| l.resolve(self.page_width(), style.font_size, (self.page_w, self.page_h)));
+                                let ch = cstyle.height.as_ref().and_then(|l| l.resolve(self.page_h, style.font_size, (self.page_w, self.page_h)));
+                                let mut w = cw.or(attr_w).unwrap_or(iw as f32);
+                                let mut h = ch.or(attr_h).unwrap_or(ih as f32);
+                                if cw.is_none() && ch.is_some() && iw > 0 { w = h * iw as f32 / ih.max(1) as f32; }
+                                if ch.is_none() && cw.is_some() && ih > 0 { h = w * ih as f32 / iw.max(1) as f32; }
+                                let maxw = self.page_width();
+                                if w > maxw && w > 0.0 { h *= maxw / w; w = maxw; }
+                                if w <= 0.0 || h <= 0.0 { return; }
+                                if path.to_ascii_lowercase().ends_with(".svg") {
+                                    let svg = String::from_utf8_lossy(&bytes).to_string();
+                                    out.push(Token { kind: TokenKind::Svg { svg, w, h }, text: String::new(), style: cstyle.clone(), link: clink, char_start: 0, char_len: 0, width: w, height: h, no_start: false, no_end: false });
+                                } else {
+                                    out.push(Token { kind: TokenKind::Image { bytes, w, h }, text: String::new(), style: cstyle.clone(), link: clink, char_start: 0, char_len: 0, width: w, height: h, no_start: false, no_end: false });
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+                if tag == "svg" {
+                    let raw = html::serialize_node(node);
+                    let base = dirname(&self.page_path).to_string();
+                    let doc = self.doc;
+                    let emb = svg::inline_external_images(&raw, &|href: &str| {
+                        doc.read_resource(&resolve_href(&base, href)).map(|a| (*a).clone())
+                    });
+                    let (iw, ih) = svg_intrinsic(&emb);
+                    let cw = cstyle.width.as_ref().and_then(|l| l.resolve(self.page_width(), style.font_size, (self.page_w, self.page_h)));
+                    let ch = cstyle.height.as_ref().and_then(|l| l.resolve(self.page_h, style.font_size, (self.page_w, self.page_h)));
+                    let mut w = cw.unwrap_or(iw); let mut h = ch.unwrap_or(ih);
+                    if cw.is_none() && ch.is_some() { w = h * iw / ih.max(0.1); }
+                    if ch.is_none() && cw.is_some() { h = w * ih / iw.max(0.1); }
+                    let maxw = self.page_width();
+                    if w > maxw && w > 0.0 { h *= maxw / w; w = maxw; }
+                    out.push(Token { kind: TokenKind::Svg { svg: emb, w, h }, text: String::new(), style: cstyle.clone(), link: clink, char_start: 0, char_len: 0, width: w, height: h, no_start: false, no_end: false });
+                    return;
+                }
+                if tag == "ruby" {
+                    let mut base = String::new();
+                    let mut rt = String::new();
+                    for c in html::children(node) {
+                        let t = html::local_name(&c).unwrap_or_default();
+                        if t == "rt" { rt.push_str(&html::text_of(&c)); }
+                        else if t == "rp" { }
+                        else { base.push_str(&html::visible_text(&c)); }
+                    }
+                    let base = normalize_text(&base, false);
+                    let rt = normalize_text(&rt, false);
+                    if !base.is_empty() {
+                        let start = self.find_text_start(node).unwrap_or(0);
+                        let mut bstyle = cstyle.clone();
+                        bstyle.is_ruby_text = false;
+                        let tokens = self.text_tokens_for(&base, &bstyle, clink, start);
+                        let mut first = true;
+                        for mut t in tokens {
+                            if first && !rt.is_empty() && matches!(t.kind, TokenKind::Text) {
+                                t.kind = TokenKind::Ruby { rt: rt.clone() };
+                                t.height = (t.style.line_height + t.style.font_size * 0.55 * 1.05).max(t.height);
+                                first = false;
+                            }
+                            out.push(t);
+                        }
+                    }
+                    return;
+                }
+                // inline children
+                for c in html::children(node) {
+                    self.inline_tokens(&c, &child_anc, &cstyle, clink.clone(), out, depth + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn find_text_start(&self, node: &Handle) -> Option<usize> {
+        if let Some((s, _)) = self.source.nodes.get(&node_key(node)) { return Some(*s); }
+        for c in html::children(node) {
+            if let Some(s) = self.find_text_start(&c) { return Some(s); }
+        }
+        None
+    }
+
+    fn push_text_tokens(&mut self, norm: &str, style: &Style, link: Option<String>, start: usize, _extra: &mut Vec<Token>, out: &mut Vec<Token>) {
+        let tokens = self.text_tokens_for(norm, style, link, start);
+        out.extend(tokens);
+    }
+
+    fn text_tokens_for(&mut self, norm: &str, style: &Style, link: Option<String>, start: usize) -> Vec<Token> {
+        let mut out = Vec::new();
+        let chars: Vec<char> = norm.chars().collect();
+        let mut i = 0usize;
+        let unit = |text: String, cs: usize, kind: TokenKind, no_start: bool, no_end: bool, w: f32, h: f32, out: &mut Vec<Token>| {
+            let clen = text.chars().count();
+            out.push(Token { kind, text, style: style.clone(), link: link.clone(), char_start: start + cs, char_len: clen, width: w, height: h, no_start, no_end });
+        };
+        while i < chars.len() {
+            let ch = chars[i];
+            if ch.is_whitespace() {
+                if style.white_space == WhiteSpace::PreWrap {
+                    if ch == '\n' {
+                        out.push(Token { kind: TokenKind::Break, text: String::new(), style: style.clone(), link: link.clone(), char_start: start + i, char_len: 0, width: 0.0, height: style.line_height, no_start: false, no_end: false });
+                        i += 1;
+                        continue;
+                    }
+                    if ch == '\r' { i += 1; continue; }
+                    let w = self.measure(" ", style);
+                    unit(" ".to_string(), i, TokenKind::Space, false, false, w, style.line_height, &mut out);
+                    i += 1;
+                    continue;
+                }
+                let mut j = i;
+                while j < chars.len() && chars[j].is_whitespace() { j += 1; }
+                let w = self.measure(" ", style);
+                unit(" ".to_string(), i, TokenKind::Space, false, false, w, style.line_height, &mut out);
+                i = j;
+            } else if is_word_char(ch) {
+                let mut j = i;
+                while j < chars.len() && is_word_char(chars[j]) { j += 1; }
+                let text: String = chars[i..j].iter().collect();
+                let w = self.measure(&text, style);
+                unit(text, i, TokenKind::Text, false, false, w, style.line_height, &mut out);
+                i = j;
+            } else {
+                let s = ch.to_string();
+                let w = self.measure(&s, style);
+                unit(s, i, TokenKind::Text, is_no_start(ch), is_no_end(ch), w, style.line_height, &mut out);
+                i += 1;
+            }
+        }
+        out
+    }
+
+    fn split_word_token(&mut self, token: &Token) -> Vec<Token> {
+        let mut out = Vec::new();
+        let chars: Vec<char> = token.text.chars().collect();
+        for (idx, ch) in chars.iter().enumerate() {
+            let s = ch.to_string();
+            let w = self.measure(&s, &token.style);
+            out.push(Token {
+                kind: TokenKind::Text, text: s, style: token.style.clone(), link: token.link.clone(),
+                char_start: token.char_start + idx, char_len: 1, width: w, height: token.height,
+                no_start: is_no_start(*ch), no_end: is_no_end(*ch),
+            });
+        }
+        out
+    }
+
+    fn line_height_of(tokens: &[Token], default: f32) -> f32 {
+        let mut h = default;
+        for t in tokens {
+            if t.height > h { h = t.height; }
+        }
+        h
+    }
+
+    fn build_lines(&mut self, tokens: Vec<Token>, first_width: f32, rest_width: f32, align: TextAlign, line_height_default: f32) -> Vec<Line> {
+        let mut lines: Vec<Vec<PlacedToken>> = Vec::new();
+        let mut cur: Vec<PlacedToken> = Vec::new();
+        let mut cur_x = 0.0f32;
+        let max_for = |lines_len: usize| if lines_len == 0 { first_width } else { rest_width };
+        let flush = |cur: &mut Vec<PlacedToken>, lines: &mut Vec<Vec<PlacedToken>>, cur_x: &mut f32| {
+            if !cur.is_empty() {
+                lines.push(std::mem::take(cur));
+                *cur_x = 0.0;
+            }
+        };
+        let mut queue: std::collections::VecDeque<Token> = tokens.into_iter().collect();
+        while let Some(tok) = queue.pop_front() {
+            let limit = max_for(lines.len()).max(10.0);
+            match tok.kind {
+                TokenKind::Break => { flush(&mut cur, &mut lines, &mut cur_x); continue; }
+                TokenKind::Space => {
+                    if cur.is_empty() { continue; }
+                    if cur_x + tok.width <= limit + 0.01 || tok.style.white_space == WhiteSpace::NoWrap {
+                        let w = tok.width;
+                        cur.push(PlacedToken { token: tok, x: cur_x, extra_spacing: 0.0, width: w });
+                        cur_x += w;
+                    } else { flush(&mut cur, &mut lines, &mut cur_x); }
+                    continue;
+                }
+                TokenKind::Text => {
+                    if cur_x + tok.width <= limit + 0.01 || tok.style.white_space == WhiteSpace::NoWrap {
+                        let w = tok.width;
+                        cur.push(PlacedToken { token: tok, x: cur_x, extra_spacing: 0.0, width: w });
+                        cur_x += w;
+                    } else {
+                        // word too wide: split into chars if needed
+                        if tok.width > limit && tok.text.chars().count() > 1 && !cur.is_empty() {
+                            flush(&mut cur, &mut lines, &mut cur_x);
+                        }
+                        if tok.width > limit && tok.text.chars().count() > 1 {
+                            let parts = self.split_word_token(&tok);
+                            for p in parts.into_iter().rev() { queue.push_front(p); }
+                            continue;
+                        }
+                        // kinsoku: punctuation that cannot start a line may hang slightly
+                        if tok.no_start && !cur.is_empty() && cur_x + tok.width <= limit + tok.style.font_size * 1.2 {
+                            let w = tok.width;
+                            cur.push(PlacedToken { token: tok, x: cur_x, extra_spacing: 0.0, width: w });
+                            cur_x += w;
+                            flush(&mut cur, &mut lines, &mut cur_x);
+                            continue;
+                        }
+                        // no_end punctuation at line end moves to next line; a no_start token also pulls
+                        // the preceding character so forbidden punctuation never starts a line.
+                        if !cur.is_empty() {
+                            let mut moved: Vec<Token> = Vec::new();
+                            if tok.no_start {
+                                if let Some(last) = cur.pop() {
+                                    moved.push(last.token);
+                                }
+                            }
+                            while let Some(last) = cur.last() {
+                                if last.token.no_end && cur.len() > 1 {
+                                    if let Some(popped) = cur.pop() {
+                                        moved.push(popped.token);
+                                    }
+                                } else { break; }
+                            }
+                            flush(&mut cur, &mut lines, &mut cur_x);
+                            // moved is in pop order; push_front in that order restores original order.
+                            for m in moved { queue.push_front(m); }
+                        }
+                        if tok.no_start && cur.is_empty() {
+                            // Only reachable when the line had no preceding token at all.
+                            let w = tok.width;
+                            cur.push(PlacedToken { token: tok, x: 0.0, extra_spacing: 0.0, width: w });
+                            cur_x = w;
+                        } else {
+                            if cur.is_empty() {
+                                // A single token wider than the line: place it anyway (overflow clipping is preferable to dropping text).
+                                let w = tok.width;
+                                cur.push(PlacedToken { token: tok, x: 0.0, extra_spacing: 0.0, width: w });
+                                cur_x = w;
+                            } else {
+                                queue.push_front(tok);
+                            }
+                        }
+                    }
+                }
+                TokenKind::Image { .. } | TokenKind::Svg { .. } | TokenKind::Ruby { .. } | TokenKind::InlineBlock { .. } => {
+                    if !cur.is_empty() && cur_x + tok.width > limit + 0.01 {
+                        flush(&mut cur, &mut lines, &mut cur_x);
+                    }
+                    let w = tok.width;
+                    cur.push(PlacedToken { token: tok, x: cur_x, extra_spacing: 0.0, width: w });
+                    cur_x += w;
+                }
+            }
+        }
+        flush(&mut cur, &mut lines, &mut cur_x);
+        if lines.is_empty() { return Vec::new(); }
+        let n = lines.len();
+        let mut out = Vec::with_capacity(n);
+        for (li, mut lt) in lines.into_iter().enumerate() {
+            let is_last = li + 1 == n;
+            let avail = max_for(li);
+            let raw_w: f32 = lt.iter().map(|p| p.width).sum();
+            let extra_total = if align == TextAlign::Justify && !is_last { (avail - raw_w).max(0.0) } else { 0.0 };
+            let total_chars: usize = lt.iter().map(|p| match p.token.kind {
+                TokenKind::Text => p.token.text.chars().count().max(1),
+                TokenKind::Space => 0,
+                _ => 0,
+            }).sum::<usize>().max(1);
+            let per_char = if extra_total > 0.0 { extra_total / total_chars as f32 } else { 0.0 };
+            let start_x = match align {
+                TextAlign::Center => (avail - raw_w) / 2.0,
+                TextAlign::Right => (avail - raw_w).max(0.0),
+                _ => 0.0,
+            };
+            let mut x = start_x.max(0.0);
+            for p in lt.iter_mut() {
+                p.x = x;
+                let chars = match p.token.kind { TokenKind::Text => p.token.text.chars().count(), _ => 0 };
+                p.extra_spacing = if extra_total > 0.0 && matches!(p.token.kind, TokenKind::Text) { per_char } else { 0.0 };
+                x += p.width + p.extra_spacing * chars as f32;
+            }
+            let h = Self::line_height_of(&lt.iter().map(|p| p.token.clone()).collect::<Vec<_>>(), line_height_default);
+            out.push(Line { tokens: lt, height: h });
+        }
+        out
+    }
+
+    // ---------------- paragraph / lines placement ----------------
+    fn place_lines(&mut self, lines: Vec<Line>, base_x: f32, base_w: f32, style: &Style, block_padding: (f32, f32, f32, f32), background: Option<Color>, border: Option<(f32, Color)>, link: Option<String>, page_break_before: bool) {
+        if lines.is_empty() { return; }
+        if page_break_before && self.y > self.content_top + 0.5 { self.new_page(); }
+        let align = style.text_align;
+        let total = lines.len();
+        let mut idx = 0usize;
+        let mut first_chunk = true;
+        while idx < total {
+            let avail_h = (self.col_bottom() - self.y).max(0.0);
+            let mut fit = 0usize;
+            let mut hsum = 0.0f32;
+            for l in &lines[idx..] {
+                if hsum + l.height > avail_h + 0.5 && fit > 0 { break; }
+                if hsum + l.height > avail_h + 0.5 && fit == 0 && self.y > self.content_top + 0.5 {
+                    break;
+                }
+                hsum += l.height;
+                fit += 1;
+                if hsum > avail_h + 0.5 { break; }
+            }
+            if fit == 0 {
+                if self.col_ctx.is_some() { self.next_column(); } else { self.new_page(); }
+                continue;
+            }
+            let remaining = total - idx;
+            let orphans = style.orphans.max(1) as usize;
+            let widows = style.widows.max(1) as usize;
+            if idx == 0 && fit < total && fit < orphans && self.y > self.content_top + 0.5 {
+                if self.col_ctx.is_some() { self.next_column(); } else { self.new_page(); }
+                continue;
+            }
+            if fit < remaining && (remaining - fit) < widows {
+                let need = widows - (remaining - fit);
+                if fit > need { fit -= need; } else if idx == 0 {
+                    if self.col_ctx.is_some() { self.next_column(); } else { self.new_page(); }
+                    continue;
+                }
+            }
+            // Emit background/border for this fragment before text.
+            let frag_h = hsum;
+            let (pt, pr, pb, pl) = block_padding;
+            let bg_rect = RectF::new(base_x - pl, self.y - pt, base_w + pl + pr, frag_h + pt + pb);
+            if let Some(bg) = background {
+                self.cur_ops.push(DrawOp::Fill { rect: bg_rect, color: bg, radius: style.border_radius });
+            }
+            if let Some((bw, bc)) = border {
+                self.cur_ops.push(DrawOp::Stroke { rect: bg_rect, color: bc, width: bw, radius: style.border_radius });
+            }
+            let start_y = self.y;
+            for l in &lines[idx..idx + fit] {
+                let line_y = self.y;
+                self.emit_line_tokens(&l.tokens, base_x, line_y, l.height, link.as_deref());
+                self.y += l.height;
+                self.pending_margin = 0.0;
+            }
+            let _ = start_y;
+            idx += fit;
+            first_chunk = false;
+            if idx < total {
+                if self.col_ctx.is_some() { self.next_column(); } else { self.new_page(); }
+            }
+        }
+        let _ = (first_chunk, align, base_x);
+    }
+
+    fn emit_line_tokens(&mut self, tokens: &[PlacedToken], base_x: f32, line_y: f32, line_h: f32, default_link: Option<&str>) {
+        let can_merge = |a: &PlacedToken, b: &PlacedToken| -> bool {
+            if !matches!(a.token.kind, TokenKind::Text | TokenKind::Space) || !matches!(b.token.kind, TokenKind::Text | TokenKind::Space) { return false; }
+            if a.token.style.font_size != b.token.style.font_size
+                || a.token.style.font_weight != b.token.style.font_weight
+                || a.token.style.italic != b.token.style.italic
+                || a.token.style.underline != b.token.style.underline
+                || a.token.style.color != b.token.style.color
+                || a.token.style.font_family != b.token.style.font_family
+                || a.token.link != b.token.link
+                || (a.extra_spacing - b.extra_spacing).abs() > 1e-4 { return false; }
+            let a_chars = a.token.text.chars().count() as f32;
+            let expected = a.x + a.width + a.extra_spacing * a_chars;
+            (b.x - expected).abs() < 0.75
+        };
+        let mut items: Vec<Vec<&PlacedToken>> = Vec::new();
+        for p in tokens {
+            match p.token.kind {
+                TokenKind::Text | TokenKind::Space => {
+                    if p.token.text.is_empty() { continue; }
+                    if let Some(last) = items.last_mut() {
+                        if can_merge(last[last.len() - 1], p) { last.push(p); continue; }
+                    }
+                    items.push(vec![p]);
+                }
+                TokenKind::Ruby { .. } | TokenKind::Image { .. } | TokenKind::Svg { .. } | TokenKind::InlineBlock { .. } => items.push(vec![p]),
+                TokenKind::Break => {}
+            }
+        }
+        for group in items {
+            let first = group[0];
+            let px = base_x + first.x;
+            match &first.token.kind {
+                TokenKind::Text | TokenKind::Space => {
+                    let fs = first.token.style.font_size;
+                    let lh = first.token.style.line_height.max(fs);
+                    let va_shift = match first.token.style.vertical_align {
+                        VerticalAlign::Super => -fs * 0.35,
+                        VerticalAlign::Sub => fs * 0.2,
+                        _ => 0.0,
+                    };
+                    let text_y = line_y + (line_h - lh).max(0.0) / 2.0 + va_shift;
+                    let mut text_color = first.token.style.color;
+                    text_color.a = ((text_color.a as f32) * first.token.style.opacity.clamp(0.0, 1.0)).round().clamp(0.0, 255.0) as u8;
+                    let text: String = group.iter().map(|p| p.token.text.as_str()).collect();
+                    let last = group[group.len() - 1];
+                    let total_w = (last.x + last.width + last.extra_spacing * last.token.text.chars().count() as f32 - first.x).max(1.0);
+                    let char_start = group.iter().map(|p| p.token.char_start).min().unwrap_or(0);
+                    let char_len: usize = group.iter().map(|p| p.token.char_len).sum();
+                    let link = first.token.link.clone().or_else(|| default_link.map(|s| s.to_string()));
+                    let op = TextOp {
+                        text: text.clone(), x: px, y: text_y, width: total_w, font_size: fs, line_height: lh,
+                        color: text_color, family: first.token.style.font_family.clone(),
+                        weight: first.token.style.font_weight, italic: first.token.style.italic,
+                        underline: first.token.style.underline,
+                        letter_spacing: first.token.style.letter_spacing + first.extra_spacing,
+                        link: link.clone(), char_start, char_len,
+                    };
+                    let run_rect = RectF::new(px, text_y, total_w, lh);
+                    self.cur_ops.push(DrawOp::Text(op));
+                    if char_len > 0 {
+                        self.cur_runs.push(TextRun { text, rect: run_rect, font_size: fs, link: link.clone(), char_start, char_len });
+                    }
+                    if let Some(href) = &first.token.link { self.add_link(run_rect, href); }
+                }
+                TokenKind::Ruby { rt } => {
+                    let fs = first.token.style.font_size;
+                    let lh = first.token.style.line_height.max(fs);
+                    let extra = (line_h - lh).max(0.0);
+                    let text_y = line_y + extra;
+                    let link = first.token.link.clone().or_else(|| default_link.map(|s| s.to_string()));
+                    let op = TextOp {
+                        text: first.token.text.clone(), x: px, y: text_y, width: first.width, font_size: fs, line_height: lh,
+                        color: first.token.style.color, family: first.token.style.font_family.clone(),
+                        weight: first.token.style.font_weight, italic: first.token.style.italic, underline: first.token.style.underline,
+                        letter_spacing: first.token.style.letter_spacing, link: link.clone(),
+                        char_start: first.token.char_start, char_len: first.token.char_len,
+                    };
+                    let run_rect = RectF::new(px, text_y, first.width.max(1.0), lh);
+                    self.cur_ops.push(DrawOp::Text(op));
+                    if first.token.char_len > 0 {
+                        self.cur_runs.push(TextRun { text: first.token.text.clone(), rect: run_rect, font_size: fs, link: link.clone(), char_start: first.token.char_start, char_len: first.token.char_len });
+                    }
+                    if let Some(href) = &first.token.link { self.add_link(run_rect, href); }
+                    let rfs = (fs * 0.55).max(6.0);
+                    let rw = self.measure(rt, &first.token.style);
+                    let rt_op = TextOp {
+                        text: rt.clone(), x: px, y: (text_y - rfs * 1.05).max(line_y), width: rw, font_size: rfs, line_height: rfs * 1.05,
+                        color: first.token.style.color, family: first.token.style.font_family.clone(), weight: 400,
+                        italic: false, underline: false, letter_spacing: 0.0, link: None, char_start: 0, char_len: 0,
+                    };
+                    self.cur_ops.push(DrawOp::Text(rt_op));
+                }
+                TokenKind::Image { bytes, w, h } => {
+                    let rect = RectF::new(px, line_y + valign_offset(first.token.style.vertical_align, line_h, *h), *w, *h);
+                    self.cur_ops.push(DrawOp::Image { rect, bytes: bytes.clone() });
+                    if let Some(href) = &first.token.link { self.add_link(rect, href); }
+                }
+                TokenKind::Svg { svg, w, h } => {
+                    let rect = RectF::new(px, line_y + valign_offset(first.token.style.vertical_align, line_h, *h), *w, *h);
+                    self.cur_ops.push(DrawOp::Svg { rect, svg: svg.clone() });
+                    if let Some(href) = &first.token.link { self.add_link(rect, href); }
+                }
+                TokenKind::InlineBlock { lines, width, height, style, pad, border } => {
+                    let yoff = valign_offset(first.token.style.vertical_align, line_h, *height);
+                    let rect = RectF::new(px, line_y + yoff, *width, *height);
+                    if let Some(bg) = style.background_color {
+                        self.cur_ops.push(DrawOp::Fill { rect, color: bg, radius: style.border_radius });
+                    }
+                    if let Some((bw, bc)) = border {
+                        self.cur_ops.push(DrawOp::Stroke { rect, color: *bc, width: *bw, radius: style.border_radius });
+                    }
+                    let bw = border.map(|(w, _)| w).unwrap_or(0.0);
+                    let (pt, _pr, pb, pl) = *pad;
+                    let mut cy = rect.y + pt + bw;
+                    let clip_bottom = rect.y + rect.height - pb - bw + 0.5;
+                    let clip_overflow = style.overflow_hidden;
+                    for l in lines {
+                        if clip_overflow && cy + l.height > clip_bottom && cy > rect.y + pt + bw + 0.5 { break; }
+                        self.emit_line_tokens(&l.tokens, rect.x + pl + bw, cy, l.height, default_link);
+                        cy += l.height;
+                    }
+                    if let Some(href) = &first.token.link { self.add_link(rect, href); }
+                }
+                TokenKind::Break => {}
+            }
+        }
+    }
+
+    fn layout_paragraph_inline(&mut self, tokens: Vec<Token>, style: &Style, x: f32, width: f32, link: Option<String>, pad: (f32, f32, f32, f32), bg: Option<Color>, border: Option<(f32, Color)>, page_break_before: bool) {
+        if tokens.is_empty() { return; }
+        let indent = style.text_indent.resolve(width, style.font_size, (self.page_w, self.page_h)).unwrap_or(0.0).max(0.0);
+        let first_w = (width - indent).max(10.0);
+        let rest_w = width.max(10.0);
+        let mut tokens = tokens;
+        let lines = if indent >= 1.0 {
+            // Represent first-line indent as a leading space token with exact width.
+            let mut sp_style = style.clone();
+            sp_style.line_height = style.line_height;
+            tokens.insert(0, Token { kind: TokenKind::Text, text: String::new(), style: sp_style, link: None, char_start: 0, char_len: 0, width: indent, height: style.line_height, no_start: false, no_end: false });
+            // Use first_width = width so the leading token consumes indent space.
+            self.build_lines(tokens, width, rest_w, style.text_align, style.line_height)
+        } else {
+            self.build_lines(tokens, first_w, rest_w, style.text_align, style.line_height)
+        };
+        if lines.is_empty() { return; }
+        if style.break_inside_avoid && self.y > self.content_top + 0.5 {
+            let total_h: f32 = lines.iter().map(|l| l.height).sum();
+            let full_h = self.col_bottom() - self.content_top;
+            if self.y + total_h > self.col_bottom() + 0.5 && total_h <= full_h {
+                if self.col_ctx.is_some() { self.next_column(); } else { self.new_page(); }
+            }
+        }
+        self.place_lines(lines, x, width, style, pad, bg, border, link, page_break_before);
+    }
+
+    // ---------------- block layout ----------------
+    fn snapshot_visual(&self) -> (usize, usize, usize, usize) {
+        (self.pages.len(), self.cur_ops.len(), self.cur_runs.len(), self.cur_links.len())
+    }
+
+    fn expand_bounds(out: &mut Option<RectF>, r: RectF) {
+        if !(r.width.is_finite() && r.height.is_finite() && r.x.is_finite() && r.y.is_finite()) { return; }
+        if r.width <= 0.0 && r.height <= 0.0 { return; }
+        match out {
+            Some(b) => {
+                let x0 = b.x.min(r.x);
+                let y0 = b.y.min(r.y);
+                let x1 = b.right().max(r.right());
+                let y1 = b.bottom().max(r.bottom());
+                *b = RectF::new(x0, y0, x1 - x0, y1 - y0);
+            }
+            None => *out = Some(r),
+        }
+    }
+
+    fn op_bounds(op: &DrawOp, out: &mut Option<RectF>) {
+        match op {
+            DrawOp::Fill { rect, .. } | DrawOp::Stroke { rect, .. } | DrawOp::Image { rect, .. } | DrawOp::Svg { rect, .. } => {
+                Self::expand_bounds(out, *rect);
+            }
+            DrawOp::Text(t) => Self::expand_bounds(out, RectF::new(t.x, t.y, t.width.max(1.0), t.line_height.max(1.0))),
+            DrawOp::Group { ops, .. } => {
+                for o in ops { Self::op_bounds(o, out); }
+            }
+        }
+    }
+
+    fn visual_bounds(&self, page_start: usize, op_start: usize, run_start: usize, link_start: usize) -> Option<RectF> {
+        let mut b: Option<RectF> = None;
+        if page_start == self.pages.len() {
+            for op in self.cur_ops.iter().skip(op_start) { Self::op_bounds(op, &mut b); }
+            for r in self.cur_runs.iter().skip(run_start) { Self::expand_bounds(&mut b, r.rect); }
+            for l in self.cur_links.iter().skip(link_start) { Self::expand_bounds(&mut b, l.rect); }
+        } else {
+            for pi in page_start..self.pages.len() {
+                let os = if pi == page_start { op_start } else { 0 };
+                let rs = if pi == page_start { run_start } else { 0 };
+                let ls = if pi == page_start { link_start } else { 0 };
+                if let Some(p) = self.pages.get(pi) {
+                    for op in p.ops.iter().skip(os) { Self::op_bounds(op, &mut b); }
+                    for r in p.text_runs.iter().skip(rs) { Self::expand_bounds(&mut b, r.rect); }
+                    for l in p.links.iter().skip(ls) { Self::expand_bounds(&mut b, l.rect); }
+                }
+            }
+            for op in &self.cur_ops { Self::op_bounds(op, &mut b); }
+            for r in &self.cur_runs { Self::expand_bounds(&mut b, r.rect); }
+            for l in &self.cur_links { Self::expand_bounds(&mut b, l.rect); }
+        }
+        b
+    }
+
+    fn wrap_ops_range(ops: &mut Vec<DrawOp>, start: usize, affine: Affine2D, clip: Option<RectF>) {
+        if start >= ops.len() || (affine == Affine2D::IDENTITY && clip.is_none()) { return; }
+        let inner: Vec<DrawOp> = ops.drain(start..).collect();
+        ops.push(DrawOp::Group { affine, clip, ops: inner });
+    }
+
+    fn apply_visual(&mut self, page_start: usize, op_start: usize, run_start: usize, link_start: usize, affine: Affine2D, clip: Option<RectF>) {
+        if affine == Affine2D::IDENTITY && clip.is_none() { return; }
+        if page_start == self.pages.len() {
+            Self::wrap_ops_range(&mut self.cur_ops, op_start, affine, clip);
+            for r in self.cur_runs.iter_mut().skip(run_start) { r.rect = affine.map_rect(r.rect); }
+            for l in self.cur_links.iter_mut().skip(link_start) { l.rect = affine.map_rect(l.rect); }
+        } else {
+            for pi in page_start..self.pages.len() {
+                let os = if pi == page_start { op_start } else { 0 };
+                let rs = if pi == page_start { run_start } else { 0 };
+                let ls = if pi == page_start { link_start } else { 0 };
+                if let Some(p) = self.pages.get_mut(pi) {
+                    Self::wrap_ops_range(&mut p.ops, os, affine, clip);
+                    for r in p.text_runs.iter_mut().skip(rs) { r.rect = affine.map_rect(r.rect); }
+                    for l in p.links.iter_mut().skip(ls) { l.rect = affine.map_rect(l.rect); }
+                }
+            }
+            Self::wrap_ops_range(&mut self.cur_ops, 0, affine, clip);
+            for r in self.cur_runs.iter_mut() { r.rect = affine.map_rect(r.rect); }
+            for l in self.cur_links.iter_mut() { l.rect = affine.map_rect(l.rect); }
+        }
+    }
+
+    fn transform_affine(spec: &crate::css::TransformSpec, fs: f32, vp: (f32, f32), containing_w: f32) -> Affine2D {
+        use crate::css::TransformOp;
+        let mut m = Affine2D::IDENTITY;
+        for op in &spec.ops {
+            let n = match op {
+                TransformOp::Translate(tx, ty) => Affine2D::translate(
+                    tx.resolve(containing_w, fs, vp).unwrap_or(0.0),
+                    ty.resolve(vp.1, fs, vp).unwrap_or(0.0),
+                ),
+                TransformOp::Scale(sx, sy) => Affine2D::scale(*sx, *sy),
+                TransformOp::Rotate(deg) => Affine2D::rotate(*deg),
+                TransformOp::SkewX(deg) => Affine2D { a: 1.0, b: 0.0, c: deg.to_radians().tan(), d: 1.0, e: 0.0, f: 0.0 },
+                TransformOp::SkewY(deg) => Affine2D { a: 1.0, b: deg.to_radians().tan(), c: 0.0, d: 1.0, e: 0.0, f: 0.0 },
+            };
+            m = m.then(n);
+        }
+        m
+    }
+
+    fn layout_block(&mut self, node: &Handle, ancestors: &[Handle], parent_style: Option<&Style>, containing: RectF, depth: usize) {
+        if depth > MAX_DEPTH || self.pages.len() >= MAX_PAGES_PER_CHAPTER { return; }
+        let Some(_tag) = html::local_name(node) else { return; };
+        let style = self.style_for(node, ancestors, parent_style);
+        if style.display == Display::None { return; }
+        let has_visual = style.position == Position::Relative || style.transform.is_some() || style.overflow_hidden;
+        if !has_visual {
+            self.layout_block_inner(node, ancestors, parent_style, containing, depth);
+            return;
+        }
+        let (ps, os, rs, ls) = self.snapshot_visual();
+        let will_break_before = style.page_break_before == PageBreak::Always && self.y > self.content_top + 0.5;
+        let y_before = if will_break_before { self.content_top } else { self.y };
+        let page_before = self.pages.len();
+        self.layout_block_inner(node, ancestors, parent_style, containing, depth);
+        let new_page_emitted = self.pages.len() > page_before;
+        let subtree_on_emitted = if new_page_emitted {
+            self.pages.get(page_before).map(|p| p.ops.len() > os || p.text_runs.len() > rs || p.links.len() > ls).unwrap_or(true)
+        } else { false };
+        let fs = style.font_size;
+        let vp = (self.page_w, self.page_h);
+        let mut affine = Affine2D::IDENTITY;
+        if style.position == Position::Relative {
+            let dx = style.left.as_ref().and_then(|l| l.resolve(containing.width, fs, vp))
+                .or_else(|| style.right.as_ref().and_then(|l| l.resolve(containing.width, fs, vp)).map(|v| -v))
+                .unwrap_or(0.0);
+            let dy = style.top.as_ref().and_then(|l| l.resolve(self.page_h, fs, vp))
+                .or_else(|| style.bottom.as_ref().and_then(|l| l.resolve(self.page_h, fs, vp)).map(|v| -v))
+                .unwrap_or(0.0);
+            if dx.abs() > 1e-4 || dy.abs() > 1e-4 {
+                affine = Affine2D::translate(dx, dy);
+            }
+        }
+        if let Some(spec) = &style.transform {
+            let m = Self::transform_affine(spec, fs, vp, containing.width);
+            if m != Affine2D::IDENTITY {
+                let bounds = self.visual_bounds(ps, os, rs, ls)
+                    .unwrap_or_else(|| RectF::new(containing.x, y_before, containing.width.max(1.0), 1.0));
+                let cx = bounds.x + bounds.width / 2.0;
+                let cy = bounds.y + bounds.height / 2.0;
+                let centered = Affine2D::translate(cx, cy).then(m).then(Affine2D::translate(-cx, -cy));
+                affine = affine.then(centered);
+            }
+        }
+        let clip = if style.overflow_hidden && !subtree_on_emitted {
+            let ml = style.margin_left.resolve(containing.width, fs, vp).unwrap_or(0.0).max(0.0);
+            let mr = style.margin_right.resolve(containing.width, fs, vp).unwrap_or(0.0).max(0.0);
+            let w = style.width.as_ref().and_then(|l| l.resolve(containing.width, fs, vp))
+                .unwrap_or_else(|| (containing.width - ml - mr).max(1.0));
+            let h = style.height.as_ref().and_then(|l| l.resolve(self.page_h, fs, vp))
+                .unwrap_or_else(|| (self.y - y_before).max(1.0));
+            Some(RectF::new(containing.x + ml, y_before, w, h))
+        } else { None };
+        if affine != Affine2D::IDENTITY || clip.is_some() {
+            self.apply_visual(ps, os, rs, ls, affine, clip);
+        }
+    }
+
+    fn layout_block_inner(&mut self, node: &Handle, ancestors: &[Handle], parent_style: Option<&Style>, containing: RectF, depth: usize) {
+        if depth > MAX_DEPTH || self.pages.len() >= MAX_PAGES_PER_CHAPTER { return; }
+        let Some(tag) = html::local_name(node) else { return; };
+        let style = self.style_for(node, ancestors, parent_style);
+        if style.display == Display::None { return; }
+        if style.page_break_before == PageBreak::Always && self.y > self.content_top + 0.5 { self.new_page(); }
+        self.add_anchor(node);
+
+        // Absolute/fixed positioning: place out of flow at explicit coordinates.
+        if matches!(style.position, Position::Absolute | Position::Fixed) {
+            let fs = style.font_size;
+            let x = containing.x + style.left.as_ref().and_then(|l| l.resolve(containing.width, fs, (self.page_w, self.page_h))).unwrap_or(0.0);
+            let y = self.content_top + style.top.as_ref().and_then(|l| l.resolve(self.content_bottom - self.content_top, fs, (self.page_w, self.page_h))).unwrap_or(0.0);
+            let w = style.width.as_ref().and_then(|l| l.resolve(containing.width, fs, (self.page_w, self.page_h))).unwrap_or(containing.width);
+            let saved_y = self.y;
+            self.y = y;
+            self.layout_block_content(node, ancestors, &style, RectF::new(x, y, w, self.content_bottom - y), depth + 1);
+            self.y = saved_y;
+            return;
+        }
+
+        // Float: place at side, record and let following blocks narrow around it.
+        if matches!(style.float, Float::Left | Float::Right) {
+            let fs = style.font_size;
+            let w = style.width.as_ref().and_then(|l| l.resolve(containing.width, fs, (self.page_w, self.page_h)))
+                .unwrap_or(containing.width * 0.4).min(containing.width);
+            let ml = style.margin_left.resolve(containing.width, fs, (self.page_w, self.page_h)).unwrap_or(0.0);
+            let mr = style.margin_right.resolve(containing.width, fs, (self.page_w, self.page_h)).unwrap_or(0.0);
+            let mt = style.margin_top.resolve(containing.width, fs, (self.page_w, self.page_h)).unwrap_or(0.0);
+            let x = if style.float == Float::Left { containing.x + ml } else { containing.x + containing.width - w - mr };
+            let y = self.y + mt;
+            let saved_y = self.y;
+            self.y = y;
+            self.layout_block_content(node, ancestors, &style, RectF::new(x, y, w, self.content_bottom - y), depth + 1);
+            let h = (self.y - y).max(0.0);
+            self.y = saved_y;
+            self.floats.push(PendingFloat { rect: RectF::new(x, y, w, h), side: style.float });
+            return;
+        }
+
+        if style.clear != Clear::None {
+            let clear_y = self.floats.iter().filter(|f| match style.clear {
+                Clear::Both => true, Clear::Left => f.side == Float::Left, Clear::Right => f.side == Float::Right, Clear::None => false,
+            }).map(|f| f.rect.bottom()).fold(self.y, f32::max);
+            if clear_y > self.y { self.y = clear_y; }
+        }
+
+        match tag.as_str() {
+            "table" => { self.layout_table(node, ancestors, &style, containing, depth); return; }
+            "ul" | "ol" => { self.layout_list(node, ancestors, &style, containing, depth); return; }
+            "hr" => {
+                let h = style.margin_top.resolve(containing.width, style.font_size, (self.page_w, self.page_h)).unwrap_or(0.0)
+                    + style.margin_bottom.resolve(containing.width, style.font_size, (self.page_w, self.page_h)).unwrap_or(0.0) + 1.0;
+                self.ensure_space(h);
+                let y = self.y + style.margin_top.resolve(containing.width, style.font_size, (self.page_w, self.page_h)).unwrap_or(0.0);
+                self.cur_ops.push(DrawOp::Fill { rect: RectF::new(containing.x, y, containing.width, 1.0), color: style.border_color, radius: 0.0 });
+                self.y = y + 1.0 + style.margin_bottom.resolve(containing.width, style.font_size, (self.page_w, self.page_h)).unwrap_or(0.0);
+                return;
+            }
+            "img" => {
+                let mut toks = Vec::new();
+                let mut anc = ancestors.to_vec(); anc.push(node.clone());
+                self.inline_tokens(node, ancestors, &style, None, &mut toks, 0);
+                self.layout_paragraph_inline(toks, &style, containing.x, containing.width, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+                return;
+            }
+            "svg" => {
+                let mut toks = Vec::new();
+                self.inline_tokens(node, ancestors, &style, None, &mut toks, 0);
+                self.layout_paragraph_inline(toks, &style, containing.x, containing.width, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+                return;
+            }
+            _ => {}
+        }
+        if style.display == Display::Flex || style.display == Display::Grid {
+            self.layout_flex(node, ancestors, &style, containing, depth);
+            return;
+        }
+        if style.writing_mode == WritingMode::VerticalRl {
+            self.layout_vertical(node, ancestors, &style, containing, depth);
+            return;
+        }
+        if style.columns > 1 {
+            self.layout_columns(node, ancestors, &style, containing, depth);
+            return;
+        }
+        self.layout_block_content(node, ancestors, &style, containing, depth);
+        if style.page_break_after == PageBreak::Always && self.y > self.content_top + 0.5 { self.new_page(); }
+    }
+
+    fn box_metrics(&mut self, style: &Style, containing_w: f32) -> (f32, f32, f32, f32, f32, f32, f32, f32) {
+        let fs = style.font_size;
+        let vp = (self.page_w, self.page_h);
+        let mt = style.margin_top.resolve(containing_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let mr = style.margin_right.resolve(containing_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let mb = style.margin_bottom.resolve(containing_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let ml = style.margin_left.resolve(containing_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let pt = style.padding_top.resolve(containing_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let pr = style.padding_right.resolve(containing_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let pb = style.padding_bottom.resolve(containing_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let pl = style.padding_left.resolve(containing_w, fs, vp).unwrap_or(0.0).max(0.0);
+        (mt, mr, mb, ml, pt, pr, pb, pl)
+    }
+
+    fn available_rect(&mut self, containing: RectF) -> RectF {
+        // Narrow around active floats overlapping current y.
+        let mut left = containing.x;
+        let mut right = containing.x + containing.width;
+        let y = self.y;
+        self.floats.retain(|f| f.rect.bottom() > y + 0.5);
+        for f in &self.floats {
+            if y + 1.0 >= f.rect.y && y <= f.rect.bottom() {
+                match f.side {
+                    Float::Left => left = left.max(f.rect.right()),
+                    Float::Right => right = right.min(f.rect.x),
+                    Float::None => {}
+                }
+            }
+        }
+        if right - left < containing.width * 0.25 { left = containing.x; right = containing.x + containing.width; }
+        RectF::new(left, y, (right - left).max(40.0), containing.height)
+    }
+
+    fn layout_block_content(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, containing: RectF, depth: usize) {
+        if depth > MAX_DEPTH { return; }
+        let (mt, _mr, mb, ml, pt, pr, pb, pl) = self.box_metrics(style, containing.width);
+        let vp = (self.page_w, self.page_h);
+        let fs = style.font_size;
+        // width
+        let style_w = style.width.as_ref().and_then(|l| l.resolve(containing.width, fs, vp));
+        let avail_rect = self.available_rect(containing);
+        let x = avail_rect.x + ml + pl;
+        let max_w = (avail_rect.width - ml - (style.margin_right.resolve(containing.width, fs, vp).unwrap_or(0.0)) - pl - pr).max(40.0);
+        let mut content_w = style_w.unwrap_or(max_w).min(max_w.max(style_w.unwrap_or(0.0)));
+        if let Some(minw) = style.min_width.as_ref().and_then(|l| l.resolve(containing.width, fs, vp)) {
+            content_w = content_w.max(minw);
+        }
+        if let Some(maxw) = style.max_width.as_ref().and_then(|l| l.resolve(containing.width, fs, vp)) {
+            content_w = content_w.min(maxw.max(20.0));
+        }
+        let content_w = content_w.max(20.0);
+        let box_x = x;
+        let bw = if style.has_border { style.border_width.max(0.0) } else { 0.0 };
+        let bx = box_x + bw;
+        let content_inner_w = (content_w - 2.0 * bw).max(20.0);
+        // margin collapse approximate
+        if self.y > self.content_top + 0.5 {
+            let gap = mt.max(self.pending_margin);
+            self.y += gap;
+        }
+        self.pending_margin = 0.0;
+        let box_start_y = self.y;
+        let pad = (pt, pr, pb, pl);
+        let bg = style.background_color;
+        let border = if style.has_border && bw > 0.0 { Some((bw, style.border_color)) } else { None };
+
+        // Pre-emit block background/border if block has fixed height or simple paragraph.
+        let page_before = self.pages.len();
+        let bg_op_idx = self.cur_ops.len();
+        let mut fixed_h = style.height.as_ref().and_then(|l| l.resolve(containing.height.max(1.0), fs, vp));
+        if let Some(minh) = style.min_height.as_ref().and_then(|l| l.resolve(containing.height.max(1.0), fs, vp)) {
+            fixed_h = Some(fixed_h.unwrap_or(0.0).max(minh));
+        }
+        if let Some(maxh) = style.max_height.as_ref().and_then(|l| l.resolve(containing.height.max(1.0), fs, vp)) {
+            fixed_h = Some(fixed_h.unwrap_or(maxh).min(maxh.max(1.0)));
+        }
+        if let Some(h) = fixed_h {
+            self.ensure_space(h + pt + pb + 2.0 * bw);
+            let rect = RectF::new(box_start_y * 0.0 + bx - pl - bw, self.y, content_inner_w + pl + pr + 2.0 * bw, h + pt + pb + 2.0 * bw);
+            if let Some(c) = bg { self.cur_ops.push(DrawOp::Fill { rect, color: c, radius: style.border_radius }); }
+            if let Some((w, c)) = border { self.cur_ops.push(DrawOp::Stroke { rect, color: c, width: w, radius: style.border_radius }); }
+            self.y += pt;
+        }
+        let content_top = self.y;
+        let mut inline_buf: Vec<Token> = Vec::new();
+        let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+        let has_block_child = html::children(node).iter().any(|c| {
+            if let Some(t) = html::local_name(c) {
+                if is_block_tag(&t) || t == "table" || t == "ul" || t == "ol" || t == "svg" || t == "img" { return true; }
+            }
+            false
+        });
+        let is_paragraph_like = !has_block_child || matches!(node.data, NodeData::Element { .. });
+        let mut child_rect = RectF::new(bx, self.y, content_inner_w, containing.height);
+        for child in html::children(node) {
+            let ctag = html::local_name(&child).unwrap_or_default();
+            if matches!(ctag.as_str(), "script" | "style" | "head" | "title" | "meta" | "link") { continue; }
+            let cstyle = self.style_for(&child, &child_anc, Some(style));
+            if cstyle.display == Display::None { continue; }
+            let block_child = is_block_tag(&ctag) || matches!(cstyle.display, Display::Table | Display::TableRow | Display::TableCell | Display::Flex | Display::Grid | Display::ListItem | Display::FlowRoot)
+                || ctag == "img" || ctag == "svg" || matches!(cstyle.float, Float::Left | Float::Right)
+                || matches!(cstyle.position, Position::Absolute | Position::Fixed);
+            if block_child && !(ctag == "img" || ctag == "svg") {
+                if !inline_buf.is_empty() {
+                    let toks = std::mem::take(&mut inline_buf);
+                    let ar = self.available_rect(containing);
+                    let tx = ar.x + ml + pl;
+                    let tw = (ar.width - ml - pl - pr).max(40.0);
+                    self.layout_paragraph_inline(toks, style, tx, tw, None, pad, bg, border, false);
+                }
+                // restore y to current
+                child_rect.y = self.y;
+                self.layout_block(&child, &child_anc, Some(style), child_rect, depth + 1);
+            } else {
+                self.inline_tokens(&child, &child_anc, style, None, &mut inline_buf, 0);
+            }
+        }
+        if !inline_buf.is_empty() {
+            let ar = self.available_rect(containing);
+            let tx = ar.x + ml + pl;
+            let tw = (ar.width - ml - pl - pr).max(40.0);
+            self.layout_paragraph_inline(inline_buf, style, tx, tw, None, pad, bg, border, false);
+        }
+        let _ = is_paragraph_like;
+        // If no children content at all, still occupy fixed height
+        if let Some(h) = fixed_h {
+            let target_y = content_top - pt + h + pt + pb + 2.0 * bw;
+            if self.y < target_y { self.y = target_y; }
+        }
+        // Background image for single-page blocks (behind text).
+        if self.pages.len() == page_before {
+            if let Some(href) = &style.background_image {
+                if let Some(path) = self.resolve_resource(href) {
+                    if let Some(bytes) = self.doc.read_resource(&path) {
+                        let rect = RectF::new(box_x - pl, box_start_y, content_inner_w + pl + pr + 2.0 * bw, (self.y - box_start_y).max(1.0));
+                        let (iw, ih) = image_dims(&bytes).unwrap_or((300, 200));
+                        let fit = match style.background_size {
+                            BgSize::Cover => Fit::Cover,
+                            BgSize::Stretch => Fit::Stretch,
+                            _ => Fit::Contain,
+                        };
+                        let fit_rect = gfx::fit_rect(iw as f32, ih as f32, rect, fit);
+                        let idx = bg_op_idx.min(self.cur_ops.len());
+                        self.cur_ops.insert(idx, DrawOp::Image { rect: fit_rect, bytes });
+                    }
+                }
+            }
+        }
+        let _ = (box_start_y, content_top, fs, pr);
+        if mb > 0.0 { self.pending_margin = mb; }
+    }
+
+    // ---------------- lists ----------------
+    fn layout_list(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, containing: RectF, depth: usize) {
+        let (mt, _mr, mb, ml, pt, _pr, pb, pl) = self.box_metrics(style, containing.width);
+        if self.y > self.content_top + 0.5 { self.y += mt.max(self.pending_margin); }
+        self.pending_margin = 0.0;
+        let x = containing.x + ml + pl;
+        let width = (containing.width - ml - pl).max(40.0);
+        self.y += pt;
+        let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+        let mut index = 0usize;
+        for child in html::children(node) {
+            if html::local_name(&child).as_deref() != Some("li") { continue; }
+            index += 1;
+            let li_style = self.style_for(&child, &child_anc, Some(style));
+            if li_style.display == Display::None { continue; }
+            let marker = match style.list_style_type {
+                ListStyleType::None => String::new(),
+                ListStyleType::Decimal => format!("{}.", index),
+                ListStyleType::LowerAlpha => format!("{}.", (b'a' + ((index - 1) % 26) as u8) as char),
+                ListStyleType::UpperAlpha => format!("{}.", (b'A' + ((index - 1) % 26) as u8) as char),
+                ListStyleType::LowerRoman => format!("{}.", roman(index as u16).to_lowercase()),
+                ListStyleType::UpperRoman => format!("{}.", roman(index as u16)),
+                ListStyleType::Circle => "◦".to_string(),
+                ListStyleType::Square => "▪".to_string(),
+                ListStyleType::Disc => "•".to_string(),
+            };
+            let marker_w = if marker.is_empty() { 0.0 } else { self.measure(&marker, &li_style) + li_style.font_size * 0.5 };
+            let mut toks = Vec::new();
+            let li_anc = { let mut a = child_anc.clone(); a.push(child.clone()); a };
+            let mut has_block = false;
+            for c in html::children(&child) {
+                let t = html::local_name(&c).unwrap_or_default();
+                if is_block_tag(&t) || t == "ul" || t == "ol" || t == "table" {
+                    has_block = true; break;
+                }
+                self.inline_tokens(&c, &li_anc, &li_style, None, &mut toks, 0);
+            }
+            let indent = style.font_size * 1.4;
+            if marker.is_empty() {
+                if has_block {
+                    let mut cr = RectF::new(x + indent, self.y, (width - indent).max(20.0), containing.height);
+                    cr.y = self.y;
+                    self.layout_block(&child, &li_anc, Some(&li_style), cr, depth + 1);
+                } else {
+                    self.layout_paragraph_inline(toks, &li_style, x + indent, width - indent, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+                }
+            } else {
+                self.ensure_space(li_style.line_height);
+                let my = self.y;
+                let mop = TextOp {
+                    text: marker.clone(), x: x, y: my + (li_style.line_height - li_style.font_size) / 2.0, width: marker_w,
+                    font_size: li_style.font_size, line_height: li_style.line_height, color: li_style.color,
+                    family: li_style.font_family.clone(), weight: li_style.font_weight, italic: false, underline: false,
+                    letter_spacing: 0.0, link: None, char_start: 0, char_len: 0,
+                };
+                // Draw marker at same baseline as first line; keep it out of flow by rendering before content.
+                self.cur_ops.push(DrawOp::Text(mop));
+                if has_block {
+                    let mut cr = RectF::new(x + indent, self.y, (width - indent).max(20.0), containing.height);
+                    cr.y = self.y;
+                    self.layout_block(&child, &li_anc, Some(&li_style), cr, depth + 1);
+                } else {
+                    self.layout_paragraph_inline(toks, &li_style, x + indent, width - indent, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+                }
+            }
+        }
+        self.y += pb;
+        if mb > 0.0 { self.pending_margin = mb; }
+    }
+
+    // ---------------- tables ----------------
+    fn layout_table(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, containing: RectF, _depth: usize) {
+        let (mt, _mr, mb, ml, _pt, _pr, _pb, pl) = self.box_metrics(style, containing.width);
+        if self.y > self.content_top + 0.5 { self.y += mt.max(self.pending_margin); }
+        self.pending_margin = 0.0;
+        let table_x = containing.x + ml + pl;
+        let avail_w = (containing.width - ml - pl).max(60.0);
+        let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+        let mut rows: Vec<(Handle, Vec<(Handle, Style, usize)>)> = Vec::new();
+        for child in html::children(node) {
+            let tag = html::local_name(&child).unwrap_or_default();
+            if tag == "thead" || tag == "tbody" || tag == "tfoot" {
+                for tr in html::children(&child) {
+                    if html::local_name(&tr).as_deref() != Some("tr") { continue; }
+                    let tr_anc = { let mut a = child_anc.clone(); a.push(child.clone()); a };
+                    let mut cells = Vec::new();
+                    for td in html::children(&tr) {
+                        let t = html::local_name(&td).unwrap_or_default();
+                        if t != "td" && t != "th" { continue; }
+                        let cstyle = self.style_for(&td, &tr_anc, Some(style));
+                        let colspan = html::attr(&td, "colspan").and_then(|s| s.parse::<usize>().ok()).unwrap_or(1).clamp(1, 8);
+                        cells.push((td, cstyle, colspan));
+                    }
+                    if !cells.is_empty() { rows.push((tr, cells)); }
+                }
+            } else if tag == "tr" {
+                let mut cells = Vec::new();
+                for td in html::children(&child) {
+                    let t = html::local_name(&td).unwrap_or_default();
+                    if t != "td" && t != "th" { continue; }
+                    let cstyle = self.style_for(&td, &child_anc, Some(style));
+                    let colspan = html::attr(&td, "colspan").and_then(|s| s.parse::<usize>().ok()).unwrap_or(1).clamp(1, 8);
+                    cells.push((td, cstyle, colspan));
+                }
+                if !cells.is_empty() { rows.push((child, cells)); }
+            }
+        }
+        if rows.is_empty() { return; }
+        // Column count and widths (auto layout based on measured cell content).
+        let mut ncols = 1usize;
+        for (_, cells) in &rows {
+            let mut c = 0usize;
+            for (_, _, cs) in cells { c += *cs; }
+            if c > ncols { ncols = c; }
+        }
+        ncols = ncols.min(16);
+        let mut col_w = vec![0.0f32; ncols];
+        let table_fs = style.font_size;
+        if style.table_layout_fixed {
+            // Fixed layout: first row cell widths define columns; remaining width shared by unset columns.
+            if let Some((_, cells)) = rows.first() {
+                let mut ci = 0usize;
+                for (_, cstyle, cs) in cells {
+                    if ci >= ncols { break; }
+                    let fs = cstyle.font_size;
+                    let vp = (self.page_w, self.page_h);
+                    if let Some(w) = cstyle.width.as_ref().and_then(|l| l.resolve(avail_w, fs, vp)) {
+                        let per = (w / (*cs as f32)).max(20.0);
+                        for k in ci..(ci + *cs).min(ncols) { col_w[k] = per; }
+                    }
+                    ci += *cs;
+                }
+            }
+            let unset: Vec<usize> = (0..ncols).filter(|&i| col_w[i] <= 0.0).collect();
+            if !unset.is_empty() {
+                let fixed_sum: f32 = col_w.iter().sum();
+                let remain = (avail_w - fixed_sum).max(20.0 * unset.len() as f32);
+                let per = remain / unset.len() as f32;
+                for i in unset { col_w[i] = per; }
+            }
+        } else {
+            for (_, cells) in &rows {
+                let mut ci = 0usize;
+                for (cell, cstyle, cs) in cells {
+                    if ci >= ncols { break; }
+                    let mut toks = Vec::new();
+                    for ch in html::children(cell) {
+                        self.inline_tokens(&ch, &child_anc, cstyle, None, &mut toks, 0);
+                    }
+                    let tw: f32 = toks.iter().filter(|t| !matches!(t.kind, TokenKind::Space)).map(|t| t.width).sum::<f32>().min(240.0);
+                    let need = tw / (*cs as f32) + cstyle.font_size * 1.2;
+                    if need > col_w[ci] { col_w[ci] = need; }
+                    ci += *cs;
+                }
+            }
+        }
+        let total: f32 = col_w.iter().sum::<f32>().max(1.0);
+        let scale = if total > avail_w { avail_w / total } else { avail_w / total };
+        for w in col_w.iter_mut() { *w = (*w * scale).max(20.0); }
+        // ensure sum matches avail_w
+        let sum: f32 = col_w.iter().sum();
+        if sum > 0.0 { for w in col_w.iter_mut() { *w *= avail_w / sum; } }
+        let cell_default_pad = 4.0;
+        for (tr, cells) in rows {
+            // measure each cell lines
+            struct CellLayout { x: f32, w: f32, style: Style, lines: Vec<Line> }
+            let mut layouts: Vec<CellLayout> = Vec::new();
+            let mut ci = 0usize;
+            let mut row_h = 0.0f32;
+            let mut cx = table_x;
+            for (cell, cstyle, cs) in cells {
+                if ci >= ncols { break; }
+                let cw: f32 = col_w[ci..(ci + cs).min(ncols)].iter().sum::<f32>().max(20.0);
+                let fs = cstyle.font_size;
+                let vp = (self.page_w, self.page_h);
+                let ptx = cstyle.padding_top.resolve(cw, fs, vp).unwrap_or(cell_default_pad);
+                let pbx = cstyle.padding_bottom.resolve(cw, fs, vp).unwrap_or(cell_default_pad);
+                let plx = cstyle.padding_left.resolve(cw, fs, vp).unwrap_or(cell_default_pad);
+                let prx = cstyle.padding_right.resolve(cw, fs, vp).unwrap_or(cell_default_pad);
+                let inner_w = (cw - plx - prx - if cstyle.has_border { 2.0 * cstyle.border_width } else { 0.0 }).max(12.0);
+                let mut toks = Vec::new();
+                let cell_anc = { let mut a = child_anc.clone(); a.push(cell.clone()); a };
+                for ch in html::children(&cell) {
+                    let ct = html::local_name(&ch).unwrap_or_default();
+                    if ct == "p" || ct == "div" {
+                        let pst = self.style_for(&ch, &cell_anc, Some(&cstyle));
+                        let mut ptoks = Vec::new();
+                        for cc in html::children(&ch) { self.inline_tokens(&cc, &cell_anc, &pst, None, &mut ptoks, 0); }
+                        if !ptoks.is_empty() {
+                            let lines = self.build_lines(ptoks, inner_w, inner_w, pst.text_align, pst.line_height);
+                            toks.extend(std::iter::empty::<Token>());
+                            let h = lines.iter().map(|l| l.height).sum::<f32>();
+                            layouts.push(CellLayout { x: cx, w: cw, style: cstyle.clone(), lines });
+                            row_h = row_h.max(h + ptx + pbx);
+                            cx += cw; ci += cs;
+                            continue;
+                        }
+                    }
+                    self.inline_tokens(&ch, &cell_anc, &cstyle, None, &mut toks, 0);
+                }
+                let lines = self.build_lines(toks, inner_w, inner_w, cstyle.text_align, cstyle.line_height);
+                let h = lines.iter().map(|l| l.height).sum::<f32>();
+                layouts.push(CellLayout { x: cx, w: cw, style: cstyle.clone(), lines });
+                row_h = row_h.max(h + ptx + pbx);
+                cx += cw;
+                ci += cs;
+            }
+            row_h = row_h.max(table_fs * 1.2);
+            // page break before row if needed (keep row on one page)
+            if self.y + row_h > self.col_bottom() + 0.5 && self.y > self.content_top + 0.5 {
+                if self.col_ctx.is_some() { self.next_column(); } else { self.new_page(); }
+            }
+            let row_y = self.y;
+            // draw cell backgrounds/borders then text lines
+            for cl in &layouts {
+                let rect = RectF::new(cl.x, row_y, cl.w, row_h);
+                if let Some(bg) = cl.style.background_color {
+                    self.cur_ops.push(DrawOp::Fill { rect, color: bg, radius: cl.style.border_radius });
+                }
+                if cl.style.has_border && cl.style.border_width > 0.0 {
+                    self.cur_ops.push(DrawOp::Stroke { rect, color: cl.style.border_color, width: cl.style.border_width, radius: 0.0 });
+                }
+            }
+            for cl in layouts {
+                let fs = cl.style.font_size;
+                let vp = (self.page_w, self.page_h);
+                let ptx = cl.style.padding_top.resolve(cl.w, fs, vp).unwrap_or(cell_default_pad);
+                let plx = cl.style.padding_left.resolve(cl.w, fs, vp).unwrap_or(cell_default_pad);
+                let prx = cl.style.padding_right.resolve(cl.w, fs, vp).unwrap_or(cell_default_pad);
+                let bw = if cl.style.has_border { cl.style.border_width } else { 0.0 };
+                let inner_x = cl.x + bw + plx;
+                let inner_w = (cl.w - 2.0 * bw - plx - prx).max(12.0);
+                let saved_y = self.y;
+                self.y = row_y + bw + ptx;
+                // Clip lines to row height manually: place_lines may paginate; we already ensured row fits.
+                self.place_lines(cl.lines, inner_x, inner_w, &cl.style, (0.0, 0.0, 0.0, 0.0), None, None, None, false);
+                self.y = saved_y;
+            }
+            self.y = row_y + row_h;
+            self.pending_margin = 0.0;
+            let _ = tr;
+        }
+        if mb > 0.0 { self.pending_margin = mb; }
+    }
+
+    // ---------------- flex / grid via taffy ----------------
+    fn layout_flex(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, containing: RectF, depth: usize) {
+        let (mt, _mr, mb, ml, pt, pr, pb, pl) = self.box_metrics(style, containing.width);
+        if self.y > self.content_top + 0.5 { self.y += mt.max(self.pending_margin); }
+        self.pending_margin = 0.0;
+        let x = containing.x + ml + pl;
+        let width = (containing.width - ml - pl - pr).max(40.0);
+        let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+        let children: Vec<Handle> = html::children(node).into_iter().filter(|c| {
+            if let Some(t) = html::local_name(c) {
+                !matches!(t.as_str(), "script" | "style" | "head" | "title" | "meta" | "link")
+            } else { matches!(c.data, NodeData::Text { .. }) }
+        }).collect();
+        if children.is_empty() { return; }
+        let gap = style.gap.max(0.0);
+        let mut tree: taffy::TaffyTree<usize> = taffy::TaffyTree::new();
+        let dir = match style.flex_direction {
+            FlexDirection::Row => taffy::FlexDirection::Row,
+            FlexDirection::RowReverse => taffy::FlexDirection::RowReverse,
+            FlexDirection::Column => taffy::FlexDirection::Column,
+            FlexDirection::ColumnReverse => taffy::FlexDirection::ColumnReverse,
+        };
+        let root_style = taffy::Style {
+            display: if style.display == Display::Grid { taffy::Display::Grid } else { taffy::Display::Flex },
+            flex_direction: dir,
+            size: taffy::Size { width: taffy::Dimension::length(width), height: taffy::Dimension::auto() },
+            gap: taffy::Size { width: taffy::style::LengthPercentage::length(gap), height: taffy::style::LengthPercentage::length(gap) },
+            justify_content: match style.justify_content {
+                JustifyContent::Start => taffy::JustifyContent::FLEX_START,
+                JustifyContent::Center => taffy::JustifyContent::CENTER,
+                JustifyContent::End => taffy::JustifyContent::FLEX_END,
+                JustifyContent::SpaceBetween => taffy::JustifyContent::SPACE_BETWEEN,
+                JustifyContent::SpaceAround => taffy::JustifyContent::SPACE_AROUND,
+            },
+            align_items: match style.align_items {
+                AlignItems::Start => taffy::AlignItems::FLEX_START,
+                AlignItems::Center => taffy::AlignItems::CENTER,
+                AlignItems::End => taffy::AlignItems::FLEX_END,
+                AlignItems::Stretch => taffy::AlignItems::STRETCH,
+            },
+            ..Default::default()
+        };
+        let mut nodes: Vec<(usize, taffy::NodeId, Handle, Style, Option<f32>, Option<f32>)> = Vec::new();
+        for (idx, c) in children.iter().enumerate() {
+            let cstyle = if matches!(c.data, NodeData::Text { .. }) { style.clone() } else { self.style_for(c, &child_anc, Some(style)) };
+            if cstyle.display == Display::None { continue; }
+            let cw = cstyle.width.as_ref().and_then(|l| l.resolve(width, cstyle.font_size, (self.page_w, self.page_h)));
+            let ch = cstyle.height.as_ref().and_then(|l| l.resolve(self.page_h, cstyle.font_size, (self.page_w, self.page_h)));
+            let leaf = tree.new_leaf(taffy::Style {
+                size: taffy::Size {
+                    width: cw.map(taffy::Dimension::length).unwrap_or(taffy::Dimension::auto()),
+                    height: ch.map(taffy::Dimension::length).unwrap_or(taffy::Dimension::auto()),
+                },
+                flex_grow: cstyle.flex_grow.max(0.0),
+                flex_shrink: cstyle.flex_shrink.max(0.0),
+                ..Default::default()
+            }).ok();
+            if let Some(n) = leaf {
+                nodes.push((idx, n, c.clone(), cstyle, cw, ch));
+            }
+        }
+        if nodes.is_empty() { return; }
+        let ids: Vec<taffy::NodeId> = nodes.iter().map(|n| n.1).collect();
+        let root = tree.new_with_children(root_style, &ids).ok();
+        let Some(root) = root else { return; };
+        let _ = tree.compute_layout(root, taffy::Size { width: taffy::AvailableSpace::Definite(width), height: taffy::AvailableSpace::MaxContent });
+        let root_layout = tree.layout(root).ok().cloned();
+        let root_h = root_layout.as_ref().map(|l| l.size.height).unwrap_or(0.0).max(style.line_height);
+        // If row is taller than page, fallback to block flow.
+        if self.y + root_h > self.col_bottom() + 0.5 && self.y > self.content_top + 0.5 {
+            if self.col_ctx.is_some() { self.next_column(); } else { self.new_page(); }
+        }
+        let base_y = self.y + pt;
+        let bg_rect = RectF::new(x - pl, self.y, width + pl + pr, root_h + pt + pb);
+        if let Some(bg) = style.background_color { self.cur_ops.push(DrawOp::Fill { rect: bg_rect, color: bg, radius: style.border_radius }); }
+        if style.has_border && style.border_width > 0.0 { self.cur_ops.push(DrawOp::Stroke { rect: bg_rect, color: style.border_color, width: style.border_width, radius: style.border_radius }); }
+        for (idx, nid, child, cstyle, cw, ch) in nodes {
+            let (loc_x, loc_y, size) = match tree.layout(nid) {
+                Ok(l) => (l.location.x, l.location.y, l.size),
+                Err(_) => (0.0, 0.0, taffy::Size { width: cw.unwrap_or(width), height: ch.unwrap_or(root_h) }),
+            };
+            let cx = x + loc_x.max(0.0);
+            let cy = base_y + loc_y.max(0.0);
+            let cw_px = size.width.max(10.0);
+            let saved_y = self.y;
+            self.y = cy;
+            let mut cr = RectF::new(cx, cy, cw_px, size.height.max(10.0));
+            cr.y = cy;
+            if matches!(child.data, NodeData::Text { .. }) {
+                let mut toks = Vec::new();
+                self.inline_tokens(&child, &child_anc, &cstyle, None, &mut toks, 0);
+                self.layout_paragraph_inline(toks, &cstyle, cx, cw_px, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+            } else {
+                self.layout_block(&child, &child_anc, Some(style), cr, depth + 1);
+            }
+            self.y = saved_y;
+            let _ = idx;
+        }
+        self.y = base_y + root_h + pb;
+        if mb > 0.0 { self.pending_margin = mb; }
+    }
+
+    // ---------------- columns ----------------
+    fn layout_columns(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, containing: RectF, depth: usize) {
+        let (mt, _mr, mb, ml, pt, _pr, pb, pl) = self.box_metrics(style, containing.width);
+        if self.y > self.content_top + 0.5 { self.y += mt.max(self.pending_margin); }
+        self.pending_margin = 0.0;
+        let cols = style.columns.clamp(1, 4) as usize;
+        let gap = style.column_gap.max(0.0);
+        let total_w = (containing.width - ml - pl).max(80.0);
+        let col_w = ((total_w - gap * (cols as f32 - 1.0)) / cols as f32).max(40.0);
+        // Start multi-column blocks on a fresh page when the remaining height is too small.
+        if self.y > self.content_top + 0.5 && (self.content_bottom - self.y - pb) < style.line_height.max(style.font_size * 1.2) * 4.0 {
+            self.new_page();
+        }
+        let top = self.y + pt;
+        let col_h = (self.content_bottom - top - pb).max(40.0);
+        let saved_col = self.col_ctx;
+        let ctx = ColumnCtx { x0: containing.x + ml + pl, col_w, col_h, cols, gap, current: 0, page_top: top };
+        self.col_ctx = Some(ctx);
+        self.y = top;
+        let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+        let mut inline_buf: Vec<Token> = Vec::new();
+        let block_children: Vec<Handle> = html::children(node).into_iter().filter(|c| {
+            if let Some(t) = html::local_name(c) { is_block_tag(&t) || matches!(t.as_str(), "div" | "p" | "figure" | "table" | "ul" | "ol") } else { false }
+        }).collect();
+        let assign_columns = block_children.len() > 1 && block_children.len() <= cols;
+        let mut block_seen = 0usize;
+        for child in html::children(node) {
+            let ctag = html::local_name(&child).unwrap_or_default();
+            let cstyle = self.style_for(&child, &child_anc, Some(style));
+            if cstyle.display == Display::None { continue; }
+            let is_block = is_block_tag(&ctag) || matches!(cstyle.display, Display::Block | Display::Flex | Display::Table | Display::ListItem);
+            if is_block {
+                if !inline_buf.is_empty() {
+                    let toks = std::mem::take(&mut inline_buf);
+                    let x = self.page_left();
+                    self.layout_paragraph_inline(toks, style, x, col_w, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+                }
+                if assign_columns {
+                    if let Some(mut cc) = self.col_ctx {
+                        cc.current = block_seen.min(cols - 1);
+                        self.col_ctx = Some(cc);
+                        self.y = top;
+                    }
+                }
+                block_seen += 1;
+                let cr = RectF::new(self.page_left(), self.y, col_w, col_h);
+                self.layout_block(&child, &child_anc, Some(style), cr, depth + 1);
+            } else {
+                self.inline_tokens(&child, &child_anc, style, None, &mut inline_buf, 0);
+            }
+        }
+        if !inline_buf.is_empty() {
+            let x = self.page_left();
+            self.layout_paragraph_inline(inline_buf, style, x, col_w, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+        }
+        // consume remaining columns to keep page layout consistent
+        if let Some(c) = self.col_ctx {
+            if c.current + 1 < c.cols {
+                let mut cc = c;
+                while cc.current + 1 < cc.cols { cc.current += 1; }
+                self.col_ctx = Some(cc);
+            }
+        }
+        self.col_ctx = saved_col;
+        self.y = top + col_h + pb;
+        if self.y > self.content_bottom + 0.5 { self.new_page(); }
+        if mb > 0.0 { self.pending_margin = mb; }
+    }
+
+    // ---------------- vertical writing (basic) ----------------
+    fn layout_vertical(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, containing: RectF, _depth: usize) {
+        let (mt, _mr, mb, ml, _pt, _pr, _pb, pl) = self.box_metrics(style, containing.width);
+        if self.y > self.content_top + 0.5 { self.y += mt.max(self.pending_margin); }
+        self.pending_margin = 0.0;
+        let fs = style.font_size.max(6.0);
+        let lh = style.line_height.max(fs);
+        let col_w = (fs * 1.35).max(lh * 0.9);
+        let right = containing.x + containing.width - ml - pl;
+        let top = self.y;
+        let bottom = self.content_bottom;
+        let mut cx = right;
+        let mut cy = top;
+        let mut text = String::new();
+        self.inline_text_plain(node, ancestors, style, &mut text, 0);
+        let norm = normalize_text(&text, false);
+        let start = self.find_text_start(node).unwrap_or(0);
+        let chars: Vec<char> = norm.chars().collect();
+        for (i, ch) in chars.iter().enumerate() {
+            if *ch == '\n' { cx -= col_w; cy = top; continue; }
+            if cy + fs > bottom + 0.5 {
+                cx -= col_w;
+                cy = top;
+                if cx - col_w < containing.x {
+                    self.new_page();
+                    cx = containing.x + containing.width - ml - pl;
+                    cy = self.content_top;
+                }
+            }
+            if cx - col_w < containing.x - 0.5 {
+                self.new_page();
+                cx = containing.x + containing.width - ml - pl;
+                cy = self.content_top;
+            }
+            if *ch != ' ' {
+                let s = ch.to_string();
+                let w = self.measure(&s, style);
+                let op = TextOp {
+                    text: s.clone(), x: cx - fs, y: cy, width: fs, font_size: fs, line_height: lh,
+                    color: style.color, family: style.font_family.clone(), weight: style.font_weight,
+                    italic: style.italic, underline: style.underline, letter_spacing: 0.0, link: None,
+                    char_start: start + i, char_len: 1,
+                };
+                self.cur_ops.push(DrawOp::Text(op));
+                let rect = RectF::new(cx - fs, cy, fs, lh.min(bottom - cy).max(fs));
+                self.cur_runs.push(TextRun { text: s, rect, font_size: fs, link: None, char_start: start + i, char_len: 1 });
+                let _ = w;
+            }
+            cy += lh;
+        }
+        let used_cols = ((right - cx) / col_w).ceil().max(1.0) as usize;
+        self.y = top + used_cols as f32 * col_w * 0.0 + lh;
+        // For basic vertical, advance flow by one column width and mark page used; caller pages naturally.
+        self.y = top + lh;
+        if mb > 0.0 { self.pending_margin = mb; }
+    }
+
+    fn inline_text_plain(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, out: &mut String, depth: usize) {
+        if depth > MAX_DEPTH { return; }
+        match &node.data {
+            NodeData::Text { contents } => {
+                if let Some((_, norm)) = self.source.nodes.get(&node_key(node)) { out.push_str(norm); }
+                else { out.push_str(&normalize_text(&contents.borrow(), false)); }
+            }
+            NodeData::Element { .. } => {
+                let tag = html::local_name(node).unwrap_or_default();
+                if tag == "br" { out.push('\n'); return; }
+                if matches!(tag.as_str(), "rt" | "rp" | "script" | "style" | "head") { return; }
+                let anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+                for c in html::children(node) {
+                    self.inline_text_plain(&c, &anc, style, out, depth + 1);
+                }
+                if is_block_tag(&tag) { out.push('\n'); }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn valign_offset(va: VerticalAlign, line_h: f32, h: f32) -> f32 {
+    match va {
+        VerticalAlign::Top => 0.0,
+        VerticalAlign::Middle => (line_h - h) / 2.0,
+        VerticalAlign::Bottom => line_h - h,
+        VerticalAlign::Baseline => (line_h - h).max(0.0) * 0.6,
+        _ => (line_h - h).max(0.0) / 2.0,
+    }
+}
+
+fn roman(mut n: u16) -> String {
+    let table = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
+                 (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")];
+    let mut out = String::new();
+    for (v, s) in table {
+        while n >= v { out.push_str(s); n -= v; }
+    }
+    out
+}
+
+fn attr_len(node: &Handle, name: &str, containing: f32, fs: f32) -> Option<f32> {
+    let raw = html::attr(node, name)?;
+    let v = raw.trim();
+    if v.is_empty() { return None; }
+    if let Some(p) = v.strip_suffix('%') { return p.parse::<f32>().ok().map(|x| x * containing / 100.0); }
+    css::parse_len_opt(v).and_then(|l| l.resolve(containing, fs, (containing, containing)))
+}
+
+fn image_dims(bytes: &[u8]) -> Option<(u32, u32)> {
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    reader.into_dimensions().ok()
+}
+
+fn svg_intrinsic(svg_text: &str) -> (f32, f32) {
+    if let Ok(doc) = roxmltree::Document::parse(svg_text) {
+        let root = doc.root_element();
+        let num = |name: &str| -> Option<f32> {
+            let v = root.attributes().find(|a| a.name().eq_ignore_ascii_case(name))?.value().trim();
+            let num: String = v.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+            num.parse::<f32>().ok().filter(|x| *x > 0.0)
+        };
+        let (w, h) = (num("width"), num("height"));
+        if let (Some(w), Some(h)) = (w, h) { return (w, h); }
+        if let Some(vb) = root.attributes().find(|a| a.name().eq_ignore_ascii_case("viewbox")).map(|a| a.value()) {
+            let nums: Vec<f32> = vb.split(|c: char| c.is_ascii_whitespace() || c == ',').filter_map(|s| s.parse::<f32>().ok()).collect();
+            if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 { return (nums[2], nums[3]); }
+        }
+    }
+    (300.0, 150.0)
+}
+
+pub fn page_for_offset(ch: &ReflowChapter, offset: usize) -> usize {
+    if ch.pages.is_empty() { return 0; }
+    for (i, p) in ch.pages.iter().enumerate() {
+        if offset >= p.start_char && offset < p.end_char.max(p.start_char + 1) { return i; }
+    }
+    for (i, p) in ch.pages.iter().enumerate().rev() {
+        if p.start_char <= offset { return i; }
+    }
+    0
+}
+
+// ---------------- rendering ----------------
+pub fn render_reflow_page(doc: &EpubDocument, ch: &ReflowChapter, page_index: usize, opts: &ReflowOptions) -> Result<PageImage> {
+    let p = ch.pages.get(page_index).ok_or(DocError::PageOutOfRange(page_index))?;
+    let (w, h) = opts.clamped()?;
+    let mut pixmap = gfx::new_pixmap(w, h)?;
+    gfx::fill_all(&mut pixmap, tiny_skia::Color::WHITE);
+    let mut guard = doc.fonts.lock().map_err(|_| DocError::Io("font lock poisoned"))?;
+    if guard.is_none() { *guard = Some(Fonts::new(doc.font_dir(), doc.embedded_fonts())); }
+    let fonts = guard.as_mut().ok_or(DocError::Io("font init failed"))?;
+    if let Some(ff) = &opts.font_file {
+        if let Some(fam) = fonts.ensure_font_file(ff) {
+            fonts.add_alias("legado-user", &fam);
+            fonts.add_alias("serif", &fam);
+        }
+    }
+    for op in &p.ops {
+        render_draw_op(&mut pixmap, fonts, op, Affine2D::IDENTITY, 0);
+    }
+    let image = gfx::pixmap_to_gray(&pixmap);
+    let links = resolve_page_links(ch, page_index, &p.links);
+    Ok(PageImage { page: page_index, image, text_runs: p.text_runs.clone(), links })
+}
+
+fn resolve_page_links(ch: &ReflowChapter, page_index: usize, pending: &[PendingLink]) -> Vec<Link> {
+    pending.iter().filter_map(|l| {
+        let target = if l.same_chapter {
+            if let Some(anchor) = &l.anchor {
+                let page = ch.anchors.get(anchor).map(|(pg, _)| *pg);
+                match page { Some(pg) => LinkTarget::Page(pg), None => LinkTarget::Anchor(anchor.clone()) }
+            } else {
+                LinkTarget::Page(page_index)
+            }
+        } else if let Some(ch_idx) = l.target_chapter {
+            LinkTarget::Chapter(ch_idx, l.anchor.clone())
+        } else {
+            LinkTarget::Uri(l.href.clone())
+        };
+        Some(Link { rect: l.rect, target })
+    }).collect()
+}
+
+/// Text runs of a laid-out page without rasterizing it (selection / search / notes).
+pub fn page_text_runs(doc: &EpubDocument, chapter: usize, page: usize, opts: &ReflowOptions) -> Result<Vec<TextRun>> {
+    let c = layout_chapter_cached(doc, chapter, opts)?;
+    let p = c.pages.get(page).ok_or(DocError::PageOutOfRange(page))?;
+    Ok(p.text_runs.clone())
+}
+
+/// Resolved links of a laid-out page without rasterizing it.
+pub fn page_links(doc: &EpubDocument, chapter: usize, page: usize, opts: &ReflowOptions) -> Result<Vec<Link>> {
+    let c = layout_chapter_cached(doc, chapter, opts)?;
+    let p = c.pages.get(page).ok_or(DocError::PageOutOfRange(page))?;
+    Ok(resolve_page_links(&c, page, &p.links))
+}
+
+/// Hit-test a page point to a chapter source-text char offset (for selection / note anchoring).
+pub fn hit_test(ch: &ReflowChapter, page_index: usize, x: f32, y: f32) -> Option<usize> {
+    let p = ch.pages.get(page_index)?;
+    for r in &p.text_runs {
+        let pad = 2.0;
+        if x >= r.rect.x - pad && x <= r.rect.right() + pad && y >= r.rect.y - pad && y <= r.rect.bottom() + pad {
+            let n = r.text.chars().count();
+            if n == 0 || r.rect.width <= 0.0 { return Some(r.char_start); }
+            let frac = ((x - r.rect.x) / r.rect.width).clamp(0.0, 1.0);
+            let idx = ((frac * n as f32).floor() as usize).min(n.saturating_sub(1));
+            return Some(r.char_start + idx);
+        }
+    }
+    None
+}
+
+fn rounded_rect_path(rect: RectF, radius: f32) -> Option<tiny_skia::Path> {
+    let r = radius.min(rect.width / 2.0).min(rect.height / 2.0).max(0.0);
+    if r <= 0.01 {
+        return tiny_skia::Rect::from_xywh(rect.x, rect.y, rect.width, rect.height)
+            .map(tiny_skia::PathBuilder::from_rect);
+    }
+    let x0 = rect.x; let y0 = rect.y; let x1 = rect.x + rect.width; let y1 = rect.y + rect.height;
+    let k = 0.5522848 * r;
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.move_to(x0 + r, y0);
+    pb.line_to(x1 - r, y0);
+    pb.cubic_to(x1 - r + k, y0, x1, y0 + r - k, x1, y0 + r);
+    pb.line_to(x1, y1 - r);
+    pb.cubic_to(x1, y1 - r + k, x1 - r + k, y1, x1 - r, y1);
+    pb.line_to(x0 + r, y1);
+    pb.cubic_to(x0 + r - k, y1, x0, y1 - r + k, x0, y1 - r);
+    pb.line_to(x0, y0 + r);
+    pb.cubic_to(x0, y0 + r - k, x0 + r - k, y0, x0 + r, y0);
+    pb.close();
+    pb.finish()
+}
+
+fn render_draw_op(pixmap: &mut tiny_skia::Pixmap, fonts: &mut Fonts, op: &DrawOp, affine: Affine2D, depth: usize) {
+    match op {
+        DrawOp::Fill { rect, color, radius } => draw_fill(pixmap, *rect, *color, *radius, affine),
+        DrawOp::Stroke { rect, color, width, radius } => draw_stroke(pixmap, *rect, *color, *width, *radius, affine),
+        DrawOp::Text(t) => draw_text_op(pixmap, fonts, t, affine),
+        DrawOp::Image { rect, bytes } => { let _ = draw_image(pixmap, *rect, bytes, affine); }
+        DrawOp::Svg { rect, svg } => {
+            let db = fonts.svg_db();
+            let _ = svg::render_svg_into(pixmap, affine, *rect, svg, Fit::Contain, &db);
+        }
+        DrawOp::Group { affine: local, clip, ops } => {
+            if depth > 8 { return; }
+            let combined = affine.then(*local);
+            if let Some(clip) = clip {
+                let page_w = pixmap.width() as f32;
+                let page_h = pixmap.height() as f32;
+                let x0 = clip.x.max(0.0).floor();
+                let y0 = clip.y.max(0.0).floor();
+                let x1 = clip.right().min(page_w).ceil();
+                let y1 = clip.bottom().min(page_h).ceil();
+                if x1 <= x0 || y1 <= y0 { return; }
+                let tw = (x1 - x0).max(1.0) as u32;
+                let th = (y1 - y0).max(1.0) as u32;
+                if let Ok(mut tmp) = gfx::new_pixmap(tw, th) {
+                    let shifted = Affine2D::translate(-x0, -y0).then(combined);
+                    for inner in ops { render_draw_op(&mut tmp, fonts, inner, shifted, depth + 1); }
+                    pixmap.draw_pixmap(x0 as i32, y0 as i32, tmp.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+                }
+            } else {
+                for inner in ops { render_draw_op(pixmap, fonts, inner, combined, depth + 1); }
+            }
+        }
+    }
+}
+
+fn draw_fill(pixmap: &mut tiny_skia::Pixmap, rect: RectF, color: Color, radius: f32, affine: Affine2D) {
+    if rect.width <= 0.0 || rect.height <= 0.0 || color.a == 0 { return; }
+    let Some(path) = rounded_rect_path(rect, radius) else { return; };
+    let paint = tiny_skia::Paint { shader: tiny_skia::Shader::SolidColor(color.to_tiny()), anti_alias: true, ..Default::default() };
+    pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, affine.to_tiny(), None);
+}
+
+fn draw_stroke(pixmap: &mut tiny_skia::Pixmap, rect: RectF, color: Color, width: f32, radius: f32, affine: Affine2D) {
+    if rect.width <= 0.0 || rect.height <= 0.0 || width <= 0.0 || color.a == 0 { return; }
+    let Some(path) = rounded_rect_path(rect, radius) else { return; };
+    let paint = tiny_skia::Paint { shader: tiny_skia::Shader::SolidColor(color.to_tiny()), anti_alias: true, ..Default::default() };
+    let stroke = tiny_skia::Stroke { width, ..Default::default() };
+    pixmap.stroke_path(&path, &paint, &stroke, affine.to_tiny(), None);
+}
+
+fn draw_text_op(pixmap: &mut tiny_skia::Pixmap, fonts: &mut Fonts, op: &TextOp, affine: Affine2D) {
+    if op.text.is_empty() { return; }
+    if affine == Affine2D::IDENTITY {
+        draw_text_op_local(pixmap, fonts, op);
+        return;
+    }
+    if affine.b.abs() < 1e-5 && affine.c.abs() < 1e-5 && affine.a > 0.0 && affine.d > 0.0 {
+        let (nx, ny) = affine.map_point(op.x, op.y);
+        let sx = affine.a;
+        let sy = affine.d;
+        let mut t = op.clone();
+        t.x = nx;
+        t.y = ny;
+        t.font_size *= sx;
+        t.line_height *= sy;
+        t.letter_spacing *= sx;
+        t.width *= sx;
+        draw_text_op_local(pixmap, fonts, &t);
+        return;
+    }
+    // Rotated/skewed text: rasterize into a local layer, then apply the affine.
+    let fs = op.font_size.max(1.0);
+    let margin = (fs * 0.5).ceil().max(2.0);
+    let lw = (op.width.max(1.0) + 2.0 * margin).ceil();
+    let lh = (op.line_height.max(fs) + 2.0 * margin).ceil();
+    if lw <= 0.0 || lh <= 0.0 || lw > gfx::MAX_TEMP_SIDE as f32 || lh > gfx::MAX_TEMP_SIDE as f32 { return; }
+    let (tw, th) = (lw as u32, lh as u32);
+    if tw as u64 * th as u64 > gfx::MAX_IMAGE_PIXELS { return; }
+    let Ok(mut tmp) = gfx::new_pixmap(tw, th) else { return; };
+    let mut local = op.clone();
+    local.x = margin;
+    local.y = margin;
+    draw_text_op_local(&mut tmp, fonts, &local);
+    let m = affine.then(Affine2D::translate(op.x - margin, op.y - margin));
+    gfx::draw_pixmap_affine(pixmap, &tmp, m);
+}
+
+fn draw_text_op_local(pixmap: &mut tiny_skia::Pixmap, fonts: &mut Fonts, op: &TextOp) {
+    if op.text.is_empty() { return; }
+    let style = Style {
+        font_size: op.font_size, line_height: op.line_height, font_weight: op.weight, italic: op.italic,
+        font_family: op.family.clone(), color: op.color, underline: op.underline, ..Style::default()
+    };
+    let shaped = shape_text(fonts, &op.text, &style);
+    let baseline_y = op.y + (op.line_height - shaped.line_height).max(0.0) / 2.0 + shaped.baseline;
+    let color = tiny_skia::Color::from_rgba8(op.color.r, op.color.g, op.color.b, ((op.color.a as f32) * style.opacity).round().clamp(0.0, 255.0) as u8);
+    let pw = pixmap.width() as usize;
+    let ph = pixmap.height() as i32;
+    let pixels = pixmap.pixels_mut();
+    let mut char_idx = 0usize;
+    let mut last_x = op.x;
+    for g in &shaped.glyphs {
+        let gx_off = op.x + g.x + op.letter_spacing * char_idx as f32;
+        let px = (op.x + op.letter_spacing * char_idx as f32).round() as i32 + g.origin_x;
+        let py = baseline_y.round() as i32 + g.origin_y;
+        let cache_key = g.cache_key;
+        fonts.swash.with_pixels(&mut fonts.cosmic, cache_key, cosmic_text::Color::rgba(op.color.r, op.color.g, op.color.b, op.color.a), |dx, dy, col| {
+            let x = px + dx;
+            let y = py + dy;
+            if y < 0 || y >= ph { return; }
+            let idx = (y as usize) * pw + x.max(0) as usize;
+            if x >= 0 && (x as usize) < pw {
+                let c = tiny_skia::Color::from_rgba8(col.r(), col.g(), col.b(), col.a());
+                gfx::blend_pixel(pixels, pw, x, y, c);
+            }
+            let _ = idx;
+        });
+        last_x = gx_off + g.w;
+        char_idx += 1;
+    }
+    if op.underline {
+        let rect = RectF::new(op.x, baseline_y + op.font_size * 0.12, (last_x - op.x).max(1.0), (op.font_size * 0.06).max(1.0));
+        draw_fill(pixmap, rect, op.color, 0.0, Affine2D::IDENTITY);
+    }
+    let _ = color;
+}
+
+fn draw_image(pixmap: &mut tiny_skia::Pixmap, rect: RectF, bytes: &[u8], affine: Affine2D) -> Result<()> {
+    if rect.width <= 0.0 || rect.height <= 0.0 { return Ok(()); }
+    let img = image::load_from_memory(bytes).map_err(|_| DocError::InvalidFormat("image decode failed"))?;
+    let tw = rect.width.round().max(1.0) as u32;
+    let th = rect.height.round().max(1.0) as u32;
+    if tw as u64 * th as u64 > gfx::MAX_IMAGE_PIXELS { return Err(DocError::Limit("image exceeds 64 megapixels")); }
+    let resized = img.resize_exact(tw, th, image::imageops::FilterType::Triangle).to_rgba8();
+    let mut buf = Vec::with_capacity((tw * th * 4) as usize);
+    for p in resized.pixels() {
+        let a = p[3] as u16;
+        buf.push(((p[0] as u16 * a + 127) / 255) as u8);
+        buf.push(((p[1] as u16 * a + 127) / 255) as u8);
+        buf.push(((p[2] as u16 * a + 127) / 255) as u8);
+        buf.push(p[3]);
+    }
+    let Some(src) = tiny_skia::Pixmap::from_vec(buf, tiny_skia::IntSize::from_wh(tw, th).unwrap_or(tiny_skia::IntSize::from_wh(1, 1).unwrap())) else { return Ok(()); };
+    let m = affine.then(Affine2D::translate(rect.x, rect.y));
+    gfx::draw_pixmap_affine(pixmap, &src, m);
+    Ok(())
+}

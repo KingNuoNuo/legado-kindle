@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1122 书架改版 · 方案 C：左侧分类栏 + 单行密集列表</title>
+<link rel="stylesheet" href="../legado-kindle-rs/assets/web/shared.css">
+<link rel="stylesheet" href="web-shelf-schemes.css">
+<style>
+  .sub { font-size:12px; color:var(--ink2); margin:2px 0 10px; }
+  .topbar { margin-bottom:12px; }
+  .color-pill { flex:0 0 auto; display:inline-flex; align-items:center; gap:4px; font-size:11.5px; font-weight:700;
+    color:#fff; background:#4361ee; border-radius:999px; padding:6px 11px; line-height:1; }
+  .tabs { margin-bottom:11px; }
+  .panel { background:var(--card); border-radius:14px; box-shadow:var(--shadow); padding:12px; }
+  /* 继续阅读条 */
+  .cont-bar { display:flex; align-items:center; gap:10px; background:#fff; border-radius:14px; box-shadow:var(--shadow); padding:9px 11px; margin-bottom:11px; }
+  .cont-bar .cv { flex:0 0 34px; width:34px; height:46px; border-radius:5px; overflow:hidden; background:var(--accent-soft); }
+  .cont-bar .cv img { width:100%; height:100%; object-fit:cover; display:block; }
+  .cont-bar .info { flex:1; min-width:0; }
+  .cont-bar .nm { font-size:13.5px; font-weight:700; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cont-bar .nm em { font-style:normal; font-size:10px; font-weight:700; color:var(--accent); margin-right:5px; }
+  .cont-bar .meta { font-size:11px; color:var(--ink2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+  .cont-bar .pbar { height:4px; border-radius:99px; background:var(--bg2); overflow:hidden; margin-top:5px; }
+  .cont-bar .pbar i { display:block; height:100%; background:var(--accent); border-radius:99px; }
+  /* 主体两栏 */
+  .c-layout { display:grid; grid-template-columns:138px minmax(0,1fr); gap:11px; align-items:start; }
+  .c-side { padding:11px 9px 10px; }
+  .c-side h2 { font-size:12px; font-weight:700; margin:0 4px 7px; color:var(--ink2); letter-spacing:.3px; }
+  .side-item { display:flex; align-items:center; gap:5px; padding:6px 7px; border-radius:8px; font-size:12px; font-weight:600; color:var(--ink2); cursor:pointer; }
+  .side-item:hover { background:#f5f7fc; }
+  .side-item.on { background:var(--accent-soft); color:var(--accent); }
+  .side-item .nm { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .side-item .cnt { font-size:10.5px; color:var(--ink3); font-weight:600; }
+  .side-item.on .cnt { color:var(--accent); }
+  .side-add { display:flex; align-items:center; justify-content:center; gap:3px; margin-top:7px; padding:6px 4px; border:1px dashed #cfd6e6;
+    border-radius:8px; font-size:11.5px; font-weight:700; color:var(--accent); background:#fbfcfe; cursor:pointer; }
+  .side-mgr { display:block; text-align:center; margin-top:6px; font-size:11px; color:var(--ink2); cursor:pointer; }
+  .c-main { padding:11px 11px 12px; }
+  .c-head { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
+  .c-head h2 { font-size:13.5px; font-weight:700; margin:0; flex:1; }
+  .c-head h2 span { font-size:10.5px; color:var(--ink3); font-weight:400; margin-left:3px; }
+  .c-search { display:flex; gap:6px; margin-bottom:8px; }
+  .c-search input { flex:1; min-width:0; border:1px solid var(--line); border-radius:9px; padding:7px 9px; font-size:12px; background:#fbfcfe; outline:none; }
+  .c-list { display:flex; flex-direction:column; }
+  .c-row { display:grid; grid-template-columns:16px minmax(0,1fr) 38px 22px; align-items:center; gap:7px;
+    padding:7px 2px; border-top:1px solid #eef1f6; }
+  .c-row:first-child { border-top:0; }
+  .c-row:hover { background:#fafbff; }
+  .c-check { width:15px; height:15px; border-radius:50%; border:1.5px solid #c9d0de; display:inline-flex; align-items:center; justify-content:center; font-size:9px; color:#fff; }
+  .c-check.on { background:var(--accent); border-color:var(--accent); }
+  .c-info { min-width:0; }
+  .c-nm { font-size:12.5px; font-weight:700; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .c-meta { display:flex; align-items:center; gap:5px; font-size:10.5px; color:var(--ink3); margin-top:1px; white-space:nowrap; overflow:hidden; }
+  .c-meta .txt { overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .c-meta .ws-badge-cat { font-size:9.5px; padding:2px 4px; }
+  .c-prog { text-align:right; font-size:10.5px; color:var(--ink2); font-weight:600; line-height:1.1; }
+  .c-prog i { display:block; height:3px; border-radius:99px; background:var(--bg2); margin-top:3px; overflow:hidden; }
+  .c-prog i b { display:block; height:100%; background:var(--accent); }
+  .c-more { width:22px; height:22px; border:0; background:transparent; color:var(--ink3); font-size:15px; line-height:1; border-radius:6px; cursor:pointer; padding:0; }
+  .c-more:hover { background:#f0f2f8; color:var(--ink); }
+  /* 右侧演示 */
+  .c-side-demo { width:250px; background:#fff; border-radius:14px; box-shadow:var(--shadow); padding:12px 10px 12px; }
+  .c-side-demo h2 { font-size:12.5px; font-weight:700; margin:0 4px 7px; display:flex; align-items:center; gap:6px; }
+  .c-side-demo h2 .sub { margin:0 0 0 auto; font-size:10.5px; font-weight:400; }
+  .mgr-add { display:flex; gap:5px; margin-bottom:7px; }
+  .mgr-add input { flex:1; min-width:0; border:1px solid #e4e8f0; border-radius:8px; padding:6px 8px; font-size:11.5px; background:#fbfcfe; outline:none; }
+  .mgr-add .btn { padding:4px 8px; font-size:11px; border-radius:7px; }
+  .mgr-item { display:flex; align-items:center; gap:6px; padding:6px 5px; border-top:1px solid #eef1f6; font-size:12px; }
+  .mgr-item:first-of-type { border-top:0; }
+  .mgr-item .nm { flex:1; min-width:0; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mgr-item .cnt { font-size:10.5px; color:#98a1b3; }
+  .mgr-item .op { width:20px; height:20px; border:1px solid #e4e8f0; background:#fff; color:#5b6478; border-radius:6px; font-size:11px; line-height:1; cursor:pointer; padding:0; }
+  .mgr-item .rm { width:20px; height:20px; border:1px solid #e4e8f0; background:#fff; color:#e03131; border-radius:6px; font-size:11px; line-height:1; cursor:pointer; padding:0; }
+  .demo-flex { display:flex; gap:14px; align-items:flex-start; }
+  .act-sheet { flex:1; min-width:0; max-width:390px; margin:0 auto; }
+  .act-row { display:flex; align-items:center; gap:9px; padding:9px 4px; border-top:1px solid #eef1f6; font-size:12.5px; font-weight:600; }
+  .act-row:first-of-type { border-top:0; }
+  .act-row .ico { width:18px; text-align:center; color:#6b7488; }
+  .act-row .hint { margin-left:auto; font-size:10.5px; color:#98a1b3; font-weight:400; }
+  .act-row.danger { color:#e03131; }
+  .pick-row { display:flex; align-items:center; gap:8px; padding:8px 4px; border-top:1px solid #eef1f6; font-size:12.5px; }
+  .pick-row .radio { width:15px; height:15px; border-radius:50%; border:1.5px solid #c9d0de; flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; }
+  .pick-row.on .radio { border-color:#4361ee; }
+  .pick-row.on .radio::after { content:""; width:7px; height:7px; border-radius:50%; background:#4361ee; }
+  .pick-row .nm { flex:1; }
+  .pick-row .cnt { font-size:10.5px; color:#98a1b3; }
+</style>
+</head>
+<body class="board">
+  <div class="board-head">
+    <h1>方案 C · 左侧分类栏 + 单行密集列表</h1>
+    <p>左侧常驻分类树，右侧一行一本；单屏能看 10+ 本，分类管理直接在侧栏内完成。</p>
+  </div>
+  <div class="board-grid">
+    <div class="frame">
+      <span class="frame-tag">主界面</span>
+      <div class="wrap">
+        <div class="topbar">
+          <a class="back" href="javascript:void(0)">‹</a>
+          <h1>书架管理</h1>
+          <span class="color-pill">● 彩色</span>
+        </div>
+        <div class="sub">管理 App 书架 · 按网址添加 · 按书源搜索添加</div>
+        <div class="tabs">
+          <div class="tab on">书架</div><div class="tab">网址添加</div><div class="tab">搜索添加</div>
+        </div>
+        <div id="cont"></div>
+        <div class="c-layout">
+          <aside class="panel c-side">
+            <h2>分类</h2>
+            <div id="sideList"></div>
+            <div class="side-add">＋ 新建分类</div>
+            <span class="side-mgr">管理分类 ›</span>
+          </aside>
+          <section class="panel c-main">
+            <div class="c-head">
+              <h2>我的书架 <span>共 16 本</span></h2>
+              <button class="btn sm">刷新</button>
+            </div>
+            <div class="c-search"><input type="text" placeholder="按书名 / 作者 / 书源筛选"/></div>
+            <div class="c-list" id="clist"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col">
+      <div class="demo-frame">
+        <div class="demo-hd"><b>侧栏 · 管理分类状态</b><span>点侧栏底部「管理分类」</span></div>
+        <div class="demo-flex">
+          <div class="c-side-demo">
+            <h2>分类 <span class="sub">管理</span></h2>
+            <div class="mgr-add"><input type="text" placeholder="新分类名称"/><button class="btn primary sm">添加</button></div>
+            <div id="mgrList"></div>
+            <button class="btn sm" style="width:100%;margin-top:8px;justify-content:center">完成</button>
+          </div>
+          <div class="act-sheet" style="background:#fff;border-radius:14px;box-shadow:var(--shadow);padding:12px 12px 14px">
+            <div class="sheet-hd"><b>分类说明</b></div>
+            <p class="hint-line" style="margin-top:0">· 点分类名切换筛选，点数量只看该分类<br>· ✎ 重命名会同步更新该分类下的书<br>· ↑↓ 调整分类顺序<br>· 移除分类只删除「分类」本身，书回到未分类<br>· 一本书只属于一个分类，可随时移动或移出</p>
+            <div style="border-top:1px solid #eef1f6;margin:10px 0 8px"></div>
+            <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink2)">长按/点「⋯」操作单本</div>
+          </div>
+        </div>
+        <p class="demo-note"><b>要点：</b>侧栏管理态原地完成添加、重命名（✎）、上下移序（↑↓）与移除（✕）；移除分类不删书，书回到未分类；手机收成顶部胶囊。</p>
+      </div>
+
+      <div class="demo-frame">
+        <div class="demo-hd"><b>弹层 · 单本操作与修改分类</b><span>点行尾 ⋯</span></div>
+        <div class="sheet-backdrop">
+          <div class="sheet act-sheet">
+            <div class="sheet-grab"></div>
+            <div class="sheet-hd"><b>《诡秘之主》</b><span class="sub">爱潜水的乌贼 · 玄幻 · 读至 25%</span><span class="x">✕</span></div>
+            <div class="act-row"><span class="ico">▶</span>继续阅读<span class="hint">第 359 章</span></div>
+            <div class="act-row"><span class="ico">✎</span>重命名书籍<span class="hint">改书名 / 作者</span></div>
+            <div class="act-row"><span class="ico">⇄</span>移动到分类<span class="hint">当前：玄幻</span></div>
+            <div class="act-row danger"><span class="ico">⬚</span>移出分类<span class="hint">仍留在书架</span></div>
+            <div class="act-row danger"><span class="ico">✕</span>删除书籍<span class="hint">同时删除书架记录</span></div>
+            <div style="border-top:1px solid #eef1f6;margin-top:4px;padding-top:4px">
+              <div class="sheet-hd" style="margin:4px 0 2px"><b style="font-size:12.5px">修改分类</b><span class="sub">单选</span></div>
+              <div id="pickList"></div>
+              <div class="pick-row"><span class="radio"></span><span class="nm" style="color:#4361ee;font-weight:600">＋ 新建分类并选中…</span></div>
+            </div>
+          </div>
+        </div>
+        <p class="demo-note"><b>要点：</b>单本可在弹层重命名、移动/移出分类、删除；多选后底部栏批量移动、移出、删除；「移出分类」与「删除书籍」分开。</p>
+      </div>
+    </div>
+  </div>
+
+<script src="web-shelf-schemes.js"></script>
+<script>
+(function () {
+  var WS = window.WS, esc = WS.esc;
+  var hero = WS.books[0];
+  document.getElementById('cont').innerHTML =
+    '<div class="cont-bar"><div class="cv"><img src="' + WS.cover(hero.name, hero.hue) + '" alt=""/></div>' +
+    '<div class="info"><div class="nm"><em>继续阅读</em>' + esc(hero.name) + '</div>' +
+    '<div class="meta">' + esc(hero.author) + ' · 读至 ' + esc(hero.chapterTitle) + ' · 已读 ' + WS.pct(hero) + '%</div>' +
+    '<div class="pbar"><i style="width:' + WS.pct(hero) + '%"></i></div></div>' +
+    '<button class="btn primary sm go">继续</button></div>';
+
+  var cats = WS.cats();
+  var un = WS.books.filter(function (b) { return !b.category; }).length;
+  document.getElementById('sideList').innerHTML =
+    '<div class="side-item on"><span class="nm">全部</span><span class="cnt">16</span></div>' +
+    '<div class="side-item"><span class="nm">未分类</span><span class="cnt">' + un + '</span></div>' +
+    cats.map(function (c) { return '<div class="side-item"><span class="nm">' + esc(c.name) + '</span><span class="cnt">' + c.count + '</span></div>'; }).join('');
+
+  document.getElementById('clist').innerHTML = WS.books.map(function (b, i) {
+    var p = WS.pct(b), on = i === 0 || i === 1;
+    return '<div class="c-row">' +
+      '<span class="c-check' + (on ? ' on' : '') + '">' + (on ? '✓' : '') + '</span>' +
+      '<div class="c-info"><div class="c-nm">' + esc(b.name) + '</div>' +
+        '<div class="c-meta">' + (b.category ? '<span class="ws-badge-cat">' + esc(b.category) + '</span>' : '') +
+        '<span class="txt">' + esc(b.author) + ' · ' + esc(b.origin) + (b.chapterIdx ? ' · ' + esc(b.chapterTitle) : '') + '</span></div></div>' +
+      '<div class="c-prog">' + (b.chapterIdx ? p + '%' : '未读') + '<i><b style="width:' + p + '%"></b></i></div>' +
+      '<button class="c-more">⋯</button>' +
+    '</div>';
+  }).join('');
+
+  document.getElementById('mgrList').innerHTML = cats.map(function (c, i) {
+    return '<div class="mgr-item"><span class="nm">' + esc(c.name) + '</span><span class="cnt">' + c.count + '</span>' +
+      '<button class="op" title="上移">↑</button><button class="op" title="下移">↓</button>' +
+      '<button class="op" title="重命名">✎</button><button class="rm" title="移除分类">✕</button></div>';
+  }).join('');
+
+  var rows = ['', '玄幻', '历史', '文学', '待读'];
+  document.getElementById('pickList').innerHTML = rows.map(function (n) {
+    var label = n || '未分类';
+    var cnt = n ? WS.books.filter(function (b) { return b.category === n; }).length : un;
+    return '<div class="pick-row' + (n === '玄幻' ? ' on' : '') + '"><span class="radio"></span><span class="nm">' + esc(label) + '</span><span class="cnt">' + cnt + ' 本</span></div>';
+  }).join('');
+})();
+</script>
+</body>
+</html>

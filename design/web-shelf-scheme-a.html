@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1122 书架改版 · 方案 A：分类胶囊 + 双列卡片</title>
+<link rel="stylesheet" href="../legado-kindle-rs/assets/web/shared.css">
+<link rel="stylesheet" href="web-shelf-schemes.css">
+<style>
+  .sub { font-size:12px; color:var(--ink2); margin:2px 0 10px; }
+  .topbar { margin-bottom:12px; }
+  .color-pill { flex:0 0 auto; display:inline-flex; align-items:center; gap:4px; font-size:11.5px; font-weight:700;
+    color:#fff; background:#4361ee; border-radius:999px; padding:6px 11px; line-height:1; }
+  .tabs { margin-bottom:12px; }
+  .panel { background:var(--card); border-radius:14px; box-shadow:var(--shadow); padding:13px 14px 14px; }
+  .panel-hd { display:flex; align-items:center; gap:7px; margin-bottom:10px; }
+  .panel-hd h2 { font-size:14.5px; font-weight:700; margin:0; flex:1; display:flex; align-items:baseline; gap:6px; }
+  .panel-hd h2 span { font-size:11px; color:var(--ink3); font-weight:400; }
+  .search-row { display:flex; gap:8px; margin-bottom:10px; }
+  .search-row input { flex:1; min-width:0; border:1px solid var(--line); border-radius:10px; padding:8px 11px; font-size:12.5px; background:#fbfcfe; outline:none; }
+  .cat-strip { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:11px; }
+  /* 继续阅读（压缩版） */
+  .cont { display:flex; gap:12px; align-items:center; background:#fff; border-radius:14px; box-shadow:var(--shadow); padding:11px 12px; margin-bottom:11px; }
+  .cont .cv { position:relative; flex:0 0 50px; width:50px; height:68px; border-radius:6px; overflow:hidden; background:var(--accent-soft); }
+  .cont .cv img { width:100%; height:100%; object-fit:cover; display:block; }
+  .cont .info { flex:1; min-width:0; }
+  .cont .tag { display:flex; align-items:center; justify-content:space-between; font-size:10.5px; font-weight:700; color:var(--accent); letter-spacing:.3px; }
+  .cont .tag .pct { color:var(--ink2); font-weight:600; letter-spacing:0; }
+  .cont .nm { font-size:15px; font-weight:700; line-height:1.3; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cont .meta { font-size:11px; color:var(--ink2); margin-top:1px; }
+  .cont .pbar { height:4px; border-radius:99px; background:var(--bg2); overflow:hidden; margin-top:6px; }
+  .cont .pbar i { display:block; height:100%; background:var(--accent); border-radius:99px; }
+  .cont .go { flex:0 0 auto; }
+  /* 双列紧凑书籍卡 */
+  .shelf-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  .bk-card { display:flex; gap:8px; padding:8px 9px; border:1px solid #e9edf5; border-radius:12px; background:#fff;
+    transition:border-color .15s, box-shadow .15s; min-width:0; }
+  .bk-card:hover { border-color:#c7d2ff; box-shadow:0 4px 14px rgba(24,39,75,.07); }
+  .bk-check { margin-top:1px; width:16px; height:16px; border-radius:50%; border:1.5px solid #c9d0de; flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; font-size:10px; color:#fff; }
+  .bk-check.on { background:var(--accent); border-color:var(--accent); }
+  .bk-cv { flex:0 0 34px; width:34px; height:46px; border-radius:4px; overflow:hidden; background:var(--accent-soft); align-self:flex-start; }
+  .bk-cv img { width:100%; height:100%; object-fit:cover; display:block; }
+  .bk-info { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .bk-nm { font-size:13px; font-weight:700; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bk-meta { font-size:10.5px; color:var(--ink3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bk-foot { display:flex; align-items:center; gap:4px; margin-top:1px; min-width:0; }
+  .bk-foot .sp { flex:1; }
+  .cat-btn { border:1px dashed #cfd6e6; background:#fbfcfe; color:var(--ink2); border-radius:5px; padding:2px 5px;
+    font-size:10px; line-height:1.2; font-weight:600; cursor:pointer; white-space:nowrap; font-family:inherit; }
+  .cat-btn.has { border:0; background:#eef1ff; color:var(--accent); }
+  .prog-tag { font-size:10px; color:var(--ink2); background:#f0f2f6; border-radius:5px; padding:2px 5px; line-height:1.2; white-space:nowrap; }
+  .local-tag { font-size:10px; color:#1b7f55; background:#e6f7ef; border-radius:5px; padding:2px 5px; line-height:1.2; white-space:nowrap; }
+  .del-link { border:0; background:none; padding:0; font-size:10.5px; color:var(--ink3); cursor:pointer; font-family:inherit; white-space:nowrap; }
+  .del-link:hover { color:var(--danger); }
+  .sel-bar { display:flex; align-items:center; gap:6px; padding:7px 10px; background:var(--accent-soft); border-radius:10px; margin-bottom:9px; font-size:12px; color:var(--accent); font-weight:600; }
+  .sel-bar .sp { flex:1; }
+  .sel-bar .btn { padding:4px 8px; font-size:11px; }
+  /* 右侧演示弹层 */
+  .a-sheet .sheet { max-width:410px; margin:0 auto; }
+  .cat-mgr-row .btn { padding:4px 9px; font-size:11px; border-radius:7px; }
+  .demo-frame .sheet-backdrop { padding:14px; }
+</style>
+</head>
+<body class="board">
+  <div class="board-head">
+    <h1>方案 A · 分类胶囊 + 双列卡片</h1>
+    <p>页面下方改为双列紧凑卡片；分类入口常驻书架顶部，分类设置与目录管理都在弹层完成。</p>
+  </div>
+  <div class="board-grid">
+    <div class="frame">
+      <span class="frame-tag">主界面</span>
+      <div class="wrap">
+        <div class="topbar">
+          <a class="back" href="javascript:void(0)">‹</a>
+          <h1>书架管理</h1>
+          <span class="color-pill">● 彩色</span>
+        </div>
+        <div class="sub">管理 App 书架 · 按网址添加 · 按书源搜索添加</div>
+        <div class="tabs">
+          <div class="tab on">书架</div><div class="tab">网址添加</div><div class="tab">搜索添加</div>
+        </div>
+        <div id="cont"></div>
+        <div class="panel">
+          <div class="panel-hd">
+            <h2>我的书架 <span>共 16 本</span></h2>
+            <button class="btn sm">分类管理</button>
+            <button class="btn sm">刷新</button>
+          </div>
+          <div class="search-row"><input type="text" placeholder="按书名 / 作者 / 书源筛选"/></div>
+          <div class="cat-strip" id="catStrip"></div>
+          <div class="sel-bar">
+            <span>已选 2 本</span><span class="sp"></span>
+            <button class="btn sm">加入分类</button>
+            <button class="btn sm">移出分类</button>
+            <button class="btn sm danger">删除</button>
+            <button class="btn sm">取消</button>
+          </div>
+          <div class="shelf-grid" id="grid"></div>
+          <div class="msg"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col">
+      <div class="demo-frame a-sheet">
+        <div class="demo-hd"><b>弹层 · 分类管理</b><span>由「分类管理」按钮打开</span></div>
+        <div class="sheet-backdrop">
+          <div class="sheet">
+            <div class="sheet-grab"></div>
+            <div class="sheet-hd"><b>分类管理</b><span class="sub">添加 / 重命名 / 排序 / 移除</span><span class="x">✕</span></div>
+            <div class="cat-add-row"><input type="text" placeholder="新分类名称，如：待读"/><button class="btn primary sm">添加</button></div>
+            <div id="mgrList"></div>
+            <p class="hint-line">移除分类不会删除书籍，该分类下的书会回到「未分类」，书架与阅读进度不受影响。</p>
+            <div class="sheet-foot"><button class="btn">完成</button></div>
+          </div>
+        </div>
+        <p class="demo-note"><b>要点：</b>重命名同步更新归类书籍；↑↓ 调整分类顺序；「移除」只删分类，书籍回到未分类，与「删除书籍」彻底分开。</p>
+      </div>
+
+      <div class="demo-frame a-sheet">
+        <div class="demo-hd"><b>弹层 · 给书指定分类</b><span>点卡片上的分类标签 / 批量操作打开</span></div>
+        <div class="sheet-backdrop">
+          <div class="sheet">
+            <div class="sheet-grab"></div>
+            <div class="sheet-hd"><b>《诡秘之主》的分类</b><span class="sub">单选，一本书只属一个分类</span><span class="x">✕</span></div>
+            <div id="assignList"></div>
+            <p class="hint-line">点「未分类」或底部的「移出分类」即把书移出当前分类，书籍仍留在书架。</p>
+            <div class="sheet-foot"><button class="btn danger">移出分类</button><button class="btn primary">保存</button></div>
+          </div>
+        </div>
+        <p class="demo-note"><b>要点：</b>分类选择即「移动书籍」；可新建分类并选中；批量多选后可统一移动到分类或移出；重命名书名/作者在卡片「⋯」编辑弹层。</p>
+      </div>
+    </div>
+  </div>
+
+<script src="web-shelf-schemes.js"></script>
+<script>
+(function () {
+  var WS = window.WS;
+  var esc = WS.esc;
+  var hero = WS.books[0];
+  document.getElementById('cont').innerHTML =
+    '<div class="cont"><div class="cv"><img src="' + WS.cover(hero.name, hero.hue) + '" alt=""/></div>' +
+    '<div class="info"><div class="tag"><span>继续阅读</span><span class="pct">已读 ' + WS.pct(hero) + '%</span></div>' +
+    '<div class="nm">' + esc(hero.name) + '</div><div class="meta">' + esc(hero.author) + ' · 读至 ' + esc(hero.chapterTitle) + '</div>' +
+    '<div class="pbar"><i style="width:' + WS.pct(hero) + '%"></i></div></div>' +
+    '<button class="btn primary sm go">继续阅读</button></div>';
+
+  var cats = WS.cats();
+  var strip = '<button class="ws-cat-pill on">全部<small>16</small></button>' +
+    '<button class="ws-cat-pill">未分类<small>' + WS.books.filter(function (b) { return !b.category; }).length + '</small></button>' +
+    cats.map(function (c) { return '<button class="ws-cat-pill">' + esc(c.name) + '<small>' + c.count + '</small></button>'; }).join('') +
+    '<button class="ws-cat-pill add">＋ 新建</button>';
+  document.getElementById('catStrip').innerHTML = strip;
+
+  document.getElementById('grid').innerHTML = WS.books.map(function (b, i) {
+    var p = WS.pct(b);
+    var on = i === 0 || i === 1;
+    return '<div class="bk-card">' +
+      '<span class="bk-check' + (on ? ' on' : '') + '">' + (on ? '✓' : '') + '</span>' +
+      '<div class="bk-cv"><img src="' + WS.cover(b.name, b.hue) + '" alt=""/></div>' +
+      '<div class="bk-info">' +
+        '<div class="bk-nm">' + esc(b.name) + '</div>' +
+        '<div class="bk-meta">' + esc(b.author) + ' · ' + esc(b.origin) + '</div>' +
+        '<div class="bk-foot">' +
+          (b.category
+            ? '<button class="cat-btn has">' + esc(b.category) + ' ▾</button>'
+            : '<button class="cat-btn">＋ 分类</button>') +
+          '<span class="prog-tag">' + (b.chapterIdx ? '读 ' + p + '%' : '未读') + '</span>' +
+          (b.local ? '<span class="local-tag">' + esc(b.format) + '</span>' : '') +
+          '<span class="sp"></span><button class="del-link">删除</button>' +
+        '</div>' +
+      '</div></div>';
+  }).join('');
+
+  document.getElementById('mgrList').innerHTML = cats.map(function (c) {
+    return '<div class="cat-mgr-row"><span class="nm">' + esc(c.name) + '</span><span class="cnt">' + c.count + ' 本</span>' +
+      '<button class="btn sm" title="上移">↑</button><button class="btn sm" title="下移">↓</button>' +
+      '<button class="btn sm">重命名</button><button class="btn sm danger">移除</button></div>';
+  }).join('');
+
+  var allCats = ['', '玄幻', '历史', '文学', '待读'];
+  document.getElementById('assignList').innerHTML = allCats.map(function (n) {
+    var label = n || '未分类';
+    var cnt = n ? WS.books.filter(function (b) { return b.category === n; }).length : WS.books.filter(function (b) { return !b.category; }).length;
+    return '<div class="assign-row' + (n === '玄幻' ? ' on' : '') + '"><span class="radio"></span><span class="nm">' + esc(label) + '</span><span class="cnt">' + cnt + ' 本</span></div>';
+  }).join('') + '<div class="assign-row"><span class="radio"></span><span class="nm" style="color:var(--accent)">＋ 新建分类并选中…</span></div>';
+})();
+</script>
+</body>
+</html>

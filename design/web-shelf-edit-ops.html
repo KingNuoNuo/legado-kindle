@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1122 书架改版 · 编辑功能详图</title>
+<link rel="stylesheet" href="../legado-kindle-rs/assets/web/shared.css">
+<link rel="stylesheet" href="web-shelf-schemes.css">
+<style>
+  .ops-grid { max-width: 1460px; margin: 0 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+  .ops-grid .demo-frame { padding: 16px 18px 18px; }
+  .ops-grid .demo-hd b { font-size: 14px; }
+  .white-sheet { background: #fff; border-radius: 14px; box-shadow: 0 8px 24px rgba(24,39,75,.08); padding: 14px; }
+  .book-hd { display: flex; gap: 10px; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #eef1f6; margin-bottom: 10px; }
+  .book-hd .cv { width: 40px; height: 54px; border-radius: 5px; overflow: hidden; flex: 0 0 auto; background: #eef1ff; }
+  .book-hd .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .book-hd .nm { font-size: 14px; font-weight: 700; line-height: 1.3; }
+  .book-hd .mt { font-size: 11px; color: #6b7488; margin-top: 2px; }
+  .fld-label { font-size: 11.5px; font-weight: 700; color: #5b6478; margin: 9px 0 4px; }
+  .form-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .form-two input { border: 1px solid #e4e8f0; border-radius: 9px; padding: 8px 10px; font-size: 12.5px; background: #fbfcfe; outline: none; font-family: inherit; width: 100%; }
+  .pick-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .editor-foot { display: flex; align-items: center; gap: 8px; margin-top: 13px; padding-top: 11px; border-top: 1px solid #eef1f6; }
+  .editor-foot .sp { flex: 1; }
+  .editor-foot .btn { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
+  .editor-foot .btn.danger { color: #e03131; border-color: #f3c9c9; }
+  .ed-row { display: flex; align-items: center; gap: 6px; padding: 8px 2px; border-top: 1px solid #eef1f6; font-size: 12.5px; }
+  .ed-row:first-of-type { border-top: 0; }
+  .ed-row .nm { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ed-row .cnt { font-size: 11px; color: #98a1b3; }
+  .ed-row .btn { padding: 4px 8px; font-size: 11px; border-radius: 7px; }
+  .ed-row .grab { color: #b7bfd0; font-size: 13px; cursor: grab; letter-spacing: -1px; }
+  .ed-row input.rename { flex: 1; min-width: 0; border: 1.5px solid #4361ee; border-radius: 8px; padding: 5px 8px; font-size: 12.5px; background: #fff; outline: none; font-family: inherit; }
+  .del-zone { margin-top: 10px; padding: 9px 11px; border: 1px dashed #f0c9c9; border-radius: 10px; background: #fff8f8; font-size: 11.5px; color: #a33a3a; display: flex; align-items: center; gap: 8px; }
+  .del-zone .sp { flex: 1; }
+  .batch-row { display: flex; align-items: center; gap: 8px; padding: 7px 4px; border-top: 1px solid #eef1f6; font-size: 12.5px; }
+  .batch-row:first-of-type { border-top: 0; }
+  .batch-row .ws-check { width: 15px; height: 15px; font-size: 9px; }
+  .batch-row .nm { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .batch-row .mt { font-size: 11px; color: #98a1b3; white-space: nowrap; }
+  .batch-bar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 10px; padding: 9px 11px; background: #eef1ff; border-radius: 11px; font-size: 12px; font-weight: 700; color: #4361ee; }
+  .batch-bar .sp { flex: 1; }
+  .batch-bar .btn { padding: 5px 9px; font-size: 11.5px; border-radius: 7px; }
+  .confirm-dialog { background: #fff; border-radius: 14px; box-shadow: 0 16px 40px rgba(24,39,75,.16); padding: 16px; }
+  .confirm-dialog h3 { margin: 0 0 6px; font-size: 14px; }
+  .confirm-dialog p { margin: 0 0 12px; font-size: 12.5px; color: #5b6478; line-height: 1.65; }
+  .confirm-dialog .acts { display: flex; gap: 8px; justify-content: flex-end; }
+  .confirm-dialog .btn { padding: 6px 12px; font-size: 12px; border-radius: 8px; }
+  .confirm-dialog .btn.danger-solid { background: #e03131; border-color: #e03131; color: #fff; }
+  .confirm-dialog .btn.warn-solid { background: #e8590c; border-color: #e8590c; color: #fff; }
+  .two-dialogs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .two-dialogs .demo-hd { margin-bottom: 8px; }
+  .two-dialogs .demo-hd b { font-size: 12.5px; }
+</style>
+</head>
+<body class="board">
+  <div class="board-head">
+    <h1>编辑功能详图 · 删除 / 移动 / 重命名</h1>
+    <p>三套方案共用同一套编辑动作；分类与书籍的删除严格分开，移动与移出分类不改变书籍本身。</p>
+  </div>
+  <div class="ops-grid">
+    <div class="demo-frame">
+      <div class="demo-hd"><b>① 单本编辑 · 重命名书名 / 作者 · 移动到分类</b><span>方案 A 卡片「⋯」或方案 B/C 弹层</span></div>
+      <div class="white-sheet">
+        <div class="book-hd">
+          <div class="cv"><img src="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 160'%3E%3Crect width='120' height='160' fill='%233f56d6'/%3E%3Ctext x='60' y='85' text-anchor='middle' font-family='serif' font-size='16' fill='%23fff'%3E诡秘之主%3C/text%3E%3C/svg%3E" alt=""/></div>
+          <div><div class="nm">编辑《诡秘之主》</div><div class="mt">起点中文网 · 1432 章 · 当前分类：玄幻</div></div>
+        </div>
+        <div class="form-two">
+          <div><div class="fld-label">书名（重命名）</div><input type="text" value="诡秘之主"/></div>
+          <div><div class="fld-label">作者</div><input type="text" value="爱潜水的乌贼"/></div>
+        </div>
+        <div class="fld-label">移动到分类 <span style="font-weight:400;color:#98a1b3">· 单选，点选即修改</span></div>
+        <div class="pick-chips">
+          <button class="ws-cat-pill">未分类</button>
+          <button class="ws-cat-pill on">玄幻</button>
+          <button class="ws-cat-pill">历史</button>
+          <button class="ws-cat-pill">文学</button>
+          <button class="ws-cat-pill">待读</button>
+          <button class="ws-cat-pill add">＋ 新建分类</button>
+        </div>
+        <div class="editor-foot">
+          <button class="btn danger">移出分类</button>
+          <button class="btn danger">删除书籍</button>
+          <span class="sp"></span>
+          <button class="btn">取消</button>
+          <button class="btn primary">保存修改</button>
+        </div>
+      </div>
+      <p class="demo-note"><b>说明：</b>改名只改书架显示的书名/作者；移动到分类即换归类；移出分类仅清空归类；删除书籍才会移除书架记录与缓存。</p>
+    </div>
+
+    <div class="demo-frame">
+      <div class="demo-hd"><b>② 分类管理 · 重命名 / 上移下移 / 移除</b><span>行内编辑，不跳页</span></div>
+      <div class="white-sheet">
+        <div class="cat-add-row"><input type="text" placeholder="新分类名称，如：待读"/><button class="btn primary sm">添加</button></div>
+        <div class="ed-row"><span class="grab">≡</span><span class="nm">玄幻</span><span class="cnt">3 本</span><button class="btn sm" title="上移">↑</button><button class="btn sm" title="下移">↓</button><button class="btn sm">重命名</button><button class="btn sm danger">移除</button></div>
+        <div class="ed-row"><span class="grab">≡</span><span class="nm">历史</span><span class="cnt">4 本</span><button class="btn sm" title="上移">↑</button><button class="btn sm" title="下移">↓</button><button class="btn sm">重命名</button><button class="btn sm danger">移除</button></div>
+        <div class="ed-row"><span class="grab">≡</span><input class="rename" type="text" value="文学"/><span class="cnt">4 本</span><button class="btn sm primary">保存</button><button class="btn sm">取消</button></div>
+        <div class="ed-row"><span class="grab">≡</span><span class="nm">待读</span><span class="cnt">2 本</span><button class="btn sm" title="上移">↑</button><button class="btn sm" title="下移">↓</button><button class="btn sm">重命名</button><button class="btn sm danger">移除</button></div>
+        <p class="hint-line">重命名会同步更新该分类下所有书的归类；↑↓ 或拖动 ≡ 调整分类顺序；移除分类只删分类本身，书回到「未分类」。</p>
+      </div>
+      <p class="demo-note"><b>说明：</b>脏输入行内保存/取消；重命名撞名时提示已存在；移除前二次确认并说明书籍去向。</p>
+    </div>
+
+    <div class="demo-frame">
+      <div class="demo-hd"><b>③ 批量编辑 · 移动到分类 / 移出分类 / 删除</b><span>勾选后底部（或顶部）操作栏</span></div>
+      <div class="white-sheet">
+        <div class="batch-row"><span class="ws-check on">✓</span><span class="nm">诡秘之主</span><span class="mt">玄幻</span></div>
+        <div class="batch-row"><span class="ws-check on">✓</span><span class="nm">凡人修仙传</span><span class="mt">玄幻</span></div>
+        <div class="batch-row"><span class="ws-check on">✓</span><span class="nm">雪中悍刀行</span><span class="mt">玄幻</span></div>
+        <div class="batch-bar">
+          <span>已选 3 本</span><span class="sp"></span>
+          <button class="btn sm">移动到分类 ▾</button>
+          <button class="btn sm">移出分类</button>
+          <button class="btn sm danger">删除</button>
+          <button class="btn sm">取消</button>
+        </div>
+        <div class="del-zone"><span>确认删除所选 3 本？将移出书架并删除阅读记录，无法恢复。</span><span class="sp"></span><button class="btn sm">取消</button><button class="btn sm danger">确认删除</button></div>
+      </div>
+      <p class="demo-note"><b>说明：</b>批量「移动到分类」弹出分类选择（未分类 + 自定义分类 + 新建）；删除始终二次确认；批量移出分类不删书。</p>
+    </div>
+
+    <div class="demo-frame">
+      <div class="demo-hd"><b>④ 删除确认 · 删除分类 ≠ 删除书籍</b><span>两个入口两套文案</span></div>
+      <div class="two-dialogs">
+        <div>
+          <div class="demo-hd"><b>移除分类</b></div>
+          <div class="confirm-dialog">
+            <h3>移除分类「玄幻」？</h3>
+            <p>该分类下 <b>3 本</b>书将回到「未分类」，书籍、阅读进度、书签都不受影响。</p>
+            <div class="acts"><button class="btn">取消</button><button class="btn warn-solid">移除分类</button></div>
+          </div>
+        </div>
+        <div>
+          <div class="demo-hd"><b>删除书籍</b></div>
+          <div class="confirm-dialog">
+            <h3>删除《诡秘之主》？</h3>
+            <p>将把这本书移出书架，并删除本地缓存与阅读进度，操作无法恢复。</p>
+            <div class="acts"><button class="btn">取消</button><button class="btn danger-solid">删除书籍</button></div>
+          </div>
+        </div>
+      </div>
+      <p class="demo-note"><b>说明：</b>移除分类用暖色按钮并明确「书回到未分类」；删除书籍用红色危险按钮并说明不可恢复。</p>
+    </div>
+  </div>
+</body>
+</html>
