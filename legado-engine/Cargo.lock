@@ -1458,10 +1458,10 @@ dependencies = [
  "encoding_rs",
  "fancy-regex",
  "flate2",
- "hayro",
  "hex",
  "hmac",
  "jsonpath_lib",
+ "legado-doc",
  "legado-ipc",
  "legado-parse",
  "md-5",
@@ -1484,6 +1484,13 @@ dependencies = [
  "urlencoding",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "legado-doc"
+version = "0.1.0"
+dependencies = [
+ "hayro",
 ]
 
 [[package]]
