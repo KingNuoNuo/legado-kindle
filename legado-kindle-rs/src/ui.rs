@@ -1826,8 +1826,8 @@ fn paginate_with_chrome(font: &mut FontCtx, text: &str, cfg: &ReadConfig, chrome
     let indent_n = cfg.effective_indent_chars();
     let indent_w = if indent_n > 0 { font.advance('\u{3000}', size) * indent_n as f32 } else { 0.0 };
     let space_w = font.advance(' ', size);
-    let dash_w = font.advance('-', size) + spacing;
     let spacing = cfg.letter_spacing * size as f32;
+    let dash_w = font.advance('-', size) + spacing;
     let punct_mode = cfg.punct_mode();
     let para_gap = (size as f32 * cfg.paragraph_spacing.max(0.0)).round().max(0.0);
     // 掌阅题头（风格 5）：首段首字移出正文，前两行按「下沉字宽 + 间距」缩窄
