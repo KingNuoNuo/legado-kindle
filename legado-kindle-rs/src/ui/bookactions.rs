@@ -384,9 +384,9 @@ impl App {
         }
         let pct = self.book_percent(b);
         let (prog, msg) = if pct >= 100 {
-            (ReadingProgress { chapter: 0, char_offset: 0 }, "已标记为未读")
+            (ReadingProgress { chapter: 0, char_offset: 0, percent: 0 }, "已标记为未读")
         } else {
-            (ReadingProgress { chapter: b.chapter_count.saturating_sub(1), char_offset: 0 }, "已标记为已读")
+            (ReadingProgress { chapter: b.chapter_count.saturating_sub(1), char_offset: 0, percent: 100 }, "已标记为已读")
         };
         if let Some(updated) = self.store.update_progress(&b.id, prog) {
             if let Some(x) = self.books.iter_mut().find(|x| x.id == updated.id) { *x = updated; }

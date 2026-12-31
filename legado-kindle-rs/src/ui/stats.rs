@@ -448,7 +448,8 @@ impl App {
                     if let Some(book) = self.books.iter().find(|x| x.id == b.book_id).cloned() {
                         self.stats_end_session();
                         let chapter = b.chapter.min(book.chapter_count.saturating_sub(1));
-                        if let Some(updated) = self.store.update_progress(&book.id, ReadingProgress { chapter, char_offset: 0 }) {
+                        let pct = ((chapter as f32 / book.chapter_count.max(1) as f32) * 100.0).floor().clamp(0.0, 99.0) as u8;
+                        if let Some(updated) = self.store.update_progress(&book.id, ReadingProgress { chapter, char_offset: 0, percent: pct }) {
                             if let Some(x) = self.books.iter_mut().find(|x| x.id == updated.id) { *x = updated; }
                         }
                         self.open_book(&b.book_id);

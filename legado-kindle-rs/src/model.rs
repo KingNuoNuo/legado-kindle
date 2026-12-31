@@ -101,6 +101,10 @@ pub struct ReadingProgress {
     pub chapter: usize,
     #[serde(default)]
     pub char_offset: usize,
+    /// 全书阅读进度 0..=100：由分页器按「已完成章节 + 本章页码比例」计算后落盘。
+    /// 0 表示旧数据尚未记录，此时调用方按章节数兜底估算。
+    #[serde(default)]
+    pub percent: u8,
 }
 
 pub use legado_ipc::local_book::Chapter;

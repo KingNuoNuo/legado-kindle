@@ -39,15 +39,12 @@ pub fn is_library_book_path(path: &str) -> bool {
 }
 
 /// 按文件所在子目录得到自动分类名：
-/// `/mnt/us/books/<分类>/…` 与 `/mnt/us/documents/<分类>/…` 取第一级目录名；
+/// 仅应用自有书库 `/mnt/us/books/<分类>/…` 取第一级目录名作为自动分类；
+/// Kindle 系统书库 `/mnt/us/documents` 的文件夹是系统自带归类，导入时不同步，统一返回空字符串由用户手动分类。
 /// 根目录文件、目录外文件与名为「未分类」的文件夹返回空字符串。
 pub fn category_for_path(path: &Path) -> String {
     let s = path.to_string_lossy().replace('\\', "/");
-    let rel = if let Some(r) = s.strip_prefix("/mnt/us/books/") {
-        r
-    } else if let Some(r) = s.strip_prefix("/mnt/us/documents/") {
-        r
-    } else {
+    let Some(rel) = s.strip_prefix("/mnt/us/books/") else {
         return String::new();
     };
     let Some((first, _)) = rel.split_once('/') else {
@@ -1089,8 +1086,9 @@ mod tests {
         assert_eq!(super::category_for_path(Path::new("/mnt/us/books/科幻/三体.txt")), "科幻");
         assert_eq!(super::category_for_path(Path::new("/mnt/us/books/科幻/硬科幻/三体.txt")), "科幻");
         assert_eq!(super::category_for_path(Path::new("/mnt/us/books/根目录.txt")), "");
-        assert_eq!(super::category_for_path(Path::new("/mnt/us/documents/历史/明朝那些事儿.txt")), "历史");
-        assert_eq!(super::category_for_path(Path::new("/mnt/us/documents/历史/明史/明朝.txt")), "历史");
+        // 系统自带书库(/mnt/us/documents)的文件夹分类不参与导入
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/documents/历史/明朝那些事儿.txt")), "");
+        assert_eq!(super::category_for_path(Path::new("/mnt/us/documents/历史/明史/明朝.txt")), "");
         assert_eq!(super::category_for_path(Path::new("/mnt/us/documents/根目录.txt")), "");
         assert_eq!(super::category_for_path(Path::new("/mnt/us/books/未分类/a.txt")), "");
         assert_eq!(super::category_for_path(Path::new("/mnt/us/books/ 科普 /a.txt")), "科普");
@@ -1109,7 +1107,7 @@ mod tests {
         let saved = store.upsert_imported(b);
         assert_eq!(saved.category, "科幻");
         assert!(!saved.category_manual);
-        store.update_progress(&saved.id, ReadingProgress { chapter: 3, char_offset: 4 });
+        store.update_progress(&saved.id, ReadingProgress { chapter: 3, char_offset: 4, percent: 50 });
 
         // 重复导入同 id：分类跟随目录变化，保留进度且不新增记录
         let mut moved = make_book("id-auto", "/mnt/us/books/科幻/三体.txt", "三体");
@@ -1216,7 +1214,7 @@ mod tests {
         assert!(store.load_library().iter().all(|b| b.id != book.id), "导入解析阶段不应写入书库");
         let saved = store.upsert_imported(book);
         assert!(store.load_library().iter().any(|b| b.id == saved.id));
-        store.update_progress(&saved.id, ReadingProgress { chapter: 1, char_offset: 2 });
+        store.update_progress(&saved.id, ReadingProgress { chapter: 1, char_offset: 2, percent: 25 });
         let again: Book = ImportedBook {
             id: saved.id.clone(),
             title: "测试书".to_string(),

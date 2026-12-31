@@ -2347,7 +2347,12 @@ impl App {
 
     fn book_percent(&self, b: &Book) -> i32 {
         if b.chapter_count == 0 { return 0; }
-        (((b.progress.chapter + 1) as f32 / b.chapter_count as f32) * 100.0).round().clamp(0.0, 100.0) as i32
+        let p = &b.progress;
+        if p.percent > 0 || (p.chapter == 0 && p.char_offset == 0) {
+            return p.percent.min(100) as i32;
+        }
+        // 旧数据未记录 percent：只按已完成章节数估算，进入末章不再误判为 100%
+        ((p.chapter.min(b.chapter_count) as f32 / b.chapter_count as f32) * 100.0).round().clamp(0.0, 99.0) as i32
     }
 
     /// 首次打开亮度/设置时同步系统前置灯亮度与暖光，避免阻塞启动路径
@@ -3064,7 +3069,8 @@ impl App {
         let loaded = if book.is_online { self.store.load_chapters(&book.id) } else { self.store.load_chapters_lazy(&book.id) };
         let chapters = match loaded { Ok(c) if !c.is_empty() => c, _ => { self.open_book(id); return; } };
         let ch = chapter.min(chapters.len().saturating_sub(1));
-        book.progress = ReadingProgress { chapter: ch, char_offset: 0 };
+        let pct = ((ch as f32 / chapters.len().max(1) as f32) * 100.0).floor().clamp(0.0, 99.0) as u8;
+        book.progress = ReadingProgress { chapter: ch, char_offset: 0, percent: pct };
         self.finish_open_book(book, chapters);
     }
 
@@ -3284,12 +3290,15 @@ impl App {
             Some(r) => {
                 let offset = r.pages.get(r.page).map(|p| p.start_char).unwrap_or(0);
                 let title = r.chapters.get(r.chapter).map(|c| c.title.clone()).unwrap_or_default();
-                Some((r.book_id.clone(), r.chapter, offset, title))
+                let chapter_cnt = r.chapters.len().max(1);
+                let in_ch = if r.pages.is_empty() { 0.0 } else { (r.page as f32 + 1.0) / r.pages.len() as f32 };
+                let percent = (((r.chapter as f32 + in_ch) / chapter_cnt as f32) * 100.0).round().clamp(0.0, 100.0) as u8;
+                Some((r.book_id.clone(), r.chapter, offset, title, percent))
             }
             None => None,
         };
-        if let Some((book_id, chapter, offset, title)) = cur {
-            if let Some(updated) = self.store.update_progress(&book_id, ReadingProgress { chapter, char_offset: offset }) {
+        if let Some((book_id, chapter, offset, title, percent)) = cur {
+            if let Some(updated) = self.store.update_progress(&book_id, ReadingProgress { chapter, char_offset: offset, percent }) {
                 if let Some(b) = self.books.iter_mut().find(|b| b.id == updated.id) { *b = updated; }
             }
             // 飞牛书：本地落盘后顺带回传阅读进度（POST /api/m/progress，内部节流/去重）

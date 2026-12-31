@@ -680,7 +680,7 @@ impl App {
                 b.chapter_count = new_chapters.len(); b.last_read = now_ts();
                 b.is_online = true; b.book_url = book_url.clone(); b.toc_url = toc_url.clone();
                 b.source_url = source.book_source_url.clone(); b.intro = intro.clone(); b.latest_chapter = latest.clone();
-                b.progress = ReadingProgress { chapter: new_idx, char_offset: 0 };
+                b.progress = ReadingProgress { chapter: new_idx, char_offset: 0, percent: if new_chapters.is_empty() { 0 } else { ((new_idx as f32 / new_chapters.len() as f32) * 100.0).floor().clamp(0.0, 99.0) as u8 } };
             }
             self.store.save_library(&books);
             self.books = books;
