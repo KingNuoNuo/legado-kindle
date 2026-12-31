@@ -73,7 +73,7 @@ KINDLE_DATA = os.environ.get("KINDLE_DATA", "/mnt/us/legado-kindle")
 KINDLE_BIN_DIR = os.environ.get("KINDLE_BIN_DIR", KINDLE_DATA + "/bin")
 
 # 需要同步到远端的 crate (path 依赖需要彼此同级)
-CRATES = ["legado-kindle-rs", "legado-parse", "legado-ipc", "legado-engine", "legado-core"]
+CRATES = ["legado-kindle-rs", "legado-parse", "legado-ipc", "legado-engine", "legado-core", "legado-doc"]
 
 SKIP_DIRS = {"target", ".git", "node_modules", ".venv", "__pycache__"}
 
