@@ -31,7 +31,6 @@ pub(super) fn apply_reader_style_preset(c: &mut ReadConfig, idx: usize) {
     c.title_line_spacing = 0.0;
     c.title_weight = 1;
     c.title_underline = false;
-    c.title_font.clear();
     match idx {
         0 => {
             // Kindle 极简：无顶栏分隔线，页脚细线 + 进度/页码
@@ -133,10 +132,6 @@ pub(super) fn reader_style_fields_match(a: &ReadConfig, b: &ReadConfig) -> bool 
         && a.compress_empty_lines == b.compress_empty_lines && a.text_darken == b.text_darken
         && a.pad_top() == b.pad_top() && a.pad_bottom() == b.pad_bottom()
         && a.pad_left() == b.pad_left() && a.pad_right() == b.pad_right()
-        && a.title_mode == b.title_mode && a.title_size == b.title_size
-        && (a.title_line_spacing - b.title_line_spacing).abs() < 0.01
-        && a.title_top_spacing == b.title_top_spacing && a.title_bottom_spacing == b.title_bottom_spacing
-        && a.title_weight == b.title_weight && a.title_underline == b.title_underline
         && a.show_header == b.show_header && a.show_footer == b.show_footer
         && a.show_header_line == b.show_header_line && a.show_footer_line == b.show_footer_line
         && a.header_size() == b.header_size() && a.footer_size() == b.footer_size()
@@ -672,6 +667,7 @@ impl App {
             }
         }
         let ct = LP_CONTENT_Y();
+        let locked = self.config.style() != 0;
         match self.layout_tab {
             0 => {
                 for i in 0..9usize {
@@ -680,6 +676,7 @@ impl App {
                     let bx = LP_X() + LP_PAD + col * LP_COL_STEP;
                     let by = LP_CARD_Y() + row * LP_ROW_STEP;
                     if x >= bx && x < bx + LP_CARD_W && y >= by && y < by + LP_CARD_H {
+                        if locked && i != 0 { return; }
                         if y >= by + 56 && y < by + 108 {
                             if x >= bx + 12 && x < bx + 12 + 54 {
                                 self.adjust_layout_param(i as i32, -1);
@@ -695,6 +692,7 @@ impl App {
                     for i in 0..4i32 {
                         let bx = x0 + i * LP_CHIP1_STEP;
                         if x >= bx && x < bx + LP_CHIP1_W {
+                            if locked && i <= 2 { return; }
                             match i {
                                 0 => self.open_font_picker(),
                                 1 => {
@@ -722,6 +720,7 @@ impl App {
                     for i in 0..4i32 {
                         let bx = x0 + i * LP_CHIP2_STEP;
                         if x >= bx && x < bx + LP_CHIP2_W {
+                            if locked && (i == 1 || i == 2) { return; }
                             match i {
                                 0 => {
                                     let opts: Vec<String> = LP_LANDSCAPE_MODES.iter().map(|s| s.to_string()).collect();
@@ -760,7 +759,6 @@ impl App {
                     for i in 0..3i32 {
                         let ox = opt_x0 + i * (opt_w + 10);
                         if x >= ox && x < ox + opt_w {
-                            self.leave_reader_style();
                             self.config.title_mode = i as u8;
                             self.layout_after_change(true);
                             return;
@@ -787,7 +785,7 @@ impl App {
                                     let cur = match self.config.title_weight() { -1 => 0, 1 => 1, _ => 2 };
                                     self.open_layout_picker(5, opts, cur, bx, ct + 384, 354, 72);
                                 }
-                                1 => { self.leave_reader_style(); self.config.title_underline = !self.config.title_underline; self.layout_after_change(true); }
+                                1 => { self.config.title_underline = !self.config.title_underline; self.layout_after_change(true); }
                                 2 => {
                                     let opts: Vec<String> = ["跟随正文", "黑体", "宋体", "文楷"].iter().map(|s| s.to_string()).collect();
                                     let cur = match self.config.title_font.as_str() { "黑体" => 1, "宋体" => 2, "文楷" => 3, _ => 0 };
@@ -801,6 +799,7 @@ impl App {
                 }
             }
             2 => {
+                if locked { return; }
                 if y >= ct && y < ct + 72 {
                     if x >= LP_X() + LP_PAD && x < LP_X() + LP_PAD + 538 {
                         self.config.underline_body_enabled = !self.config.underline_body_enabled;
@@ -852,6 +851,7 @@ impl App {
                     for i in 0..4i32 {
                         let bx = LP_X() + LP_PAD + i * 277;
                         if x >= bx && x < bx + 263 {
+                            if locked && i >= 2 { return; }
                             let (kind, on) = match i {
                                 0 => (15u8, self.config.show_header),
                                 1 => (16, self.config.show_footer),
@@ -870,6 +870,7 @@ impl App {
                         for i in 0..3i32 {
                             let bx = LP_X() + LP_PAD + i * 370;
                             if x >= bx && x < bx + 354 {
+                                if locked { return; }
                                 let idx = base + i as u8;
                                 let cur = match idx {
                                     0 => self.config.tip_header_left,
@@ -960,12 +961,10 @@ impl App {
             3 => { self.config.landscape_page_mode = idx as u8; self.layout_after_change(true); }
             4 => { self.config.text_darken = idx as u8; self.layout_after_change(false); }
             5 => {
-                self.leave_reader_style();
                 self.config.title_weight = match idx { 0 => -1, 1 => 1, _ => 0 };
                 self.layout_after_change(true);
             }
             6 => {
-                self.leave_reader_style();
                 self.config.title_font = match idx { 1 => "黑体", 2 => "宋体", 3 => "文楷", _ => "" }.to_string();
                 self.layout_after_change(true);
             }
@@ -1041,7 +1040,7 @@ impl App {
     pub(super) fn adjust_layout_extra(&mut self, kind: u8, delta: i32) {
         {
             let c = &mut self.config;
-            if kind <= 5 { c.reader_style = 0; }
+            if (4..=5).contains(&kind) { c.reader_style = 0; }
             match kind {
                 0 => {
                     let cur = if c.title_size == 0 { c.font_size.round() as i32 } else { c.title_size as i32 };
@@ -1717,6 +1716,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn title_settings_keep_reader_style_match() {
+        for idx in 0..READER_STYLE_PRESETS.len() {
+            let mut base = ReadConfig::default();
+            apply_reader_style_preset(&mut base, idx);
+            let mut c = base.clone();
+            c.title_font = "宋体".to_string();
+            c.title_weight = 0;
+            c.title_underline = true;
+            c.title_mode = 0;
+            c.title_size = 58;
+            c.title_line_spacing = 1.5;
+            c.title_top_spacing = 40;
+            c.title_bottom_spacing = 30;
+            assert_eq!(c.reader_style, base.reader_style, "preset {idx} 标题改动不应清风格");
+            assert!(reader_style_fields_match(&c, &base), "preset {idx} 标题改动后应仍匹配原风格");
+        }
+    }
     #[test]
     fn template_tips_roundtrip() {
         let mut c = ReadConfig::default();

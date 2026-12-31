@@ -806,10 +806,26 @@ impl App {
     }
 
     /// 可爱风动态封面：真实封面直接绘制；无封面按书名哈希选底板/贴纸并动态排书名作者；
-    /// 统一左侧书脊封装条 + 右上角水平格式角标。
+    /// 统一左侧书脊封装条 + 右下角大号格式角标。
     fn draw_cute_cover(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, b: &Book) {
         let radius = if w >= 240 { 14 } else { 10 };
         let spine_w = ((w as f32 * 0.075).round() as i32).max(6);
+        // 右下角大号格式角标：先算好尺寸，供占位封面的作者行避让
+        let badge_label = book_type_label(b).trim().to_uppercase();
+        let badge = if badge_label.is_empty() {
+            None
+        } else {
+            let bbase = ((w as f32 * 0.095).round() as u32).clamp(15, 26);
+            let tw = self.cute_cover_text_width(&badge_label, bbase);
+            let (_, _, mn, mx) = self.cute_cover_ink(&badge_label, bbase);
+            let th = (mx - mn).max(1);
+            let padx = ((bbase as f32 * 0.40).round() as i32).max(6);
+            let pady = ((bbase as f32 * 0.32).round() as i32).max(5);
+            let bw = tw + padx * 2;
+            let bh = th + pady * 2;
+            let margin = if w >= 240 { 10 } else { 8 };
+            Some((badge_label, bbase, bw, bh, x + w - margin - bw, y + h - margin - bh))
+        };
         let has_img = self.cover_has_image(b);
         let title = clean_book_title(&b.title);
         let hsh = cute_hash(&title);
@@ -891,15 +907,18 @@ impl App {
             let scx = x + (w + spine_w) / 2;
             let scy = y + (h as f32 * 0.72) as i32;
             super::cute_art::draw_sticker(canvas, (hsh % 5) as usize, scx - ss / 2, scy - ss / 2, ss, ss, bg);
-            // 作者
+            // 作者（左下留白，避开右下角格式角标）
             let author = clean_book_author(&b.author);
             let abase = ((w as f32 * 0.05).round() as u32).clamp(9, 16);
-            let afit = self.cute_cover_fit(&author, abase, tw);
+            let aw = if let Some((_, _, bw, _, bx, _)) = &badge {
+                (*bx - tx - 8).max(20).min(tw)
+            } else { tw };
+            let afit = self.cute_cover_fit(&author, abase, aw);
             if !afit.is_empty() {
                 let (_, _, mn, mx) = self.cute_cover_ink(&afit, abase);
                 let ah = (mx - mn).max(1);
                 let ay = y + h - ((h as f32 * 0.06) as i32) - ah;
-                self.cute_cover_font_draw_centered(canvas, tx, ay, tw, ah, &afit, abase, 0);
+                self.cute_cover_font_draw_centered(canvas, tx, ay, aw, ah, &afit, abase, 0);
             }
         }
         // 书脊封装条
@@ -907,21 +926,11 @@ impl App {
         canvas.stroke_round_rect(x + 2, y + 2, spine_w, h - 4, (radius - 3).max(3), 1.6, 0);
         // 外描边
         canvas.stroke_round_rect(x, y, w, h, radius, 3.0, 0);
-        // 右上角格式角标（水平）
-        let label = book_type_label(b).trim().to_uppercase();
-        if !label.is_empty() {
-            let bbase = ((w as f32 * 0.05).round() as u32).clamp(9, 16);
-            let tw = self.cute_cover_text_width(&label, bbase);
-            let (_, _, mn, mx) = self.cute_cover_ink(&label, bbase);
-            let th = (mx - mn).max(1);
-            let padx = ((bbase as f32 * 0.35).round() as i32).max(4);
-            let bw = tw + padx * 2;
-            let bh = th + ((bbase as f32 * 0.55).round() as i32).max(6);
-            let margin = if w >= 240 { 10 } else { 5 };
-            let bx = x + w - margin - bw;
-            let by = y + margin;
-            canvas.fill_round_rect(bx, by, bw, bh, 6, 255);
-            canvas.stroke_round_rect(bx, by, bw, bh, 6, 1.8, 0);
+        // 右下角格式角标（大号，严格居中）
+        if let Some((label, bbase, bw, bh, bx, by)) = badge {
+            let br = (bh / 2).min(10).max(6);
+            canvas.fill_round_rect(bx, by, bw, bh, br, 255);
+            canvas.stroke_round_rect(bx, by, bw, bh, br, 2.0, 0);
             self.cute_cover_draw_centered_tight(canvas, bx, by, bw, bh, &label, bbase, 0);
         }
     }
