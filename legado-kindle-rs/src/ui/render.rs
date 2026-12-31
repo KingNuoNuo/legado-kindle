@@ -3434,8 +3434,23 @@ impl App {
                             let mut s = String::new();
                             s.push(ch);
                             let n_dc = drop_lines.iter().filter(|&&b| b).count();
-                            let dc = if n_dc >= 2 { dropcap_px(&self.config, line_h) } else { (line_h as f32 * 0.9).round().max(24.0) as u32 };
-                            self.font.draw_reading_line(&mut tmp, ml, line_tops[di], &s, dc, 0, 0, false, false, 0.0, weight, 0, &[], None);
+                            let two_line = n_dc >= 2 && di + 1 < line_tops.len();
+                            // 标准：首字墨迹从第一行字顶延伸到第二行字底（按正文字形实际墨迹上下沿对齐）
+                            let body_m = self.font.measure_ink_raw(&s, size);
+                            let target_top = line_tops[di] + size as i32 + body_m.2;
+                            let target_bottom = if two_line {
+                                line_tops[di + 1] + size as i32 + body_m.3
+                            } else {
+                                line_tops[di] + size as i32 + body_m.3
+                            };
+                            let target_h = (target_bottom - target_top).max(1);
+                            let base_dc = if two_line { dropcap_px(&self.config, line_h) } else { (line_h as f32 * 0.9).round().max(24.0) as u32 };
+                            let m0 = self.font.measure_ink_raw(&s, base_dc);
+                            let h0 = (m0.3 - m0.2).max(1);
+                            let dc = ((base_dc as f32) * (target_h as f32) / (h0 as f32)).round().clamp(24.0, 400.0) as u32;
+                            let m1 = self.font.measure_ink_raw(&s, dc);
+                            let baseline = target_top - m1.2;
+                            self.font.draw_reading_line(&mut tmp, ml, baseline - dc as i32, &s, dc, 0, 0, false, false, 0.0, weight, 0, &[], None);
                         }
                     }
                 }
