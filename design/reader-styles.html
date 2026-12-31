@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>阅读页 · 六种墨水屏风格方案</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { background: #ececec; }
+  body {
+    margin: 0; padding: 26px 30px 34px; width: 2024px;
+    color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  }
+  h1 { font-size: 28px; line-height: 38px; margin: 0 0 4px; }
+  .sub { font-size: 15px; line-height: 22px; color: #555; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 640px); gap: 22px 22px; align-items: start; }
+  .case { width: 640px; }
+  .case-head { height: 84px; }
+  .case h2 { font-size: 19px; line-height: 26px; font-weight: 700; margin: 0 0 4px; }
+  .case .tag { font-size: 13px; line-height: 19px; color: #444; margin: 0; }
+  .dev {
+    position: relative; width: 640px; height: 852px; overflow: hidden;
+    background: #fff; border: 2px solid #cbcbcb; border-radius: 12px;
+  }
+  .page {
+    position: absolute; left: 0; top: 0; width: 1272px; height: 1696px;
+    background: #fff; transform-origin: 0 0; transform: scale(0.5); overflow: hidden;
+  }
+  .text {
+    position: absolute; color: #111;
+    font-family: "Songti SC", "SimSun", "Noto Serif SC", serif;
+    text-align: justify;
+  }
+  .text p { margin: 0; }
+  .bat { position: absolute; width: 46px; height: 22px; border: 2px solid #777; border-radius: 4px; }
+  .bat::after { content: ""; position: absolute; right: -8px; top: 5px; width: 5px; height: 8px; background: #777; border-radius: 0 2px 2px 0; }
+  .bat i { position: absolute; left: 3px; top: 3px; bottom: 3px; background: #777; border-radius: 2px; }
+
+  /* ============ A · Kindle 极简 ============ */
+  .a-head { position: absolute; left: 96px; top: 46px; font-size: 24px; color: #8a8a8a; letter-spacing: 2px; }
+  .a-head-r { position: absolute; right: 96px; top: 46px; font-size: 24px; color: #8a8a8a; letter-spacing: 1px; }
+  .a-text { left: 96px; top: 136px; width: 1080px; font-size: 46px; line-height: 82px; }
+  .a-text p { text-indent: 92px; margin-bottom: 6px; }
+  .a-line { position: absolute; left: 96px; top: 1566px; width: 1080px; height: 2px; background: #ccc; }
+  .a-foot-l { position: absolute; left: 96px; top: 1584px; font-size: 26px; color: #555; }
+  .a-foot-r { position: absolute; right: 96px; top: 1584px; font-size: 26px; color: #555; }
+  .a-prog { position: absolute; left: 0; bottom: 0; width: 1272px; height: 6px; background: #ececec; }
+  .a-prog i { display: block; height: 100%; width: 32%; background: #999; }
+
+  /* ============ B · 微信读书 现代 ============ */
+  .b-ch { position: absolute; left: 88px; top: 56px; font-size: 28px; color: #333; }
+  .b-time { position: absolute; right: 160px; top: 58px; font-size: 26px; color: #555; }
+  .b-bat { right: 88px; top: 60px; }
+  .b-bat i { width: 60%; }
+  .b-text { left: 88px; top: 150px; width: 1096px; font-size: 46px; line-height: 80px; color: #1a1a1a; }
+  .b-text p { text-indent: 92px; margin-bottom: 10px; }
+  .b-track { position: absolute; left: 88px; top: 1552px; width: 1096px; height: 4px; background: #dcdcdc; border-radius: 2px; }
+  .b-track i { display: block; height: 100%; width: 32%; background: #111; border-radius: 2px; }
+  .b-fl { position: absolute; left: 88px; top: 1576px; font-size: 24px; color: #666; }
+  .b-fr { position: absolute; right: 88px; top: 1576px; font-size: 24px; color: #666; }
+
+  /* ============ C · 纸书精排 ============ */
+  .c-rule-l { position: absolute; left: 420px; top: 78px; width: 64px; height: 2px; background: #bbb; }
+  .c-rule-r { position: absolute; left: 788px; top: 78px; width: 64px; height: 2px; background: #bbb; }
+  .c-ch { position: absolute; left: 0; top: 58px; width: 1272px; text-align: center; font-size: 26px; color: #666; letter-spacing: 6px; }
+  .c-text { left: 136px; top: 172px; width: 1000px; font-size: 45px; line-height: 78px; }
+  .c-text p { text-indent: 92px; margin-bottom: 12px; }
+  .c-foot { position: absolute; left: 0; top: 1586px; width: 1272px; text-align: center; font-size: 26px; color: #444; letter-spacing: 4px; }
+
+  /* ============ D · KOReader 信息栏 ============ */
+  .d-head { position: absolute; left: 72px; top: 44px; font-size: 24px; color: #555; }
+  .d-time { position: absolute; right: 140px; top: 44px; font-size: 24px; color: #555; }
+  .d-bat { right: 72px; top: 46px; }
+  .d-bat i { width: 76%; }
+  .d-text { left: 72px; top: 122px; width: 1128px; font-size: 44px; line-height: 74px; }
+  .d-text p { text-indent: 88px; margin-bottom: 8px; }
+  .d-line { position: absolute; left: 72px; top: 1548px; width: 1128px; height: 2px; background: #ddd; }
+  .d-r1l { position: absolute; left: 72px; top: 1564px; font-size: 24px; color: #555; }
+  .d-r1r { position: absolute; right: 72px; top: 1564px; font-size: 24px; color: #555; }
+  .d-track { position: absolute; left: 72px; top: 1608px; width: 1128px; height: 6px; background: #e2e2e2; }
+  .d-track i { display: block; height: 100%; width: 42.6%; background: #222; }
+  .d-r2l { position: absolute; left: 72px; top: 1632px; font-size: 22px; color: #777; }
+  .d-r2r { position: absolute; right: 72px; top: 1632px; font-size: 22px; color: #777; }
+
+  /* ============ E · 掌阅 章节题头 ============ */
+  .e-time { position: absolute; right: 150px; top: 50px; font-size: 24px; color: #666; }
+  .e-bat { right: 88px; top: 52px; }
+  .e-bat i { width: 60%; }
+  .e-no { position: absolute; left: 88px; top: 108px; font-size: 32px; color: #666; letter-spacing: 8px; }
+  .e-title { position: absolute; left: 88px; top: 158px; font-size: 72px; font-weight: 700; color: #111; letter-spacing: 4px; line-height: 1; }
+  .e-rule1 { position: absolute; left: 88px; top: 274px; width: 96px; height: 4px; background: #111; }
+  .e-rule2 { position: absolute; left: 200px; top: 275px; width: 984px; height: 2px; background: #ccc; }
+  .e-text { left: 88px; top: 316px; width: 1096px; font-size: 44px; line-height: 76px; }
+  .e-text p { text-indent: 88px; margin-bottom: 8px; }
+  .e-text p.drop { text-indent: 0; }
+  .e-text p.drop::first-letter {
+    float: left; font-size: 150px; line-height: 148px; padding: 4px 16px 0 0; font-weight: 700; color: #111;
+  }
+  .e-fl { position: absolute; left: 88px; top: 1602px; font-size: 22px; color: #888; letter-spacing: 2px; }
+  .e-fr { position: absolute; right: 88px; top: 1598px; font-size: 26px; color: #555; }
+
+  /* ============ F · 沉浸页边注 ============ */
+  .f-vch { position: absolute; left: 54px; top: 150px; writing-mode: vertical-rl; font-size: 28px; color: #999; letter-spacing: 6px; font-family: "Songti SC", "SimSun", serif; }
+  .f-vpn { position: absolute; right: 52px; bottom: 150px; writing-mode: vertical-rl; text-orientation: upright; font-size: 26px; color: #888; letter-spacing: 4px; font-family: "Songti SC", "SimSun", serif; }
+  .f-text { left: 130px; top: 124px; width: 1030px; font-size: 46px; line-height: 84px; }
+  .f-text p { text-indent: 92px; margin-bottom: 10px; }
+  .f-ticks { position: absolute; left: 0; top: 1640px; width: 1272px; display: flex; justify-content: center; gap: 10px; }
+  .f-ticks span { width: 5px; height: 12px; background: #ddd; }
+  .f-ticks span.on { background: #333; }
+
+  /* ============ 底部说明 ============ */
+  .notes { margin-top: 24px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .note { background: #fff; border: 2px solid #d4d4d4; border-radius: 12px; padding: 14px 16px; }
+  .note h3 { font-size: 17px; margin: 0 0 6px; }
+  .note p { font-size: 13px; line-height: 1.65; color: #333; margin: 0; }
+  .note b { color: #111; }
+</style>
+</head>
+<body>
+  <h1>阅读页 · 六种墨水屏风格方案</h1>
+  <div class="sub">1272×1696 真机 1:1 缩放 0.5 展示 · 仅用纯灰阶（#111–#ececec），无渐变、无投影、无模糊 · 六种样张正文完全相同，只变页眉页脚 / 版心 / 段式</div>
+
+  <div class="grid">
+
+    <section class="case">
+      <div class="case-head">
+        <h2>A · Kindle 极简</h2>
+        <p class="tag">参考 Kindle 原生阅读页。无顶栏装饰，只留书名 + 章名小字；底部细线 + 页码 + 百分比 + 贴边进度条。信息最少，翻页最安静。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="a-head">山道行记</div>
+        <div class="a-head-r">第七章 · 山道</div>
+        <div class="text a-text" data-fill data-maxh="1408"></div>
+        <div class="a-line"></div>
+        <div class="a-foot-l">32%</div>
+        <div class="a-foot-r">128</div>
+        <div class="a-prog"><i></i></div>
+      </div></div>
+    </section>
+
+    <section class="case">
+      <div class="case-head">
+        <h2>B · 微信读书 现代留白</h2>
+        <p class="tag">参考微信读书。顶栏章名 + 时间电量；底部圆角进度线、页数与百分比左右对齐；段距更松，偏现代阅读 App。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="b-ch">第七章　山道</div>
+        <div class="b-time">21:40</div>
+        <div class="bat b-bat"><i></i></div>
+        <div class="text b-text" data-fill data-maxh="1372"></div>
+        <div class="b-track"><i></i></div>
+        <div class="b-fl">128 / 432 页</div>
+        <div class="b-fr">32%</div>
+      </div></div>
+    </section>
+
+    <section class="case">
+      <div class="case-head">
+        <h2>C · 纸书精排</h2>
+        <p class="tag">参考多看 / 纸书排版。居中书眉两侧短横线；窄版心约 21 字一行、行距最宽；页脚居中「— 128 —」。最像实体书。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="c-rule-l"></div>
+        <div class="c-ch">第七章　山道</div>
+        <div class="c-rule-r"></div>
+        <div class="text c-text" data-fill data-maxh="1376"></div>
+        <div class="c-foot">— 128 —</div>
+      </div></div>
+    </section>
+
+    <section class="case">
+      <div class="case-head">
+        <h2>D · KOReader 信息栏</h2>
+        <p class="tag">参考 KOReader 状态栏。顶栏书名章名 + 时间电量；底部三行信息：页码/百分比、粗进度条、本章剩余时间。信息密度最高。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="d-head">山道行记 · 第七章</div>
+        <div class="d-time">21:40</div>
+        <div class="bat d-bat"><i></i></div>
+        <div class="text d-text" data-fill data-maxh="1404"></div>
+        <div class="d-line"></div>
+        <div class="d-r1l">第 128 / 432 页</div>
+        <div class="d-r1r">42.6%</div>
+        <div class="d-track"><i></i></div>
+        <div class="d-r2l">本章剩余 约 12 分钟</div>
+        <div class="d-r2r">剩余 1 小时 12 分</div>
+      </div></div>
+    </section>
+
+    <section class="case">
+      <div class="case-head">
+        <h2>E · 掌阅 章节题头</h2>
+        <p class="tag">参考掌阅 / iReader。章节起始页专用：章序号 + 大标题 + 粗细分隔线，正文首字下沉两行；页脚仅书名与页码，适合章节首页。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="e-time">21:40</div>
+        <div class="bat e-bat"><i></i></div>
+        <div class="e-no">第 七 章</div>
+        <div class="e-title">山道</div>
+        <div class="e-rule1"></div>
+        <div class="e-rule2"></div>
+        <div class="text e-text" data-fill data-drop data-maxh="1262"></div>
+        <div class="e-fl">山道行记</div>
+        <div class="e-fr">128</div>
+      </div></div>
+    </section>
+
+    <section class="case">
+      <div class="case-head">
+        <h2>F · 沉浸页边注</h2>
+        <p class="tag">参考 KOReader 极简模式。去掉全部横条：左页边竖排章名、右页边竖排页码、底部刻度进度；版心最宽，干扰最少。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div class="f-vch">第七章　山道</div>
+        <div class="text f-text" data-fill data-maxh="1476"></div>
+        <div class="f-vpn">— 128 —</div>
+        <div class="f-ticks" id="ticks"></div>
+      </div></div>
+    </section>
+
+  </div>
+
+  <div class="notes">
+    <div class="note"><h3>切换成本</h3><p>风格 = <b>配置项</b>，只切换版心边距、页眉/页脚绘制与段距；断行、标点挤压、避头尾的排版引擎不变。</p></div>
+    <div class="note"><h3>墨水屏约束</h3><p>仅 4 级灰度，线宽 ≥ 2px（1:1），无阴影/渐变/反色块；进度条与细线都用实色，避免抖动噪点。</p></div>
+    <div class="note"><h3>建议默认</h3><p><b>A（极简）</b>作默认，<b>D（信息栏）</b>给重度用户，<b>C（纸书）</b>给排版党；E 仅在章节首页出现。</p></div>
+    <div class="note"><h3>阅读态一致性</h3><p>六种风格共用同一正文区尺寸上限（1128×1434），页数/进度计算不变，切换风格不跳页。</p></div>
+  </div>
+
+<script>
+  var paras = [
+    "清晨的雾气还没散尽，山道上已经能听见远处传来的钟声。他停下脚步，回头望了一眼来时的路，只见一片白茫茫的雾，什么也看不清了。",
+    "“走吧。”同行的老人低声说，“再不走，天黑之前就赶不到镇上了。”",
+    "他应了一声，把肩上的行囊往上提了提，跟着老人继续往前走。路旁的野草沾着露水，打湿了裤脚，凉意顺着小腿一直往上爬。",
+    "走了约莫半个时辰，雾渐渐淡了，远处的山脊露出深青色的轮廓。老人忽然停下，指着路边一块半埋在土里的石碑说：“你瞧，这碑上的字，少说也有三百年了。”",
+    "他蹲下身，用袖子擦去碑面上的青苔，一行行小字慢慢显了出来。那些字迹被风雨磨得只剩浅浅的凹痕，可在晨光里依旧看得分明。",
+    "“上面写的什么？”老人问。他凑近了些，一个字一个字地念：“山高水长，行者无疆。”",
+    "老人听完，沉默了一会儿，笑了：“老话。写碑的人大概也没想到，三百年后还有两个赶路的会在这儿停下来念它。”",
+    "钟声又响了一下，这回近了许多。两人重新上路，身后的雾里，隐约露出一角飞檐。"
+  ];
+  document.querySelectorAll('[data-fill]').forEach(function (el) {
+    var drop = el.hasAttribute('data-drop');
+    el.innerHTML = paras.map(function (p, i) {
+      return '<p' + (drop && i === 0 ? ' class="drop"' : '') + '>' + p + '</p>';
+    }).join('');
+    var maxh = parseInt(el.getAttribute('data-maxh') || '99999', 10);
+    while (el.scrollHeight > maxh && el.lastElementChild) {
+      el.removeChild(el.lastElementChild);
+    }
+  });
+  var ticks = document.getElementById('ticks');
+  for (var i = 0; i < 40; i++) {
+    var s = document.createElement('span');
+    if (i < 13) s.className = 'on';
+    ticks.appendChild(s);
+  }
+</script>
+</body>
+</html>

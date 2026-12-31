@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>首页「在读」· 六种墨水屏风格方案</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { background: #ececec; }
+  body {
+    margin: 0; padding: 26px 30px 34px; width: 2024px;
+    color: #111; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  }
+  h1 { font-size: 28px; line-height: 38px; margin: 0 0 4px; }
+  .sub { font-size: 15px; line-height: 22px; color: #555; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 640px); gap: 22px 22px; align-items: start; }
+  .case { width: 640px; }
+  .case-head { height: 84px; }
+  .case h2 { font-size: 19px; line-height: 26px; font-weight: 700; margin: 0 0 4px; }
+  .case .tag { font-size: 13px; line-height: 19px; color: #444; margin: 0; }
+  .dev {
+    position: relative; width: 640px; height: 852px; overflow: hidden;
+    background: #fff; border: 2px solid #cbcbcb; border-radius: 12px;
+  }
+  .page {
+    position: absolute; left: 0; top: 0; width: 1272px; height: 1696px;
+    background: #fff; transform-origin: 0 0; transform: scale(0.5); overflow: hidden;
+  }
+  .bar { position: relative; background: #d9d9d9; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: #111; }
+
+  /* ===== 封面（纯色块几何，无渐变） ===== */
+  .cv {
+    position: relative; overflow: hidden; border-radius: 5px; flex: none;
+    display: flex; flex-direction: column; justify-content: center;
+    padding: 0 calc(var(--cw) * 0.09); font-family: "Songti SC", "SimSun", "Noto Serif SC", serif;
+  }
+  .cv .ct { font-weight: 700; line-height: 1.28; position: relative; z-index: 1; }
+  .cv .ca { position: absolute; left: calc(var(--cw) * 0.09); bottom: 7%; opacity: .85; z-index: 1; }
+  .cv .bd {
+    position: absolute; right: 5px; bottom: 5px; background: #fff; color: #111;
+    border: 2px solid #111; border-radius: 4px; padding: 1px 5px;
+    font-family: "Microsoft YaHei", sans-serif; font-weight: 700; z-index: 2; line-height: 1.1;
+  }
+  .c1 { background: #242424; color: #f1f1f1; }
+  .c1::before { content: ""; position: absolute; right: -20%; top: -12%; width: 78%; padding-top: 78%; border-radius: 50%; background: #3c3c3c; }
+  .c2 { background: #efefef; color: #181818; border: 2px solid #c9c9c9; }
+  .c2::before { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 9%; background: #2c2c2c; }
+  .c3 { background: #8c8c8c; color: #fff; }
+  .c3::before { content: ""; position: absolute; right: 8%; top: 8%; width: 46%; padding-top: 46%; border-radius: 50%; background: #e6e6e6; }
+  .c4 { background: #dedede; color: #111; }
+  .c4::before { content: ""; position: absolute; left: 0; bottom: 0; width: 100%; height: 34%; background: #5a5a5a; }
+  .c5 { background: #383838; color: #f3f3f3; }
+  .c5::before { content: ""; position: absolute; left: 10%; top: 10%; width: 52%; padding-top: 52%; border-radius: 50%; border: 10px solid #5c5c5c; }
+  .c6 { background: #c8c8c8; color: #141414; }
+  .c6::before { content: ""; position: absolute; left: 0; top: 0; width: 14%; height: 100%; background: #444; }
+  .c7 { background: #575757; color: #fff; }
+  .c7::before { content: ""; position: absolute; right: 10%; top: 10%; width: 40%; padding-top: 40%; border-radius: 50%; background: #8d8d8d; }
+  .c8 { background: #f6f6f6; color: #1d1d1d; border: 2px solid #bcbcbc; }
+  .c8::before { content: ""; position: absolute; right: 10%; top: 10%; width: 26%; padding-top: 26%; background: #222; }
+
+  /* ===== 顶部 tabs / 菜单 / 底部导航 ===== */
+  .tabs-text { position: absolute; left: 56px; top: 30px; height: 64px; display: flex; align-items: center; gap: 52px; font-size: 36px; }
+  .tabs-text span { color: #999; }
+  .tabs-text .on { color: #111; font-weight: 700; position: relative; }
+  .tabs-text .on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -10px; height: 6px; background: #111; border-radius: 3px; }
+  .tabs-text.serif { font-family: "Songti SC", "SimSun", serif; font-size: 40px; }
+  .tabs-seg { position: absolute; left: 56px; top: 30px; height: 64px; display: flex; border: 2px solid #999; border-radius: 14px; overflow: hidden; }
+  .tabs-seg span { width: 124px; display: flex; align-items: center; justify-content: center; font-size: 28px; color: #555; }
+  .tabs-seg .on { background: #111; color: #fff; font-weight: 700; }
+  .tabs-pill { position: absolute; left: 56px; top: 30px; display: flex; gap: 14px; }
+  .tabs-pill span { height: 64px; padding: 0 28px; display: flex; align-items: center; border-radius: 14px; font-size: 28px; color: #555; background: #f2f2f2; border: 2px solid #aaa; }
+  .tabs-pill .on { background: #111; color: #fff; border-color: #111; font-weight: 700; }
+  .menu-ic { position: absolute; right: 56px; top: 40px; }
+  .nav { position: absolute; left: 0; top: 1540px; width: 1272px; height: 156px; border-top: 2px solid #ddd; background: #fff; }
+  .nav .it { position: absolute; top: 10px; width: 286px; height: 136px; border: 2px solid transparent; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #888; font-size: 24px; }
+  .nav .it.on { color: #111; font-weight: 700; border-color: #cfcfcf; background: #fafafa; }
+
+  /* ===== A · 微信读书 ===== */
+  .a-hero { position: absolute; left: 56px; top: 118px; width: 1160px; height: 212px; }
+  .a-hcov { position: absolute; left: 0; top: 6px; }
+  .a-ht { position: absolute; left: 136px; top: 8px; font-size: 42px; font-weight: 700; line-height: 1.15; }
+  .a-hm { position: absolute; left: 136px; top: 72px; font-size: 26px; color: #666; }
+  .a-hbar { position: absolute; left: 136px; top: 122px; width: 540px; height: 8px; border-radius: 4px; }
+  .a-hbar i { border-radius: 4px; }
+  .a-hf { position: absolute; left: 136px; top: 146px; font-size: 24px; color: #888; }
+  .a-btn { position: absolute; right: 0; top: 68px; width: 228px; height: 68px; border-radius: 34px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 600; }
+  .a-hline { position: absolute; left: 56px; top: 344px; width: 1160px; height: 2px; background: #e2e2e2; }
+  .a-sec { position: absolute; left: 56px; top: 362px; font-size: 34px; font-weight: 700; }
+  .a-secr { position: absolute; right: 56px; top: 370px; font-size: 24px; color: #888; }
+  .a-grid { position: absolute; left: 56px; top: 424px; width: 1160px; display: grid; grid-template-columns: repeat(3, 370px); column-gap: 25px; row-gap: 16px; }
+  .a-cell { width: 370px; }
+  .a-cell .cv { margin: 0 auto; }
+  .a-t { margin-top: 10px; font-size: 32px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a-a { margin-top: 4px; font-size: 24px; color: #777; display: flex; justify-content: space-between; padding: 0 14px; }
+  .a-bar { margin: 8px 14px 0; height: 6px; border-radius: 3px; }
+
+  /* ===== B · Kindle 列表 ===== */
+  .b-hero { position: absolute; left: 56px; top: 116px; width: 1160px; height: 170px; }
+  .b-hcov { position: absolute; left: 0; top: 8px; }
+  .b-ht { position: absolute; left: 128px; top: 8px; font-size: 40px; font-weight: 700; }
+  .b-hm { position: absolute; left: 128px; top: 62px; font-size: 26px; color: #666; }
+  .b-hbar { position: absolute; left: 128px; top: 112px; width: 480px; height: 6px; }
+  .b-hp { position: absolute; left: 636px; top: 98px; font-size: 26px; color: #444; }
+  .b-link { position: absolute; right: 0; top: 66px; font-size: 30px; font-weight: 700; border-bottom: 3px solid #111; padding-bottom: 4px; }
+  .b-hline { position: absolute; left: 56px; top: 300px; width: 1160px; height: 2px; background: #111; }
+  .b-sec { position: absolute; left: 56px; top: 316px; font-size: 30px; font-weight: 700; }
+  .b-pg { position: absolute; right: 56px; top: 322px; font-size: 24px; color: #888; }
+  .b-list { position: absolute; left: 56px; top: 372px; width: 1160px; }
+  .b-row { position: relative; height: 186px; border-bottom: 2px solid #e0e0e0; }
+  .b-row .cv { position: absolute; left: 0; top: 16px; }
+  .b-rt { position: absolute; left: 116px; top: 14px; font-size: 32px; font-weight: 700; line-height: 1.15; }
+  .b-rm { position: absolute; left: 116px; top: 66px; font-size: 24px; color: #777; line-height: 1.2; }
+  .b-rbar { position: absolute; left: 116px; top: 118px; width: 560px; height: 6px; }
+  .b-rp { position: absolute; left: 704px; top: 104px; font-size: 26px; color: #333; }
+  .b-chev { position: absolute; right: 0; top: 66px; font-size: 34px; color: #aaa; }
+
+  /* ===== C · Apple Books ===== */
+  .c-hcov { position: absolute; left: 526px; top: 122px; }
+  .c-ht { position: absolute; left: 0; top: 446px; width: 1272px; text-align: center; font-size: 44px; font-weight: 700; line-height: 1.15; }
+  .c-ha { position: absolute; left: 0; top: 512px; width: 1272px; text-align: center; font-size: 28px; color: #666; line-height: 1.2; }
+  .c-hbar { position: absolute; left: 436px; top: 560px; width: 400px; height: 8px; border-radius: 4px; }
+  .c-hbar i { border-radius: 4px; }
+  .c-hf { position: absolute; left: 0; top: 584px; width: 1272px; text-align: center; font-size: 24px; color: #888; }
+  .c-btn { position: absolute; left: 506px; top: 626px; width: 260px; height: 68px; border-radius: 34px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 600; }
+  .c-sec { position: absolute; left: 56px; top: 736px; font-size: 34px; font-weight: 700; }
+  .c-secr { position: absolute; right: 56px; top: 744px; font-size: 24px; color: #888; }
+  .c-row { position: absolute; left: 56px; top: 790px; width: 1160px; display: grid; grid-template-columns: repeat(4, 272px); column-gap: 24px; }
+  .c-cell { width: 272px; }
+  .c-t { margin-top: 12px; font-size: 30px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-a { margin-top: 6px; font-size: 24px; color: #777; display: flex; justify-content: space-between; }
+  .c-goal { position: absolute; left: 56px; top: 1310px; width: 1160px; height: 170px; border: 2px solid #d8d8d8; border-radius: 18px; background: #fafafa; }
+  .c-gt { position: absolute; left: 28px; top: 24px; font-size: 30px; font-weight: 700; }
+  .c-gm { position: absolute; left: 28px; top: 72px; font-size: 24px; color: #777; }
+  .c-bars { position: absolute; right: 32px; top: 30px; height: 110px; display: flex; align-items: flex-end; gap: 16px; }
+  .c-bars span { width: 30px; background: #bdbdbd; border-radius: 4px 4px 0 0; }
+  .c-bars span.on { background: #111; }
+
+  /* ===== D · 掌阅 iReader ===== */
+  .d-hero { position: absolute; left: 56px; top: 118px; width: 1160px; height: 224px; background: #f4f4f4; border: 2px solid #b5b5b5; border-radius: 20px; }
+  .d-hcov { position: absolute; left: 16px; top: 16px; }
+  .d-ht { position: absolute; left: 172px; top: 18px; font-size: 40px; font-weight: 700; line-height: 1.15; }
+  .d-hm { position: absolute; left: 172px; top: 78px; font-size: 26px; color: #666; }
+  .d-hbar { position: absolute; left: 172px; top: 128px; width: 600px; height: 8px; }
+  .d-hf { position: absolute; left: 172px; top: 152px; font-size: 24px; color: #888; }
+  .d-ring { position: absolute; left: 948px; top: 20px; width: 104px; height: 104px; }
+  .d-ring span { position: absolute; left: 0; top: 0; width: 104px; height: 104px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; }
+  .d-btn { position: absolute; left: 880px; top: 140px; width: 240px; height: 62px; border-radius: 31px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 600; }
+  .d-sec { position: absolute; left: 56px; top: 362px; font-size: 32px; font-weight: 700; }
+  .d-secr { position: absolute; right: 56px; top: 368px; font-size: 24px; color: #888; }
+  .d-grid { position: absolute; left: 56px; top: 424px; width: 1160px; display: grid; grid-template-columns: repeat(4, 272px); column-gap: 24px; row-gap: 12px; }
+  .d-card { position: relative; width: 272px; height: 548px; border: 2px solid #c5c5c5; border-radius: 16px; background: #fff; }
+  .d-cvwrap { position: relative; width: 240px; margin: 14px auto 0; }
+  .d-pb { position: absolute; left: 8px; bottom: 8px; background: #fff; color: #111; border: 2px solid #111; border-radius: 4px; font-size: 20px; font-weight: 700; padding: 1px 6px; }
+  .d-t { position: absolute; left: 16px; top: 394px; width: 240px; font-size: 28px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .d-a { position: absolute; left: 16px; top: 434px; font-size: 24px; color: #777; }
+  .d-bar { position: absolute; left: 16px; top: 476px; width: 240px; height: 8px; }
+  .d-ch { position: absolute; left: 16px; top: 496px; font-size: 22px; color: #999; }
+
+  /* ===== E · 豆瓣/多看 双列信息卡 ===== */
+  .e-hero { position: absolute; left: 56px; top: 118px; width: 1160px; height: 190px; background: #f4f4f4; border: 2px solid #bbb; border-radius: 18px; }
+  .e-hcov { position: absolute; left: 16px; top: 16px; }
+  .e-ht { position: absolute; left: 136px; top: 14px; font-size: 36px; font-weight: 700; line-height: 1.15; }
+  .e-hm { position: absolute; left: 136px; top: 66px; font-size: 25px; color: #666; }
+  .e-hbar { position: absolute; left: 136px; top: 110px; width: 520px; height: 8px; }
+  .e-hf { position: absolute; left: 136px; top: 134px; font-size: 23px; color: #888; }
+  .e-btn { position: absolute; right: 24px; top: 64px; width: 210px; height: 60px; border-radius: 30px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 600; }
+  .e-sec { position: absolute; left: 56px; top: 330px; font-size: 32px; font-weight: 700; }
+  .e-secr { position: absolute; right: 56px; top: 336px; font-size: 24px; color: #888; }
+  .e-grid { position: absolute; left: 56px; top: 386px; width: 1160px; display: grid; grid-template-columns: repeat(2, 568px); column-gap: 24px; row-gap: 12px; }
+  .e-card { position: relative; width: 568px; height: 278px; border: 2px solid #c9c9c9; border-radius: 16px; background: #fbfbfb; }
+  .e-card > .cv { position: absolute; left: 16px; top: 58px; }
+  .e-t { position: absolute; left: 146px; top: 24px; font-size: 32px; font-weight: 700; }
+  .e-a { position: absolute; left: 146px; top: 74px; font-size: 25px; color: #777; }
+  .e-ch { position: absolute; left: 146px; top: 112px; font-size: 22px; color: #999; }
+  .e-bar { position: absolute; left: 146px; top: 158px; width: 320px; height: 8px; }
+  .e-f { position: absolute; left: 146px; top: 182px; font-size: 23px; color: #888; }
+  .e-pct { position: absolute; right: 28px; top: 28px; font-size: 32px; font-weight: 700; }
+
+  /* ===== F · 纸书目录 ===== */
+  .f-hero { position: absolute; left: 56px; top: 118px; width: 1160px; height: 190px; }
+  .f-hcov { position: absolute; left: 0; top: 4px; }
+  .f-ht { position: absolute; left: 136px; top: 2px; font-size: 46px; font-weight: 700; font-family: "Songti SC", "SimSun", serif; line-height: 1.15; }
+  .f-hm { position: absolute; left: 136px; top: 68px; font-size: 28px; color: #555; font-family: "Songti SC", "SimSun", serif; }
+  .f-hf { position: absolute; left: 136px; top: 114px; font-size: 24px; color: #777; }
+  .f-hbar { position: absolute; left: 136px; top: 158px; width: 520px; height: 4px; background: #d5d5d5; }
+  .f-link { position: absolute; right: 0; top: 40px; font-size: 30px; font-weight: 700; font-family: "Songti SC", "SimSun", serif; border-bottom: 2px solid #111; padding-bottom: 4px; }
+  .f-rule1 { position: absolute; left: 56px; top: 326px; width: 1160px; height: 4px; background: #111; }
+  .f-rule2 { position: absolute; left: 56px; top: 336px; width: 1160px; height: 2px; background: #999; }
+  .f-sec { position: absolute; left: 56px; top: 352px; font-size: 34px; font-weight: 700; font-family: "Songti SC", "SimSun", serif; }
+  .f-secr { position: absolute; right: 56px; top: 362px; font-size: 24px; color: #888; }
+  .f-grid { position: absolute; left: 56px; top: 416px; width: 1160px; display: grid; grid-template-columns: repeat(4, 272px); column-gap: 24px; row-gap: 24px; }
+  .f-cell { width: 272px; }
+  .f-t { margin-top: 14px; font-size: 30px; font-weight: 700; font-family: "Songti SC", "SimSun", serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .f-a { margin-top: 6px; font-size: 23px; color: #777; display: flex; justify-content: space-between; }
+  .f-bar { margin-top: 10px; height: 4px; background: #d5d5d5; }
+  .f-note { position: absolute; left: 56px; top: 1452px; width: 1160px; display: flex; justify-content: space-between; font-size: 22px; color: #999; }
+
+  /* ===== 底部说明 ===== */
+  .notes { margin-top: 24px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .note { background: #fff; border: 2px solid #d4d4d4; border-radius: 12px; padding: 14px 16px; }
+  .note h3 { font-size: 17px; margin: 0 0 6px; }
+  .note p { font-size: 13px; line-height: 1.65; color: #333; margin: 0; }
+  .note b { color: #111; }
+</style>
+</head>
+<body>
+  <h1>首页「在读」· 六种墨水屏风格方案</h1>
+  <div class="sub">1272×1696 真机 1:1 缩放 0.5 展示 · 同一份数据（夜航船 42% + 8 本书）· 仅用纯灰阶，无渐变无投影 · 保留 在读/书库 切换与底部导航</div>
+
+  <div class="grid">
+
+    <section class="case">
+      <div class="case-head">
+        <h2>A · 微信读书 三列大封面</h2>
+        <p class="tag">文字标签页 + 下划线；续读卡片白底无框，黑色胶囊按钮；最近阅读 3 列大封面，进度细线居中。清爽、封面最醒目。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div data-tabs="text"></div><div data-menu></div>
+        <div class="a-hero">
+          <div class="a-hcov" id="aHeroCov"></div>
+          <div class="a-ht">夜航船</div>
+          <div class="a-hm">张岱 · 读至 第 12 章 · 共 28 章</div>
+          <div class="bar a-hbar"><i style="width:42%"></i></div>
+          <div class="a-hf">已读 42%</div>
+          <div class="a-btn">继续阅读</div>
+        </div>
+        <div class="a-hline"></div>
+        <div class="a-sec">最近阅读</div><div class="a-secr">共 8 本</div>
+        <div class="a-grid" id="aGrid"></div>
+        <div data-nav></div>
+      </div></div>
+    </section>
+
+    <section class="case">
+      <div class="case-head">
+        <h2>B · Kindle 单列列表</h2>
+        <p class="tag">分段开关 + 极简白；续读改为纯文字链接；最近阅读单列行，封面 + 书名 + 细进度线 + 百分比，仅用细分隔线。信息最好扫。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div data-tabs="seg"></div><div data-menu></div>
+        <div class="b-hero">
+          <div class="b-hcov" id="bHeroCov"></div>
+          <div class="b-ht">夜航船</div>
+          <div class="b-hm">张岱 · 读至 第 12 章 · 共 28 章</div>
+          <div class="bar b-hbar"><i style="width:42%"></i></div>
+          <div class="b-hp">42%</div>
+          <div class="b-link">继续阅读 ›</div>
+        </div>
+        <div class="b-hline"></div>
+        <div class="b-sec">最近阅读</div><div class="b-pg">1 / 2 页</div>
+        <div class="b-list" id="bList"></div>
+        <div data-nav></div>
+      </div></div>
+    </section>
+
+    <section class="case">
+      <div class="case-head">
+        <h2>C · Apple Books 居中续读</h2>
+        <p class="tag">文字标签；当前在读大封面居中 + 书名作者 + 进度 + 继续阅读按钮；下方 4 列最近封面；底部「本周阅读」统计条。留白最多。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div data-tabs="text"></div><div data-menu></div>
+        <div class="c-hcov" id="cHeroCov"></div>
+        <div class="c-ht">夜航船</div>
+        <div class="c-ha">张岱 · 读至 第 12 章 · 共 28 章</div>
+        <div class="bar c-hbar"><i style="width:42%"></i></div>
+        <div class="c-hf">已读 42%</div>
+        <div class="c-btn">继续阅读</div>
+        <div class="c-sec">最近阅读</div><div class="c-secr">查看全部 ›</div>
+        <div class="c-row" id="cRow"></div>
+        <div class="c-goal">
+          <div class="c-gt">本周阅读</div>
+          <div class="c-gm">3 小时 20 分 · 连续 5 天</div>
+          <div class="c-bars"><span style="height:46px"></span><span style="height:64px"></span><span style="height:30px"></span><span style="height:80px"></span><span style="height:58px"></span><span style="height:96px"></span><span class="on" style="height:40px"></span></div>
+        </div>
+        <div data-nav></div>
+      </div></div>
+    </section>
+
+    <section class="case">
+      <div class="case-head">
+        <h2>D · 掌阅 iReader 进度环卡片</h2>
+        <p class="tag">沿用胶囊 tab；续读卡片加圆形进度环 + 按钮；最近阅读 4 列描边卡片，封面更大，进度百分比压角徽标，章数落到底部。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div data-tabs="pill"></div><div data-menu></div>
+        <div class="d-hero">
+          <div class="d-hcov" id="dHeroCov"></div>
+          <div class="d-ht">夜航船</div>
+          <div class="d-hm">张岱 · 读至 第 12 章 · 共 28 章</div>
+          <div class="bar d-hbar"><i style="width:42%"></i></div>
+          <div class="d-hf">已读 42%</div>
+          <svg class="d-ring" viewBox="0 0 104 104">
+            <circle cx="52" cy="52" r="44" fill="none" stroke="#d2d2d2" stroke-width="10"/>
+            <circle cx="52" cy="52" r="44" fill="none" stroke="#111" stroke-width="10" stroke-linecap="round" stroke-dasharray="276.5" stroke-dashoffset="160.4" transform="rotate(-90 52 52)"/>
+            <text x="52" y="60" text-anchor="middle" font-size="26" font-weight="700" fill="#111" font-family="Microsoft YaHei, sans-serif">42%</text>
+          </svg>
+          <div class="d-btn">继续阅读</div>
+        </div>
+        <div class="d-sec">最近阅读</div><div class="d-secr">在读 12 本</div>
+        <div class="d-grid" id="dGrid"></div>
+        <div data-nav></div>
+      </div></div>
+    </section>
+
+    <section class="case">
+      <div class="case-head">
+        <h2>E · 豆瓣/多看 双列信息卡</h2>
+        <p class="tag">胶囊 tab + 紧凑续读条；最近阅读改为 2 列横向卡片（封面在左、信息在右），一屏 8 本，信息密度最高，少翻页。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div data-tabs="pill"></div><div data-menu></div>
+        <div class="e-hero">
+          <div class="e-hcov" id="eHeroCov"></div>
+          <div class="e-ht">夜航船</div>
+          <div class="e-hm">张岱 · 读至 第 12 章 · 共 28 章</div>
+          <div class="bar e-hbar"><i style="width:42%"></i></div>
+          <div class="e-hf">已读 42%</div>
+          <div class="e-btn">继续阅读</div>
+        </div>
+        <div class="e-sec">最近阅读</div><div class="e-secr">共 8 本</div>
+        <div class="e-grid" id="eGrid"></div>
+        <div data-nav></div>
+      </div></div>
+    </section>
+
+    <section class="case">
+      <div class="case-head">
+        <h2>F · 纸书目录 衬线排版</h2>
+        <p class="tag">衬线标签 + 双细线分隔；续读像书页题头（封面 + 衬线书名 + 文字链接）；4 列封面无卡片，书名衬线、方形细进度线，书卷气。</p>
+      </div>
+      <div class="dev"><div class="page">
+        <div data-tabs="serif"></div><div data-menu></div>
+        <div class="f-hero">
+          <div class="f-hcov" id="fHeroCov"></div>
+          <div class="f-ht">夜航船</div>
+          <div class="f-hm">张岱 · 读至 第 12 章</div>
+          <div class="f-hf">已读 42% · 共 28 章</div>
+          <div class="f-hbar"><i style="display:block;height:100%;width:42%;background:#111"></i></div>
+          <div class="f-link">继续阅读 →</div>
+        </div>
+        <div class="f-rule1"></div><div class="f-rule2"></div>
+        <div class="f-sec">最近在读</div><div class="f-secr">第 1 / 2 页</div>
+        <div class="f-grid" id="fGrid"></div>
+        <div class="f-note"><span>共 12 本 · 按最近阅读排序</span><span>夜航船 · 42%</span></div>
+        <div data-nav></div>
+      </div></div>
+    </section>
+
+  </div>
+
+  <div class="notes">
+    <div class="note"><h3>定位差异</h3><p>A/B/C 走主流大厂形态（微信读书 / Kindle / Apple Books）；D 信息最全；E 密度最高；F 纸感最强。</p></div>
+    <div class="note"><h3>墨水屏适配</h3><p>纯灰阶色块封面，无渐变/阴影/毛玻璃；所有描边 ≥2px；进度条只用实色黑 + 浅灰底，不依赖抖动。</p></div>
+    <div class="note"><h3>默认建议</h3><p><b>A（3 列大封面）</b>作默认，<b>B（列表）</b>给重度扫读，<b>D（卡片）</b>接近现网可平滑迁移；F 作为纸感选项。</p></div>
+    <div class="note"><h3>实现范围</h3><p>仅改 <b>render_shelf</b> 的续读卡、网格/列表绘制与 tab 样式；书籍数据、点击热区、翻页与底部导航不变。</p></div>
+  </div>
+
+<script>
+  var hero = { t: "夜航船", a: "张岱", f: "EPUB", p: 42, c: "c5" };
+  var B = [
+    { t: "月亮与六便士", a: "毛姆", f: "PDF", p: 18, c: "c2" },
+    { t: "山海经", a: "佚名", f: "TXT", p: 73, c: "c3" },
+    { t: "瓦尔登湖", a: "梭罗", f: "MOBI", p: 100, c: "c4" },
+    { t: "人间词话", a: "王国维", f: "EPUB", p: 65, c: "c8" },
+    { t: "小王子", a: "圣埃克苏佩里", f: "PDF", p: 12, c: "c1" },
+    { t: "史记", a: "司马迁", f: "TXT", p: 88, c: "c6" },
+    { t: "呐喊", a: "鲁迅", f: "MOBI", p: 37, c: "c7" },
+    { t: "朝花夕拾", a: "鲁迅", f: "EPUB", p: 54, c: "c5" }
+  ];
+  function cov(b, w, h, fs) {
+    var badge = '<span class="bd" style="font-size:' + Math.max(13, Math.round(fs * 0.36)) + 'px">' + b.f + '</span>';
+    var ca = w < 120 ? '' : '<span class="ca" style="font-size:' + Math.max(12, Math.round(fs * 0.46)) + 'px">' + b.a + '</span>';
+    return '<div class="cv ' + b.c + '" style="--cw:' + w + 'px;width:' + w + 'px;height:' + h + 'px;font-size:' + fs + 'px"><span class="ct">' + b.t + '</span>' + ca + badge + '</div>';
+  }
+  function set(id, html) { var el = document.getElementById(id); if (el) el.innerHTML = html; }
+
+  // 顶部 tabs / 菜单 / 底部导航
+  var TABS = {
+    text: '<div class="tabs-text"><span class="on">在读</span><span>书库</span></div>',
+    serif: '<div class="tabs-text serif"><span class="on">在读</span><span>书库</span></div>',
+    seg: '<div class="tabs-seg"><span class="on">在读</span><span>书库</span></div>',
+    pill: '<div class="tabs-pill"><span class="on">在读</span><span>书库</span></div>'
+  };
+  document.querySelectorAll('[data-tabs]').forEach(function (el) { el.outerHTML = TABS[el.getAttribute('data-tabs')]; });
+  var MENU = '<div class="menu-ic"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#111" stroke-width="2.2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></div>';
+  document.querySelectorAll('[data-menu]').forEach(function (el) { el.outerHTML = MENU; });
+  var NAV_IC = {
+    shelf: '<path d="M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4z"/>',
+    discover: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2.2 4.3-4.3 2.2 2.2-4.3z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M16.2 16.2L21 21"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c0-4 3.3-6.5 7.5-6.5s7.5 2.5 7.5 6.5"/>'
+  };
+  var NAV = '<div class="nav">' + [
+    ['书架', 'shelf', 1], ['发现', 'discover', 0], ['搜索', 'search', 0], ['我的', 'user', 0]
+  ].map(function (it, i) {
+    return '<div class="it' + (it[2] ? ' on' : '') + '" style="left:' + (i * 318 + 16) + 'px">' +
+      '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2">' + NAV_IC[it[1]] + '</svg><span>' + it[0] + '</span></div>';
+  }).join('') + '</div>';
+  document.querySelectorAll('[data-nav]').forEach(function (el) { el.outerHTML = NAV; });
+
+  // Hero 封面
+  set('aHeroCov', cov(hero, 112, 158, 26));
+  set('bHeroCov', cov(hero, 104, 146, 24));
+  set('cHeroCov', cov(hero, 220, 310, 40));
+  set('dHeroCov', cov(hero, 136, 192, 28));
+  set('eHeroCov', cov(hero, 100, 140, 23));
+  set('fHeroCov', cov(hero, 116, 164, 26));
+
+  // A 3 列
+  set('aGrid', B.slice(0, 6).map(function (b) {
+    return '<div class="a-cell">' + cov(b, 306, 432, 34) +
+      '<div class="a-t">' + b.t + '</div>' +
+      '<div class="a-a"><span>' + b.a + '</span><span>' + b.p + '%</span></div>' +
+      '<div class="bar a-bar"><i style="width:' + b.p + '%"></i></div></div>';
+  }).join(''));
+
+  // B 列表
+  set('bList', B.slice(0, 6).map(function (b) {
+    return '<div class="b-row">' + cov(b, 88, 124, 19) +
+      '<div class="b-rt">' + b.t + '</div>' +
+      '<div class="b-rm">' + b.a + ' · 读至 第 ' + Math.max(1, Math.round(b.p / 100 * 24)) + ' 章</div>' +
+      '<div class="bar b-rbar"><i style="width:' + b.p + '%"></i></div>' +
+      '<div class="b-rp">' + b.p + '%</div><div class="b-chev">›</div></div>';
+  }).join(''));
+
+  // C 4 列
+  set('cRow', B.slice(0, 4).map(function (b) {
+    return '<div class="c-cell">' + cov(b, 272, 382, 32) +
+      '<div class="c-t">' + b.t + '</div>' +
+      '<div class="c-a"><span>' + b.a + '</span><span>' + b.p + '%</span></div></div>';
+  }).join(''));
+
+  // D 4 列卡片
+  set('dGrid', B.map(function (b) {
+    return '<div class="d-card"><div class="d-cvwrap">' + cov(b, 240, 366, 30) +
+      '<span class="d-pb">' + b.p + '%</span></div>' +
+      '<div class="d-t">' + b.t + '</div>' +
+      '<div class="d-a">' + b.a + '</div>' +
+      '<div class="bar d-bar"><i style="width:' + b.p + '%"></i></div>' +
+      '<div class="d-ch">第 ' + Math.max(1, Math.round(b.p / 100 * 24)) + ' / 24 章</div></div>';
+  }).join(''));
+
+  // E 双列横卡
+  set('eGrid', B.map(function (b) {
+    return '<div class="e-card">' + cov(b, 112, 158, 23) +
+      '<div class="e-t">' + b.t + '</div>' +
+      '<div class="e-a">' + b.a + '</div>' +
+      '<div class="e-ch">读至 第 ' + Math.max(1, Math.round(b.p / 100 * 24)) + ' 章 · 共 24 章</div>' +
+      '<div class="bar e-bar"><i style="width:' + b.p + '%"></i></div>' +
+      '<div class="e-f">已读 ' + b.p + '%</div>' +
+      '<div class="e-pct">' + b.p + '%</div></div>';
+  }).join(''));
+
+  // F 4 列纸书
+  set('fGrid', B.map(function (b) {
+    return '<div class="f-cell">' + cov(b, 272, 382, 32) +
+      '<div class="f-t">' + b.t + '</div>' +
+      '<div class="f-a"><span>' + b.a + '</span><span>' + b.p + '%</span></div>' +
+      '<div class="f-bar"><i style="display:block;height:100%;width:' + b.p + '%;background:#111"></i></div></div>';
+  }).join(''));
+</script>
+</body>
+</html>

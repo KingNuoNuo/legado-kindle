@@ -479,7 +479,7 @@ impl App {
     }
 
     /// 只绘制封面/占位图（可选描边），不画左下角格式胶囊；用于书架卡片封面框与续读卡小封面。
-    fn draw_cover_image(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, book: &Book, border: Option<u8>) {
+    pub(super) fn draw_cover_image(&mut self, canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, book: &Book, border: Option<u8>) {
         if !self.covers.contains_key(&book.id) {
             let img = self.store.load_cover(&book.id);
             if !book.is_online && book.format.eq_ignore_ascii_case("epub") && !book.source_path.is_empty()
@@ -621,7 +621,7 @@ impl App {
     }
 
     /// 统一封面格式磁贴（白色圆角 + 深色文字 + 描边）：放在封面右下角，按封面宽度自适应字号。
-    fn draw_format_tile(&mut self, canvas: &mut Canvas, cx: i32, cy: i32, cw: i32, ch: i32, book: &Book) {
+    pub(super) fn draw_format_tile(&mut self, canvas: &mut Canvas, cx: i32, cy: i32, cw: i32, ch: i32, book: &Book) {
         let label = book_type_label(book).trim().to_uppercase();
         if label.is_empty() || cw < 24 || ch < 24 { return; }
         use crate::typography::cover as cv;
@@ -1684,6 +1684,7 @@ impl App {
         let mut title = match &sheet {
             ShelfSheet::Sort => "排序".to_string(),
             ShelfSheet::Filter => "筛选".to_string(),
+            ShelfSheet::Style => "书架样式".to_string(),
             ShelfSheet::Actions(_) => "管理书籍".to_string(),
             ShelfSheet::Collection(_) => "选择收藏夹".to_string(),
             ShelfSheet::Category(_) => "选择分类".to_string(),
@@ -1701,6 +1702,11 @@ impl App {
             ShelfSheet::Sort => {
                 for (i, opt) in SHELF_SORTS.iter().enumerate() {
                     self.draw_sheet_row(canvas, 56, rows_y + i as i32 * SHELF_SHEET_ROW, sw() - 112, 88, opt, i as u8 == self.shelf_sort);
+                }
+            }
+            ShelfSheet::Style => {
+                for (i, (name, id)) in super::shelf_styles::SHELF_STYLES.iter().enumerate() {
+                    self.draw_sheet_row(canvas, 56, rows_y + i as i32 * SHELF_SHEET_ROW, sw() - 112, 88, *name, *id == self.config.shelf_style);
                 }
             }
             ShelfSheet::Filter => {
@@ -1767,6 +1773,16 @@ impl App {
                     self.shelf_sort = row as u8;
                     self.shelf_page = 0;
                     self.shelf_sheet = None;
+                    self.flash = true;
+                }
+            }
+            ShelfSheet::Style => {
+                if let Some((_, id)) = super::shelf_styles::SHELF_STYLES.get(row) {
+                    self.config.shelf_style = *id;
+                    self.store.save_config(&self.config);
+                    self.shelf_page = 0;
+                    self.shelf_sheet = None;
+                    self.message.clear();
                     self.flash = true;
                 }
             }
@@ -1842,9 +1858,32 @@ impl App {
 
     fn render_shelf(&mut self, canvas: &mut Canvas) {
         let books = self.shelf_books();
+        let style = self.config.shelf_style;
         // 顶部右侧：仅三横菜单图标，右边缘与 56px 版心对齐（替代原搜索按钮）
         let isz = 44i32;
         draw_icon(canvas, Icon::Menu, sw() - 56 - isz, SHELF_CHIP_Y + (SHELF_CHIP_H - isz) / 2, isz, 0);
+        if style >= 2 {
+            self.render_shelf_tabs(canvas, style);
+            if self.shelf_filter == 0 {
+                self.render_shelf_lib(canvas);
+                self.render_nav(canvas, 0);
+                return;
+            }
+            if books.is_empty() {
+                let (t1, t2, t3) = if self.books.is_empty() {
+                    ("书架为空", "把 TXT / EPUB / HTML / MOBI / AZW3 / PDF 放到 /mnt/us/books，", "或点击下方「导入书籍」开始。")
+                } else {
+                    ("这个分类下没有书", "切换上方『在读 / 书库』查看其他书籍。", "或点击下方快捷入口导入 / 使用 Web 传书。")
+                };
+                draw_ui_card(canvas, 56, 220, sw() - 112, 230, G_BORDER, 2.0);
+                self.draw_empty_state(canvas, 56, 220, sw() - 112, 230, t1, &format!("{}\n{}", t2, t3), G_INK, G_MUTED);
+                self.render_shelf_quick_cards(canvas, self.shelf_quick_y(0));
+            } else {
+                self.render_shelf_styled(canvas, &books, style);
+            }
+            self.render_nav(canvas, 0);
+            return;
+        }
         // 筛选胶囊：在读 / 书库
         let mut cx = 56i32;
         for (label, filter) in SHELF_FILTERS.iter() {
@@ -2026,7 +2065,7 @@ impl App {
         self.draw_format_tile(canvas, x, y, w, h, book);
     }
 
-    fn render_shelf_quick_cards(&mut self, canvas: &mut Canvas, y: i32) {
+    pub(super) fn render_shelf_quick_cards(&mut self, canvas: &mut Canvas, y: i32) {
         // 书架为空时只保留「导入书籍」并水平居中，避免与「Web 传书」并列重复；有书时保持两张快捷卡
         let single = self.books.is_empty();
         let mut cards = vec![(
@@ -2090,7 +2129,7 @@ impl App {
         let web_on = self.web.is_some();
         let cache_ch: usize = self.cache_records.values().map(|r| r.success).sum();
         let items: [(&str, String); 8] = [
-            ("书架样式", if self.config.shelf_style == 1 { "列表".to_string() } else { "网格封面".to_string() }),
+            ("书架样式", super::shelf_styles::shelf_style_name(self.config.shelf_style).to_string()),
             ("夜间模式", if self.config.dark_mode { "开".to_string() } else { "关".to_string() }),
             ("Web 服务", if web_on { self.web_address() } else { "关闭".to_string() }),
             ("书源管理", format!("{} 个", self.sources.len())),
@@ -2118,11 +2157,10 @@ impl App {
             if row < SHELF_MENU_ROWS {
                 match row {
                     0 => {
-                        self.config.shelf_style = if self.config.shelf_style == 1 { 0 } else { 1 };
-                        self.store.save_config(&self.config);
-                        self.shelf_page = 0;
+                        self.shelf_menu = false;
+                        self.shelf_sheet = Some(ShelfSheet::Style);
                         self.message.clear();
-                        self.flash = false;
+                        self.flash = true;
                     }
                     1 => {
                         self.config.dark_mode = !self.config.dark_mode;
@@ -3763,6 +3801,7 @@ impl App {
             && c.title_top_spacing == t.title_top_spacing && c.title_bottom_spacing == t.title_bottom_spacing
             && c.title_weight == t.title_weight && c.title_font == t.title_font && c.title_underline == t.title_underline
             && c.compress_empty_lines == t.compress_empty_lines
+            && t.tips.as_ref().map(|tips| c.template_tips() == *tips).unwrap_or(true)
     }
 
     fn reader_tip_text(&mut self, kind: u8, book_title: &str, chapter_title: &str, page_idx: usize, page_cnt: usize, chapter_idx: usize, chapter_cnt: usize) -> String {
@@ -3956,48 +3995,81 @@ impl App {
                 self.ui_font.draw_text(canvas, LP_X() + LP_PAD + (LP_W - LP_PAD * 2 - hw) / 2, ct + 444, hint, FS_META, G_MUTED);
             }
             _ => {
-                self.ui_font.draw_text(canvas, LP_X() + LP_PAD, ct, "排版模板", FS_BODY, 0);
-                self.ui_font.draw_text(canvas, LP_X() + LP_PAD + 144, ct + 5, "最多保存 4 个 · 点已存模板立即应用", FS_META, G_MUTED);
+                let x0 = LP_X() + LP_PAD;
+                let cw = LP_W - LP_PAD * 2;
+                let pitch_x = LP_TPL_W + LP_TPL_GAP;
+                // 内置阅读风格样张（3 列 × 2 行，单行紧凑卡片）
+                self.ui_font.draw_text(canvas, x0, ct, "阅读风格", FS_BODY, 0);
+                let hint1 = "内置 6 种 · 点按立即应用";
+                let hw1 = self.ui_font.text_width(hint1, FS_META) as i32;
+                self.ui_font.draw_text(canvas, x0 + cw - hw1, ct + 5, hint1, FS_META, G_MUTED);
+                let style_y = ct + LP_TPL_TOP;
+                for (i, name) in super::reader::READER_STYLE_PRESETS.iter().enumerate() {
+                    let col = i as i32 % LP_TPL_COLS;
+                    let row = i as i32 / LP_TPL_COLS;
+                    let x = x0 + col * pitch_x;
+                    let y = style_y + row * LP_TPL_STEP;
+                    let on = self.reader_style_preset_matches(i);
+                    if on {
+                        draw_ui_card(canvas, x, y, LP_TPL_W, LP_TPL_H, 0, 3.0);
+                        canvas.fill_round_rect(x + 3, y + 3, LP_TPL_W - 6, LP_TPL_H - 6, 12, G_SURFACE_ALT);
+                    } else {
+                        draw_ui_card(canvas, x, y, LP_TPL_W, LP_TPL_H, G_BORDER, 2.0);
+                    }
+                    let cy = y + LP_TPL_H / 2;
+                    self.ui_draw_text_ink(canvas, x + 20, cy, name, FS_BODY, 0);
+                    if on {
+                        let tw = self.ui_ink_width("当前", FS_META);
+                        self.ui_draw_text_ink(canvas, x + LP_TPL_W - 18 - tw, cy, "当前", FS_META, G_MUTED);
+                    }
+                }
+                // 我的模板（3 列 × 2 行，去掉详情行后单行展示）
+                let my_y = style_y + 2 * LP_TPL_STEP + LP_TPL_GAP_SECTION;
+                self.ui_font.draw_text(canvas, x0, my_y, "我的模板", FS_BODY, 0);
+                let hint2 = format!("最多保存 {} 个 · 点按应用", LP_MAX_TEMPLATES);
+                let hw2 = self.ui_font.text_width(&hint2, FS_META) as i32;
+                self.ui_font.draw_text(canvas, x0 + cw - hw2, my_y + 5, &hint2, FS_META, G_MUTED);
                 let templates = self.config.layout_templates.clone();
-                for i in 0..4usize {
-                    let col = (i % 2) as i32;
-                    let row = (i / 2) as i32;
-                    let x = LP_X() + LP_PAD + col * 558;
-                    let y = ct + 48 + row * 196;
-                    let w = 538;
-                    let h = 180;
+                let base_y = my_y + LP_TPL_TOP;
+                for i in 0..LP_MAX_TEMPLATES {
+                    let col = i as i32 % LP_TPL_COLS;
+                    let row = i as i32 / LP_TPL_COLS;
+                    let x = x0 + col * pitch_x;
+                    let y = base_y + row * LP_TPL_STEP;
+                    let cy = y + LP_TPL_H / 2;
                     if let Some(t) = templates.get(i) {
                         let cur = self.layout_template_matches_current(t);
-                        draw_ui_card(canvas, x, y, w, h, if cur { 0 } else { G_BORDER }, if cur { 3.0 } else { 2.0 });
-                        self.ui_font.draw_text(canvas, x + 20, y + 18, &format!("模板 {}", i + 1), FS_BODY, 0);
-                        let dw = 88i32;
-                        let dh = 40i32;
-                        let dx = x + w - 20 - dw;
-                        let dy = y + 12;
+                        if cur {
+                            draw_ui_card(canvas, x, y, LP_TPL_W, LP_TPL_H, 0, 3.0);
+                            canvas.fill_round_rect(x + 3, y + 3, LP_TPL_W - 6, LP_TPL_H - 6, 12, G_SURFACE_ALT);
+                        } else {
+                            draw_ui_card(canvas, x, y, LP_TPL_W, LP_TPL_H, G_BORDER, 2.0);
+                        }
+                        let dw = 80;
+                        let dh = 46;
+                        let dx = x + LP_TPL_W - 10 - dw;
+                        let dy = y + (LP_TPL_H - dh) / 2;
+                        let cur_w = if cur { self.ui_ink_width("当前", FS_META) + 12 } else { 0 };
+                        let title = self.ui_fit_text(&format!("模板 {}", i + 1), FS_BODY, (LP_TPL_W - 20 - dw - 10 - cur_w).max(60));
+                        self.ui_draw_text_ink(canvas, x + 20, cy, &title, FS_BODY, 0);
+                        if cur {
+                            let tw = self.ui_ink_width("当前", FS_META);
+                            self.ui_draw_text_ink(canvas, dx - 12 - tw, cy, "当前", FS_META, G_MUTED);
+                        }
                         canvas.fill_round_rect(dx, dy, dw, dh, 12, 255);
                         canvas.stroke_round_rect(dx, dy, dw, dh, 12, 2.0, G_BORDER);
                         self.draw_centered_text(canvas, dx, dy, dw, dh, "删除", FS_META, G_MUTED);
-                        if cur {
-                            let tag = "当前";
-                            let tw_ = self.ui_font.text_width(tag, FS_META ) as i32;
-                            canvas.fill_round_rect(x + 126, y + 22, tw_ + 22, 30, 15, G_SURFACE_ALT);
-                            canvas.stroke_round_rect(x + 126, y + 22, tw_ + 22, 30, 15, 2.0, G_BORDER);
-                            self.ui_font.draw_text(canvas, x + 137, y + 28, tag, FS_META, G_MUTED);
-                        }
-                        let l1 = format!("字号 {} · 行距 {:.1} · 段距 {:.1}", t.font_size.round() as i32, t.line_height, t.paragraph_spacing);
-                        let l2 = format!("边距 上{} 下{} 左{} 右{}", t.margin_top, t.margin_bottom, t.margin_left, t.margin_right);
-                        let ul = if t.underline_mode == 0 { "关".to_string() } else { LP_UNDERLINE_STYLES[(t.underline_mode.min(6) - 1) as usize].to_string() };
-                        let l3 = format!("字体 {} · 下划线 {}", match t.font_family { 0 => "黑体", 1 => "粗黑", 2 => "宋体", 3 => "粗宋", _ => "系统" }, ul);
-                        self.ui_font.draw_text(canvas, x + 20, y + 68, &l1, FS_META, G_MUTED);
-                        self.ui_font.draw_text(canvas, x + 20, y + 102, &l2, FS_META, G_MUTED);
-                        self.ui_font.draw_text(canvas, x + 20, y + 136, &l3, FS_META, G_MUTED);
                     } else {
-                        draw_ui_card(canvas, x, y, w, h, G_BORDER, 2.0);
-                        self.ui_font.draw_text(canvas, x + 20, y + 18, "＋ 保存当前", FS_CONTROL, G_MUTED);
-                        self.ui_font.draw_text(canvas, x + 20, y + 68, "空槽位 · 点按保存", FS_META, G_MUTED);
+                        draw_ui_card(canvas, x, y, LP_TPL_W, LP_TPL_H, G_BORDER_SOFT, 2.0);
+                        if i == templates.len() {
+                            self.ui_draw_text_ink(canvas, x + 20, cy, "＋ 保存当前", FS_CONTROL, G_MUTED);
+                        } else {
+                            self.ui_draw_text_ink(canvas, x + 20, cy, "空槽位", FS_CONTROL, G_BORDER_SOFT);
+                        }
                     }
                 }
-                self.ui_font.draw_text(canvas, LP_X() + LP_PAD, ct + 448, "点模板应用 · 点右上角删除 · 点空槽位保存当前排版", FS_META, G_MUTED);
+                let hint_y = base_y + 2 * LP_TPL_STEP + 2;
+                self.ui_font.draw_text(canvas, x0, hint_y, "点风格或模板立即应用 · 点删除移除模板 · 点空槽位保存当前排版", FS_META, G_MUTED);
             }
         }
         canvas.fill_rect(LP_X() + LP_PAD, LP_Y() + LP_H - 90, LP_W - LP_PAD * 2, 2, G_SUNK);

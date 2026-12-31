@@ -1,5 +1,147 @@
 use super::*;
-use crate::model::LayoutTemplate;
+use crate::model::{LayoutTemplate, TemplateTips};
+
+/// 模板页签内置的六种阅读页风格样张（与设计稿一致）
+pub(super) const READER_STYLE_PRESETS: [&str; 6] = [
+    "Kindle 极简",
+    "微信读书",
+    "纸书精排",
+    "KOReader",
+    "掌阅题头",
+    "沉浸页边",
+];
+
+/// 应用内置阅读风格：只改版式相关的排版与页眉页脚，不动字体文件与替换/转换开关
+pub(super) fn apply_reader_style_preset(c: &mut ReadConfig, idx: usize) {
+    // 公共基线：取消下划线/压缩空行，统一缩进与标点
+    c.indent = true;
+    c.indent_chars = 2;
+    c.text_justify = true;
+    c.hanging_punctuation = true;
+    c.punct_compress = 3;
+    c.letter_spacing = 0.0;
+    c.text_weight = 0;
+    c.underline_mode = 0;
+    c.underline_body_enabled = true;
+    c.underline_title_enabled = true;
+    c.compress_empty_lines = false;
+    c.text_darken = 0;
+    c.title_line_spacing = 0.0;
+    c.title_weight = 1;
+    c.title_underline = false;
+    c.title_font.clear();
+    match idx {
+        0 => {
+            // Kindle 极简：无顶栏分隔线，页脚细线 + 进度/页码
+            c.font_size = 44.0; c.line_height = 1.78; c.paragraph_spacing = 0.06;
+            c.margin_left = 96; c.margin_right = 96; c.margin_top = 56; c.margin_bottom = 62;
+            c.show_header = true; c.header_font_size = 24;
+            c.tip_header_left = 1; c.tip_header_middle = 0; c.tip_header_right = 2;
+            c.show_header_line = false;
+            c.show_footer = true; c.footer_font_size = 22;
+            c.tip_footer_left = 7; c.tip_footer_middle = 0; c.tip_footer_right = 6;
+            c.show_footer_line = true;
+            c.title_mode = 1; c.title_size = 0;
+            c.title_top_spacing = 24; c.title_bottom_spacing = 24;
+        }
+        1 => {
+            // 微信读书：章名 + 时间电量，页脚页码/总数 + 进度，正文更松
+            c.font_size = 46.0; c.line_height = 1.72; c.paragraph_spacing = 0.22;
+            c.letter_spacing = 0.01;
+            c.margin_left = 88; c.margin_right = 88; c.margin_top = 64; c.margin_bottom = 66;
+            c.show_header = true; c.header_font_size = 26;
+            c.tip_header_left = 2; c.tip_header_middle = 0; c.tip_header_right = 9;
+            c.show_header_line = false;
+            c.show_footer = true; c.footer_font_size = 24;
+            c.tip_footer_left = 8; c.tip_footer_middle = 0; c.tip_footer_right = 7;
+            c.show_footer_line = true;
+            c.title_mode = 0; c.title_size = 0;
+            c.title_top_spacing = 16; c.title_bottom_spacing = 16;
+        }
+        2 => {
+            // 纸书精排：窄版心、宽行距、书眉与页码居中
+            c.font_size = 48.0; c.line_height = 1.80; c.paragraph_spacing = 0.30;
+            c.margin_left = 152; c.margin_right = 152; c.margin_top = 72; c.margin_bottom = 68;
+            c.show_header = true; c.header_font_size = 26;
+            c.tip_header_left = 0; c.tip_header_middle = 2; c.tip_header_right = 0;
+            c.show_header_line = false;
+            c.show_footer = true; c.footer_font_size = 24;
+            c.tip_footer_left = 0; c.tip_footer_middle = 6; c.tip_footer_right = 0;
+            c.show_footer_line = false;
+            c.title_mode = 1; c.title_size = 52;
+            c.title_top_spacing = 40; c.title_bottom_spacing = 32;
+        }
+        3 => {
+            // KOReader：底栏信息最密（页码/总数 + 进度 + 章节），底部留白加大
+            c.font_size = 44.0; c.line_height = 1.64; c.paragraph_spacing = 0.14;
+            c.margin_left = 72; c.margin_right = 72; c.margin_top = 44; c.margin_bottom = 78;
+            c.show_header = true; c.header_font_size = 22;
+            c.tip_header_left = 1; c.tip_header_middle = 0; c.tip_header_right = 9;
+            c.show_header_line = false;
+            c.show_footer = true; c.footer_font_size = 22;
+            c.tip_footer_left = 8; c.tip_footer_middle = 7; c.tip_footer_right = 2;
+            c.show_footer_line = true;
+            c.title_mode = 0; c.title_size = 0;
+            c.title_top_spacing = 16; c.title_bottom_spacing = 16;
+        }
+        4 => {
+            // 掌阅题头：居中大标题 + 上下留白，页脚轻量化
+            c.font_size = 44.0; c.line_height = 1.72; c.paragraph_spacing = 0.18;
+            c.margin_left = 88; c.margin_right = 88; c.margin_top = 56; c.margin_bottom = 60;
+            c.show_header = true; c.header_font_size = 24;
+            c.tip_header_left = 1; c.tip_header_middle = 0; c.tip_header_right = 9;
+            c.show_header_line = false;
+            c.show_footer = true; c.footer_font_size = 22;
+            c.tip_footer_left = 1; c.tip_footer_middle = 0; c.tip_footer_right = 6;
+            c.show_footer_line = false;
+            c.title_mode = 1; c.title_size = 60;
+            c.title_top_spacing = 48; c.title_bottom_spacing = 36;
+        }
+        5 => {
+            // 沉浸页边：去掉页眉页脚，宽版心大留白
+            c.font_size = 46.0; c.line_height = 1.80; c.paragraph_spacing = 0.16;
+            c.margin_left = 128; c.margin_right = 128; c.margin_top = 64; c.margin_bottom = 64;
+            c.show_header = false; c.header_font_size = 24;
+            c.tip_header_left = 0; c.tip_header_middle = 0; c.tip_header_right = 0;
+            c.show_header_line = false;
+            c.show_footer = false; c.footer_font_size = 22;
+            c.tip_footer_left = 0; c.tip_footer_middle = 0; c.tip_footer_right = 0;
+            c.show_footer_line = false;
+            c.title_mode = 0; c.title_size = 0;
+            c.title_top_spacing = 20; c.title_bottom_spacing = 20;
+        }
+        _ => {}
+    }
+}
+
+/// 比较与内置风格相关的排版字段是否一致
+pub(super) fn reader_style_fields_match(a: &ReadConfig, b: &ReadConfig) -> bool {
+    (a.font_size - b.font_size).abs() < 0.01
+        && (a.line_height - b.line_height).abs() < 0.01
+        && (a.paragraph_spacing - b.paragraph_spacing).abs() < 0.01
+        && (a.letter_spacing - b.letter_spacing).abs() < 0.01
+        && a.text_weight == b.text_weight
+        && a.indent == b.indent && a.indent_chars == b.indent_chars
+        && a.text_justify == b.text_justify && a.hanging_punctuation == b.hanging_punctuation
+        && a.punct_compress == b.punct_compress
+        && a.underline_mode == b.underline_mode
+        && a.underline_body_enabled == b.underline_body_enabled
+        && a.underline_title_enabled == b.underline_title_enabled
+        && a.compress_empty_lines == b.compress_empty_lines && a.text_darken == b.text_darken
+        && a.pad_top() == b.pad_top() && a.pad_bottom() == b.pad_bottom()
+        && a.pad_left() == b.pad_left() && a.pad_right() == b.pad_right()
+        && a.title_mode == b.title_mode && a.title_size == b.title_size
+        && (a.title_line_spacing - b.title_line_spacing).abs() < 0.01
+        && a.title_top_spacing == b.title_top_spacing && a.title_bottom_spacing == b.title_bottom_spacing
+        && a.title_weight == b.title_weight && a.title_underline == b.title_underline
+        && a.show_header == b.show_header && a.show_footer == b.show_footer
+        && a.show_header_line == b.show_header_line && a.show_footer_line == b.show_footer_line
+        && a.header_size() == b.header_size() && a.footer_size() == b.footer_size()
+        && a.tip_header_left == b.tip_header_left && a.tip_header_middle == b.tip_header_middle
+        && a.tip_header_right == b.tip_header_right
+        && a.tip_footer_left == b.tip_footer_left && a.tip_footer_middle == b.tip_footer_middle
+        && a.tip_footer_right == b.tip_footer_right
+}
 
 impl App {
     pub(super) fn status_bt_w() -> i32 {
@@ -671,24 +813,49 @@ impl App {
                 }
             }
             _ => {
-                for i in 0..4usize {
-                    let col = (i % 2) as i32;
-                    let row = (i / 2) as i32;
-                    let bx = LP_X() + LP_PAD + col * 558;
-                    let by = ct + 48 + row * 196;
-                    if x >= bx && x < bx + 538 && y >= by && y < by + 180 {
-                        if i < self.config.layout_templates.len() {
-                            let dx = bx + 538 - 20 - 88;
-                            if x >= dx && x < dx + 88 && y >= by + 12 && y < by + 52 {
-                                self.layout_delete_template(i);
-                            } else {
-                                self.layout_apply_template(i);
-                            }
-                        } else if i == self.config.layout_templates.len() {
-                            self.layout_save_template(i);
+                let x0 = LP_X() + LP_PAD;
+                let pitch_x = LP_TPL_W + LP_TPL_GAP;
+                // 内置阅读风格样张（3 列 × 2 行）
+                let style_y = ct + LP_TPL_TOP;
+                if y >= style_y && y < style_y + 2 * LP_TPL_STEP && x >= x0 {
+                    let rel_x = x - x0;
+                    let col = (rel_x / pitch_x) as usize;
+                    let row = ((y - style_y) / LP_TPL_STEP) as usize;
+                    if col < LP_TPL_COLS as usize && rel_x % pitch_x <= LP_TPL_W && (y - style_y) % LP_TPL_STEP <= LP_TPL_H {
+                        let idx = row * LP_TPL_COLS as usize + col;
+                        if idx < READER_STYLE_PRESETS.len() {
+                            self.layout_apply_style_preset(idx);
+                            return;
                         }
+                    }
+                }
+                // 我的模板（3 列 × 2 行，最多 LP_MAX_TEMPLATES 个）
+                let my_y = style_y + 2 * LP_TPL_STEP + LP_TPL_GAP_SECTION;
+                let base_y = my_y + LP_TPL_TOP;
+                if y >= base_y && y < base_y + 2 * LP_TPL_STEP && x >= x0 {
+                    let rel_x = x - x0;
+                    let col = (rel_x / pitch_x) as usize;
+                    let row = ((y - base_y) / LP_TPL_STEP) as usize;
+                    if col >= LP_TPL_COLS as usize || rel_x % pitch_x > LP_TPL_W || (y - base_y) % LP_TPL_STEP > LP_TPL_H {
                         return;
                     }
+                    let i = row * LP_TPL_COLS as usize + col;
+                    let bx = x0 + col as i32 * pitch_x;
+                    let by = base_y + row as i32 * LP_TPL_STEP;
+                    if i < self.config.layout_templates.len() {
+                        let dw = 80;
+                        let dh = 46;
+                        let dx = bx + LP_TPL_W - 10 - dw;
+                        let dy = by + (LP_TPL_H - dh) / 2;
+                        if x >= dx && x < dx + dw && y >= dy && y < dy + dh {
+                            self.layout_delete_template(i);
+                        } else {
+                            self.layout_apply_template(i);
+                        }
+                    } else if i == self.config.layout_templates.len() && i < LP_MAX_TEMPLATES {
+                        self.layout_save_template(i);
+                    }
+                    return;
                 }
             }
         }
@@ -804,13 +971,14 @@ impl App {
             title_weight: c.title_weight, title_font: c.title_font.clone(), title_underline: c.title_underline,
             compress_empty_lines: c.compress_empty_lines,
             text_darken: c.text_darken,
+            tips: Some(c.template_tips()),
         };
         let mut v = self.config.layout_templates.clone();
         if slot < v.len() {
             v[slot] = t;
-        } else if v.len() < 4 {
+        } else if v.len() < LP_MAX_TEMPLATES {
             v.push(t);
-        } else if slot < 4 {
+        } else if slot < LP_MAX_TEMPLATES {
             v[slot] = t;
         }
         self.config.layout_templates = v;
@@ -842,10 +1010,23 @@ impl App {
             c.title_weight = t.title_weight; c.title_font = t.title_font.clone(); c.title_underline = t.title_underline;
             c.compress_empty_lines = t.compress_empty_lines;
             c.text_darken = t.text_darken;
+            if let Some(tips) = &t.tips { c.apply_template_tips(tips); }
             c.font_path.clone()
         };
         if let Ok(mut f) = FontCtx::load(&fp) { f.scale = self.ui_font.scale; self.font = f; }
         self.layout_after_change(true);
+    }
+
+    pub(super) fn reader_style_preset_matches(&self, idx: usize) -> bool {
+        let mut c = self.config.clone();
+        apply_reader_style_preset(&mut c, idx);
+        reader_style_fields_match(&self.config, &c)
+    }
+
+    pub(super) fn layout_apply_style_preset(&mut self, idx: usize) {
+        apply_reader_style_preset(&mut self.config, idx);
+        self.layout_after_change(true);
+        self.message.clear();
     }
 
     pub(super) fn reset_layout_defaults(&mut self) {
@@ -1361,5 +1542,51 @@ impl App {
                 self.flash = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reader_style_presets_apply_and_match() {
+        for idx in 0..READER_STYLE_PRESETS.len() {
+            let mut a = ReadConfig::default();
+            apply_reader_style_preset(&mut a, idx);
+            let mut b = ReadConfig::default();
+            apply_reader_style_preset(&mut b, idx);
+            assert!(reader_style_fields_match(&a, &b), "preset {idx} 应用结果应稳定");
+            // 从不同配置出发应用同一预设，结果应一致
+            let mut dirty = ReadConfig::default();
+            dirty.font_size = 30.0;
+            dirty.line_height = 1.2;
+            dirty.margin_left = 20;
+            dirty.show_footer = false;
+            apply_reader_style_preset(&mut dirty, idx);
+            assert!(reader_style_fields_match(&dirty, &a), "preset {idx} 应用后应匹配");
+            // 不同预设不应互相匹配
+            for j in 0..READER_STYLE_PRESETS.len() {
+                if j == idx { continue; }
+                let mut c = ReadConfig::default();
+                apply_reader_style_preset(&mut c, j);
+                assert!(!reader_style_fields_match(&c, &a), "preset {idx} 与 {j} 不应相同");
+            }
+        }
+    }
+
+    #[test]
+    fn template_tips_roundtrip() {
+        let mut c = ReadConfig::default();
+        c.show_header = false;
+        c.show_footer = false;
+        c.tip_header_left = 2;
+        c.tip_footer_right = 6;
+        c.header_font_size = 28;
+        c.footer_font_size = 22;
+        let tips = c.template_tips();
+        let mut d = ReadConfig::default();
+        d.apply_template_tips(&tips);
+        assert_eq!(d.template_tips(), tips);
     }
 }

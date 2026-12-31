@@ -25,6 +25,7 @@ mod pdf_panel;
 mod pdf_more;
 mod auto_turn;
 mod render;
+mod shelf_styles;
 mod settings;
 mod sources;
 pub(crate) mod network;
@@ -273,6 +274,15 @@ fn LP_DONE_X() -> i32 { LP_X() + LP_W - LP_PAD - 200 }
 fn LP_DONE_Y() -> i32 { LP_Y() + LP_H - 88 }
 const LP_DONE_W: i32 = 200;
 const LP_DONE_H: i32 = 60;
+/// 模板页签：内置风格样张与用户模板槽位（3 列 × 2 行、紧凑单行卡片，无详情行）
+const LP_TPL_COLS: i32 = 3;
+const LP_TPL_GAP: i32 = 16;
+const LP_TPL_W: i32 = (LP_W - 2 * LP_PAD - (LP_TPL_COLS - 1) * LP_TPL_GAP) / LP_TPL_COLS;
+const LP_TPL_H: i32 = 76;
+const LP_TPL_STEP: i32 = 88;
+const LP_TPL_TOP: i32 = 46;
+const LP_TPL_GAP_SECTION: i32 = 22;
+const LP_MAX_TEMPLATES: usize = 6;
 /// 字体选择弹窗（正文字体列表）
 const FONT_PICKER_X: i32 = 96;
 const FONT_PICKER_Y: i32 = 120;
@@ -474,6 +484,7 @@ pub struct RuleEditState {
 pub enum ShelfSheet {
     Sort,
     Filter,
+    Style,
     Actions(String),
     Collection(String),
     Category(String),
@@ -2639,8 +2650,22 @@ impl App {
     }
 
     pub(super) fn shelf_quick_y(&self, n: usize) -> i32 {
+        let style = self.config.shelf_style;
         if n == 0 { 560 }
-        else if self.config.shelf_style == 1 { SHELF_LIST_TOP + n as i32 * SHELF_LIST_STEP + 24 }
+        else if style == 1 { SHELF_LIST_TOP + n as i32 * SHELF_LIST_STEP + 24 }
+        else if style >= 2 {
+            if n <= 1 {
+                match style {
+                    2 => 424, // 微信读书：续读条下方
+                    3 => 372, // Kindle：分隔线下方
+                    4 => 740, // Apple Books：居中续读按钮下方
+                    5 => 380, // 掌阅：续读卡下方
+                    6 => 340, // 双列信息卡：紧凑续读条下方
+                    7 => 356, // 纸书目录：双细线下方
+                    _ => 536,
+                }
+            } else { 1000 }
+        }
         else if n == 1 { 536 }
         else { 1000 }
     }
@@ -2654,8 +2679,10 @@ impl App {
             self.flash = true;
             return;
         }
-        let n = if self.config.shelf_style == 1 { self.shelf_books().len() } else { self.shelf_books().len().saturating_sub(1) };
-        let pages = if n == 0 { 1 } else { (n + SHELF_PER_PAGE - 1) / SHELF_PER_PAGE };
+        let style = self.config.shelf_style;
+        let per_page = shelf_styles::shelf_style_per_page(style);
+        let n = if style == 1 { self.shelf_books().len() } else { self.shelf_books().len().saturating_sub(1) };
+        let pages = if n == 0 { 1 } else { (n + per_page - 1) / per_page };
         let cur = self.shelf_page as i32 + delta;
         self.shelf_page = cur.clamp(0, pages.saturating_sub(1) as i32) as usize;
         self.flash = true;
