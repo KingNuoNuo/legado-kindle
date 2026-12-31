@@ -15,8 +15,9 @@ use crate::api::{
     DocError, Fit, Link, LinkTarget, PageImage, RectF, ReflowOptions, Result, TextRun,
 };
 use crate::css::{
-    self, AlignItems, BgLayer, Clear, Color, Display, EmphasisStyle, FlexDirection, Float, JustifyContent,
-    ListStyleType, PageBreak, Position, Style, StyleSheet, TextAlign, VerticalAlign, WhiteSpace, WritingMode,
+    self, AlignItems, BgLayer, Clear, Color, Display, EmphasisStyle, FlexDirection, Float, GradientKind,
+    GradientSpec, JustifyContent, Len, ListStyleType, PageBreak, Position, Style, StyleSheet, TextAlign, VerticalAlign,
+    WhiteSpace, WritingMode,
 };
 use crate::epub::fonts::Fonts;
 use crate::epub::{dirname, resolve_href, EpubDocument};
@@ -31,6 +32,7 @@ const MAX_DEPTH: usize = 64;
 pub enum DrawOp {
     Fill { rect: RectF, color: Color, radius: f32 },
     Stroke { rect: RectF, color: Color, width: f32, radius: f32 },
+    Gradient { rect: RectF, gradient: GradientSpec, radius: f32 },
     Text(TextOp),
     Image { rect: RectF, bytes: Arc<Vec<u8>> },
     Svg { rect: RectF, svg: String },
@@ -136,7 +138,13 @@ fn is_block_tag(tag: &str) -> bool {
     matches!(tag,
         "html" | "body" | "div" | "p" | "section" | "article" | "header" | "footer" | "nav" |
         "main" | "figure" | "figcaption" | "blockquote" | "ul" | "ol" | "li" | "table" | "hgroup" |
-        "tr" | "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" | "pre" | "dl" | "dt" | "dd" | "object")
+        "tr" | "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" | "pre" | "dl" | "dt" | "dd" | "object" |
+        "details" | "summary" | "dialog" | "fieldset" | "menu" | "address")
+}
+
+fn is_blockish(style: &Style, tag: &str) -> bool {
+    is_block_tag(tag)
+        || matches!(style.display, Display::Block | Display::Table | Display::TableRow | Display::TableCell | Display::Flex | Display::Grid | Display::ListItem | Display::FlowRoot)
 }
 
 fn build_source(node: &Handle, preserve: bool, out: &mut SourceText, depth: usize) {
@@ -433,6 +441,7 @@ struct LayoutState<'a> {
     pending_margin: f32,
     floats: Vec<PendingFloat>,
     col_ctx: Option<ColumnCtx>,
+    counters: HashMap<String, i32>,
 }
 
 #[derive(Clone, Copy)]
@@ -460,7 +469,7 @@ impl<'a> LayoutState<'a> {
             pages: Vec::new(), cur_ops: Vec::new(), cur_runs: Vec::new(), cur_links: Vec::new(),
             cur_anchors: Vec::new(), y: content_top, page_start_char: 0, source, sheet,
             page_path, chapter_index, anchors: HashMap::new(), width_cache: HashMap::new(),
-            pending_margin: 0.0, floats: Vec::new(), col_ctx: None,
+            pending_margin: 0.0, floats: Vec::new(), col_ctx: None, counters: HashMap::new(),
         }
     }
 
@@ -563,6 +572,9 @@ impl<'a> LayoutState<'a> {
         let aliases = self.fonts.aliases.clone();
         let viewport = (self.page_w, self.page_h);
         let mut s = Style::compute_with_base(&tag, parent, &matched, viewport, &aliases, self.opts.font_size);
+        if html::attr(node, "hidden").is_some() && !matched.iter().any(|(n, _, _)| n == "display") && !inline.to_ascii_lowercase().contains("display") {
+            s.display = Display::None;
+        }
         // User reader settings: base body font family/size override root default when CSS doesn't set explicit values.
         if parent.is_none() {
             if s.font_family == "serif" && !self.opts.font_family.is_empty() {
@@ -573,6 +585,286 @@ impl<'a> LayoutState<'a> {
             }
         }
         s
+    }
+
+    fn apply_counters(&mut self, style: &Style) {
+        for name in &style.counter_reset {
+            self.counters.insert(name.clone(), 0);
+        }
+        for name in &style.counter_increment {
+            let v = self.counters.entry(name.clone()).or_insert(0);
+            *v += 1;
+        }
+    }
+
+    fn resolve_content(&self, raw: &str) -> String {
+        let mut out = String::new();
+        let chars: Vec<char> = raw.chars().collect();
+        let mut i = 0usize;
+        while i < chars.len() {
+            let ch = chars[i];
+            if ch == '"' || ch == '\'' {
+                let q = ch;
+                i += 1;
+                while i < chars.len() && chars[i] != q {
+                    if chars[i] == '\\' && i + 1 < chars.len() { i += 1; out.push(chars[i]); i += 1; continue; }
+                    out.push(chars[i]);
+                    i += 1;
+                }
+                i += 1;
+            } else if ch.is_alphabetic() || ch == '-' {
+                let st = i;
+                while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '-') { i += 1; }
+                let name: String = chars[st..i].iter().collect::<String>().to_ascii_lowercase();
+                if i < chars.len() && chars[i] == '(' {
+                    let mut d = 1i32;
+                    i += 1;
+                    let st2 = i;
+                    while i < chars.len() && d > 0 {
+                        if chars[i] == '(' { d += 1; } else if chars[i] == ')' { d -= 1; if d == 0 { break; } }
+                        i += 1;
+                    }
+                    let inner: String = chars[st2..i].iter().collect();
+                    if i < chars.len() { i += 1; }
+                    if name == "counter" {
+                        let parts: Vec<&str> = inner.split(',').map(|s| s.trim()).collect();
+                        let cname = parts.get(0).map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                        let val = *self.counters.get(&cname).unwrap_or(&0);
+                        let st = parts.get(1).copied().unwrap_or("decimal").to_ascii_lowercase();
+                        match st.as_str() {
+                            "decimal-leading-zero" => out.push_str(&format!("{:02}", val.max(0))),
+                            "lower-alpha" => out.push_str(&alpha_num(val)),
+                            "upper-alpha" => out.push_str(&alpha_num(val).to_uppercase()),
+                            "lower-roman" => out.push_str(&roman(val.max(0) as u16).to_lowercase()),
+                            "upper-roman" => out.push_str(&roman(val.max(0) as u16)),
+                            _ => out.push_str(&val.to_string()),
+                        }
+                    }
+                }
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+
+    fn pseudo_tokens(&mut self, host: &Handle, ancestors: &[Handle], host_style: &Style, which: &str) -> Option<Vec<Token>> {
+        let decls = self.sheet.collect_pseudo(host, ancestors, which);
+        if decls.is_empty() { return None; }
+        let aliases = self.fonts.aliases.clone();
+        let pstyle = Style::compute_with_base(which, Some(host_style), &decls, (self.page_w, self.page_h), &aliases, self.opts.font_size);
+        let raw = pstyle.content.clone()?;
+        let text = self.resolve_content(&raw);
+        if text.is_empty() { return None; }
+        let mut toks = self.text_tokens_for(&text, &pstyle, None, 0);
+        for t in &mut toks { t.char_start = 0; t.char_len = 0; }
+        let vp = (self.page_w, self.page_h);
+        let spacing = pstyle.margin_right.resolve(100.0, pstyle.font_size, vp).unwrap_or(0.0).max(0.0)
+            + pstyle.padding_right.resolve(100.0, pstyle.font_size, vp).unwrap_or(0.0).max(0.0)
+            + pstyle.padding_left.resolve(100.0, pstyle.font_size, vp).unwrap_or(0.0).max(0.0)
+            + pstyle.margin_left.resolve(100.0, pstyle.font_size, vp).unwrap_or(0.0).max(0.0);
+        if spacing > 0.5 {
+            toks.push(Token {
+                kind: TokenKind::Space, text: String::new(), style: pstyle.clone(), link: None,
+                char_start: 0, char_len: 0, width: spacing, height: pstyle.line_height,
+                no_start: false, no_end: false,
+            });
+        }
+        Some(toks)
+    }
+
+    fn node_has_block_descendant(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, depth: usize) -> bool {
+        if depth > 4 { return false; }
+        let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+        for c in html::children(node) {
+            let Some(t) = html::local_name(&c) else { continue };
+            if matches!(t.as_str(), "script" | "style" | "head" | "title" | "meta" | "link") { continue; }
+            let cs = self.style_for(&c, &child_anc, Some(style));
+            if cs.display == Display::None { continue; }
+            if is_blockish(&cs, &t) || t == "img" || t == "svg" { return true; }
+            if self.node_has_block_descendant(&c, &child_anc, &cs, depth + 1) { return true; }
+        }
+        false
+    }
+
+    fn intrinsic_width(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, depth: usize) -> f32 {
+        if depth > 8 { return 0.0; }
+        let vp = (self.page_w, self.page_h);
+        let fs = style.font_size;
+        let pl = style.padding_left.resolve(self.page_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let pr = style.padding_right.resolve(self.page_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let bw = style.border_left.map(|s| s.width).unwrap_or(0.0) + style.border_right.map(|s| s.width).unwrap_or(0.0);
+        let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+        let has_block_kid = html::children(node).iter().any(|c| {
+            let ct = html::local_name(c).unwrap_or_default();
+            if matches!(ct.as_str(), "script" | "style" | "head" | "title" | "meta" | "link") { return false; }
+            let cs = if matches!(c.data, NodeData::Text { .. }) { style.clone() } else { self.style_for(c, &child_anc, Some(style)) };
+            cs.display != Display::None && is_blockish(&cs, &ct)
+        });
+        let inner = if let Some(t) = html::local_name(node) {
+            if matches!(t.as_str(), "img" | "svg" | "image") { return 0.0; }
+            if !has_block_kid {
+                let mut toks = Vec::new();
+                if let Some(t) = self.pseudo_tokens(node, ancestors, style, "before") { toks.extend(t); }
+                for c in html::children(node) {
+                    let ct = html::local_name(&c).unwrap_or_default();
+                    if matches!(ct.as_str(), "script" | "style" | "head" | "title" | "meta" | "link") { continue; }
+                    let cs = if matches!(c.data, NodeData::Text { .. }) { style.clone() } else { self.style_for(&c, &child_anc, Some(style)) };
+                    if cs.display == Display::None { continue; }
+                    self.inline_tokens(&c, &child_anc, style, None, &mut toks, 0);
+                }
+                if let Some(t) = self.pseudo_tokens(node, ancestors, style, "after") { toks.extend(t); }
+                toks.iter().map(|t| t.width).sum::<f32>()
+            } else {
+                let pseudo_w = self.pseudo_tokens(node, ancestors, style, "before")
+                    .map(|toks| toks.iter().map(|t| t.width).sum::<f32>())
+                    .unwrap_or(0.0);
+                let mut max_w = 0.0f32;
+                let mut chunk = String::new();
+                for c in html::children(node) {
+                    let ct = html::local_name(&c).unwrap_or_default();
+                    if matches!(ct.as_str(), "script" | "style" | "head" | "title" | "meta" | "link") { continue; }
+                    let cs = if matches!(c.data, NodeData::Text { .. }) { style.clone() } else { self.style_for(&c, &child_anc, Some(style)) };
+                    if cs.display == Display::None { continue; }
+                    if is_blockish(&cs, &ct) {
+                        if !chunk.trim().is_empty() {
+                            let txt = normalize_text(&chunk, false);
+                            max_w = max_w.max(self.measure(txt.trim(), style));
+                            chunk.clear();
+                        }
+                        max_w = max_w.max(self.intrinsic_width(&c, &child_anc, &cs, depth + 1));
+                    } else {
+                        chunk.push_str(&html::visible_text(&c));
+                    }
+                }
+                if !chunk.trim().is_empty() {
+                    let txt = normalize_text(&chunk, false);
+                    max_w = max_w.max(self.measure(txt.trim(), style));
+                }
+                max_w + pseudo_w
+            }
+        } else {
+            let txt = normalize_text(&html::visible_text(node), false);
+            self.measure(txt.trim(), style)
+        };
+        inner + pl + pr + bw
+    }
+
+    fn measure_box_height(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, outer_w: f32, depth: usize) -> f32 {
+        if depth > 8 { return style.line_height.max(1.0); }
+        let vp = (self.page_w, self.page_h);
+        let fs = style.font_size;
+        let pt = style.padding_top.resolve(outer_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let pr = style.padding_right.resolve(outer_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let pb = style.padding_bottom.resolve(outer_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let pl = style.padding_left.resolve(outer_w, fs, vp).unwrap_or(0.0).max(0.0);
+        let bw_t = style.border_top.map(|s| s.width).unwrap_or(0.0);
+        let bw_r = style.border_right.map(|s| s.width).unwrap_or(0.0);
+        let bw_b = style.border_bottom.map(|s| s.width).unwrap_or(0.0);
+        let bw_l = style.border_left.map(|s| s.width).unwrap_or(0.0);
+        let content_w = (outer_w - pl - pr - bw_l - bw_r).max(20.0);
+        if let Some(h) = style.height.as_ref().and_then(|l| l.resolve(self.page_h, fs, vp)) {
+            return h + pt + pb + bw_t + bw_b;
+        }
+        let mut h = 0.0f32;
+        match &node.data {
+            NodeData::Text { .. } => {
+                let txt = normalize_text(&html::visible_text(node), false);
+                let toks = self.text_tokens_for(txt.trim(), style, None, 0);
+                let lines = self.build_lines(toks, content_w, content_w, style.text_align, style.line_height);
+                h = lines.iter().map(|l| l.height).sum();
+            }
+            NodeData::Element { .. } => {
+                let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+                let mut inline_buf: Vec<Token> = Vec::new();
+                let mut inline_style: Option<Style> = None;
+                for c in html::children(node) {
+                    let ct = html::local_name(&c).unwrap_or_default();
+                    if matches!(ct.as_str(), "script" | "style" | "head" | "title" | "meta" | "link") { continue; }
+                    let cs = if matches!(c.data, NodeData::Text { .. }) { style.clone() } else { self.style_for(&c, &child_anc, Some(style)) };
+                    if cs.display == Display::None { continue; }
+                    if is_blockish(&cs, &ct) {
+                        if !inline_buf.is_empty() {
+                            let ls = inline_style.take().unwrap_or_else(|| style.clone());
+                            let lines = self.build_lines(std::mem::take(&mut inline_buf), content_w, content_w, ls.text_align, ls.line_height);
+                            h += lines.iter().map(|l| l.height).sum::<f32>();
+                        }
+                        let cm = cs.margin_top.resolve(content_w, cs.font_size, vp).unwrap_or(0.0).max(0.0);
+                        let cmb = cs.margin_bottom.resolve(content_w, cs.font_size, vp).unwrap_or(0.0).max(0.0);
+                        let cml = cs.margin_left.resolve(content_w, cs.font_size, vp).unwrap_or(0.0).max(0.0);
+                        let cmr = cs.margin_right.resolve(content_w, cs.font_size, vp).unwrap_or(0.0).max(0.0);
+                        let cw = (content_w - cml - cmr).max(20.0);
+                        h += cm + self.measure_box_height(&c, &child_anc, &cs, cw, depth + 1) + cmb;
+                    } else {
+                        if inline_style.is_none() { inline_style = Some(cs.clone()); }
+                        self.inline_tokens(&c, &child_anc, style, None, &mut inline_buf, 0);
+                    }
+                }
+                if !inline_buf.is_empty() {
+                    let lines = self.build_lines(inline_buf, content_w, content_w, style.text_align, style.line_height);
+                    h += lines.iter().map(|l| l.height).sum::<f32>();
+                }
+                if h <= 0.0 { h = 0.0; }
+            }
+            _ => {}
+        }
+        let mut total = h + pt + pb + bw_t + bw_b;
+        if let Some(minh) = style.min_height.as_ref().and_then(|l| l.resolve(self.page_h, fs, vp)) {
+            total = total.max(minh + pt + pb + bw_t + bw_b);
+        }
+        if let Some(maxh) = style.max_height.as_ref().and_then(|l| l.resolve(self.page_h, fs, vp)) {
+            total = total.min(maxh + pt + pb + bw_t + bw_b);
+        }
+        total.max(1.0)
+    }
+
+    fn box_fragment_ops(&self, style: &Style, rect: RectF, first: bool, last: bool) -> Vec<DrawOp> {
+        let mut ops = Vec::new();
+        let r = style.radius_for(rect.width, rect.height);
+        if let Some(c) = style.background_color {
+            ops.push(DrawOp::Fill { rect, color: c, radius: r });
+        }
+        if !style.background_layers.is_empty() {
+            ops.extend(self.background_ops(&style.background_layers, rect, r));
+        }
+        let bt = if first { style.border_top.map(|s| s.width).unwrap_or(0.0) } else { 0.0 };
+        let bb = if last { style.border_bottom.map(|s| s.width).unwrap_or(0.0) } else { 0.0 };
+        if first {
+            if let Some(t) = style.border_top {
+                if t.width > 0.0 { ops.push(DrawOp::Fill { rect: RectF::new(rect.x, rect.y, rect.width, t.width), color: t.color, radius: 0.0 }); }
+            }
+        }
+        if last {
+            if let Some(b) = style.border_bottom {
+                if b.width > 0.0 { ops.push(DrawOp::Fill { rect: RectF::new(rect.x, rect.y + rect.height - b.width, rect.width, b.width), color: b.color, radius: 0.0 }); }
+            }
+        }
+        let iy0 = rect.y + bt;
+        let iy1 = rect.y + rect.height - bb;
+        if iy1 > iy0 + 0.01 {
+            if let Some(l) = style.border_left {
+                if l.width > 0.0 { ops.push(DrawOp::Fill { rect: RectF::new(rect.x, iy0, l.width, iy1 - iy0), color: l.color, radius: 0.0 }); }
+            }
+            if let Some(rr) = style.border_right {
+                if rr.width > 0.0 { ops.push(DrawOp::Fill { rect: RectF::new(rect.x + rect.width - rr.width, iy0, rr.width, iy1 - iy0), color: rr.color, radius: 0.0 }); }
+            }
+        }
+        ops
+    }
+
+    fn push_box_decor(&mut self, style: &Style, rect: RectF) {
+        let r = style.radius_for(rect.width, rect.height);
+        let sh = box_shadow_ops(style, rect, r);
+        self.cur_ops.extend(sh);
+        if let Some(c) = style.background_color {
+            self.cur_ops.push(DrawOp::Fill { rect, color: c, radius: r });
+        }
+        if !style.background_layers.is_empty() {
+            let ops = self.background_ops(&style.background_layers, rect, r);
+            self.cur_ops.extend(ops);
+        }
+        let bops = box_border_ops(style, rect, r);
+        self.cur_ops.extend(bops);
     }
 
     fn resolve_resource(&self, href: &str) -> Option<String> {
@@ -595,11 +887,10 @@ impl<'a> LayoutState<'a> {
                     resolve_href(&base, &ff.url)
                 };
                 if let Some(bytes) = self.doc.read_resource(&path) {
-                    if let Some(family) = self.fonts.add_font((*bytes).clone()) {
-                        self.fonts.add_alias(&ff.family, &family);
-                    }
+                    self.fonts.add_font_as_path(&ff.family, &path, (*bytes).clone());
                 }
             }
+            self.sheet.variables.extend(sheet.variables.iter().map(|(k, v)| (k.clone(), v.clone())));
             for mut rule in sheet.rules {
                 rule.order = self.sheet.rules.len();
                 self.sheet.rules.push(rule);
@@ -660,7 +951,7 @@ fn collect_css_sources(node: &Handle, page_path: &str, doc: &EpubDocument, out: 
         NodeData::Element { .. } => {
             if let Some(tag) = html::local_name(node) {
                 if tag == "style" {
-                    let css = html::text_of(node);
+                    let css = html::raw_text(node);
                     if !css.trim().is_empty() { out.push((dirname(page_path), css)); }
                     return;
                 }
@@ -712,14 +1003,25 @@ pub fn layout_chapter(doc: &EpubDocument, chapter: usize, opts: &ReflowOptions) 
     if let Some(h) = &html_node { if !Rc::ptr_eq(h, &body) { ancestors.push(h.clone()); } }
     let html_style = html_node.as_ref().filter(|h| !Rc::ptr_eq(h, &body)).map(|h| st.style_for(h, &[], None));
     let body_style = st.style_for(&body, &ancestors, html_style.as_ref());
-    if let Some(bg) = body_style.background_color {
-        st.cur_ops.push(DrawOp::Fill { rect: RectF::new(0.0, 0.0, st.page_w, st.page_h), color: bg, radius: 0.0 });
-    }
     let containing = RectF::new(st.content_x, st.content_top, st.content_w, st.content_bottom - st.content_top);
     st.layout_block(&body, &ancestors, Some(&body_style), containing, 0);
     st.emit_page();
     if st.pages.is_empty() {
         st.pages.push(ReflowPageData { ops: Vec::new(), text_runs: Vec::new(), links: Vec::new(), start_char: 0, end_char: 0, anchors: Vec::new() });
+    }
+    // Body/canvas background color and layers paint under every page of the chapter.
+    let page_rect = RectF::new(0.0, 0.0, st.page_w, st.page_h);
+    let mut bg_ops: Vec<DrawOp> = Vec::new();
+    if let Some(bg) = body_style.background_color {
+        bg_ops.push(DrawOp::Fill { rect: page_rect, color: bg, radius: 0.0 });
+    }
+    if !body_style.background_layers.is_empty() {
+        bg_ops.extend(st.background_ops(&body_style.background_layers, page_rect, 0.0));
+    }
+    if !bg_ops.is_empty() {
+        for p in &mut st.pages {
+            p.ops.splice(0..0, bg_ops.iter().cloned());
+        }
     }
     let text = st.source.text.trim_end().to_string();
     Ok(ReflowChapter { chapter_index: chapter, chapter_path: page.path.clone(), text, pages: st.pages, anchors: st.anchors })
@@ -748,8 +1050,11 @@ impl<'a> LayoutState<'a> {
                     return;
                 }
                 let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
-                let cstyle = self.style_for(node, ancestors, Some(style));
+                let mut cstyle = self.style_for(node, ancestors, Some(style));
                 if cstyle.display == Display::None { return; }
+                if cstyle.display == Display::Inline && !cstyle.underline && cstyle.border_bottom.map(|s| s.width > 0.0).unwrap_or(false) {
+                    cstyle.underline = true;
+                }
                 let mut clink = link.clone();
                 if tag == "a" || tag == "link" {
                     if let Some(href) = html::attr(node, "href") { clink = Some(href); }
@@ -785,8 +1090,9 @@ impl<'a> LayoutState<'a> {
                     });
                     return;
                 }
-                if tag == "img" {
-                    if let Some(src) = html::attr(node, "src") {
+                if tag == "img" || (tag == "video" && html::attr(node, "poster").is_some()) {
+                    let src_attr = if tag == "video" { html::attr(node, "poster") } else { html::attr(node, "src") };
+                    if let Some(src) = src_attr {
                         if let Some(path) = self.resolve_resource(&src) {
                             if let Some(bytes) = self.doc.read_resource(&path) {
                                 let (iw, ih) = image_dims(&bytes).unwrap_or((300, 200));
@@ -1084,7 +1390,7 @@ impl<'a> LayoutState<'a> {
     }
 
     // ---------------- paragraph / lines placement ----------------
-    fn place_lines(&mut self, lines: Vec<Line>, base_x: f32, base_w: f32, style: &Style, block_padding: (f32, f32, f32, f32), background: Option<Color>, border: Option<(f32, Color)>, link: Option<String>, page_break_before: bool) {
+    fn place_lines(&mut self, lines: Vec<Line>, base_x: f32, base_w: f32, style: &Style, block_padding: (f32, f32, f32, f32), background: Option<Color>, border: Option<&Style>, link: Option<String>, page_break_before: bool) {
         if lines.is_empty() { return; }
         if page_break_before && self.y > self.content_top + 0.5 { self.new_page(); }
         let align = style.text_align;
@@ -1132,11 +1438,21 @@ impl<'a> LayoutState<'a> {
             let frag_h = hsum;
             let (pt, pr, pb, pl) = block_padding;
             let bg_rect = RectF::new(base_x - pl, self.y - pt, base_w + pl + pr, frag_h + pt + pb);
-            if let Some(bg) = background {
-                self.cur_ops.push(DrawOp::Fill { rect: bg_rect, color: bg, radius: style.border_radius });
+            let bg_radius = style.radius_for(bg_rect.width, bg_rect.height);
+            if background.is_some() || border.is_some() {
+                let sh = box_shadow_ops(style, bg_rect, bg_radius);
+                self.cur_ops.extend(sh);
             }
-            if let Some((bw, bc)) = border {
-                self.cur_ops.push(DrawOp::Stroke { rect: bg_rect, color: bc, width: bw, radius: style.border_radius });
+            if let Some(bg) = background {
+                self.cur_ops.push(DrawOp::Fill { rect: bg_rect, color: bg, radius: bg_radius });
+            }
+            if let Some(bs) = border {
+                if !bs.background_layers.is_empty() {
+                    let ops = self.background_ops(&bs.background_layers, bg_rect, bg_radius);
+                    self.cur_ops.extend(ops);
+                }
+                let ops = box_border_ops(bs, bg_rect, bs.radius_for(bg_rect.width, bg_rect.height));
+                self.cur_ops.extend(ops);
             }
             let start_y = self.y;
             for l in &lines[idx..idx + fit] {
@@ -1261,11 +1577,14 @@ impl<'a> LayoutState<'a> {
                 TokenKind::InlineBlock { lines, width, height, style, pad, border } => {
                     let yoff = valign_offset(first.token.style.vertical_align, line_h, *height);
                     let rect = RectF::new(px, line_y + yoff, *width, *height);
+                    let ib_radius = style.radius_for(rect.width, rect.height);
+                    let sh = box_shadow_ops(style, rect, ib_radius);
+                    self.cur_ops.extend(sh);
                     if let Some(bg) = style.background_color {
-                        self.cur_ops.push(DrawOp::Fill { rect, color: bg, radius: style.border_radius });
+                        self.cur_ops.push(DrawOp::Fill { rect, color: bg, radius: ib_radius });
                     }
                     if let Some((bw, bc)) = border {
-                        self.cur_ops.push(DrawOp::Stroke { rect, color: *bc, width: *bw, radius: style.border_radius });
+                        self.cur_ops.push(DrawOp::Stroke { rect, color: *bc, width: *bw, radius: ib_radius });
                     }
                     let bw = border.map(|(w, _)| w).unwrap_or(0.0);
                     let (pt, _pr, pb, pl) = *pad;
@@ -1284,7 +1603,7 @@ impl<'a> LayoutState<'a> {
         }
     }
 
-    fn layout_paragraph_inline(&mut self, tokens: Vec<Token>, style: &Style, x: f32, width: f32, link: Option<String>, pad: (f32, f32, f32, f32), bg: Option<Color>, border: Option<(f32, Color)>, page_break_before: bool) {
+    fn layout_paragraph_inline(&mut self, tokens: Vec<Token>, style: &Style, x: f32, width: f32, link: Option<String>, pad: (f32, f32, f32, f32), bg: Option<Color>, border: Option<&Style>, page_break_before: bool) {
         if tokens.is_empty() { return; }
         let indent = style.text_indent.resolve(width, style.font_size, (self.page_w, self.page_h)).unwrap_or(0.0).max(0.0);
         let first_w = (width - indent).max(10.0);
@@ -1333,7 +1652,7 @@ impl<'a> LayoutState<'a> {
 
     fn op_bounds(op: &DrawOp, out: &mut Option<RectF>) {
         match op {
-            DrawOp::Fill { rect, .. } | DrawOp::Stroke { rect, .. } | DrawOp::Image { rect, .. } | DrawOp::Svg { rect, .. } => {
+            DrawOp::Fill { rect, .. } | DrawOp::Stroke { rect, .. } | DrawOp::Gradient { rect, .. } | DrawOp::Image { rect, .. } | DrawOp::Svg { rect, .. } => {
                 Self::expand_bounds(out, *rect);
             }
             DrawOp::Text(t) => Self::expand_bounds(out, RectF::new(t.x, t.y, t.width.max(1.0), t.line_height.max(1.0))),
@@ -1479,6 +1798,7 @@ impl<'a> LayoutState<'a> {
         let style = self.style_for(node, ancestors, parent_style);
         if style.display == Display::None { return; }
         if style.page_break_before == PageBreak::Always && self.y > self.content_top + 0.5 { self.new_page(); }
+        self.apply_counters(&style);
         self.add_anchor(node);
 
         // Absolute/fixed positioning: place out of flow at explicit coordinates.
@@ -1520,6 +1840,10 @@ impl<'a> LayoutState<'a> {
             if clear_y > self.y { self.y = clear_y; }
         }
 
+        if style.display == Display::Flex || style.display == Display::Grid {
+            self.layout_flex(node, ancestors, &style, containing, depth);
+            return;
+        }
         match tag.as_str() {
             "table" => { self.layout_table(node, ancestors, &style, containing, depth); return; }
             "ul" | "ol" => { self.layout_list(node, ancestors, &style, containing, depth); return; }
@@ -1532,11 +1856,14 @@ impl<'a> LayoutState<'a> {
                 self.y = y + 1.0 + style.margin_bottom.resolve(containing.width, style.font_size, (self.page_w, self.page_h)).unwrap_or(0.0);
                 return;
             }
-            "img" => {
+            "img" | "video" => {
                 let mut toks = Vec::new();
-                let mut anc = ancestors.to_vec(); anc.push(node.clone());
                 self.inline_tokens(node, ancestors, &style, None, &mut toks, 0);
-                self.layout_paragraph_inline(toks, &style, containing.x, containing.width, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+                if !toks.is_empty() {
+                    self.layout_paragraph_inline(toks, &style, containing.x, containing.width, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+                } else {
+                    self.layout_block_content(node, ancestors, &style, containing, depth + 1);
+                }
                 return;
             }
             "svg" => {
@@ -1546,10 +1873,6 @@ impl<'a> LayoutState<'a> {
                 return;
             }
             _ => {}
-        }
-        if style.display == Display::Flex || style.display == Display::Grid {
-            self.layout_flex(node, ancestors, &style, containing, depth);
-            return;
         }
         if style.writing_mode == WritingMode::VerticalRl {
             self.layout_vertical(node, ancestors, &style, containing, depth);
@@ -1596,9 +1919,13 @@ impl<'a> LayoutState<'a> {
         RectF::new(left, y, (right - left).max(40.0), containing.height)
     }
 
-    fn background_ops(&self, layers: &[BgLayer], rect: RectF) -> Vec<DrawOp> {
+    fn background_ops(&self, layers: &[BgLayer], rect: RectF, radius: f32) -> Vec<DrawOp> {
         let mut out = Vec::new();
         for layer in layers.iter().rev() {
+            if let Some(g) = &layer.gradient {
+                out.push(DrawOp::Gradient { rect, gradient: g.clone(), radius });
+                continue;
+            }
             let Some(href) = &layer.image else { continue };
             let Some(path) = self.resolve_resource(href) else { continue };
             let Some(bytes) = self.doc.read_resource(&path) else { continue };
@@ -1620,11 +1947,17 @@ impl<'a> LayoutState<'a> {
         let (mt, _mr, mb, ml, pt, pr, pb, pl) = self.box_metrics(style, containing.width);
         let vp = (self.page_w, self.page_h);
         let fs = style.font_size;
+        let bw_t = style.border_top.map(|s| s.width).unwrap_or(0.0).max(0.0);
+        let bw_r = style.border_right.map(|s| s.width).unwrap_or(0.0).max(0.0);
+        let bw_b = style.border_bottom.map(|s| s.width).unwrap_or(0.0).max(0.0);
+        let bw_l = style.border_left.map(|s| s.width).unwrap_or(0.0).max(0.0);
+        let bw_h = bw_l + bw_r;
+        let bw_v = bw_t + bw_b;
         // width
         let style_w = style.width.as_ref().and_then(|l| l.resolve(containing.width, fs, vp));
         let avail_rect = self.available_rect(containing);
-        let x = avail_rect.x + ml + pl;
-        let max_w = (avail_rect.width - ml - (style.margin_right.resolve(containing.width, fs, vp).unwrap_or(0.0)) - pl - pr).max(40.0);
+        let mr_eff = style.margin_right.resolve(containing.width, fs, vp).unwrap_or(0.0).max(0.0);
+        let max_w = (avail_rect.width - ml - mr_eff - pl - pr - bw_h).max(40.0);
         let mut content_w = style_w.unwrap_or(max_w).min(max_w.max(style_w.unwrap_or(0.0)));
         if let Some(minw) = style.min_width.as_ref().and_then(|l| l.resolve(containing.width, fs, vp)) {
             content_w = content_w.max(minw);
@@ -1633,10 +1966,18 @@ impl<'a> LayoutState<'a> {
             content_w = content_w.min(maxw.max(20.0));
         }
         let content_w = content_w.max(20.0);
-        let box_x = x;
-        let bw = if style.has_border { style.border_width.max(0.0) } else { 0.0 };
-        let bx = box_x + bw;
-        let content_inner_w = (content_w - 2.0 * bw).max(20.0);
+        let ml_auto = matches!(style.margin_left, Len::Auto);
+        let mr_auto = matches!(style.margin_right, Len::Auto);
+        let outer_w = content_w + pl + pr + bw_h;
+        let outer_x = if ml_auto && mr_auto {
+            avail_rect.x + ((avail_rect.width - outer_w) / 2.0).max(0.0)
+        } else if ml_auto {
+            (avail_rect.x + avail_rect.width - mr_eff - outer_w).max(avail_rect.x)
+        } else {
+            avail_rect.x + ml
+        };
+        let content_left = outer_x + bw_l + pl;
+        let content_inner_w = content_w;
         // margin collapse approximate
         if self.y > self.content_top + 0.5 {
             let gap = mt.max(self.pending_margin);
@@ -1644,9 +1985,12 @@ impl<'a> LayoutState<'a> {
         }
         self.pending_margin = 0.0;
         let box_start_y = self.y;
-        let pad = (pt, pr, pb, pl);
-        let bg = style.background_color;
-        let border = if style.has_border && bw > 0.0 { Some((bw, style.border_color)) } else { None };
+        let pad = (pt + bw_t, pr + bw_r, pb + bw_b, pl + bw_l);
+        // Body/html background belongs to the page canvas, not to the content box.
+        let is_root_box = matches!(html::local_name(node).as_deref(), Some("body") | Some("html"));
+        let bg = if is_root_box { None } else { style.background_color };
+        let bg_layers: &[BgLayer] = if is_root_box { &[] } else { &style.background_layers };
+        let has_any_border = style.has_border && (bw_t + bw_r + bw_b + bw_l) > 0.0;
 
         // Pre-emit block background/border if block has fixed height or simple paragraph.
         let page_before = self.pages.len();
@@ -1659,80 +2003,166 @@ impl<'a> LayoutState<'a> {
             fixed_h = Some(fixed_h.unwrap_or(maxh).min(maxh.max(1.0)));
         }
         if let Some(h) = fixed_h {
-            self.ensure_space(h + pt + pb + 2.0 * bw);
-            let rect = RectF::new(box_start_y * 0.0 + bx - pl - bw, self.y, content_inner_w + pl + pr + 2.0 * bw, h + pt + pb + 2.0 * bw);
-            if let Some(c) = bg { self.cur_ops.push(DrawOp::Fill { rect, color: c, radius: style.border_radius }); }
-            if let Some((w, c)) = border { self.cur_ops.push(DrawOp::Stroke { rect, color: c, width: w, radius: style.border_radius }); }
-            self.y += pt;
+            self.ensure_space(h + pt + pb + bw_v);
+            let rect = RectF::new(outer_x, self.y, outer_w, h + pt + pb + bw_v);
+            if !is_root_box { self.push_box_decor(style, rect); }
+            self.y += bw_t + pt;
+        } else {
+            self.y += bw_t + pt;
         }
         let content_top = self.y;
-        let mut inline_buf: Vec<Token> = Vec::new();
         let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
-        let has_block_child = html::children(node).iter().any(|c| {
-            if let Some(t) = html::local_name(c) {
-                if is_block_tag(&t) || t == "table" || t == "ul" || t == "ol" || t == "svg" || t == "img" { return true; }
+        let mut inline_buf: Vec<Token> = Vec::new();
+        if let Some(toks) = self.pseudo_tokens(node, ancestors, style, "before") {
+            inline_buf.extend(toks);
+        }
+        let mut inline_owns_box = true;
+        for c in html::children(node) {
+            let Some(t) = html::local_name(&c) else { continue };
+            if matches!(t.as_str(), "script" | "style" | "head" | "title" | "meta" | "link") { continue; }
+            let cs = self.style_for(&c, &child_anc, Some(style));
+            if cs.display == Display::None { continue; }
+            if is_blockish(&cs, &t) || t == "img" || t == "svg" || matches!(cs.float, Float::Left | Float::Right) || matches!(cs.position, Position::Absolute | Position::Fixed) {
+                inline_owns_box = false; break;
             }
-            false
-        });
-        let is_paragraph_like = !has_block_child || matches!(node.data, NodeData::Element { .. });
-        let mut child_rect = RectF::new(bx, self.y, content_inner_w, containing.height);
+            if t != "br" && self.node_has_block_descendant(&c, &child_anc, &cs, 1) {
+                inline_owns_box = false; break;
+            }
+        }
+        let para_box: Option<&Style> = if is_root_box || !inline_owns_box {
+            None
+        } else if has_any_border || !style.background_layers.is_empty() {
+            Some(style)
+        } else {
+            None
+        };
+        let para_bg = if is_root_box || !inline_owns_box { None } else { bg };
+        let mut child_rect = RectF::new(content_left, self.y, content_inner_w, containing.height);
+        let mut drew_para = false;
         for child in html::children(node) {
             let ctag = html::local_name(&child).unwrap_or_default();
             if matches!(ctag.as_str(), "script" | "style" | "head" | "title" | "meta" | "link") { continue; }
             let cstyle = self.style_for(&child, &child_anc, Some(style));
             if cstyle.display == Display::None { continue; }
-            let block_child = is_block_tag(&ctag) || matches!(cstyle.display, Display::Block | Display::Table | Display::TableRow | Display::TableCell | Display::Flex | Display::Grid | Display::ListItem | Display::FlowRoot)
+            if ctag == "progress" || ctag == "meter" {
+                if !inline_buf.is_empty() {
+                    let toks = std::mem::take(&mut inline_buf);
+                    self.layout_paragraph_inline(toks, style, content_left, content_w.max(20.0), None, pad, para_bg, para_box, false);
+                    drew_para = true;
+                }
+                let fs = cstyle.font_size;
+                let w = cstyle.width.as_ref().and_then(|l| l.resolve(content_w, fs, vp)).unwrap_or(content_w).min(content_inner_w.max(20.0));
+                let h = cstyle.height.as_ref().and_then(|l| l.resolve(self.page_h, fs, vp)).unwrap_or(fs * 0.7).max(6.0);
+                let mt2 = cstyle.margin_top.resolve(content_w, fs, vp).unwrap_or(0.0).max(0.0);
+                let mb2 = cstyle.margin_bottom.resolve(content_w, fs, vp).unwrap_or(0.0).max(0.0);
+                self.y += mt2;
+                self.ensure_space(h + mb2);
+                let bx = content_left;
+                let by = self.y;
+                let track = Color { r: 0xd8, g: 0xde, b: 0xe6, a: 255 };
+                self.cur_ops.push(DrawOp::Fill { rect: RectF::new(bx, by, w, h), color: track, radius: h / 2.0 });
+                let val = html::attr(&child, "value").and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                let maxv = html::attr(&child, "max").and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0).max(0.001);
+                let minv = html::attr(&child, "min").and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                let frac = if ctag == "progress" {
+                    (val / maxv).clamp(0.0, 1.0)
+                } else {
+                    ((val - minv) / (maxv - minv).max(0.001)).clamp(0.0, 1.0)
+                };
+                let fill_c = if ctag == "progress" {
+                    Color { r: 0x2b, g: 0x6c, b: 0xb0, a: 255 }
+                } else {
+                    Color { r: 0xd9, g: 0x77, b: 0x06, a: 255 }
+                };
+                if frac > 0.0 {
+                    let fw = (w * frac).max(h);
+                    self.cur_ops.push(DrawOp::Fill { rect: RectF::new(bx, by, fw.min(w), h), color: fill_c, radius: h / 2.0 });
+                }
+                self.y = by + h + mb2;
+                continue;
+            }
+            let inline_with_blocks = ctag != "br" && ctag != "img" && ctag != "svg"
+                && !is_blockish(&cstyle, &ctag)
+                && self.node_has_block_descendant(&child, &child_anc, &cstyle, 1);
+            let block_child = is_block_tag(&ctag) || is_blockish(&cstyle, &ctag) || inline_with_blocks
                 || ctag == "img" || ctag == "svg" || matches!(cstyle.float, Float::Left | Float::Right)
                 || matches!(cstyle.position, Position::Absolute | Position::Fixed);
             if block_child && !(ctag == "img" || ctag == "svg") {
                 if !inline_buf.is_empty() {
                     let toks = std::mem::take(&mut inline_buf);
-                    let ar = self.available_rect(containing);
-                    let tx = ar.x + ml + pl;
-                    let tw = (ar.width - ml - pl - pr).max(40.0);
-                    self.layout_paragraph_inline(toks, style, tx, tw, None, pad, bg, border, false);
+                    self.layout_paragraph_inline(toks, style, content_left, content_w.max(20.0), None, pad, para_bg, para_box, false);
+                    drew_para = true;
                 }
                 // restore y to current
+                child_rect.x = content_left;
                 child_rect.y = self.y;
+                child_rect.width = content_inner_w;
                 self.layout_block(&child, &child_anc, Some(style), child_rect, depth + 1);
             } else {
                 self.inline_tokens(&child, &child_anc, style, None, &mut inline_buf, 0);
             }
         }
-        if !inline_buf.is_empty() {
-            let ar = self.available_rect(containing);
-            let tx = ar.x + ml + pl;
-            let tw = (ar.width - ml - pl - pr).max(40.0);
-            self.layout_paragraph_inline(inline_buf, style, tx, tw, None, pad, bg, border, false);
+        if let Some(toks) = self.pseudo_tokens(node, ancestors, style, "after") {
+            inline_buf.extend(toks);
         }
-        let _ = is_paragraph_like;
+        if !inline_buf.is_empty() {
+            self.layout_paragraph_inline(inline_buf, style, content_left, content_w.max(20.0), None, pad, para_bg, para_box, false);
+            drew_para = true;
+        }
         // If no children content at all, still occupy fixed height
         if let Some(h) = fixed_h {
-            let target_y = content_top - pt + h + pt + pb + 2.0 * bw;
+            let target_y = content_top + h + pb + bw_b;
             if self.y < target_y { self.y = target_y; }
         }
-        // Background color/border and layered background images for single-page blocks.
-        if self.pages.len() == page_before {
-            let rect = if fixed_h.is_none() {
-                RectF::new(box_x - pl, box_start_y, content_inner_w + pl + pr + 2.0 * bw, ((self.y + pb + bw) - box_start_y).max(1.0))
-            } else {
-                RectF::new(box_x - pl, box_start_y, content_inner_w + pl + pr + 2.0 * bw, (self.y - box_start_y).max(1.0))
-            };
-            let mut ops: Vec<DrawOp> = Vec::new();
-            if fixed_h.is_none() {
-                if let Some(c) = bg { ops.push(DrawOp::Fill { rect, color: c, radius: style.border_radius }); }
+        // Background color/border and layered background images for block boxes (single or multi-page).
+        if fixed_h.is_none() && !is_root_box && (!inline_owns_box || !drew_para) {
+            let has_decor = bg.is_some() || !bg_layers.is_empty() || has_any_border;
+            if has_decor && self.pages.len() == page_before {
+                let rect = RectF::new(outer_x, box_start_y, outer_w, ((self.y + pb + bw_b) - box_start_y).max(1.0));
+                let mut ops: Vec<DrawOp> = Vec::new();
+                let r = style.radius_for(rect.width, rect.height);
+                ops.extend(box_shadow_ops(style, rect, r));
+                if let Some(c) = bg { ops.push(DrawOp::Fill { rect, color: c, radius: r }); }
+                ops.extend(self.background_ops(bg_layers, rect, r));
+                ops.extend(box_border_ops(style, rect, r));
+                let len = self.cur_ops.len();
+                let idx = bg_op_idx.min(len);
+                if !ops.is_empty() { self.cur_ops.splice(idx..idx, ops); }
+            } else if has_decor {
+                let page_end = self.pages.len();
+                for p in page_before..=page_end {
+                    if p == page_before {
+                        let has_content = self.pages.get(p).map(|pg| pg.ops.len() > bg_op_idx).unwrap_or(false);
+                        if !has_content { continue; }
+                        let top = box_start_y;
+                        let bottom = self.content_bottom.max(top + 1.0);
+                        let rect = RectF::new(outer_x, top, outer_w, bottom - top);
+                        let ops = self.box_fragment_ops(style, rect, true, false);
+                        if let Some(pg) = self.pages.get_mut(p) {
+                            let idx = bg_op_idx.min(pg.ops.len());
+                            pg.ops.splice(idx..idx, ops);
+                        }
+                    } else if p < page_end {
+                        let top = self.content_top;
+                        let bottom = self.content_bottom.max(top + 1.0);
+                        let rect = RectF::new(outer_x, top, outer_w, bottom - top);
+                        let ops = self.box_fragment_ops(style, rect, false, false);
+                        if let Some(pg) = self.pages.get_mut(p) {
+                            pg.ops.splice(0..0, ops);
+                        }
+                    } else {
+                        if self.cur_ops.is_empty() && self.y <= self.content_top + 0.5 { continue; }
+                        let top = self.content_top;
+                        let bottom = (self.y + pb + bw_b).max(top + 1.0);
+                        let rect = RectF::new(outer_x, top, outer_w, bottom - top);
+                        let ops = self.box_fragment_ops(style, rect, false, true);
+                        self.cur_ops.splice(0..0, ops);
+                    }
+                }
             }
-            ops.extend(self.background_ops(&style.background_layers, rect));
-            if fixed_h.is_none() {
-                if let Some((w, c)) = border { ops.push(DrawOp::Stroke { rect, color: c, width: w, radius: style.border_radius }); }
-            }
-            let len = self.cur_ops.len();
-            let idx = if fixed_h.is_none() {
-                bg_op_idx.min(len)
-            } else {
-                (bg_op_idx + bg.is_some() as usize + border.is_some() as usize).min(len)
-            };
-            if !ops.is_empty() { self.cur_ops.splice(idx..idx, ops); }
+        }
+        if fixed_h.is_none() && (pb + bw_b) > 0.0 {
+            self.y += pb + bw_b;
         }
         let _ = (box_start_y, content_top, fs, pr);
         if mb > 0.0 { self.pending_margin = mb; }
@@ -1743,6 +2173,7 @@ impl<'a> LayoutState<'a> {
         let (mt, _mr, mb, ml, pt, _pr, pb, pl) = self.box_metrics(style, containing.width);
         if self.y > self.content_top + 0.5 { self.y += mt.max(self.pending_margin); }
         self.pending_margin = 0.0;
+        self.apply_counters(style);
         let x = containing.x + ml + pl;
         let width = (containing.width - ml - pl).max(40.0);
         self.y += pt;
@@ -1764,8 +2195,12 @@ impl<'a> LayoutState<'a> {
                 ListStyleType::Square => "▪".to_string(),
                 ListStyleType::Disc => "•".to_string(),
             };
-            let marker_w = if marker.is_empty() { 0.0 } else { self.measure(&marker, &li_style) + li_style.font_size * 0.5 };
-            let mut toks = Vec::new();
+            if marker.is_empty() {
+                let cr = RectF::new(x, self.y, width, containing.height);
+                self.layout_block(&child, &child_anc, Some(style), cr, depth + 1);
+                continue;
+            }
+            let marker_w = self.measure(&marker, &li_style) + li_style.font_size * 0.5;
             let li_anc = { let mut a = child_anc.clone(); a.push(child.clone()); a };
             let mut has_block = false;
             for c in html::children(&child) {
@@ -1773,35 +2208,32 @@ impl<'a> LayoutState<'a> {
                 if is_block_tag(&t) || t == "ul" || t == "ol" || t == "table" {
                     has_block = true; break;
                 }
-                self.inline_tokens(&c, &li_anc, &li_style, None, &mut toks, 0);
             }
             let indent = style.font_size * 1.4;
-            if marker.is_empty() {
-                if has_block {
-                    let mut cr = RectF::new(x + indent, self.y, (width - indent).max(20.0), containing.height);
-                    cr.y = self.y;
-                    self.layout_block(&child, &li_anc, Some(&li_style), cr, depth + 1);
-                } else {
-                    self.layout_paragraph_inline(toks, &li_style, x + indent, width - indent, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
-                }
+            self.ensure_space(li_style.line_height);
+            let my = self.y;
+            let mop = TextOp {
+                text: marker.clone(), x: x, y: my + (li_style.line_height - li_style.font_size) / 2.0, width: marker_w,
+                font_size: li_style.font_size, line_height: li_style.line_height, color: li_style.color,
+                family: li_style.font_family.clone(), weight: li_style.font_weight, italic: false, underline: false,
+                letter_spacing: 0.0, link: None, char_start: 0, char_len: 0,
+            };
+            self.cur_ops.push(DrawOp::Text(mop));
+            if has_block {
+                let mut cr = RectF::new(x + indent, self.y, (width - indent).max(20.0), containing.height);
+                cr.y = self.y;
+                self.layout_block(&child, &li_anc, Some(&li_style), cr, depth + 1);
             } else {
-                self.ensure_space(li_style.line_height);
-                let my = self.y;
-                let mop = TextOp {
-                    text: marker.clone(), x: x, y: my + (li_style.line_height - li_style.font_size) / 2.0, width: marker_w,
-                    font_size: li_style.font_size, line_height: li_style.line_height, color: li_style.color,
-                    family: li_style.font_family.clone(), weight: li_style.font_weight, italic: false, underline: false,
-                    letter_spacing: 0.0, link: None, char_start: 0, char_len: 0,
-                };
-                // Draw marker at same baseline as first line; keep it out of flow by rendering before content.
-                self.cur_ops.push(DrawOp::Text(mop));
-                if has_block {
-                    let mut cr = RectF::new(x + indent, self.y, (width - indent).max(20.0), containing.height);
-                    cr.y = self.y;
-                    self.layout_block(&child, &li_anc, Some(&li_style), cr, depth + 1);
-                } else {
-                    self.layout_paragraph_inline(toks, &li_style, x + indent, width - indent, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+                self.apply_counters(&li_style);
+                let mut toks = Vec::new();
+                if let Some(t) = self.pseudo_tokens(&child, &child_anc, &li_style, "before") { toks.extend(t); }
+                for c in html::children(&child) {
+                    self.inline_tokens(&c, &li_anc, &li_style, None, &mut toks, 0);
                 }
+                if let Some(t) = self.pseudo_tokens(&child, &child_anc, &li_style, "after") { toks.extend(t); }
+                let li_bg = li_style.background_color;
+                let li_border = if li_style.has_border { Some(&li_style) } else { None };
+                self.layout_paragraph_inline(toks, &li_style, x + indent, width - indent, None, (0.0, 0.0, 0.0, 0.0), li_bg, li_border, false);
             }
         }
         self.y += pb;
@@ -1816,39 +2248,64 @@ impl<'a> LayoutState<'a> {
         let table_x = containing.x + ml + pl;
         let avail_w = (containing.width - ml - pl).max(60.0);
         let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
-        let mut rows: Vec<(Handle, Vec<(Handle, Style, usize)>)> = Vec::new();
+        // <caption> renders above the table, spanning its width.
+        for child in html::children(node) {
+            if html::local_name(&child).as_deref() != Some("caption") { continue; }
+            let cstyle = self.style_for(&child, &child_anc, Some(style));
+            if cstyle.display == Display::None { continue; }
+            let fs = cstyle.font_size;
+            let vp = (self.page_w, self.page_h);
+            let cap_mt = cstyle.margin_top.resolve(avail_w, fs, vp).unwrap_or(0.0).max(0.0);
+            let cap_mb = cstyle.margin_bottom.resolve(avail_w, fs, vp).unwrap_or(0.0).max(0.0);
+            let mut ctoks = Vec::new();
+            let mut canc = child_anc.clone();
+            canc.push(child.clone());
+            for cc in html::children(&child) { self.inline_tokens(&cc, &canc, &cstyle, None, &mut ctoks, 0); }
+            if ctoks.is_empty() { continue; }
+            let lines = self.build_lines(ctoks, avail_w, avail_w, cstyle.text_align, cstyle.line_height);
+            if lines.is_empty() { continue; }
+            if cap_mt > 0.0 { self.y += cap_mt; }
+            self.place_lines(lines, table_x, avail_w, &cstyle, (0.0, 0.0, 0.0, 0.0), None, None, None, false);
+            if cap_mb > 0.0 { self.y += cap_mb; }
+        }
+        let mut rows: Vec<(Handle, Style, Vec<(Handle, Style, usize)>)> = Vec::new();
         for child in html::children(node) {
             let tag = html::local_name(&child).unwrap_or_default();
             if tag == "thead" || tag == "tbody" || tag == "tfoot" {
+                let sec_style = self.style_for(&child, &child_anc, Some(style));
                 for tr in html::children(&child) {
                     if html::local_name(&tr).as_deref() != Some("tr") { continue; }
                     let tr_anc = { let mut a = child_anc.clone(); a.push(child.clone()); a };
+                    let tr_style = self.style_for(&tr, &tr_anc, Some(&sec_style));
                     let mut cells = Vec::new();
                     for td in html::children(&tr) {
                         let t = html::local_name(&td).unwrap_or_default();
                         if t != "td" && t != "th" { continue; }
-                        let cstyle = self.style_for(&td, &tr_anc, Some(style));
+                        let cell_anc = { let mut a = tr_anc.clone(); a.push(tr.clone()); a };
+                        let cstyle = self.style_for(&td, &cell_anc, Some(&tr_style));
                         let colspan = html::attr(&td, "colspan").and_then(|s| s.parse::<usize>().ok()).unwrap_or(1).clamp(1, 8);
                         cells.push((td, cstyle, colspan));
                     }
-                    if !cells.is_empty() { rows.push((tr, cells)); }
+                    if !cells.is_empty() { rows.push((tr, tr_style, cells)); }
                 }
             } else if tag == "tr" {
+                let tr_style = self.style_for(&child, &child_anc, Some(style));
                 let mut cells = Vec::new();
                 for td in html::children(&child) {
                     let t = html::local_name(&td).unwrap_or_default();
                     if t != "td" && t != "th" { continue; }
-                    let cstyle = self.style_for(&td, &child_anc, Some(style));
+                    let cell_anc = { let mut a = child_anc.clone(); a.push(child.clone()); a };
+                    let cstyle = self.style_for(&td, &cell_anc, Some(&tr_style));
                     let colspan = html::attr(&td, "colspan").and_then(|s| s.parse::<usize>().ok()).unwrap_or(1).clamp(1, 8);
                     cells.push((td, cstyle, colspan));
                 }
-                if !cells.is_empty() { rows.push((child, cells)); }
+                if !cells.is_empty() { rows.push((child, tr_style, cells)); }
             }
         }
         if rows.is_empty() { return; }
         // Column count and widths (auto layout based on measured cell content).
         let mut ncols = 1usize;
-        for (_, cells) in &rows {
+        for (_, _, cells) in &rows {
             let mut c = 0usize;
             for (_, _, cs) in cells { c += *cs; }
             if c > ncols { ncols = c; }
@@ -1858,7 +2315,7 @@ impl<'a> LayoutState<'a> {
         let table_fs = style.font_size;
         if style.table_layout_fixed {
             // Fixed layout: first row cell widths define columns; remaining width shared by unset columns.
-            if let Some((_, cells)) = rows.first() {
+            if let Some((_, _, cells)) = rows.first() {
                 let mut ci = 0usize;
                 for (_, cstyle, cs) in cells {
                     if ci >= ncols { break; }
@@ -1879,7 +2336,7 @@ impl<'a> LayoutState<'a> {
                 for i in unset { col_w[i] = per; }
             }
         } else {
-            for (_, cells) in &rows {
+            for (_, _, cells) in &rows {
                 let mut ci = 0usize;
                 for (cell, cstyle, cs) in cells {
                     if ci >= ncols { break; }
@@ -1901,7 +2358,7 @@ impl<'a> LayoutState<'a> {
         let sum: f32 = col_w.iter().sum();
         if sum > 0.0 { for w in col_w.iter_mut() { *w *= avail_w / sum; } }
         let cell_default_pad = 4.0;
-        for (tr, cells) in rows {
+        for (tr, tr_style, cells) in rows {
             // measure each cell lines
             struct CellLayout { x: f32, w: f32, style: Style, lines: Vec<Line> }
             let mut layouts: Vec<CellLayout> = Vec::new();
@@ -1919,26 +2376,29 @@ impl<'a> LayoutState<'a> {
                 let prx = cstyle.padding_right.resolve(cw, fs, vp).unwrap_or(cell_default_pad);
                 let inner_w = (cw - plx - prx - if cstyle.has_border { 2.0 * cstyle.border_width } else { 0.0 }).max(12.0);
                 let mut toks = Vec::new();
+                let mut lines: Vec<Line> = Vec::new();
                 let cell_anc = { let mut a = child_anc.clone(); a.push(cell.clone()); a };
                 for ch in html::children(&cell) {
                     let ct = html::local_name(&ch).unwrap_or_default();
                     if ct == "p" || ct == "div" {
+                        if !toks.is_empty() {
+                            lines.extend(self.build_lines(std::mem::take(&mut toks), inner_w, inner_w, cstyle.text_align, cstyle.line_height));
+                        }
                         let pst = self.style_for(&ch, &cell_anc, Some(&cstyle));
                         let mut ptoks = Vec::new();
-                        for cc in html::children(&ch) { self.inline_tokens(&cc, &cell_anc, &pst, None, &mut ptoks, 0); }
+                        let mut chunk_anc = cell_anc.clone();
+                        chunk_anc.push(ch.clone());
+                        for cc in html::children(&ch) { self.inline_tokens(&cc, &chunk_anc, &pst, None, &mut ptoks, 0); }
                         if !ptoks.is_empty() {
-                            let lines = self.build_lines(ptoks, inner_w, inner_w, pst.text_align, pst.line_height);
-                            toks.extend(std::iter::empty::<Token>());
-                            let h = lines.iter().map(|l| l.height).sum::<f32>();
-                            layouts.push(CellLayout { x: cx, w: cw, style: cstyle.clone(), lines });
-                            row_h = row_h.max(h + ptx + pbx);
-                            cx += cw; ci += cs;
-                            continue;
+                            lines.extend(self.build_lines(ptoks, inner_w, inner_w, pst.text_align, pst.line_height));
                         }
+                        continue;
                     }
                     self.inline_tokens(&ch, &cell_anc, &cstyle, None, &mut toks, 0);
                 }
-                let lines = self.build_lines(toks, inner_w, inner_w, cstyle.text_align, cstyle.line_height);
+                if !toks.is_empty() {
+                    lines.extend(self.build_lines(toks, inner_w, inner_w, cstyle.text_align, cstyle.line_height));
+                }
                 let h = lines.iter().map(|l| l.height).sum::<f32>();
                 layouts.push(CellLayout { x: cx, w: cw, style: cstyle.clone(), lines });
                 row_h = row_h.max(h + ptx + pbx);
@@ -1951,15 +2411,19 @@ impl<'a> LayoutState<'a> {
                 if self.col_ctx.is_some() { self.next_column(); } else { self.new_page(); }
             }
             let row_y = self.y;
-            // draw cell backgrounds/borders then text lines
+            // row background (e.g. tbody tr:nth-child(even)), then cell backgrounds/borders, then text lines
+            if let Some(bg) = tr_style.background_color {
+                let rect = RectF::new(table_x, row_y, avail_w, row_h);
+                self.cur_ops.push(DrawOp::Fill { rect, color: bg, radius: 0.0 });
+            }
             for cl in &layouts {
                 let rect = RectF::new(cl.x, row_y, cl.w, row_h);
                 if let Some(bg) = cl.style.background_color {
-                    self.cur_ops.push(DrawOp::Fill { rect, color: bg, radius: cl.style.border_radius });
+                    let rr = cl.style.radius_for(rect.width, rect.height);
+                    self.cur_ops.push(DrawOp::Fill { rect, color: bg, radius: rr });
                 }
-                if cl.style.has_border && cl.style.border_width > 0.0 {
-                    self.cur_ops.push(DrawOp::Stroke { rect, color: cl.style.border_color, width: cl.style.border_width, radius: 0.0 });
-                }
+                let bops = box_border_ops(&cl.style, rect, 0.0);
+                self.cur_ops.extend(bops);
             }
             for cl in layouts {
                 let fs = cl.style.font_size;
@@ -1994,10 +2458,30 @@ impl<'a> LayoutState<'a> {
         let children: Vec<Handle> = html::children(node).into_iter().filter(|c| {
             if let Some(t) = html::local_name(c) {
                 !matches!(t.as_str(), "script" | "style" | "head" | "title" | "meta" | "link")
-            } else { matches!(c.data, NodeData::Text { .. }) }
+            } else if let NodeData::Text { contents } = &c.data {
+                !contents.borrow().trim().is_empty()
+            } else { false }
         }).collect();
         if children.is_empty() { return; }
-        let gap = style.gap.max(0.0);
+        let gap_row = style.gap.max(0.0);
+        let gap_col = if style.gap_col > 0.0 { style.gap_col } else { gap_row };
+        struct FlexItem { child: Handle, style: Style, cw: Option<f32>, ch: Option<f32>, basis: Option<f32> }
+        let mut items: Vec<FlexItem> = Vec::new();
+        let vp = (self.page_w, self.page_h);
+        for c in &children {
+            let cstyle = if matches!(c.data, NodeData::Text { .. }) { style.clone() } else { self.style_for(c, &child_anc, Some(style)) };
+            if cstyle.display == Display::None { continue; }
+            let fs = cstyle.font_size;
+            let cw = cstyle.width.as_ref().and_then(|l| l.resolve(width, fs, vp));
+            let ch = cstyle.height.as_ref().and_then(|l| l.resolve(self.page_h, fs, vp));
+            let basis = cstyle.flex_basis.as_ref().and_then(|l| match l {
+                Len::Auto => None,
+                other => other.resolve(width, fs, vp),
+            });
+            items.push(FlexItem { child: c.clone(), style: cstyle, cw, ch, basis });
+        }
+        if items.is_empty() { return; }
+        let full_page_h = (self.content_bottom - self.content_top).max(40.0);
         let mut tree: taffy::TaffyTree<usize> = taffy::TaffyTree::new();
         let dir = match style.flex_direction {
             FlexDirection::Row => taffy::FlexDirection::Row,
@@ -2008,8 +2492,12 @@ impl<'a> LayoutState<'a> {
         let root_style = taffy::Style {
             display: if style.display == Display::Grid { taffy::Display::Grid } else { taffy::Display::Flex },
             flex_direction: dir,
+            flex_wrap: if style.flex_wrap { taffy::FlexWrap::Wrap } else { taffy::FlexWrap::NoWrap },
             size: taffy::Size { width: taffy::Dimension::length(width), height: taffy::Dimension::auto() },
-            gap: taffy::Size { width: taffy::style::LengthPercentage::length(gap), height: taffy::style::LengthPercentage::length(gap) },
+            gap: taffy::Size {
+                width: taffy::style::LengthPercentage::length(gap_col),
+                height: taffy::style::LengthPercentage::length(gap_row),
+            },
             justify_content: match style.justify_content {
                 JustifyContent::Start => taffy::JustifyContent::FLEX_START,
                 JustifyContent::Center => taffy::JustifyContent::CENTER,
@@ -2025,61 +2513,107 @@ impl<'a> LayoutState<'a> {
             },
             ..Default::default()
         };
-        let mut nodes: Vec<(usize, taffy::NodeId, Handle, Style, Option<f32>, Option<f32>)> = Vec::new();
-        for (idx, c) in children.iter().enumerate() {
-            let cstyle = if matches!(c.data, NodeData::Text { .. }) { style.clone() } else { self.style_for(c, &child_anc, Some(style)) };
-            if cstyle.display == Display::None { continue; }
-            let cw = cstyle.width.as_ref().and_then(|l| l.resolve(width, cstyle.font_size, (self.page_w, self.page_h)));
-            let ch = cstyle.height.as_ref().and_then(|l| l.resolve(self.page_h, cstyle.font_size, (self.page_w, self.page_h)));
-            let leaf = tree.new_leaf(taffy::Style {
-                size: taffy::Size {
-                    width: cw.map(taffy::Dimension::length).unwrap_or(taffy::Dimension::auto()),
-                    height: ch.map(taffy::Dimension::length).unwrap_or(taffy::Dimension::auto()),
+        let mut leaf_ids: Vec<Option<taffy::NodeId>> = Vec::new();
+        let mut leaf_styles: Vec<taffy::Style> = Vec::new();
+        for item in items.iter() {
+            let cs = &item.style;
+            let fs = cs.font_size;
+            let intrinsic = if item.cw.is_none() && item.basis.is_none() {
+                if matches!(item.child.data, NodeData::Text { .. }) {
+                    let txt = normalize_text(&html::visible_text(&item.child), false);
+                    self.measure(txt.trim(), cs)
+                } else {
+                    self.intrinsic_width(&item.child, &child_anc, cs, 0)
+                }
+            } else { 0.0 };
+            let w_dim = if let Some(w) = item.cw {
+                taffy::Dimension::length(w)
+            } else if intrinsic > 0.5 {
+                taffy::Dimension::length((intrinsic.ceil() + 1.0).min(width))
+            } else {
+                taffy::Dimension::auto()
+            };
+            let h_dim = item.ch.map(taffy::Dimension::length).unwrap_or(taffy::Dimension::auto());
+            let min_w = cs.min_width.as_ref().and_then(|l| l.resolve(width, fs, vp));
+            let max_w = cs.max_width.as_ref().and_then(|l| l.resolve(width, fs, vp));
+            let ls = taffy::Style {
+                size: taffy::Size { width: w_dim, height: h_dim },
+                min_size: taffy::Size {
+                    width: min_w.map(taffy::style::LengthPercentageAuto::length).unwrap_or_else(taffy::style::LengthPercentageAuto::auto),
+                    height: taffy::style::LengthPercentageAuto::auto(),
                 },
-                flex_grow: cstyle.flex_grow.max(0.0),
-                flex_shrink: cstyle.flex_shrink.max(0.0),
+                max_size: taffy::Size {
+                    width: max_w.map(taffy::style::LengthPercentageAuto::length).unwrap_or_else(taffy::style::LengthPercentageAuto::auto),
+                    height: taffy::style::LengthPercentageAuto::auto(),
+                },
+                flex_basis: item.basis.map(taffy::Dimension::length).unwrap_or_else(taffy::Dimension::auto),
+                flex_grow: cs.flex_grow.max(0.0),
+                flex_shrink: cs.flex_shrink.max(0.0),
                 ..Default::default()
-            }).ok();
-            if let Some(n) = leaf {
-                nodes.push((idx, n, c.clone(), cstyle, cw, ch));
-            }
+            };
+            leaf_styles.push(ls.clone());
+            leaf_ids.push(tree.new_leaf(ls).ok());
         }
-        if nodes.is_empty() { return; }
-        let ids: Vec<taffy::NodeId> = nodes.iter().map(|n| n.1).collect();
-        let root = tree.new_with_children(root_style, &ids).ok();
-        let Some(root) = root else { return; };
+        let ids: Vec<taffy::NodeId> = leaf_ids.iter().filter_map(|x| *x).collect();
+        if ids.is_empty() { return; }
+        let root = match tree.new_with_children(root_style.clone(), &ids) { Ok(r) => r, Err(_) => return };
         let _ = tree.compute_layout(root, taffy::Size { width: taffy::AvailableSpace::Definite(width), height: taffy::AvailableSpace::MaxContent });
-        let root_layout = tree.layout(root).ok().cloned();
-        let root_h = root_layout.as_ref().map(|l| l.size.height).unwrap_or(0.0).max(style.line_height);
-        // If row is taller than page, fallback to block flow.
-        if self.y + root_h > self.col_bottom() + 0.5 && self.y > self.content_top + 0.5 {
+        for (i, item) in items.iter().enumerate() {
+            let Some(nid) = leaf_ids[i] else { continue; };
+            if item.ch.is_some() { continue; }
+            let w = tree.layout(nid).map(|l| l.size.width).unwrap_or(width).max(10.0);
+            let mh = self.measure_box_height(&item.child, &child_anc, &item.style, w, 0);
+            let mut ls = leaf_styles[i].clone();
+            ls.size.height = taffy::Dimension::length(mh);
+            let _ = tree.set_style(nid, ls);
+        }
+        let _ = tree.compute_layout(root, taffy::Size { width: taffy::AvailableSpace::Definite(width), height: taffy::AvailableSpace::MaxContent });
+        let root_h = tree.layout(root).map(|l| l.size.height).unwrap_or(0.0).max(style.line_height);
+        // Tall flex containers fall back to DOM-order block flow so content paginates cleanly.
+        if root_h + pt + pb > full_page_h - 1.0 {
+            let mut first = true;
+            for item in items.iter() {
+                if !first && gap_row > 0.0 { self.y += gap_row; }
+                first = false;
+                if matches!(item.child.data, NodeData::Text { .. }) {
+                    let mut toks = Vec::new();
+                    self.inline_tokens(&item.child, &child_anc, &item.style, None, &mut toks, 0);
+                    self.layout_paragraph_inline(toks, &item.style, x, width, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+                } else {
+                    let cr = RectF::new(x, self.y, width, containing.height);
+                    self.layout_block(&item.child, &child_anc, Some(style), cr, depth + 1);
+                }
+            }
+            if mb > 0.0 { self.pending_margin = mb; }
+            return;
+        }
+        if self.y + root_h + pt + pb > self.col_bottom() + 0.5 && self.y > self.content_top + 0.5 {
             if self.col_ctx.is_some() { self.next_column(); } else { self.new_page(); }
         }
         let base_y = self.y + pt;
-        let bg_rect = RectF::new(x - pl, self.y, width + pl + pr, root_h + pt + pb);
-        if let Some(bg) = style.background_color { self.cur_ops.push(DrawOp::Fill { rect: bg_rect, color: bg, radius: style.border_radius }); }
-        if style.has_border && style.border_width > 0.0 { self.cur_ops.push(DrawOp::Stroke { rect: bg_rect, color: style.border_color, width: style.border_width, radius: style.border_radius }); }
-        for (idx, nid, child, cstyle, cw, ch) in nodes {
+        let box_rect = RectF::new(x - pl, self.y, width + pl + pr, root_h + pt + pb);
+        self.push_box_decor(style, box_rect);
+        for (i, item) in items.iter().enumerate() {
+            let Some(nid) = leaf_ids[i] else { continue; };
             let (loc_x, loc_y, size) = match tree.layout(nid) {
                 Ok(l) => (l.location.x, l.location.y, l.size),
-                Err(_) => (0.0, 0.0, taffy::Size { width: cw.unwrap_or(width), height: ch.unwrap_or(root_h) }),
+                Err(_) => (0.0, 0.0, taffy::Size { width: item.cw.unwrap_or(width), height: item.ch.unwrap_or(root_h) }),
             };
             let cx = x + loc_x.max(0.0);
             let cy = base_y + loc_y.max(0.0);
             let cw_px = size.width.max(10.0);
+            let ch_px = size.height.max(10.0);
             let saved_y = self.y;
             self.y = cy;
-            let mut cr = RectF::new(cx, cy, cw_px, size.height.max(10.0));
-            cr.y = cy;
-            if matches!(child.data, NodeData::Text { .. }) {
+            if matches!(item.child.data, NodeData::Text { .. }) {
                 let mut toks = Vec::new();
-                self.inline_tokens(&child, &child_anc, &cstyle, None, &mut toks, 0);
-                self.layout_paragraph_inline(toks, &cstyle, cx, cw_px, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
+                self.inline_tokens(&item.child, &child_anc, &item.style, None, &mut toks, 0);
+                self.layout_paragraph_inline(toks, &item.style, cx, cw_px, None, (0.0, 0.0, 0.0, 0.0), None, None, false);
             } else {
-                self.layout_block(&child, &child_anc, Some(style), cr, depth + 1);
+                let cr = RectF::new(cx, cy, cw_px, ch_px);
+                self.layout_block(&item.child, &child_anc, Some(style), cr, depth + 1);
             }
             self.y = saved_y;
-            let _ = idx;
         }
         self.y = base_y + root_h + pb;
         if mb > 0.0 { self.pending_margin = mb; }
@@ -2656,6 +3190,78 @@ pub fn hit_test(ch: &ReflowChapter, page_index: usize, x: f32, y: f32) -> Option
     None
 }
 
+fn alpha_num(n: i32) -> String {
+    let mut v = n.max(1) as u32;
+    let mut s = String::new();
+    while v > 0 {
+        v -= 1;
+        s.insert(0, (b'a' + (v % 26) as u8) as char);
+        v /= 26;
+    }
+    s
+}
+
+fn box_shadow_ops(style: &Style, rect: RectF, radius: f32) -> Vec<DrawOp> {
+    let mut ops = Vec::new();
+    for sh in &style.box_shadows {
+        if sh.color.a == 0 { continue; }
+        if sh.inset {
+            let w = if sh.spread.abs() > 0.01 { sh.spread.abs() } else if sh.blur > 0.01 { (sh.blur * 0.5).max(1.0) } else { 1.0 };
+            if rect.width > 2.0 * w && rect.height > 2.0 * w {
+                let inner = RectF::new(rect.x + sh.x + w / 2.0, rect.y + sh.y + w / 2.0, rect.width - w, rect.height - w);
+                ops.push(DrawOp::Stroke { rect: inner, color: sh.color, width: w, radius: (radius - w / 2.0).max(0.0) });
+            }
+        } else {
+            let grow = sh.blur * 0.25 + sh.spread;
+            let srect = RectF::new(rect.x + sh.x - grow, rect.y + sh.y - grow, rect.width + 2.0 * grow, rect.height + 2.0 * grow);
+            let mut c = sh.color;
+            let k = if sh.blur > 1.0 { 0.6 } else { 0.9 };
+            c.a = ((c.a as f32) * k).round().clamp(0.0, 255.0) as u8;
+            ops.push(DrawOp::Fill { rect: srect, color: c, radius: radius + grow });
+        }
+    }
+    ops
+}
+
+fn box_border_ops(style: &Style, rect: RectF, radius: f32) -> Vec<DrawOp> {
+    let sides = [style.border_top, style.border_right, style.border_bottom, style.border_left];
+    if sides.iter().all(|s| s.is_none()) { return Vec::new(); }
+    if let [Some(t), Some(r), Some(b), Some(l)] = sides {
+        if (t.width - r.width).abs() < 0.01 && (t.width - b.width).abs() < 0.01 && (t.width - l.width).abs() < 0.01 {
+            if t.color == r.color && t.color == b.color && t.color == l.color {
+                return vec![DrawOp::Stroke { rect, color: t.color, width: t.width, radius }];
+            }
+            if radius > 0.5 {
+                return vec![DrawOp::Stroke { rect, color: t.color, width: t.width, radius }];
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let x0 = rect.x;
+    let y0 = rect.y;
+    let x1 = rect.x + rect.width;
+    let y1 = rect.y + rect.height;
+    let bt = style.border_top.map(|s| s.width).unwrap_or(0.0);
+    let bb = style.border_bottom.map(|s| s.width).unwrap_or(0.0);
+    if let Some(t) = style.border_top {
+        if t.width > 0.0 { out.push(DrawOp::Fill { rect: RectF::new(x0, y0, rect.width, t.width), color: t.color, radius: 0.0 }); }
+    }
+    if let Some(b) = style.border_bottom {
+        if b.width > 0.0 { out.push(DrawOp::Fill { rect: RectF::new(x0, y1 - b.width, rect.width, b.width), color: b.color, radius: 0.0 }); }
+    }
+    let iy0 = y0 + bt;
+    let iy1 = y1 - bb;
+    if iy1 > iy0 + 0.01 {
+        if let Some(l) = style.border_left {
+            if l.width > 0.0 { out.push(DrawOp::Fill { rect: RectF::new(x0, iy0, l.width, iy1 - iy0), color: l.color, radius: 0.0 }); }
+        }
+        if let Some(r) = style.border_right {
+            if r.width > 0.0 { out.push(DrawOp::Fill { rect: RectF::new(x1 - r.width, iy0, r.width, iy1 - iy0), color: r.color, radius: 0.0 }); }
+        }
+    }
+    out
+}
+
 fn rounded_rect_path(rect: RectF, radius: f32) -> Option<tiny_skia::Path> {
     let r = radius.min(rect.width / 2.0).min(rect.height / 2.0).max(0.0);
     if r <= 0.01 {
@@ -2682,6 +3288,7 @@ fn render_draw_op(pixmap: &mut tiny_skia::Pixmap, fonts: &mut Fonts, op: &DrawOp
     match op {
         DrawOp::Fill { rect, color, radius } => draw_fill(pixmap, *rect, *color, *radius, affine),
         DrawOp::Stroke { rect, color, width, radius } => draw_stroke(pixmap, *rect, *color, *width, *radius, affine),
+        DrawOp::Gradient { rect, gradient, radius } => draw_gradient(pixmap, *rect, gradient, *radius, affine),
         DrawOp::Text(t) => draw_text_op(pixmap, fonts, t, affine),
         DrawOp::Image { rect, bytes } => { let _ = draw_image(pixmap, *rect, bytes, affine); }
         DrawOp::Svg { rect, svg } => {
@@ -2717,6 +3324,90 @@ fn draw_fill(pixmap: &mut tiny_skia::Pixmap, rect: RectF, color: Color, radius: 
     if rect.width <= 0.0 || rect.height <= 0.0 || color.a == 0 { return; }
     let Some(path) = rounded_rect_path(rect, radius) else { return; };
     let paint = tiny_skia::Paint { shader: tiny_skia::Shader::SolidColor(color.to_tiny()), anti_alias: true, ..Default::default() };
+    pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, affine.to_tiny(), None);
+}
+
+fn resolve_gradient_stops(g: &GradientSpec, axis_len: f32) -> Vec<tiny_skia::GradientStop> {
+    let n = g.stops.len();
+    if n == 0 { return Vec::new(); }
+    let mut pos: Vec<Option<f32>> = g.stops.iter().map(|s| match &s.pos {
+        Some(Len::Pct(p)) => Some(*p / 100.0),
+        Some(Len::Px(v)) => if axis_len > 0.1 { Some(*v / axis_len) } else { None },
+        Some(Len::Em(v)) => if axis_len > 0.1 { Some(*v * 16.0 / axis_len) } else { None },
+        Some(Len::Rem(v)) => if axis_len > 0.1 { Some(*v * 16.0 / axis_len) } else { None },
+        _ => None,
+    }).collect();
+    if pos[0].is_none() { pos[0] = Some(0.0); }
+    if pos[n - 1].is_none() { pos[n - 1] = Some(1.0); }
+    let mut i = 0usize;
+    while i < n {
+        if pos[i].is_none() {
+            let mut j = i;
+            while j < n && pos[j].is_none() { j += 1; }
+            let left = if i > 0 { pos[i - 1].unwrap_or(0.0) } else { 0.0 };
+            let right = if j < n { pos[j].unwrap_or(1.0) } else { 1.0 };
+            let count = (j - i + 1) as f32;
+            for k in i..j.min(n) {
+                let t = (k - i + 1) as f32 / count;
+                pos[k] = Some(left + (right - left) * t);
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    let mut vals: Vec<f32> = pos.into_iter().map(|p| p.unwrap_or(0.0)).collect();
+    if g.repeating {
+        let period = *vals.last().unwrap_or(&1.0);
+        if period > 0.001 {
+            for v in vals.iter_mut() { *v /= period; }
+        }
+    }
+    let mut out = Vec::with_capacity(n);
+    let mut prev = -1e9f32;
+    for (i, s) in g.stops.iter().enumerate() {
+        let mut p = vals[i];
+        if p < prev { p = prev; }
+        prev = p;
+        out.push(tiny_skia::GradientStop::new(p, s.color.to_tiny()));
+    }
+    out
+}
+
+fn draw_gradient(pixmap: &mut tiny_skia::Pixmap, rect: RectF, g: &GradientSpec, radius: f32, affine: Affine2D) {
+    if rect.width <= 0.0 || rect.height <= 0.0 || g.stops.is_empty() { return; }
+    let Some(path) = rounded_rect_path(rect, radius) else { return; };
+    let mode = if g.repeating { tiny_skia::SpreadMode::Repeat } else { tiny_skia::SpreadMode::Pad };
+    let shader = match g.kind {
+        GradientKind::Linear { angle_deg } => {
+            let a = angle_deg.to_radians();
+            let dx = a.sin();
+            let dy = -a.cos();
+            let len = (rect.width * dx.abs() + rect.height * dy.abs()).max(1.0);
+            let cx = rect.x + rect.width / 2.0;
+            let cy = rect.y + rect.height / 2.0;
+            let start = tiny_skia::Point::from_xy(cx - dx * len / 2.0, cy - dy * len / 2.0);
+            let end = tiny_skia::Point::from_xy(cx + dx * len / 2.0, cy + dy * len / 2.0);
+            let stops = resolve_gradient_stops(g, len);
+            tiny_skia::LinearGradient::new(start, end, stops, mode, tiny_skia::Transform::identity())
+        }
+        GradientKind::Radial { cx, cy } => {
+            let px = rect.x + cx.clamp(0.0, 1.0) * rect.width;
+            let py = rect.y + cy.clamp(0.0, 1.0) * rect.height;
+            let corners = [
+                (rect.x, rect.y),
+                (rect.x + rect.width, rect.y),
+                (rect.x, rect.y + rect.height),
+                (rect.x + rect.width, rect.y + rect.height),
+            ];
+            let r = corners.iter().map(|(x, y)| ((px - x).powi(2) + (py - y).powi(2)).sqrt()).fold(0.0f32, f32::max).max(1.0);
+            let center = tiny_skia::Point::from_xy(px, py);
+            let stops = resolve_gradient_stops(g, r);
+            tiny_skia::RadialGradient::new(center, 0.0, center, r, stops, mode, tiny_skia::Transform::identity())
+        }
+    };
+    let Some(shader) = shader else { return; };
+    let paint = tiny_skia::Paint { shader, anti_alias: true, ..Default::default() };
     pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, affine.to_tiny(), None);
 }
 

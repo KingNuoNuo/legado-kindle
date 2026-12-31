@@ -66,6 +66,26 @@ pub fn text_of(node: &Handle) -> String {
     out
 }
 
+/// Raw text of a subtree, including `<style>`/`<script>` bodies (for CSS collection).
+pub fn raw_text(node: &Handle) -> String {
+    let mut out = String::new();
+    collect_raw_text(node, &mut out);
+    out
+}
+
+fn collect_raw_text(node: &Handle, out: &mut String) {
+    match &node.data {
+        NodeData::Text { contents } => out.push_str(&contents.borrow()),
+        NodeData::Element { .. } => {
+            for c in children(node) { collect_raw_text(&c, out); }
+        }
+        NodeData::Document => {
+            for c in children(node) { collect_raw_text(&c, out); }
+        }
+        _ => {}
+    }
+}
+
 fn collect_text(node: &Handle, out: &mut String) {
     match &node.data {
         NodeData::Text { contents } => out.push_str(&contents.borrow()),

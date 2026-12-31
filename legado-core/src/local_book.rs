@@ -10,6 +10,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use legado_ipc::local_book::{analyze_name_author, clean_book_title, Chapter, ImportedBook, PdfOutlineItem};
 pub use legado_ipc::local_book::PdfRenderOptions;
 use legado_parse::image::{decode_bytes, GrayImage};
+fn mobi_import_legacy(
+    path: &Path,
+    ep_cover: &mut Option<Vec<u8>>,
+    ep_image_index: &mut Vec<(String, String)>,
+    fmt: &'static str,
+) -> anyhow::Result<(String, String, Vec<Chapter>, &'static str)> {
+    // 同 EPUB：只读图片头建索引，打开章节时再按记录号按需解码
+    let parsed = legado_parse::mobi::parse_mobi_lazy(path).map_err(|e| anyhow::anyhow!(e))?;
+    let (mut t, mut a) = analyze_name_author(path);
+    if !parsed.title.trim().is_empty() { t = parsed.title; }
+    if !parsed.author.trim().is_empty() { a = parsed.author; }
+    *ep_cover = parsed.cover;
+    *ep_image_index = parsed.image_index;
+    Ok((t, a, parsed.chapters, fmt))
+}
+
 fn epub_import_legacy(
     path: &Path,
     ep_cover: &mut Option<Vec<u8>>,
@@ -59,6 +75,43 @@ fn doc_open_epub(path: &Path, data_dir: &Path) -> Option<legado_doc::Document> {
     let bytes = fs::read(path).ok()?;
     let opts = legado_doc::OpenOptions { password: None, font_dir: doc_font_dir(data_dir), font_file: None };
     legado_doc::Document::open_bytes(bytes, &opts).ok()
+}
+
+/// 把 AZW3/MOBI 转成缓存 EPUB（保留章节 HTML、CSS 与内嵌 FONT 字体），返回缓存路径。
+#[cfg(feature = "doc-engine")]
+fn mobi_doc_epub_path(path: &Path, data_dir: &Path) -> Option<PathBuf> {
+    let meta = fs::metadata(path).ok()?;
+    let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+    let path_key = format!("{:016x}", fnv1a(&path.display().to_string()));
+    let dir = data_dir.join("doc_mobi_cache");
+    let file = dir.join(format!("{}-{:x}-{}.epub", path_key, mtime, meta.len()));
+    if file.is_file() { return Some(file); }
+    let bytes = legado_parse::mobi::convert_mobi_to_epub(path).ok()?;
+    fs::create_dir_all(&dir).ok()?;
+    let prefix = format!("{}-", path_key);
+    let cur_name = file.file_name().and_then(|s| s.to_str()).unwrap_or("").to_string();
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let name = e.file_name();
+            let s = name.to_string_lossy();
+            if s.starts_with(&prefix) && s.ends_with(".epub") && s != cur_name {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+    write_atomic(&file, &bytes).ok()?;
+    Some(file)
+}
+
+/// 按扩展名打开本地书文档：EPUB/PDF 直接打开，MOBI/AZW3 先转换为缓存 EPUB。
+#[cfg(feature = "doc-engine")]
+fn doc_open_book(path: &Path, data_dir: &Path) -> Option<legado_doc::Document> {
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    if matches!(ext.as_str(), "mobi" | "azw" | "prc" | "azw3") {
+        let epub = mobi_doc_epub_path(path, data_dir)?;
+        return doc_open_epub(&epub, data_dir);
+    }
+    doc_open_epub(path, data_dir)
 }
 
 #[cfg(feature = "doc-engine")]
@@ -214,9 +267,9 @@ fn doc_reflow_options() -> legado_doc::ReflowOptions {
 /// 用 legado-doc 解析可重排 EPUB：章节正文取引擎归一化源文本（与旧 html_to_text 阅读顺序一致，
 /// 供旧阅读器进度/搜索/笔记字符偏移继续使用），页渲染由 reflowpage 规格按需缓存。
 #[cfg(feature = "doc-engine")]
-fn try_import_reflow_epub_doc(data_dir: &Path, path: &Path) -> Option<DocFixedEpubImport> {
+fn try_import_reflow_doc(data_dir: &Path, path: &Path) -> Option<DocFixedEpubImport> {
     if !doc_engine_reflow_enabled(path, data_dir) { return None; }
-    let doc = doc_open_epub(path, data_dir)?;
+    let doc = doc_open_book(path, data_dir)?;
     if doc.kind() != legado_doc::DocKind::Epub || !doc.is_reflowable() { return None; }
     let n = doc.reflow_chapter_count();
     if n == 0 || n > 20000 { return None; }
@@ -243,7 +296,7 @@ fn try_import_reflow_epub_doc(data_dir: &Path, path: &Path) -> Option<DocFixedEp
 /// 可重排 EPUB 页数（按视口与字号）。
 #[cfg(feature = "doc-engine")]
 pub fn doc_reflow_page_count(path: &Path, data_dir: &Path, chapter: usize, width: u32, height: u32, font_size: f32, line_height: f32) -> anyhow::Result<usize> {
-    let doc = doc_open_epub(path, data_dir).ok_or_else(|| anyhow::anyhow!("open epub failed"))?;
+    let doc = doc_open_book(path, data_dir).ok_or_else(|| anyhow::anyhow!("open epub failed"))?;
     let mut opts = doc_reflow_options();
     opts.width = width; opts.height = height; opts.font_size = font_size; opts.line_height = line_height;
     doc.reflow_page_count(chapter, &opts).map_err(|e| anyhow::anyhow!(e.to_string()))
@@ -252,7 +305,7 @@ pub fn doc_reflow_page_count(path: &Path, data_dir: &Path, chapter: usize, width
 /// 可重排 EPUB 字符偏移 -> 页号（阅读器进度/笔记/搜索定位）。
 #[cfg(feature = "doc-engine")]
 pub fn doc_reflow_page_for_offset(path: &Path, data_dir: &Path, chapter: usize, offset: usize, width: u32, height: u32, font_size: f32, line_height: f32) -> anyhow::Result<usize> {
-    let doc = doc_open_epub(path, data_dir).ok_or_else(|| anyhow::anyhow!("open epub failed"))?;
+    let doc = doc_open_book(path, data_dir).ok_or_else(|| anyhow::anyhow!("open epub failed"))?;
     let mut opts = doc_reflow_options();
     opts.width = width; opts.height = height; opts.font_size = font_size; opts.line_height = line_height;
     doc.reflow_page_for_offset(chapter, offset, &opts).map_err(|e| anyhow::anyhow!(e.to_string()))
@@ -261,7 +314,7 @@ pub fn doc_reflow_page_for_offset(path: &Path, data_dir: &Path, chapter: usize, 
 /// 可重排 EPUB 锚点 -> 页号（目录/脚注跳转）。
 #[cfg(feature = "doc-engine")]
 pub fn doc_reflow_anchor_page(path: &Path, data_dir: &Path, chapter: usize, anchor: &str, width: u32, height: u32, font_size: f32, line_height: f32) -> anyhow::Result<Option<usize>> {
-    let doc = doc_open_epub(path, data_dir).ok_or_else(|| anyhow::anyhow!("open epub failed"))?;
+    let doc = doc_open_book(path, data_dir).ok_or_else(|| anyhow::anyhow!("open epub failed"))?;
     let mut opts = doc_reflow_options();
     opts.width = width; opts.height = height; opts.font_size = font_size; opts.line_height = line_height;
     doc.reflow_anchor_page(chapter, anchor, &opts).map_err(|e| anyhow::anyhow!(e.to_string()))
@@ -275,7 +328,7 @@ fn extract_reflow_epub_pages_doc(
     targets: &[(String, String)],
     sink: &mut dyn FnMut(&str, &[u8]) -> Result<(), String>,
 ) -> Result<Vec<String>, String> {
-    let Some(doc) = doc_open_epub(path, data_dir) else { return Err("reflow epub open failed".to_string()); };
+    let Some(doc) = doc_open_book(path, data_dir) else { return Err("reflow epub open failed".to_string()); };
     if !doc.is_reflowable() { return Err("not a reflowable epub".to_string()); }
     let mut done = Vec::new();
     for (hash, spec) in targets {
@@ -514,7 +567,7 @@ pub fn import_book_with_charset_into(
                     ep_cover_gray = imp.cover;
                     ep_image_index = imp.image_index;
                     (imp.title, imp.author, imp.chapters, "epub")
-                } else if let Some(imp) = try_import_reflow_epub_doc(data_dir, path) {
+                } else if let Some(imp) = try_import_reflow_doc(data_dir, path) {
                     ep_cover_gray = imp.cover;
                     ep_image_index = imp.image_index;
                     (imp.title, imp.author, imp.chapters, "epub")
@@ -539,15 +592,21 @@ pub fn import_book_with_charset_into(
             (t, a, chapters, "html")
         }
         "mobi" | "azw" | "prc" | "azw3" => {
-            // 同 EPUB：只读图片头建索引，打开章节时再按记录号按需解码
-            let parsed = legado_parse::mobi::parse_mobi_lazy(path).map_err(|e| anyhow::anyhow!(e))?;
-            let (mut t, mut a) = analyze_name_author(path);
-            if !parsed.title.trim().is_empty() { t = parsed.title; }
-            if !parsed.author.trim().is_empty() { a = parsed.author; }
-            ep_cover = parsed.cover;
-            ep_image_index = parsed.image_index;
             let fmt = if ext == "azw3" { "azw3" } else { "mobi" };
-            (t, a, parsed.chapters, fmt)
+            #[cfg(feature = "doc-engine")]
+            {
+                if let Some(imp) = try_import_reflow_doc(data_dir, path) {
+                    ep_cover_gray = imp.cover;
+                    ep_image_index = imp.image_index;
+                    (imp.title, imp.author, imp.chapters, fmt)
+                } else {
+                    mobi_import_legacy(path, &mut ep_cover, &mut ep_image_index, fmt)?
+                }
+            }
+            #[cfg(not(feature = "doc-engine"))]
+            {
+                mobi_import_legacy(path, &mut ep_cover, &mut ep_image_index, fmt)?
+            }
         }
         "pdf" => {
             // 懒加载：每页登记为「整页图片」章节，正文页在打开时由 extract_book_images 按需渲染
@@ -735,7 +794,29 @@ pub fn extract_book_images_opts(data_dir: &Path, path: &Path, book_id: &str, has
             }
             Ok::<Vec<String>, anyhow::Error>(out)
         }
-        "mobi" | "azw" | "prc" | "azw3" => legado_parse::mobi::extract_mobi_images(path, &targets, &mut sink).map_err(|e| anyhow::anyhow!(e)),
+        "mobi" | "azw" | "prc" | "azw3" => {
+            let mut out: Vec<String> = Vec::new();
+            let mut legacy_targets: Vec<(String, String)> = Vec::new();
+            let mut reflow_targets: Vec<(String, String)> = Vec::new();
+            for (h, spec) in &targets {
+                if spec.starts_with("reflowpage:") { reflow_targets.push((h.clone(), spec.clone())); }
+                else { legacy_targets.push((h.clone(), spec.clone())); }
+            }
+            if !legacy_targets.is_empty() {
+                out.extend(legado_parse::mobi::extract_mobi_images(path, &legacy_targets, &mut sink).map_err(|e| anyhow::anyhow!(e))?);
+            }
+            if !reflow_targets.is_empty() {
+                #[cfg(feature = "doc-engine")]
+                {
+                    out.extend(extract_reflow_epub_pages_doc(path, data_dir, &reflow_targets, &mut sink).map_err(|e| anyhow::anyhow!(e))?);
+                }
+                #[cfg(not(feature = "doc-engine"))]
+                {
+                    eprintln!("reflow mobi pages skipped: doc-engine feature disabled");
+                }
+            }
+            Ok::<Vec<String>, anyhow::Error>(out)
+        }
         "pdf" => crate::pdf::extract_pdf_pages_opts(path, data_dir, &targets, &mut updated_specs, &mut sink, pdf_opts).map_err(|e| anyhow::anyhow!("{:#}", e)),
         _ => Ok(Vec::new()),
     }?;

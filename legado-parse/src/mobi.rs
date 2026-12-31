@@ -1,7 +1,9 @@
 use crate::Chapter;
+use flate2::read::ZlibDecoder;
 use regex::Regex;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
+use std::io::{Read, Write};
 use std::path::Path;
 
 pub struct ParsedMobi {
@@ -839,16 +841,15 @@ pub fn parse_mobi_lazy(path: &Path) -> Result<ParsedMobi, String> {
 
 pub fn parse_bytes(data: &[u8]) -> Result<ParsedMobi, String> { parse_bytes_mode(data, false) }
 
-fn parse_bytes_mode(data: &[u8], lazy: bool) -> Result<ParsedMobi, String> {
-    let pdb = Pdb::parse(data)?;
+/// 解析文件头并定位 KF8 正文起点（混合 MOBI6/KF8 优先 EXTH 121，缺失时扫描 BOUNDARY）。
+fn resolve_book_header(data: &[u8], pdb: &Pdb) -> Result<(MobiHeader, Exth, usize), String> {
     let r0 = pdb.record(data, 0)?;
     let mut h = MobiHeader::parse(r0)?;
     if h.encryption != 0 { return Err("该 MOBI/AZW3 文件受 DRM 保护，暂不支持".to_string()); }
     let exth = parse_exth(r0, &h);
     let mut record_offset = 0usize;
-    let mut kf8 = h.file_version == 8 || h.min_version == 8;
+    let kf8 = h.file_version == 8 || h.min_version == 8;
     if !kf8 {
-        // 混合 MOBI6/KF8：优先 EXTH 121，缺失时扫描 BOUNDARY 记录
         let mut boundary: Option<usize> = None;
         if let Some(idx) = exth.kf8_boundary {
             let boundary_idx = (idx as usize).wrapping_sub(1);
@@ -875,7 +876,6 @@ fn parse_bytes_mode(data: &[u8], lazy: bool) -> Result<ParsedMobi, String> {
                             if kh.file_version >= 8 || kh.min_version >= 8 {
                                 record_offset = off;
                                 h = kh;
-                                kf8 = true;
                             }
                         }
                     }
@@ -883,6 +883,13 @@ fn parse_bytes_mode(data: &[u8], lazy: bool) -> Result<ParsedMobi, String> {
             }
         }
     }
+    Ok((h, exth, record_offset))
+}
+
+fn parse_bytes_mode(data: &[u8], lazy: bool) -> Result<ParsedMobi, String> {
+    let pdb = Pdb::parse(data)?;
+    let (h, exth, record_offset) = resolve_book_header(data, &pdb)?;
+    let kf8 = h.file_version == 8 || h.min_version == 8;
     let raw = decompress_text(data, &pdb, record_offset, &h)?;
     if raw.is_empty() { return Err("MOBI/AZW3 正文为空".to_string()); }
 
@@ -968,6 +975,312 @@ fn parse_bytes_mode(data: &[u8], lazy: bool) -> Result<ParsedMobi, String> {
     Ok(ParsedMobi { title, author, chapters, cover, images, image_index })
 }
 
+// ---------- KF8 内嵌 FONT 记录与 AZW3 → EPUB 转换 ----------
+
+/// 解码 KF8/AZW3 的 FONT 记录。
+/// 24 字节头：FONT + 解压后大小(be32) + flags(be32) + dstart(be32) + xor_len(be32) + xor_start(be32)；
+/// flags bit0 = zlib 压缩，bit1 = payload 前 1040 字节按 key 循环 XOR。
+fn decode_font_record(rec: &[u8]) -> Result<Vec<u8>, String> {
+    if rec.len() < 24 || &rec[0..4] != b"FONT" { return Err("FONT 记录头无效".to_string()); }
+    let usize_field = be32(rec, 4) as usize;
+    let flags = be32(rec, 8);
+    let dstart = be32(rec, 12) as usize;
+    let xor_len = be32(rec, 16) as usize;
+    let xor_start = be32(rec, 20) as usize;
+    if dstart < 24 || dstart >= rec.len() { return Err("FONT 记录数据偏移无效".to_string()); }
+    if flags & 2 != 0 && (xor_len == 0 || xor_start.checked_add(xor_len).map(|e| e > rec.len()).unwrap_or(true)) {
+        return Err("FONT 记录 XOR key 无效".to_string());
+    }
+    let mut payload = rec[dstart..].to_vec();
+    if flags & 2 != 0 {
+        let key = &rec[xor_start..xor_start + xor_len];
+        let n = payload.len().min(1040);
+        for i in 0..n {
+            payload[i] ^= key[i % xor_len];
+        }
+    }
+    const MAX_FONT_OUT: usize = 32 * 1024 * 1024;
+    let out = if flags & 1 != 0 {
+        let mut dec = ZlibDecoder::new(&payload[..]);
+        let mut out = Vec::with_capacity(usize_field.min(8 * 1024 * 1024));
+        let mut buf = [0u8; 16 * 1024];
+        loop {
+            let n = dec.read(&mut buf).map_err(|e| format!("FONT 解压失败: {}", e))?;
+            if n == 0 { break; }
+            if out.len() + n > MAX_FONT_OUT { return Err("FONT 解压输出过大".to_string()); }
+            out.extend_from_slice(&buf[..n]);
+        }
+        out
+    } else {
+        let end = if usize_field > 0 { usize_field.min(payload.len()) } else { payload.len() };
+        payload[..end].to_vec()
+    };
+    if out.is_empty() { return Err("FONT 记录为空".to_string()); }
+    let ok = out.starts_with(&[0x00, 0x01, 0x00, 0x00]) || out.starts_with(b"OTTO")
+        || out.starts_with(b"ttcf") || out.starts_with(b"true") || out.starts_with(b"typ1");
+    if !ok { return Err("FONT 记录不是有效的 TrueType/OpenType 字体".to_string()); }
+    Ok(out)
+}
+
+fn image_ext(b: &[u8]) -> &'static str {
+    if b.starts_with(&[0xFF, 0xD8, 0xFF]) { "jpg" }
+    else if b.starts_with(b"\x89PNG") { "png" }
+    else if b.starts_with(b"GIF8") { "gif" }
+    else if b.starts_with(b"BM") { "bmp" }
+    else if b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" { "webp" }
+    else { "bin" }
+}
+
+/// 解析 AZW3/KF8 全部内嵌 FONT 记录，返回 (资源 UID, 解码后的 TTF/OTF 字节)，按 UID 升序。
+pub fn extract_embedded_fonts(path: &Path) -> Result<Vec<(u32, Vec<u8>)>, String> {
+    with_mobi_bytes(path, |data| {
+        let pdb = Pdb::parse(data)?;
+        let (h, _exth, record_offset) = resolve_book_header(data, &pdb)?;
+        let mut out = Vec::new();
+        if h.first_image_index == NULL_INDEX { return Ok(out); }
+        let Some(base) = record_offset.checked_add(h.first_image_index as usize) else { return Ok(out); };
+        for idx in base..pdb.offsets.len() {
+            let Ok(rec) = pdb.record(data, idx) else { continue; };
+            if !rec.starts_with(b"FONT") { continue; }
+            if let Ok(bytes) = decode_font_record(rec) {
+                out.push(((idx - base) as u32, bytes));
+            }
+        }
+        Ok(out)
+    })
+}
+
+enum MobiResource {
+    Image(&'static str, Vec<u8>),
+    Font(Vec<u8>),
+}
+
+struct EpubCtx {
+    resources: HashMap<u32, MobiResource>,
+    used_images: BTreeSet<u32>,
+    used_fonts: BTreeSet<u32>,
+}
+
+impl EpubCtx {
+    fn resolve_embed(&mut self, uid: u32) -> Option<String> {
+        match self.resources.get(&uid)? {
+            MobiResource::Image(ext, _) => {
+                self.used_images.insert(uid);
+                Some(format!("../images/r{:04}.{}", uid, ext))
+            }
+            MobiResource::Font(_) => {
+                self.used_fonts.insert(uid);
+                Some(format!("../fonts/r{:04}.fnt", uid))
+            }
+        }
+    }
+}
+
+fn xml_escape(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' => o.push_str("&quot;"),
+            '\'' => o.push_str("&apos;"),
+            _ => o.push(c),
+        }
+    }
+    o
+}
+
+/// 将 HTML/CSS 中的 kindle:flow:XXXX / kindle:embed:XXXX 改写为合成 EPUB 内的相对路径。
+fn rewrite_kindle_refs(text: &str, in_css: bool, ctx: &mut EpubCtx) -> String {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r#"kindle:(embed|flow):([0-9A-Va-v]+)(?:\?[^"')\s<>]*)?"#).unwrap());
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for cap in re.captures_iter(text) {
+        let Some(m) = cap.get(0) else { continue; };
+        out.push_str(&text[last..m.start()]);
+        last = m.end();
+        let kind = cap.get(1).map(|x| x.as_str()).unwrap_or("");
+        let digits = cap.get(2).map(|x| x.as_str()).unwrap_or("");
+        let mut replaced: Option<String> = None;
+        if let Some(n) = parse_base32_digits(digits) {
+            if kind == "flow" && n > 0 {
+                replaced = Some(if in_css { format!("flow{:04}.css", n) } else { format!("../css/flow{:04}.css", n) });
+            } else if kind == "embed" && n > 0 {
+                replaced = ctx.resolve_embed(n - 1);
+            }
+        }
+        match replaced {
+            Some(r) => out.push_str(&r),
+            None => out.push_str(m.as_str()),
+        }
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+fn zip_add(
+    zip: &mut zip::ZipWriter<std::io::Cursor<Vec<u8>>>,
+    name: &str,
+    bytes: &[u8],
+    method: zip::CompressionMethod,
+) -> Result<(), String> {
+    let opts = zip::write::FileOptions::default().compression_method(method);
+    zip.start_file(name, opts).map_err(|e| format!("写入 EPUB 失败: {}", e))?;
+    zip.write_all(bytes).map_err(|e| format!("写入 EPUB 失败: {}", e))
+}
+
+/// 把 KF8/AZW3 转成内存 EPUB：保留章节 HTML、CSS flow、内嵌图片与 FONT 字体（@font-face 引用），
+/// 供 legado-doc 重排引擎直接排版。
+pub fn convert_mobi_to_epub_bytes(data: &[u8]) -> Result<Vec<u8>, String> {
+    let pdb = Pdb::parse(data)?;
+    let (h, exth, record_offset) = resolve_book_header(data, &pdb)?;
+    let kf8 = h.file_version == 8 || h.min_version == 8;
+    if !kf8 { return Err("仅支持 KF8/AZW3 转换为 EPUB".to_string()); }
+    let raw = decompress_text(data, &pdb, record_offset, &h)?;
+    if raw.is_empty() { return Err("MOBI/AZW3 正文为空".to_string()); }
+    let flows = if h.fdst_index != NULL_INDEX {
+        pdb.record(data, record_offset + h.fdst_index as usize).map(parse_fdst).unwrap_or_default()
+    } else { Vec::new() };
+    let html_bytes: &[u8] = if let Some(&(s, e)) = flows.first() {
+        let s = s.min(raw.len()); let e = e.min(raw.len());
+        if s <= e { &raw[s..e] } else { &raw[..] }
+    } else { &raw[..] };
+
+    // 资源表：first_image_index 起按记录顺序编号，图片与 FONT 共用 kindle:embed 的 UID 空间。
+    let mut resources: HashMap<u32, MobiResource> = HashMap::new();
+    if h.first_image_index != NULL_INDEX {
+        if let Some(base) = record_offset.checked_add(h.first_image_index as usize) {
+            for idx in base..pdb.offsets.len() {
+                let Ok(rec) = pdb.record(data, idx) else { continue; };
+                let uid = (idx - base) as u32;
+                if is_image(rec) {
+                    resources.insert(uid, MobiResource::Image(image_ext(rec), rec.to_vec()));
+                } else if rec.starts_with(b"FONT") {
+                    if let Ok(bytes) = decode_font_record(rec) {
+                        resources.insert(uid, MobiResource::Font(bytes));
+                    }
+                }
+            }
+        }
+    }
+    let mut ctx = EpubCtx { resources, used_images: BTreeSet::new(), used_fonts: BTreeSet::new() };
+
+    // CSS flows（flow 0 是正文，1.. 是 CSS）
+    let mut css_files: Vec<(usize, String)> = Vec::new();
+    for fi in 1..flows.len() {
+        let (s, e) = flows[fi];
+        let s = s.min(raw.len()); let e = e.min(raw.len());
+        if s >= e { continue; }
+        let css = decode_bytes(&raw[s..e], h.encoding);
+        if css.trim().is_empty() { continue; }
+        let rewritten = rewrite_kindle_refs(&css, true, &mut ctx);
+        css_files.push((fi, rewritten));
+    }
+
+    // 章节 parts
+    let mut files = Vec::new();
+    let mut elems = Vec::new();
+    let mut titles: HashMap<usize, String> = HashMap::new();
+    if h.skel_index != NULL_INDEX {
+        if let Ok((entries, _)) = read_index(data, &pdb, record_offset, h.skel_index as usize, h.encoding) {
+            files = parse_skel_index(&entries);
+        }
+    }
+    if h.div_index != NULL_INDEX {
+        if let Ok((entries, _)) = read_index(data, &pdb, record_offset, h.div_index as usize, h.encoding) {
+            elems = parse_div_index(&entries);
+        }
+    }
+    if h.ncx_index != NULL_INDEX {
+        if let Ok((entries, cncx)) = read_index(data, &pdb, record_offset, h.ncx_index as usize, h.encoding) {
+            titles = ncx_titles(&entries, &cncx, &elems);
+        }
+    }
+    let parts = build_parts(html_bytes, &files, &elems);
+    let mut chapters: Vec<(String, String)> = Vec::new();
+    for (pi, part) in parts.iter().enumerate() {
+        let html = decode_bytes(part, h.encoding);
+        if html.trim().is_empty() { continue; }
+        let html = rewrite_kindle_refs(&html, false, &mut ctx);
+        let file_num = files.get(pi).map(|f| f.file_number).unwrap_or(pi);
+        let title = titles.get(&file_num).cloned().unwrap_or_else(|| format!("第 {} 章", chapters.len() + 1));
+        let low = html.to_ascii_lowercase();
+        let xhtml = if low.contains("<html") {
+            html
+        } else {
+            format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>{}</title></head><body>{}</body></html>", xml_escape(&title), html)
+        };
+        chapters.push((title, xhtml));
+    }
+    if chapters.is_empty() {
+        let html = decode_bytes(html_bytes, h.encoding);
+        let html = rewrite_kindle_refs(&html, false, &mut ctx);
+        let title = "正文".to_string();
+        let xhtml = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>{}</title></head><body>{}</body></html>", xml_escape(&title), html);
+        chapters.push((title, xhtml));
+    }
+
+    let book_title = {
+        let t = clean_title(exth.title.as_deref().unwrap_or(""));
+        if t.is_empty() { clean_title(&h.title) } else { t }
+    };
+    let author = exth.authors.iter().map(|s| clean_title(s)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / ");
+
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip_add(&mut zip, "mimetype", b"application/epub+zip", zip::CompressionMethod::Stored)?;
+    zip_add(&mut zip, "META-INF/container.xml",
+        b"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>",
+        zip::CompressionMethod::Deflated)?;
+
+    let mut manifest = String::new();
+    manifest.push_str("  <item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n");
+    for (fi, css) in &css_files {
+        let name = format!("OEBPS/css/flow{:04}.css", fi);
+        zip_add(&mut zip, &name, css.as_bytes(), zip::CompressionMethod::Deflated)?;
+        manifest.push_str(&format!("  <item id=\"css{}\" href=\"css/flow{:04}.css\" media-type=\"text/css\"/>\n", fi, fi));
+    }
+    for &uid in &ctx.used_images {
+        if let Some(MobiResource::Image(ext, bytes)) = ctx.resources.get(&uid) {
+            let name = format!("OEBPS/images/r{:04}.{}", uid, ext);
+            zip_add(&mut zip, &name, bytes, zip::CompressionMethod::Deflated)?;
+            let mt = match *ext { "jpg" => "image/jpeg", "png" => "image/png", "gif" => "image/gif", "bmp" => "image/bmp", "webp" => "image/webp", _ => "application/octet-stream" };
+            manifest.push_str(&format!("  <item id=\"img{}\" href=\"images/r{:04}.{}\" media-type=\"{}\"/>\n", uid, uid, ext, mt));
+        }
+    }
+    for &uid in &ctx.used_fonts {
+        if let Some(MobiResource::Font(bytes)) = ctx.resources.get(&uid) {
+            let name = format!("OEBPS/fonts/r{:04}.fnt", uid);
+            zip_add(&mut zip, &name, bytes, zip::CompressionMethod::Deflated)?;
+        }
+    }
+
+    let mut nav_items = String::new();
+    let mut spine = String::new();
+    for (i, (title, xhtml)) in chapters.iter().enumerate() {
+        let name = format!("OEBPS/text/part{:02}.xhtml", i);
+        zip_add(&mut zip, &name, xhtml.as_bytes(), zip::CompressionMethod::Deflated)?;
+        manifest.push_str(&format!("  <item id=\"ch{}\" href=\"text/part{:02}.xhtml\" media-type=\"application/xhtml+xml\"/>\n", i, i));
+        spine.push_str(&format!("    <itemref idref=\"ch{}\"/>\n", i));
+        nav_items.push_str(&format!("      <li><a href=\"text/part{:02}.xhtml\">{}</a></li>\n", i, xml_escape(title)));
+    }
+    let nav = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>目录</title></head><body><nav epub:type=\"toc\"><ol>\n{}</ol></nav></body></html>", nav_items);
+    zip_add(&mut zip, "OEBPS/nav.xhtml", nav.as_bytes(), zip::CompressionMethod::Deflated)?;
+
+    let creator = if author.trim().is_empty() { String::new() } else { format!("  <dc:creator>{}</dc:creator>\n", xml_escape(&author)) };
+    let opf = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"bookid\">\n  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n    <dc:identifier id=\"bookid\">mobi-epub</dc:identifier>\n    <dc:title>{}</dc:title>\n{}    <dc:language>zh</dc:language>\n  </metadata>\n  <manifest>\n{}  </manifest>\n  <spine>\n{}  </spine>\n</package>\n", xml_escape(&book_title), creator, manifest, spine);
+    zip_add(&mut zip, "OEBPS/content.opf", opf.as_bytes(), zip::CompressionMethod::Deflated)?;
+
+    let cursor = zip.finish().map_err(|e| format!("写入 EPUB 失败: {}", e))?;
+    Ok(cursor.into_inner())
+}
+
+/// 读取 AZW3/KF8 文件并转换为内存 EPUB 字节。
+pub fn convert_mobi_to_epub(path: &Path) -> Result<Vec<u8>, String> {
+    with_mobi_bytes(path, |data| convert_mobi_to_epub_bytes(data))
+}
+
 fn parse_mobi_key(key: &str) -> Option<(usize, usize)> {
     let rest = key.strip_prefix("mobi:")?;
     let (b, u) = rest.split_once(':')?;
@@ -1021,6 +1334,41 @@ mod tests {
         let rec = [b'A', b'B', b'C', b'D', 0xE0, 0x00, 0x83];
         let out = strip_trailing_data(&rec, 0b10);
         assert_eq!(out, b"ABCD");
+    }
+
+    #[test]
+    fn font_record_decodes_xor_and_zlib() {
+        use flate2::write::ZlibEncoder;
+        use flate2::Compression;
+        let mut ttf = vec![0x00, 0x01, 0x00, 0x00];
+        ttf.extend_from_slice(&vec![0xAB; 4096]);
+        let key = b"0123456789abcdefghij";
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(&ttf).unwrap();
+        let mut payload = enc.finish().unwrap();
+        for i in 0..payload.len().min(1040) {
+            payload[i] ^= key[i % key.len()];
+        }
+        let mut rec = Vec::new();
+        rec.extend_from_slice(b"FONT");
+        rec.extend_from_slice(&(ttf.len() as u32).to_be_bytes());
+        rec.extend_from_slice(&3u32.to_be_bytes());
+        rec.extend_from_slice(&44u32.to_be_bytes());
+        rec.extend_from_slice(&(key.len() as u32).to_be_bytes());
+        rec.extend_from_slice(&24u32.to_be_bytes());
+        rec.extend_from_slice(key);
+        rec.extend_from_slice(&payload);
+        assert_eq!(decode_font_record(&rec).unwrap(), ttf);
+
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"FONT");
+        raw.extend_from_slice(&(ttf.len() as u32).to_be_bytes());
+        raw.extend_from_slice(&0u32.to_be_bytes());
+        raw.extend_from_slice(&24u32.to_be_bytes());
+        raw.extend_from_slice(&0u32.to_be_bytes());
+        raw.extend_from_slice(&24u32.to_be_bytes());
+        raw.extend_from_slice(&ttf);
+        assert_eq!(decode_font_record(&raw).unwrap(), ttf);
     }
 
     fn build_mobi6(html: &str) -> Vec<u8> {

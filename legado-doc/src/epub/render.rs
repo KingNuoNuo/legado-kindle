@@ -246,7 +246,11 @@ impl<'a> RenderCtx<'a> {
         let tag = html::local_name(node).unwrap_or_default();
         let inline = html::attr(node, "style").unwrap_or_default();
         let matched = sheet.collect_for(node, ancestors, &inline);
-        Style::compute(&tag, parent, &matched, self.viewport, &self.fonts.aliases)
+        let mut s = Style::compute(&tag, parent, &matched, self.viewport, &self.fonts.aliases);
+        if html::attr(node, "hidden").is_some() && !matched.iter().any(|(n, _, _)| n == "display") && !inline.to_ascii_lowercase().contains("display") {
+            s.display = Display::None;
+        }
+        s
     }
 
     fn read_resource_bytes(&self, path: &str) -> Option<Vec<u8>> {
@@ -270,11 +274,10 @@ impl<'a> RenderCtx<'a> {
                     super::resolve_href(&base, &ff.url)
                 };
                 if let Some(bytes) = self.doc.read_resource(&path) {
-                    if let Some(family) = self.fonts.add_font((*bytes).clone()) {
-                        self.fonts.add_alias(&ff.family, &family);
-                    }
+                    self.fonts.add_font_as_path(&ff.family, &path, (*bytes).clone());
                 }
             }
+            combined.variables.extend(sheet.variables.iter().map(|(k, v)| (k.clone(), v.clone())));
             for mut rule in sheet.rules {
                 rule.order = combined.rules.len();
                 combined.rules.push(rule);
@@ -836,7 +839,7 @@ fn collect_css_sources(node: &Handle, page_path: &str, doc: &EpubDocument, out: 
         NodeData::Element { .. } => {
             if let Some(tag) = html::local_name(node) {
                 if tag == "style" {
-                    let css = html::text_of(node);
+                    let css = html::raw_text(node);
                     if !css.trim().is_empty() {
                         out.push((dirname(page_path), css));
                     }
