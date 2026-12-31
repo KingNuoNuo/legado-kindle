@@ -9,7 +9,7 @@ use crate::api::{
     DocError, Fit, Link, PageImage, RectF, RenderRequest, Result, TextRun,
 };
 use crate::css::{
-    self, BgSize, Color, Display, Position, Style, StyleSheet, TextAlign, TransformOp,
+    self, Color, Display, Position, Style, StyleSheet, TextAlign, TransformOp,
     TransformSpec, WhiteSpace,
 };
 use crate::epub::fonts::Fonts;
@@ -601,20 +601,20 @@ impl<'a> RenderCtx<'a> {
         if let Some(bg) = style.background_color {
             gfx::fill_rect(self.pixmap, paint_affine, border_rect.x, border_rect.y, border_rect.width, border_rect.height, color_to_tiny(bg, style.opacity));
         }
-        if let Some(url) = style.background_image.clone() {
-            if let Some(path) = self.resolve_page_resource(&url) {
-                if let Some(bytes) = self.read_resource_bytes(&path) {
-                    let fit = match style.background_size {
-                        BgSize::Cover => Fit::Cover,
-                        BgSize::Contain | BgSize::Auto => Fit::Contain,
-                        BgSize::Stretch => Fit::Stretch,
-                    };
-                    let rect = if border_rect.width > 0.0 && border_rect.height > 0.0 {
-                        border_rect
-                    } else {
-                        RectF::new(bx, by, content_w, self.page_rect.height.max(1.0))
-                    };
-                    let _ = self.draw_raster(paint_affine, rect, &bytes, fit);
+        if !style.background_layers.is_empty() {
+            let rect = if border_rect.width > 0.0 && border_rect.height > 0.0 {
+                border_rect
+            } else {
+                RectF::new(bx, by, content_w, self.page_rect.height.max(1.0))
+            };
+            for layer in style.background_layers.iter().rev() {
+                let Some(url) = layer.image.clone() else { continue };
+                let Some(path) = self.resolve_page_resource(&url) else { continue };
+                let Some(bytes) = self.read_resource_bytes(&path) else { continue };
+                let (iw, ih) = image::ImageReader::new(std::io::Cursor::new(&bytes))
+                    .with_guessed_format().ok().and_then(|r| r.into_dimensions().ok()).unwrap_or((300, 200));
+                for tr in css::bg_tile_rects(layer, iw as f32, ih as f32, rect) {
+                    let _ = self.draw_raster(paint_affine, tr, &bytes, Fit::Stretch);
                 }
             }
         }
@@ -844,7 +844,8 @@ fn collect_css_sources(node: &Handle, page_path: &str, doc: &EpubDocument, out: 
                 }
                 if tag == "link" {
                     let rel = html::attr(node, "rel").unwrap_or_default().to_ascii_lowercase();
-                    if rel.split_whitespace().any(|r| r == "stylesheet") {
+                    let rels: Vec<&str> = rel.split_whitespace().collect();
+                    if rels.contains(&"stylesheet") && !rels.contains(&"alternate") {
                         if let Some(href) = html::attr(node, "href") {
                             if let Some(path) = doc.resolve_resource(page_path, &href) {
                                 if let Some(bytes) = doc.read_resource(&path) {

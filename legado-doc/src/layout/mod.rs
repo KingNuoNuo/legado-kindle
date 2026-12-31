@@ -15,7 +15,7 @@ use crate::api::{
     DocError, Fit, Link, LinkTarget, PageImage, RectF, ReflowOptions, Result, TextRun,
 };
 use crate::css::{
-    self, AlignItems, BgSize, Clear, Color, Display, FlexDirection, Float, JustifyContent,
+    self, AlignItems, BgLayer, Clear, Color, Display, EmphasisStyle, FlexDirection, Float, JustifyContent,
     ListStyleType, PageBreak, Position, Style, StyleSheet, TextAlign, VerticalAlign, WhiteSpace, WritingMode,
 };
 use crate::epub::fonts::Fonts;
@@ -99,20 +99,44 @@ fn normalize_text(raw: &str, preserve: bool) -> String {
     let mut last_space = false;
     for ch in raw.chars() {
         if ch.is_whitespace() {
-            if !last_space && !out.is_empty() { out.push(' '); last_space = true; }
+            if !last_space { out.push(' '); last_space = true; }
         } else {
             out.push(ch);
             last_space = false;
         }
     }
-    out.trim_end().to_string()
+    out
+}
+
+fn transform_text(text: &str, mode: u8) -> String {
+    match mode {
+        1 => {
+            let up: String = text.chars().flat_map(|c| c.to_uppercase()).collect();
+            if up.chars().count() == text.chars().count() { up } else { text.to_string() }
+        }
+        2 => {
+            let low: String = text.chars().flat_map(|c| c.to_lowercase()).collect();
+            if low.chars().count() == text.chars().count() { low } else { text.to_string() }
+        }
+        3 => {
+            let mut it = text.chars();
+            match it.next() {
+                Some(c) => {
+                    let up: String = c.to_uppercase().collect();
+                    if up.chars().count() == 1 { format!("{}{}", up, it.as_str()) } else { text.to_string() }
+                }
+                None => String::new(),
+            }
+        }
+        _ => text.to_string(),
+    }
 }
 
 fn is_block_tag(tag: &str) -> bool {
     matches!(tag,
         "html" | "body" | "div" | "p" | "section" | "article" | "header" | "footer" | "nav" |
-        "main" | "figure" | "figcaption" | "blockquote" | "ul" | "ol" | "li" | "table" |
-        "tr" | "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" | "pre" | "dl" | "dt" | "dd")
+        "main" | "figure" | "figcaption" | "blockquote" | "ul" | "ol" | "li" | "table" | "hgroup" |
+        "tr" | "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" | "pre" | "dl" | "dt" | "dd" | "object")
 }
 
 fn build_source(node: &Handle, preserve: bool, out: &mut SourceText, depth: usize) {
@@ -120,7 +144,10 @@ fn build_source(node: &Handle, preserve: bool, out: &mut SourceText, depth: usiz
     match &node.data {
         NodeData::Text { contents } => {
             let raw = contents.borrow();
-            let norm = normalize_text(&raw, preserve);
+            let mut norm = normalize_text(&raw, preserve);
+            if !preserve && (out.text.is_empty() || out.text.ends_with('\n') || out.text.ends_with('\t')) {
+                norm = norm.trim_start().to_string();
+            }
             if !norm.is_empty() {
                 let start = out.text.chars().count();
                 out.text.push_str(&norm);
@@ -314,7 +341,8 @@ fn shape_text(fonts: &mut Fonts, text: &str, style: &Style) -> Shaped {
 
 fn measure_width(fonts: &mut Fonts, text: &str, style: &Style) -> f32 {
     if text.is_empty() { return 0.0; }
-    shape_text(fonts, text, style).width.max(0.0)
+    let extra = if style.letter_spacing.abs() > 0.001 { text.chars().count() as f32 * style.letter_spacing } else { 0.0 };
+    (shape_text(fonts, text, style).width + extra).max(0.0)
 }
 
 #[derive(Clone, Debug)]
@@ -366,6 +394,17 @@ struct Line {
 struct PendingFloat {
     rect: RectF,
     side: Float,
+}
+
+struct VertCtx {
+    right: f32,
+    left: f32,
+    top: f32,
+    bottom: f32,
+    /// Right edge of the current vertical column.
+    x: f32,
+    /// Next glyph top inside the current column.
+    y: f32,
 }
 
 struct LayoutState<'a> {
@@ -627,7 +666,8 @@ fn collect_css_sources(node: &Handle, page_path: &str, doc: &EpubDocument, out: 
                 }
                 if tag == "link" {
                     let rel = html::attr(node, "rel").unwrap_or_default().to_ascii_lowercase();
-                    if rel.split_whitespace().any(|r| r == "stylesheet") {
+                    let rels: Vec<&str> = rel.split_whitespace().collect();
+                    if rels.contains(&"stylesheet") && !rels.contains(&"alternate") {
                         if let Some(href) = html::attr(node, "href") {
                             if let Some(path) = doc.resolve_resource(page_path, &href) {
                                 if let Some(bytes) = doc.read_resource(&path) {
@@ -670,7 +710,8 @@ pub fn layout_chapter(doc: &EpubDocument, chapter: usize, opts: &ReflowOptions) 
     let html_node = html::find_first(&dom.document(), "html");
     let mut ancestors: Vec<Handle> = Vec::new();
     if let Some(h) = &html_node { if !Rc::ptr_eq(h, &body) { ancestors.push(h.clone()); } }
-    let body_style = st.style_for(&body, &ancestors, None);
+    let html_style = html_node.as_ref().filter(|h| !Rc::ptr_eq(h, &body)).map(|h| st.style_for(h, &[], None));
+    let body_style = st.style_for(&body, &ancestors, html_style.as_ref());
     if let Some(bg) = body_style.background_color {
         st.cur_ops.push(DrawOp::Fill { rect: RectF::new(0.0, 0.0, st.page_w, st.page_h), color: bg, radius: 0.0 });
     }
@@ -759,6 +800,8 @@ impl<'a> LayoutState<'a> {
                                 if ch.is_none() && cw.is_some() && ih > 0 { h = w * ih as f32 / iw.max(1) as f32; }
                                 let maxw = self.page_width();
                                 if w > maxw && w > 0.0 { h *= maxw / w; w = maxw; }
+                                let maxh = (self.content_bottom - self.content_top).max(40.0);
+                                if h > maxh && h > 0.0 { w *= maxh / h; h = maxh; }
                                 if w <= 0.0 || h <= 0.0 { return; }
                                 if path.to_ascii_lowercase().ends_with(".svg") {
                                     let svg = String::from_utf8_lossy(&bytes).to_string();
@@ -786,6 +829,8 @@ impl<'a> LayoutState<'a> {
                     if ch.is_none() && cw.is_some() { h = w * ih / iw.max(0.1); }
                     let maxw = self.page_width();
                     if w > maxw && w > 0.0 { h *= maxw / w; w = maxw; }
+                    let maxh = (self.content_bottom - self.content_top).max(40.0);
+                    if h > maxh && h > 0.0 { w *= maxh / h; h = maxh; }
                     out.push(Token { kind: TokenKind::Svg { svg: emb, w, h }, text: String::new(), style: cstyle.clone(), link: clink, char_start: 0, char_len: 0, width: w, height: h, no_start: false, no_end: false });
                     return;
                 }
@@ -870,12 +915,14 @@ impl<'a> LayoutState<'a> {
             } else if is_word_char(ch) {
                 let mut j = i;
                 while j < chars.len() && is_word_char(chars[j]) { j += 1; }
-                let text: String = chars[i..j].iter().collect();
+                let raw: String = chars[i..j].iter().collect();
+                let text = transform_text(&raw, style.text_transform);
                 let w = self.measure(&text, style);
                 unit(text, i, TokenKind::Text, false, false, w, style.line_height, &mut out);
                 i = j;
             } else {
-                let s = ch.to_string();
+                let raw = ch.to_string();
+                let s = transform_text(&raw, style.text_transform);
                 let w = self.measure(&s, style);
                 unit(s, i, TokenKind::Text, is_no_start(ch), is_no_end(ch), w, style.line_height, &mut out);
                 i += 1;
@@ -913,6 +960,7 @@ impl<'a> LayoutState<'a> {
         let mut cur_x = 0.0f32;
         let max_for = |lines_len: usize| if lines_len == 0 { first_width } else { rest_width };
         let flush = |cur: &mut Vec<PlacedToken>, lines: &mut Vec<Vec<PlacedToken>>, cur_x: &mut f32| {
+            while matches!(cur.last().map(|p| &p.token.kind), Some(TokenKind::Space)) { cur.pop(); }
             if !cur.is_empty() {
                 lines.push(std::mem::take(cur));
                 *cur_x = 0.0;
@@ -1069,10 +1117,16 @@ impl<'a> LayoutState<'a> {
             }
             if fit < remaining && (remaining - fit) < widows {
                 let need = widows - (remaining - fit);
-                if fit > need { fit -= need; } else if idx == 0 {
+                if fit > need { fit -= need; }
+                else if idx == 0 && self.y > self.content_top + 0.5 {
                     if self.col_ctx.is_some() { self.next_column(); } else { self.new_page(); }
                     continue;
                 }
+            }
+            if fit == 0 {
+                // Oversized single line (e.g. full-page image taller than content): place it anyway.
+                if self.y <= self.content_top + 0.5 { fit = 1; }
+                else { continue; }
             }
             // Emit background/border for this fragment before text.
             let frag_h = hsum;
@@ -1542,6 +1596,25 @@ impl<'a> LayoutState<'a> {
         RectF::new(left, y, (right - left).max(40.0), containing.height)
     }
 
+    fn background_ops(&self, layers: &[BgLayer], rect: RectF) -> Vec<DrawOp> {
+        let mut out = Vec::new();
+        for layer in layers.iter().rev() {
+            let Some(href) = &layer.image else { continue };
+            let Some(path) = self.resolve_resource(href) else { continue };
+            let Some(bytes) = self.doc.read_resource(&path) else { continue };
+            let (iw, ih) = image_dims(&bytes).unwrap_or((300, 200));
+            let rects = css::bg_tile_rects(layer, iw as f32, ih as f32, rect);
+            if rects.is_empty() { continue; }
+            let ops: Vec<DrawOp> = rects.into_iter().map(|r| DrawOp::Image { rect: r, bytes: bytes.clone() }).collect();
+            if layer.repeat_x || layer.repeat_y {
+                out.push(DrawOp::Group { affine: Affine2D::IDENTITY, clip: Some(rect), ops });
+            } else {
+                out.extend(ops);
+            }
+        }
+        out
+    }
+
     fn layout_block_content(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, containing: RectF, depth: usize) {
         if depth > MAX_DEPTH { return; }
         let (mt, _mr, mb, ml, pt, pr, pb, pl) = self.box_metrics(style, containing.width);
@@ -1608,7 +1681,7 @@ impl<'a> LayoutState<'a> {
             if matches!(ctag.as_str(), "script" | "style" | "head" | "title" | "meta" | "link") { continue; }
             let cstyle = self.style_for(&child, &child_anc, Some(style));
             if cstyle.display == Display::None { continue; }
-            let block_child = is_block_tag(&ctag) || matches!(cstyle.display, Display::Table | Display::TableRow | Display::TableCell | Display::Flex | Display::Grid | Display::ListItem | Display::FlowRoot)
+            let block_child = is_block_tag(&ctag) || matches!(cstyle.display, Display::Block | Display::Table | Display::TableRow | Display::TableCell | Display::Flex | Display::Grid | Display::ListItem | Display::FlowRoot)
                 || ctag == "img" || ctag == "svg" || matches!(cstyle.float, Float::Left | Float::Right)
                 || matches!(cstyle.position, Position::Absolute | Position::Fixed);
             if block_child && !(ctag == "img" || ctag == "svg") {
@@ -1638,24 +1711,28 @@ impl<'a> LayoutState<'a> {
             let target_y = content_top - pt + h + pt + pb + 2.0 * bw;
             if self.y < target_y { self.y = target_y; }
         }
-        // Background image for single-page blocks (behind text).
+        // Background color/border and layered background images for single-page blocks.
         if self.pages.len() == page_before {
-            if let Some(href) = &style.background_image {
-                if let Some(path) = self.resolve_resource(href) {
-                    if let Some(bytes) = self.doc.read_resource(&path) {
-                        let rect = RectF::new(box_x - pl, box_start_y, content_inner_w + pl + pr + 2.0 * bw, (self.y - box_start_y).max(1.0));
-                        let (iw, ih) = image_dims(&bytes).unwrap_or((300, 200));
-                        let fit = match style.background_size {
-                            BgSize::Cover => Fit::Cover,
-                            BgSize::Stretch => Fit::Stretch,
-                            _ => Fit::Contain,
-                        };
-                        let fit_rect = gfx::fit_rect(iw as f32, ih as f32, rect, fit);
-                        let idx = bg_op_idx.min(self.cur_ops.len());
-                        self.cur_ops.insert(idx, DrawOp::Image { rect: fit_rect, bytes });
-                    }
-                }
+            let rect = if fixed_h.is_none() {
+                RectF::new(box_x - pl, box_start_y, content_inner_w + pl + pr + 2.0 * bw, ((self.y + pb + bw) - box_start_y).max(1.0))
+            } else {
+                RectF::new(box_x - pl, box_start_y, content_inner_w + pl + pr + 2.0 * bw, (self.y - box_start_y).max(1.0))
+            };
+            let mut ops: Vec<DrawOp> = Vec::new();
+            if fixed_h.is_none() {
+                if let Some(c) = bg { ops.push(DrawOp::Fill { rect, color: c, radius: style.border_radius }); }
             }
+            ops.extend(self.background_ops(&style.background_layers, rect));
+            if fixed_h.is_none() {
+                if let Some((w, c)) = border { ops.push(DrawOp::Stroke { rect, color: c, width: w, radius: style.border_radius }); }
+            }
+            let len = self.cur_ops.len();
+            let idx = if fixed_h.is_none() {
+                bg_op_idx.min(len)
+            } else {
+                (bg_op_idx + bg.is_some() as usize + border.is_some() as usize).min(len)
+            };
+            if !ops.is_empty() { self.cur_ops.splice(idx..idx, ops); }
         }
         let _ = (box_start_y, content_top, fs, pr);
         if mb > 0.0 { self.pending_margin = mb; }
@@ -2077,85 +2154,375 @@ impl<'a> LayoutState<'a> {
         if mb > 0.0 { self.pending_margin = mb; }
     }
 
-    // ---------------- vertical writing (basic) ----------------
-    fn layout_vertical(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, containing: RectF, _depth: usize) {
-        let (mt, _mr, mb, ml, _pt, _pr, _pb, pl) = self.box_metrics(style, containing.width);
-        if self.y > self.content_top + 0.5 { self.y += mt.max(self.pending_margin); }
-        self.pending_margin = 0.0;
+    // ---------------- vertical writing ----------------
+    fn v_col_w(&self, style: &Style) -> f32 {
         let fs = style.font_size.max(6.0);
-        let lh = style.line_height.max(fs);
-        let col_w = (fs * 1.35).max(lh * 0.9);
-        let right = containing.x + containing.width - ml - pl;
-        let top = self.y;
-        let bottom = self.content_bottom;
-        let mut cx = right;
-        let mut cy = top;
-        let mut text = String::new();
-        self.inline_text_plain(node, ancestors, style, &mut text, 0);
-        let norm = normalize_text(&text, false);
-        let start = self.find_text_start(node).unwrap_or(0);
-        let chars: Vec<char> = norm.chars().collect();
-        for (i, ch) in chars.iter().enumerate() {
-            if *ch == '\n' { cx -= col_w; cy = top; continue; }
-            if cy + fs > bottom + 0.5 {
-                cx -= col_w;
-                cy = top;
-                if cx - col_w < containing.x {
-                    self.new_page();
-                    cx = containing.x + containing.width - ml - pl;
-                    cy = self.content_top;
-                }
+        style.line_height.max(fs * 1.2).min(fs * 2.2).max(6.0)
+    }
+
+    fn contains_image(node: &Handle) -> bool {
+        for c in html::children(node) {
+            if let Some(t) = html::local_name(&c) {
+                if t == "img" || t == "svg" || t == "image" { return true; }
             }
-            if cx - col_w < containing.x - 0.5 {
-                self.new_page();
-                cx = containing.x + containing.width - ml - pl;
-                cy = self.content_top;
-            }
-            if *ch != ' ' {
-                let s = ch.to_string();
-                let w = self.measure(&s, style);
-                let op = TextOp {
-                    text: s.clone(), x: cx - fs, y: cy, width: fs, font_size: fs, line_height: lh,
-                    color: style.color, family: style.font_family.clone(), weight: style.font_weight,
-                    italic: style.italic, underline: style.underline, letter_spacing: 0.0, link: None,
-                    char_start: start + i, char_len: 1,
-                };
-                self.cur_ops.push(DrawOp::Text(op));
-                let rect = RectF::new(cx - fs, cy, fs, lh.min(bottom - cy).max(fs));
-                self.cur_runs.push(TextRun { text: s, rect, font_size: fs, link: None, char_start: start + i, char_len: 1 });
-                let _ = w;
-            }
-            cy += lh;
+            if Self::contains_image(&c) { return true; }
         }
-        let used_cols = ((right - cx) / col_w).ceil().max(1.0) as usize;
-        self.y = top + used_cols as f32 * col_w * 0.0 + lh;
-        // For basic vertical, advance flow by one column width and mark page used; caller pages naturally.
-        self.y = top + lh;
+        false
+    }
+
+    fn layout_vertical(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, containing: RectF, depth: usize) {
+        let (mt, _mr, mb, _ml, pt, _pr, pb, _pl) = self.box_metrics(style, containing.width);
+        let top = (self.y + mt + pt).max(self.content_top);
+        let bottom = (self.content_bottom - mb - pb).max(top + style.font_size.max(6.0));
+        let right = containing.x + containing.width;
+        let left = containing.x;
+        let mut ctx = VertCtx { right, left, top, bottom, x: right, y: top };
+        self.v_children(node, ancestors, style, &mut ctx, depth + 1);
+        self.y = self.content_bottom;
         if mb > 0.0 { self.pending_margin = mb; }
     }
 
-    fn inline_text_plain(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, out: &mut String, depth: usize) {
+    fn v_children(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, ctx: &mut VertCtx, depth: usize) {
         if depth > MAX_DEPTH { return; }
-        match &node.data {
-            NodeData::Text { contents } => {
-                if let Some((_, norm)) = self.source.nodes.get(&node_key(node)) { out.push_str(norm); }
-                else { out.push_str(&normalize_text(&contents.borrow(), false)); }
+        let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+        let mut inline_buf: Vec<Token> = Vec::new();
+        for child in html::children(node) {
+            let ctag = html::local_name(&child).unwrap_or_default();
+            if !ctag.is_empty() && matches!(ctag.as_str(), "script" | "style" | "head" | "title" | "meta" | "link" | "rt" | "rp" | "defs" | "symbol") { continue; }
+            if ctag.is_empty() {
+                self.inline_tokens(&child, &child_anc, style, None, &mut inline_buf, 0);
+                continue;
             }
-            NodeData::Element { .. } => {
-                let tag = html::local_name(node).unwrap_or_default();
-                if tag == "br" { out.push('\n'); return; }
-                if matches!(tag.as_str(), "rt" | "rp" | "script" | "style" | "head") { return; }
-                let anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
-                for c in html::children(node) {
-                    self.inline_text_plain(&c, &anc, style, out, depth + 1);
+            let cstyle = self.style_for(&child, &child_anc, Some(style));
+            if cstyle.display == Display::None { continue; }
+            let is_img = matches!(ctag.as_str(), "img" | "svg");
+            let wrapper_img = cstyle.display == Display::InlineBlock && Self::contains_image(&child);
+            let block = is_img || wrapper_img || is_block_tag(&ctag)
+                || matches!(cstyle.display, Display::Block | Display::ListItem | Display::Table | Display::TableRow | Display::TableCell | Display::Flex | Display::Grid | Display::FlowRoot);
+            if !block {
+                self.inline_tokens(&child, &child_anc, style, None, &mut inline_buf, 0);
+                continue;
+            }
+            if !inline_buf.is_empty() {
+                let toks = std::mem::take(&mut inline_buf);
+                self.v_render_tokens(toks, style, ctx);
+            }
+            if is_img {
+                self.v_layout_image_block(&child, &cstyle, ctx);
+            } else if wrapper_img {
+                let mut toks = Vec::new();
+                self.inline_tokens(&child, &child_anc, style, None, &mut toks, 0);
+                self.v_render_tokens(toks, &cstyle, ctx);
+                if ctx.y > ctx.top + 1.0 { ctx.next_col(self.v_col_w(&cstyle), self); }
+            } else {
+                self.v_layout_block(&child, &child_anc, &cstyle, ctx, depth + 1);
+            }
+        }
+        if !inline_buf.is_empty() {
+            let toks = std::mem::take(&mut inline_buf);
+            self.v_render_tokens(toks, style, ctx);
+        }
+    }
+
+    fn v_layout_block(&mut self, node: &Handle, ancestors: &[Handle], style: &Style, ctx: &mut VertCtx, depth: usize) {
+        if depth > MAX_DEPTH { return; }
+        let child_anc = { let mut a = ancestors.to_vec(); a.push(node.clone()); a };
+        let fs = style.font_size.max(1.0);
+        let avail_w = (ctx.right - ctx.left).max(1.0);
+        let mr = style.margin_right.resolve(avail_w, fs, (self.page_w, self.page_h)).unwrap_or(0.0).clamp(0.0, 80.0);
+        if mr > 0.0 && ctx.x < ctx.right - 0.5 { ctx.x -= mr.min(40.0); }
+        let mut has_block = false;
+        for c in html::children(node) {
+            let ct = html::local_name(&c).unwrap_or_default();
+            if ct.is_empty() || matches!(ct.as_str(), "script" | "style" | "head" | "title" | "meta" | "link" | "defs" | "symbol") { continue; }
+            let cs = self.style_for(&c, &child_anc, Some(style));
+            if cs.display == Display::None { continue; }
+            let is_img = matches!(ct.as_str(), "img" | "svg");
+            let wrapper = cs.display == Display::InlineBlock && Self::contains_image(&c);
+            if is_img || wrapper || is_block_tag(&ct)
+                || matches!(cs.display, Display::Block | Display::ListItem | Display::Table | Display::TableRow | Display::TableCell | Display::Flex | Display::Grid | Display::FlowRoot) {
+                has_block = true;
+                break;
+            }
+        }
+        if has_block {
+            self.v_children(node, ancestors, style, ctx, depth + 1);
+        } else {
+            let mut toks = Vec::new();
+            for c in html::children(node) {
+                let ct = html::local_name(&c).unwrap_or_default();
+                if matches!(ct.as_str(), "script" | "style" | "head" | "title" | "meta" | "link" | "rt" | "rp" | "defs" | "symbol") { continue; }
+                self.inline_tokens(&c, &child_anc, style, None, &mut toks, 0);
+            }
+            let col_w = self.v_col_w(style);
+            let indent = style.text_indent.resolve((ctx.bottom - ctx.top).max(1.0), fs, (self.page_w, self.page_h)).unwrap_or(0.0).clamp(0.0, 120.0);
+            if indent > 0.5 && !toks.is_empty() {
+                ctx.ensure(indent, col_w, self);
+                ctx.y += indent;
+            }
+            self.v_render_tokens(toks, style, ctx);
+            if ctx.y > ctx.top + 1.0 { ctx.next_col(col_w, self); }
+        }
+        let ml = style.margin_left.resolve(avail_w, fs, (self.page_w, self.page_h)).unwrap_or(0.0).clamp(0.0, 80.0);
+        if ml > 0.0 {
+            ctx.x -= ml.min(40.0);
+            if ctx.x - 10.0 < ctx.left { self.new_page(); ctx.x = ctx.right; ctx.y = ctx.top; }
+        }
+    }
+
+    fn v_layout_image_block(&mut self, node: &Handle, style: &Style, ctx: &mut VertCtx) {
+        let tag = html::local_name(node).unwrap_or_default();
+        let vp = (self.page_w, self.page_h);
+        let fs = style.font_size.max(1.0);
+        let avail_h = (ctx.bottom - ctx.top).max(10.0);
+        let avail_w = (ctx.right - ctx.left).max(10.0);
+        let mr = style.margin_right.resolve(avail_w, fs, vp).unwrap_or(0.0).clamp(0.0, avail_w * 0.3);
+        let ml = style.margin_left.resolve(avail_w, fs, vp).unwrap_or(0.0).clamp(0.0, avail_w * 0.3);
+        if tag == "img" {
+            let Some(src) = html::attr(node, "src") else { return; };
+            let Some(path) = self.resolve_resource(&src) else { return; };
+            let Some(bytes) = self.doc.read_resource(&path) else { return; };
+            let (iw, ih) = image_dims(&bytes).unwrap_or((300, 200));
+            let cw = style.width.as_ref().and_then(|l| l.resolve(avail_w, fs, vp));
+            let ch = style.height.as_ref().and_then(|l| l.resolve(avail_h, fs, vp));
+            let (mut w, mut h) = match (cw, ch) {
+                (Some(w), Some(h)) => (w, h),
+                (Some(w), None) => (w, w * ih as f32 / iw.max(1) as f32),
+                (None, Some(h)) => (h * iw as f32 / ih.max(1) as f32, h),
+                (None, None) => (iw as f32, ih as f32),
+            };
+            if w <= 0.0 || h <= 0.0 { return; }
+            let max_w = avail_w * 0.75;
+            if w > max_w { h *= max_w / w; w = max_w; }
+            if h > avail_h { w *= avail_h / h; h = avail_h; }
+            ctx.x -= mr;
+            let x = ctx.x - w;
+            let rect = RectF::new(x, ctx.top, w, h);
+            self.cur_ops.push(DrawOp::Image { rect, bytes });
+            ctx.x -= w + ml;
+            ctx.y = ctx.top;
+            if ctx.x - 10.0 < ctx.left { self.new_page(); ctx.x = ctx.right; ctx.y = ctx.top; }
+        } else if tag == "svg" {
+            let mut toks = Vec::new();
+            self.inline_tokens(node, &[], style, None, &mut toks, 0);
+            self.v_render_tokens(toks, style, ctx);
+            if ctx.y > ctx.top + 1.0 { ctx.next_col(self.v_col_w(style), self); }
+        }
+    }
+
+    fn v_draw_emphasis(&mut self, style: &Style, base_x: f32, col_right: f32, y: f32, fs: f32) {
+        let Some(kind) = style.emphasis else { return; };
+        let mut color = style.emphasis_color.unwrap_or(style.color);
+        color.a = ((color.a as f32) * style.opacity.clamp(0.0, 1.0)).round().clamp(0.0, 255.0) as u8;
+        if color.a == 0 { return; }
+        let gap = (col_right - (base_x + fs)).max(0.0);
+        let size = (fs * 0.18).clamp(3.0, 14.0);
+        let cx = (base_x + fs + (gap * 0.5).max(size * 0.25)).min(col_right - size * 0.25);
+        let cy = y + fs * 0.5;
+        let circle = |d: f32| RectF::new(cx - d / 2.0, cy - d / 2.0, d, d);
+        match kind {
+            EmphasisStyle::Dot => {
+                let d = size * 0.85;
+                self.cur_ops.push(DrawOp::Fill { rect: circle(d), color, radius: d / 2.0 });
+            }
+            EmphasisStyle::OpenDot => {
+                let d = size * 1.0;
+                self.cur_ops.push(DrawOp::Stroke { rect: circle(d), color, width: (size * 0.22).max(1.0), radius: d / 2.0 });
+            }
+            EmphasisStyle::Circle => {
+                let d = size * 1.15;
+                self.cur_ops.push(DrawOp::Fill { rect: circle(d), color, radius: d / 2.0 });
+            }
+            EmphasisStyle::OpenCircle => {
+                let d = size * 1.3;
+                self.cur_ops.push(DrawOp::Stroke { rect: circle(d), color, width: (size * 0.22).max(1.0), radius: d / 2.0 });
+            }
+            EmphasisStyle::DoubleCircle => {
+                let outer = size * 1.7;
+                self.cur_ops.push(DrawOp::Stroke { rect: circle(outer), color, width: (size * 0.18).max(1.0), radius: outer / 2.0 });
+                let inner = size * 0.7;
+                self.cur_ops.push(DrawOp::Fill { rect: circle(inner), color, radius: inner / 2.0 });
+            }
+            EmphasisStyle::Triangle => {
+                let d = size * 1.0;
+                let rect = RectF::new(cx - d / 2.0, cy - d / 2.0, d, d);
+                let affine = Affine2D::translate(cx, cy).then(Affine2D::rotate(45.0)).then(Affine2D::translate(-cx, -cy));
+                self.cur_ops.push(DrawOp::Group { affine, clip: None, ops: vec![DrawOp::Fill { rect, color, radius: 0.0 }] });
+            }
+            EmphasisStyle::Sesame | EmphasisStyle::OpenSesame => {
+                let h = size * 1.45;
+                let w = size * 0.65;
+                let rect = RectF::new(cx - w / 2.0, cy - h / 2.0, w, h);
+                let affine = Affine2D::translate(cx, cy).then(Affine2D::rotate(35.0)).then(Affine2D::translate(-cx, -cy));
+                let op = if matches!(kind, EmphasisStyle::OpenSesame) {
+                    DrawOp::Stroke { rect, color, width: (w * 0.4).max(1.0), radius: w / 2.0 }
+                } else {
+                    DrawOp::Fill { rect, color, radius: w / 2.0 }
+                };
+                self.cur_ops.push(DrawOp::Group { affine, clip: None, ops: vec![op] });
+            }
+        }
+    }
+
+    fn v_draw_glyph(&mut self, text: &str, style: &Style, x: f32, y: f32, fs: f32, lh: f32, char_start: usize, char_len: usize, link: Option<&String>, weight: u16) {
+        let mut color = style.color;
+        color.a = ((color.a as f32) * style.opacity.clamp(0.0, 1.0)).round().clamp(0.0, 255.0) as u8;
+        let op = TextOp {
+            text: text.to_string(), x, y, width: fs, font_size: fs, line_height: lh,
+            color, family: style.font_family.clone(), weight: weight.max(100),
+            italic: style.italic && char_len > 0, underline: style.underline && char_len > 0,
+            letter_spacing: 0.0, link: link.cloned(), char_start, char_len,
+        };
+        self.cur_ops.push(DrawOp::Text(op));
+        let rect = RectF::new(x, y, fs, lh);
+        if char_len > 0 {
+            self.cur_runs.push(TextRun { text: text.to_string(), rect, font_size: fs, link: link.cloned(), char_start, char_len });
+        }
+        if let Some(href) = link { self.add_link(rect, href); }
+    }
+
+    fn v_render_image_token(&mut self, tok: &Token, desired_h: Option<f32>, ctx: &mut VertCtx, col_w: f32, fs: f32) {
+        let (iw, ih, bytes_opt, svg_opt) = match &tok.kind {
+            TokenKind::Image { bytes, w, h } => {
+                let (a, b) = image_dims(bytes).unwrap_or((*w as u32, *h as u32));
+                (a.max(1) as f32, b.max(1) as f32, Some(bytes.clone()), None)
+            }
+            TokenKind::Svg { svg, .. } => {
+                let (a, b) = svg_intrinsic(svg);
+                (a.max(1.0), b.max(1.0), None, Some(svg.clone()))
+            }
+            _ => return,
+        };
+        let max_w = ((ctx.right - ctx.left) * 0.78).max(20.0);
+        let max_h = ((ctx.bottom - ctx.top) * 0.9).max(20.0);
+        let (mut w, mut h) = (iw, ih);
+        if let Some(dh) = desired_h {
+            if dh > 1.0 && dh < max_h * 1.2 { h = dh; w = h * iw / ih; }
+        }
+        if w > max_w { h *= max_w / w; w = max_w; }
+        if h > max_h { w *= max_h / h; h = max_h; }
+        if w < 0.5 || h < 0.5 { return; }
+        ctx.ensure(h + fs * 0.2, col_w, self);
+        let x = ctx.x - w;
+        let rect = RectF::new(x, ctx.y, w, h);
+        if let Some(bytes) = bytes_opt { self.cur_ops.push(DrawOp::Image { rect, bytes }); }
+        else if let Some(svg) = svg_opt { self.cur_ops.push(DrawOp::Svg { rect, svg }); }
+        if let Some(href) = &tok.link { self.add_link(rect, href); }
+        ctx.y += h + fs * 0.1;
+        if w > col_w { ctx.x -= w - col_w; }
+    }
+
+    fn v_render_tokens(&mut self, tokens: Vec<Token>, block_style: &Style, ctx: &mut VertCtx) {
+        let base_col_w = self.v_col_w(block_style);
+        for tok in tokens {
+            let fs = tok.style.font_size.max(1.0);
+            let lh = tok.style.line_height.max(fs * 1.2);
+            let col_w = base_col_w.max(fs * 1.25).min(fs * 2.2);
+            match &tok.kind {
+                TokenKind::Break => { ctx.next_col(col_w, self); }
+                TokenKind::Space => {
+                    if ctx.y <= ctx.top + 0.5 { continue; }
+                    ctx.ensure(fs * 0.6, col_w, self);
+                    ctx.y += fs * 0.6;
                 }
-                if is_block_tag(&tag) { out.push('\n'); }
+                TokenKind::Text => {
+                    for ch in tok.text.chars() {
+                        if ch.is_whitespace() {
+                            ctx.ensure(fs * 0.5, col_w, self);
+                            ctx.y += fs * 0.55;
+                            continue;
+                        }
+                        ctx.ensure(lh, col_w, self);
+                        let s = ch.to_string();
+                        let x = ctx.x - (col_w + fs) / 2.0;
+                        self.v_draw_glyph(&s, &tok.style, x, ctx.y, fs, lh, tok.char_start, 1, tok.link.as_ref(), tok.style.font_weight);
+                        self.v_draw_emphasis(&tok.style, x, ctx.x, ctx.y, fs);
+                        ctx.y += lh;
+                    }
+                }
+                TokenKind::Ruby { rt } => {
+                    let chars: Vec<char> = tok.text.chars().collect();
+                    if chars.is_empty() { continue; }
+                    for (ci, ch) in chars.iter().enumerate() {
+                        ctx.ensure(lh, col_w, self);
+                        if ci == 0 && !rt.is_empty() {
+                            let rfs = (fs * 0.5).max(6.0);
+                            let shift = rfs * 0.6;
+                            let base_x = ctx.x - (col_w + fs) / 2.0 - shift;
+                            let s = ch.to_string();
+                            self.v_draw_glyph(&s, &tok.style, base_x, ctx.y, fs, lh, tok.char_start, 1, tok.link.as_ref(), tok.style.font_weight);
+                            self.v_draw_emphasis(&tok.style, base_x, ctx.x, ctx.y, fs);
+                            let rx = base_x + fs + 1.0;
+                            let mut ry = ctx.y;
+                            let rlh = rfs * 1.05;
+                            for rc in rt.chars() {
+                                let rs = rc.to_string();
+                                self.v_draw_glyph(&rs, &tok.style, rx, ry, rfs, rlh, 0, 0, None, 400);
+                                ry += rlh;
+                            }
+                        } else {
+                            let s = ch.to_string();
+                            let x = ctx.x - (col_w + fs) / 2.0;
+                            self.v_draw_glyph(&s, &tok.style, x, ctx.y, fs, lh, tok.char_start + ci, 1, tok.link.as_ref(), tok.style.font_weight);
+                        }
+                        ctx.y += lh;
+                    }
+                }
+                TokenKind::Image { .. } | TokenKind::Svg { .. } => {
+                    self.v_render_image_token(&tok, None, ctx, col_w, fs);
+                }
+                TokenKind::InlineBlock { lines, style: box_style, height, .. } => {
+                    let mut imgs: Vec<Token> = Vec::new();
+                    collect_line_images(lines, &mut imgs);
+                    if !imgs.is_empty() {
+                        let desired_h = box_style.height.as_ref().and_then(|l| l.resolve(self.page_h, box_style.font_size.max(1.0), (self.page_w, self.page_h))).or(Some(*height));
+                        for img in imgs {
+                            self.v_render_image_token(&img, desired_h, ctx, col_w, fs);
+                        }
+                    } else {
+                        let mut nested: Vec<Token> = Vec::new();
+                        for l in lines {
+                            for p in &l.tokens { nested.push(p.token.clone()); }
+                        }
+                        self.v_render_tokens(nested, box_style, ctx);
+                    }
+                }
             }
-            _ => {}
         }
     }
 }
 
+impl VertCtx {
+    fn next_col(&mut self, width: f32, st: &mut LayoutState<'_>) {
+        self.x -= width.max(1.0);
+        self.y = self.top;
+        if self.x - width < self.left - 0.5 {
+            st.new_page();
+            self.x = self.right;
+            self.y = st.content_top;
+            self.top = st.content_top;
+            self.bottom = st.content_bottom;
+        }
+    }
+
+    fn ensure(&mut self, h: f32, width: f32, st: &mut LayoutState<'_>) {
+        if self.y + h > self.bottom + 0.5 && self.y > self.top + 0.5 {
+            self.next_col(width, st);
+        }
+    }
+}
+
+fn collect_line_images(lines: &[Line], out: &mut Vec<Token>) {
+    for l in lines {
+        for p in &l.tokens {
+            match &p.token.kind {
+                TokenKind::Image { .. } | TokenKind::Svg { .. } => out.push(p.token.clone()),
+                TokenKind::InlineBlock { lines, .. } => collect_line_images(lines, out),
+                _ => {}
+            }
+        }
+    }
+}
 fn valign_offset(va: VerticalAlign, line_h: f32, h: f32) -> f32 {
     match va {
         VerticalAlign::Top => 0.0,
