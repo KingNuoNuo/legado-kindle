@@ -1163,20 +1163,39 @@ pub fn upgrade_local_book_opts(data_dir: &Path, path: &Path, book_id: &str, refl
 /// 章节数始终等于 PDF 页数，切换后原章节/页码进度保持一致。
 pub fn pdf_set_reflow_mode(data_dir: &Path, path: &Path, book_id: &str, enable: bool) -> anyhow::Result<Value> {
     if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
+    let book_dir = books_dir(data_dir).join(book_id);
     if enable {
-        let pages = crate::pdf::extract_pdf_reflow_chapters(path, data_dir)?;
-        let chapters: Vec<Chapter> = pages.into_iter().map(|c| Chapter {
-            title: c.title, text: c.text, url: String::new(), level: c.level,
+        let pages = crate::pdf::extract_pdf_reflow_book(path, data_dir)?;
+        let chapters: Vec<Chapter> = pages.chapters.iter().map(|c| Chapter {
+            title: c.title.clone(), text: c.text.clone(), url: String::new(), level: c.level,
         }).collect();
         save_chapters(data_dir, book_id, &chapters)?;
-        Ok(json!({ "reflow": true, "chapters": chapters.len() }))
+        // 正文图像直接写入 images/<hash>.bin（YDR1 灰度 raw），阅读器按图片标记行懒加载
+        let images = book_dir.join("images");
+        fs::create_dir_all(&images)?;
+        for (hash, raw) in &pages.images {
+            if hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                write_atomic(&images.join(format!("{}.bin", hash)), raw)?;
+            }
+        }
+        write_atomic(&images.join(".v4"), b"4")?;
+        // 页内超链接表：章节索引 -> [{t: 行标签, k: "p"/"u", p: 目标页, u: 链接}]
+        let mut link_map = serde_json::Map::new();
+        for (i, c) in pages.chapters.iter().enumerate() {
+            if c.links.is_empty() { continue; }
+            let arr: Vec<Value> = c.links.iter().map(|l| json!({ "t": l.text, "k": l.kind, "p": l.target, "u": l.url })).collect();
+            link_map.insert(i.to_string(), Value::Array(arr));
+        }
+        write_atomic(&book_dir.join("pdf_reflow_links.json"), serde_json::to_string(&Value::Object(link_map))?.as_bytes())?;
+        Ok(json!({ "reflow": true, "chapters": chapters.len(), "images": pages.images.len() }))
     } else {
         let (chapters, image_index) = crate::pdf::parse_pdf_pages_only(path, data_dir)?;
         save_chapters(data_dir, book_id, &chapters)?;
         save_image_index(data_dir, book_id, &image_index)?;
-        let images = books_dir(data_dir).join(book_id).join("images");
+        let images = book_dir.join("images");
         fs::create_dir_all(&images)?;
         write_atomic(&images.join(".v4"), b"4")?;
+        let _ = fs::remove_file(book_dir.join("pdf_reflow_links.json"));
         Ok(json!({ "reflow": false, "chapters": chapters.len() }))
     }
 }

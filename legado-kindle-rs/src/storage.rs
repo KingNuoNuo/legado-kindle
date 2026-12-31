@@ -26,6 +26,16 @@ struct TocEntry {
     level: u8,
 }
 
+/// PDF 重排章节内的可点击链接：text 为触发的文本行标签。
+#[derive(Clone, Debug, Default)]
+pub struct PdfReflowLink {
+    pub text: String,
+    /// "p" 跳页（page 为目标页索引）/ "u" 外部链接
+    pub kind: String,
+    pub page: usize,
+    pub url: String,
+}
+
 /// 图文混排页内的可点击链接（页坐标 x/y/w/h），由引擎随章节缓存写入。
 #[derive(Clone, Debug, Default)]
 pub struct DocPageLink {
@@ -721,6 +731,33 @@ impl Store {
         if let Ok(s) = serde_json::to_string(&v) {
             let _ = crate::fsutil::write_atomic_str(&path, &s);
         }
+    }
+
+    /// 读取 PDF 重排页内超链接表（章节索引 -> 链接列表）；无文件返回空。
+    pub fn load_pdf_reflow_links(&self, id: &str) -> HashMap<usize, Vec<PdfReflowLink>> {
+        let empty = HashMap::new();
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return empty; }
+        let path = self.cache_dir.join("books").join(id).join("pdf_reflow_links.json");
+        let Ok(text) = fs::read_to_string(path) else { return empty; };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return empty; };
+        let Some(map) = v.as_object() else { return empty; };
+        let mut out: HashMap<usize, Vec<PdfReflowLink>> = HashMap::new();
+        for (k, arr) in map {
+            let Ok(ch) = k.parse::<usize>() else { continue; };
+            let Some(items) = arr.as_array() else { continue; };
+            let links: Vec<PdfReflowLink> = items.iter().filter_map(|it| {
+                let t = it.get("t").and_then(|x| x.as_str()).unwrap_or("");
+                if t.trim().is_empty() { return None; }
+                Some(PdfReflowLink {
+                    text: t.to_string(),
+                    kind: it.get("k").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                    page: it.get("p").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
+                    url: it.get("u").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                })
+            }).collect();
+            if !links.is_empty() { out.insert(ch, links); }
+        }
+        out
     }
 
     /// 读取某章页内超链接（按页分组）与命名锚点页映射。

@@ -16,6 +16,23 @@ fn pdf_page_text_runs_extract() {
     assert!(all.contains("Hello PDF 123"), "text={:?}", all);
 }
 
+
+#[cfg(feature = "epub")]
+#[test]
+fn pdf_reflow_img_link_debug() {
+    use base64::Engine as _;
+    let data = base64::engine::general_purpose::STANDARD.decode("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").unwrap();
+    let doc = Document::open_bytes(data, &OpenOptions { password: None, font_dir: None, font_file: None }).unwrap();
+    let runs = doc.pdf_page_text_runs(0).unwrap();
+    for r in &runs { eprintln!("T {:?} rect=({:.1},{:.1},{:.1},{:.1}) fs={:.1}", r.text, r.rect.x, r.rect.y, r.rect.width, r.rect.height, r.font_size); }
+    let links = doc.pdf_page_links(0).unwrap();
+    for l in &links { eprintln!("L rect=({:.1},{:.1},{:.1},{:.1}) target={:?}", l.rect.x, l.rect.y, l.rect.width, l.rect.height, l.target); }
+    let (_, imgs) = doc.pdf_page_reflow(0).unwrap();
+    for im in &imgs { eprintln!("I rect=({:.1},{:.1},{:.1},{:.1}) {}x{}", im.rect.x, im.rect.y, im.rect.width, im.rect.height, im.width, im.height); }
+    assert_eq!(links.len(), 1, "links={:?}", links.len());
+    assert_eq!(imgs.len(), 1, "imgs={:?}", imgs.len());
+}
+
 fn tiny_pdf() -> Vec<u8> {
     let content = b"BT /F1 24 Tf 72 700 Td (Hello PDF 123) Tj ET";
     let mut objs: Vec<(usize, Vec<u8>)> = Vec::new();

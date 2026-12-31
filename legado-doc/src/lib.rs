@@ -24,6 +24,6 @@ pub mod svg;
 
 pub use api::{
     DocError, DocKind, DocLayout, Document, Fit, GrayImage, Link, LinkTarget, Metadata,
-    OpenOptions, Outline, PageImage, PageInfo, RectF, ReflowOptions, RenderRequest, TextRun,
+    OpenOptions, Outline, PageImage, PageInfo, PdfImageBlock, RectF, ReflowOptions, RenderRequest, TextRun,
     MAX_DOC_BYTES, MAX_PAGE_PIXELS, MAX_RENDER_SIDE,
 };

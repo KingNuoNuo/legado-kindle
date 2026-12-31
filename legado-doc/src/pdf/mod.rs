@@ -21,7 +21,7 @@ use hayro::{PixmapSettings, RenderCache, RenderSettings};
 
 use crate::api::{
     DocError, Fit, GrayImage, Link, LinkTarget, Metadata, OpenOptions, Outline, PageImage,
-    PageInfo, RectF, RenderRequest, Result, TextRun, MAX_DOC_BYTES, MAX_PAGE_PIXELS, MAX_RENDER_SIDE,
+    PageInfo, PdfImageBlock, RectF, RenderRequest, Result, TextRun, MAX_DOC_BYTES, MAX_PAGE_PIXELS, MAX_RENDER_SIDE,
 };
 
 const MAX_PDF_PAGES: usize = 20_000;
@@ -428,13 +428,111 @@ fn map_text_rect(rect: RectF, off_x: f32, off_y: f32, clip_w: f32, clip_h: f32) 
 
 struct TextCollector {
     runs: Vec<TextRun>,
+    images: Vec<PdfImageBlock>,
+    collect_images: bool,
+    page_w: f32,
+    page_h: f32,
+}
+
+/// 把 hayro 图像回调转为重排用灰度图块（合成白底、超尺寸等比缩小、过滤装饰性小图/整页底图）。
+fn pdf_collect_image(image: PdfImage<'_, '_>, props: &ImageDrawProps<'_>, page_w: f32, page_h: f32) -> Option<PdfImageBlock> {
+    let tr = props.transform;
+    let (iw, ih) = (image.width() as f64, image.height() as f64);
+    if iw <= 0.0 || ih <= 0.0 { return None; }
+    let mut x0 = f64::INFINITY; let mut y0 = f64::INFINITY;
+    let mut x1 = f64::NEG_INFINITY; let mut y1 = f64::NEG_INFINITY;
+    for (u, v) in [(0.0, 0.0), (iw, 0.0), (iw, ih), (0.0, ih)] {
+        let p = tr * hayro::kurbo::Point::new(u, v);
+        x0 = x0.min(p.x); y0 = y0.min(p.y); x1 = x1.max(p.x); y1 = y1.max(p.y);
+    }
+    let rect = RectF::new(x0 as f32, y0 as f32, (x1 - x0).max(0.0) as f32, (y1 - y0).max(0.0) as f32);
+    if !rect.x.is_finite() || !rect.y.is_finite() || !rect.width.is_finite() || !rect.height.is_finite() { return None; }
+    if rect.width < 18.0 || rect.height < 18.0 { return None; }
+    if page_w > 1.0 && page_h > 1.0 && rect.width * rect.height > page_w * page_h * 0.88 { return None; }
+    let block = match image {
+        PdfImage::Raster(r) => {
+            let mut out: Option<(u32, u32, Vec<u8>)> = None;
+            r.with_rgba(|data, alpha| {
+                use hayro::hayro_interpret::ImageData;
+                let (w, h, mut gray) = match &data {
+                    ImageData::Rgb(d) => {
+                        let n = (d.width as usize).saturating_mul(d.height as usize);
+                        let mut v = Vec::with_capacity(n);
+                        for i in 0..n {
+                            let p = i * 3;
+                            if p + 2 >= d.data.len() { break; }
+                            let l = (299u32 * d.data[p] as u32 + 587u32 * d.data[p + 1] as u32 + 114u32 * d.data[p + 2] as u32 + 500) / 1000;
+                            v.push(l as u8);
+                        }
+                        (d.width, d.height, v)
+                    }
+                    ImageData::Luma(d) => (d.width, d.height, d.data.clone()),
+                };
+                if w == 0 || h == 0 || gray.len() < (w as usize) * (h as usize) { return; }
+                gray.truncate((w as usize) * (h as usize));
+                if let Some(a) = alpha {
+                    if a.width == w && a.height == h && a.data.len() >= gray.len() {
+                        for i in 0..gray.len() {
+                            let av = a.data[i] as u32;
+                            let g = gray[i] as u32;
+                            gray[i] = ((g * av + 255 * (255 - av)) / 255) as u8;
+                        }
+                    }
+                }
+                // 跳过近似纯色/空白图块
+                let (mut mn, mut mx) = (255u8, 0u8);
+                for &g in gray.iter().step_by(((gray.len() / 2000).max(1)) as usize) {
+                    if g < mn { mn = g; }
+                    if g > mx { mx = g; }
+                }
+                if (mx as i32 - mn as i32) < 6 { return; }
+                out = Some((w, h, gray));
+            }, None);
+            let (w, h, gray) = out?;
+            const MAX_SIDE: u32 = 900;
+            let scale = (MAX_SIDE as f32 / w.max(h).max(1) as f32).min(1.0);
+            let (nw, nh) = (((w as f32) * scale).round().max(1.0) as u32, ((h as f32) * scale).round().max(1.0) as u32);
+            let data = if nw == w && nh == h {
+                gray
+            } else {
+                // 盒式平均下采样，避免文字/线条锯齿
+                let mut dst = vec![0u8; (nw as usize) * (nh as usize)];
+                for dy in 0..nh as usize {
+                    let sy0 = dy * h as usize / nh as usize;
+                    let sy1 = ((dy + 1) * h as usize / nh as usize).max(sy0 + 1).min(h as usize);
+                    for dx in 0..nw as usize {
+                        let sx0 = dx * w as usize / nw as usize;
+                        let sx1 = ((dx + 1) * w as usize / nw as usize).max(sx0 + 1).min(w as usize);
+                        let mut sum = 0u32; let mut cnt = 0u32;
+                        for sy in sy0..sy1 {
+                            let row = sy * w as usize;
+                            for sx in sx0..sx1 {
+                                sum += gray[row + sx] as u32;
+                                cnt += 1;
+                            }
+                        }
+                        dst[dy * nw as usize + dx] = if cnt > 0 { (sum / cnt) as u8 } else { 255 };
+                    }
+                }
+                dst
+            };
+            PdfImageBlock { rect, width: nw, height: nh, gray: data }
+        }
+        PdfImage::Stencil(_) => return None,
+    };
+    Some(block)
 }
 
 impl<'a> Device<'a> for TextCollector {
     fn draw_path(&mut self, _: &hayro::kurbo::BezPath, _: DrawProps<'a>, _: &DrawMode) {}
     fn push_clip_path(&mut self, _: &ClipPath) {}
     fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode, _: bool, _: bool) {}
-    fn draw_image(&mut self, _: PdfImage<'a, '_>, _: ImageDrawProps<'a>) {}
+    fn draw_image(&mut self, image: PdfImage<'a, '_>, props: ImageDrawProps<'a>) {
+        if !self.collect_images || self.images.len() >= 24 { return; }
+        if let Some(block) = pdf_collect_image(image, &props, self.page_w, self.page_h) {
+            self.images.push(block);
+        }
+    }
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
 
@@ -590,6 +688,11 @@ impl PdfDocument {
 
     /// 提取页面文字层（不栅格化），用于 PDF 重排；坐标为页面坐标系，字号为估算值。
     pub fn extract_page_text_runs(&self, index: usize) -> Result<Vec<TextRun>> {
+        Ok(self.extract_page_reflow(index)?.0)
+    }
+
+    /// 提取页面文字块 + 内嵌图像块（均不做整页栅格化），用于 PDF 图文混排重排。
+    pub fn extract_page_reflow(&self, index: usize) -> Result<(Vec<TextRun>, Vec<PdfImageBlock>)> {
         let pages = self.pdf.pages();
         let page = pages.get(index).ok_or(DocError::PageOutOfRange(index))?;
         let (pw, ph) = page.render_dimensions();
@@ -602,11 +705,23 @@ impl PdfDocument {
         let target = hayro::kurbo::Rect::new(0.0, 0.0, pw as f64, ph as f64);
         let interp_cache = InterpreterCache::new();
         let mut ctx = Context::new(transform, target, &interp_cache, page.xref(), text_settings);
-        let mut collector = TextCollector { runs: Vec::new() };
+        let mut collector = TextCollector { runs: Vec::new(), images: Vec::new(), collect_images: true, page_w: pw as f32, page_h: ph as f32 };
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             hayro::hayro_interpret::interpret_page(page, &mut ctx, &mut collector);
         }));
-        Ok(merge_text_runs(collector.runs))
+        Ok((merge_text_runs(collector.runs), collector.images))
+    }
+
+    /// 提取页面链接注释（页坐标，与文字块同坐标系）。
+    pub fn extract_page_links(&self, index: usize) -> Result<Vec<Link>> {
+        let pages = self.pdf.pages();
+        let page = pages.get(index).ok_or(DocError::PageOutOfRange(index))?;
+        let (pw, ph) = page.render_dimensions();
+        if !(pw.is_finite() && ph.is_finite()) || pw <= 0.0 || ph <= 0.0 {
+            return Err(DocError::InvalidFormat("invalid page size"));
+        }
+        let transform = page.initial_transform(true).to_kurbo();
+        Ok(self.collect_links(page, &transform, 0.0, 0.0, pw as f32, ph as f32))
     }
 
     fn render_with_cache<'a>(&'a self, request: &RenderRequest, cache: &RenderCache<'a>) -> Result<PageImage> {
@@ -688,7 +803,7 @@ impl PdfDocument {
             text_settings.render_content = RenderContent::PAGE;
             let interp_cache = InterpreterCache::new();
             let mut ctx = Context::new(transform, target, &interp_cache, page.xref(), text_settings);
-            let mut collector = TextCollector { runs: Vec::new() };
+            let mut collector = TextCollector { runs: Vec::new(), images: Vec::new(), collect_images: false, page_w: 0.0, page_h: 0.0 };
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 hayro::hayro_interpret::interpret_page(page, &mut ctx, &mut collector);
             }));

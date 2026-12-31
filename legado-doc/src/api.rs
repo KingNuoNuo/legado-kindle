@@ -193,6 +193,15 @@ pub enum LinkTarget {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link { pub rect: RectF, pub target: LinkTarget }
 
+/// PDF 页内图像块（重排图文混排用）：页坐标矩形 + 灰度像素（行优先，0=黑 255=白）。
+#[derive(Clone)]
+pub struct PdfImageBlock {
+    pub rect: RectF,
+    pub width: u32,
+    pub height: u32,
+    pub gray: Vec<u8>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outline { pub title: String, pub page: Option<usize>, pub children: Vec<Outline> }
 
@@ -411,6 +420,20 @@ impl Document {
     pub fn pdf_page_text_runs(&self, page: usize) -> Result<Vec<TextRun>> {
         #[cfg(feature = "pdf")]
         { let pdf = self.pdf.as_ref().ok_or(DocError::InvalidFormat("not a pdf"))?; pdf.extract_page_text_runs(page) }
+        #[cfg(not(feature = "pdf"))]
+        { let _ = page; Err(DocError::InvalidFormat("pdf disabled")) }
+    }
+    /// PDF 页面重排内容：文字块 + 内嵌图像块（页坐标，均不做整页栅格化）。
+    pub fn pdf_page_reflow(&self, page: usize) -> Result<(Vec<TextRun>, Vec<PdfImageBlock>)> {
+        #[cfg(feature = "pdf")]
+        { let pdf = self.pdf.as_ref().ok_or(DocError::InvalidFormat("not a pdf"))?; pdf.extract_page_reflow(page) }
+        #[cfg(not(feature = "pdf"))]
+        { let _ = page; Err(DocError::InvalidFormat("pdf disabled")) }
+    }
+    /// PDF 页面链接注释（页坐标矩形 + 目标页/URI）。
+    pub fn pdf_page_links(&self, page: usize) -> Result<Vec<Link>> {
+        #[cfg(feature = "pdf")]
+        { let pdf = self.pdf.as_ref().ok_or(DocError::InvalidFormat("not a pdf"))?; pdf.extract_page_links(page) }
         #[cfg(not(feature = "pdf"))]
         { let _ = page; Err(DocError::InvalidFormat("pdf disabled")) }
     }

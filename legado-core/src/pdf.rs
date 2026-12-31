@@ -303,6 +303,22 @@ pub struct PdfReflowChapter {
     pub title: String,
     pub text: String,
     pub level: u8,
+    /// 页内超链接（按文本行标签匹配目标页/外部链接）
+    pub links: Vec<PdfReflowLink>,
+}
+
+/// PDF 重排章节内的可点击链接：text 为链接所在文本行标签，kind="p" 跳页（target 为页索引）、"u" 外部链接。
+pub struct PdfReflowLink {
+    pub text: String,
+    pub kind: String,
+    pub target: usize,
+    pub url: String,
+}
+
+/// PDF 重排整本抽取结果：章节文本 + 去重后的正文图像（hash -> YDR1 灰度 raw）。
+pub struct PdfReflowBook {
+    pub chapters: Vec<PdfReflowChapter>,
+    pub images: Vec<(String, Vec<u8>)>,
 }
 
 #[derive(Clone)]
@@ -314,6 +330,12 @@ struct PdfLine {
     fs: f32,
 }
 
+fn fnv1a_bytes(data: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in data { h ^= *b as u64; h = h.wrapping_mul(0x100000001b3); }
+    h
+}
+
 fn pdf_join_line_text(cur: &mut String, t: &str, gap_space: bool) {
     let t = t.trim();
     if t.is_empty() { return; }
@@ -323,7 +345,7 @@ fn pdf_join_line_text(cur: &mut String, t: &str, gap_space: bool) {
     if last == '-' && first.is_ascii_lowercase() { cur.pop(); cur.push_str(t); return; }
     let ascii_word = last.is_ascii_alphanumeric() && first.is_ascii_alphanumeric();
     let cjk = |c: char| (c as u32) >= 0x2E80;
-    if (gap_space && !cjk(last) && !cjk(first)) || (ascii_word && false) {
+    if gap_space && !cjk(last) && !cjk(first) {
         if !cur.ends_with(' ') && !t.starts_with(' ') { cur.push(' '); }
     } else if ascii_word {
         cur.push(' ');
@@ -337,12 +359,16 @@ fn pdf_ends_sentence(text: &str) -> bool {
     matches!(c, '。' | '！' | '？' | '.' | '!' | '?' | ':' | '：' | ';' | '；' | '”' | '’' | '」' | '』' | '）' | ')' | '】') || c == '…'
 }
 
-/// 把一页 PDF 文字块重排为段落文本（按行聚类、去页眉页脚、按缩进/间距/句中结束符断段）。
-fn reflow_page_text(runs: &[legado_doc::TextRun], page_h: f32) -> String {
+/// 把一页 PDF 文字块 + 图像块重排为段落文本，并按链接注释矩形匹配所在文本行标签。
+fn reflow_page_content(
+    runs: &[legado_doc::TextRun],
+    img_markers: &[(f32, String)],
+    raw_links: &[legado_doc::Link],
+    page_h: f32,
+) -> (String, Vec<PdfReflowLink>) {
     let mut items: Vec<&legado_doc::TextRun> = runs.iter()
         .filter(|r| !r.text.trim().is_empty() && r.rect.height > 0.1 && r.rect.width > 0.1 && r.font_size >= 2.0)
         .collect();
-    if items.is_empty() { return String::new(); }
     items.sort_by(|a, b| {
         let ay = a.rect.y + a.rect.height * 0.5;
         let by = b.rect.y + b.rect.height * 0.5;
@@ -350,8 +376,11 @@ fn reflow_page_text(runs: &[legado_doc::TextRun], page_h: f32) -> String {
     });
     struct RawLine { parts: Vec<(f32, f32, f32, String)>, cy: f32, fs: f32 }
     let mut raw: Vec<RawLine> = Vec::new();
+    // 文字块坐标为 PDF y 向上坐标系；统一转成 y 向下（与链接注释矩形一致）
+    let flip_h = if page_h > 1.0 { page_h } else { 0.0 };
     for r in items {
-        let cy = r.rect.y + r.rect.height * 0.5;
+        let raw_cy = r.rect.y + r.rect.height * 0.5;
+        let cy = if flip_h > 0.0 { flip_h - raw_cy } else { raw_cy };
         let h = r.font_size.max(r.rect.height);
         let mut placed = false;
         if let Some(last) = raw.last_mut() {
@@ -383,76 +412,126 @@ fn reflow_page_text(runs: &[legado_doc::TextRun], page_h: f32) -> String {
         let x1 = parts.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
         lines.push(PdfLine { text, x0, x1, cy: rl.cy, fs: rl.fs });
     }
-    if lines.is_empty() { return String::new(); }
+    if lines.is_empty() && img_markers.is_empty() { return (String::new(), Vec::new()); }
 
     // 过滤页眉/页脚：位于页面上下边缘且为页码/短行
-    let ph = if page_h > 1.0 { page_h } else { lines.iter().map(|l| l.cy).fold(0.0f32, f32::max) * 1.1 + 1.0 };
-    lines.retain(|l| {
-        let t = l.text.trim();
-        let near_edge = l.cy < ph * 0.055 || l.cy > ph * 0.945;
-        if !near_edge { return true; }
-        let n = t.chars().count();
-        if n > 12 { return true; }
-        let page_like = t.chars().all(|c| c.is_ascii_digit() || c.is_ascii_punctuation() || c.is_whitespace() || matches!(c, '页' | '第'))
-            || t.to_ascii_lowercase().starts_with("page ");
-        !page_like
-    });
-    if lines.is_empty() { return String::new(); }
-
+    if !lines.is_empty() {
+        let ph = if page_h > 1.0 { page_h } else { lines.iter().map(|l| l.cy).fold(0.0f32, f32::max) * 1.1 + 1.0 };
+        lines.retain(|l| {
+            let t = l.text.trim();
+            let near_edge = l.cy < ph * 0.055 || l.cy > ph * 0.945;
+            if !near_edge { return true; }
+            let n = t.chars().count();
+            if n > 12 { return true; }
+            let page_like = t.chars().all(|c| c.is_ascii_digit() || c.is_ascii_punctuation() || c.is_whitespace() || matches!(c, '页' | '第'))
+                || t.to_ascii_lowercase().starts_with("page ");
+            !page_like
+        });
+    }
     // 正文字号：按字符数加权的中位数
-    let mut weighted: Vec<(f32, usize)> = lines.iter()
-        .filter(|l| l.text.trim().chars().count() >= 4)
-        .map(|l| (l.fs, l.text.trim().chars().count()))
-        .collect();
-    if weighted.is_empty() {
-        weighted = lines.iter().map(|l| (l.fs, l.text.trim().chars().count().max(1))).collect();
+    let mut body = 12.0f32;
+    if !lines.is_empty() {
+        let mut weighted: Vec<(f32, usize)> = lines.iter()
+            .filter(|l| l.text.trim().chars().count() >= 4)
+            .map(|l| (l.fs, l.text.trim().chars().count()))
+            .collect();
+        if weighted.is_empty() {
+            weighted = lines.iter().map(|l| (l.fs, l.text.trim().chars().count().max(1))).collect();
+        }
+        weighted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let total_w: usize = weighted.iter().map(|w| w.1).sum();
+        let mut acc = 0usize;
+        body = weighted.last().map(|w| w.0).unwrap_or(12.0);
+        for (fs, w) in &weighted {
+            acc += *w;
+            if acc * 2 >= total_w { body = *fs; break; }
+        }
+        body = body.max(1.0);
+        lines.retain(|l| l.fs >= body * 0.55);
     }
-    weighted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    let total_w: usize = weighted.iter().map(|w| w.1).sum();
-    let mut acc = 0usize;
-    let mut body = weighted.last().map(|w| w.0).unwrap_or(12.0);
-    for (fs, w) in &weighted {
-        acc += *w;
-        if acc * 2 >= total_w { body = *fs; break; }
+    let body_left = if lines.is_empty() { 0.0 } else {
+        let bl: Vec<&PdfLine> = lines.iter().filter(|l| (l.fs - body).abs() <= body * 0.18).collect();
+        if bl.is_empty() { lines.iter().map(|l| l.x0).fold(0.0f32, f32::min) } else { bl.iter().map(|l| l.x0).fold(f32::INFINITY, f32::min) }
+    };
+    let body_right = if lines.is_empty() { 0.0 } else {
+        let bl: Vec<&PdfLine> = lines.iter().filter(|l| (l.fs - body).abs() <= body * 0.18).collect();
+        if bl.is_empty() { lines.iter().map(|l| l.x1).fold(0.0f32, f32::max) } else { bl.iter().map(|l| l.x1).fold(f32::NEG_INFINITY, f32::max) }
+    };
+    let body_left = if body_left.is_finite() { body_left } else { 0.0 };
+    let body_right = if body_right.is_finite() { body_right } else { 0.0 };
+
+    // 链接注释 -> 所在文本行标签
+    let mut links: Vec<PdfReflowLink> = Vec::new();
+    for lk in raw_links {
+        let r = &lk.rect;
+        if r.width <= 0.0 || r.height <= 0.0 { continue; }
+        let mut label = String::new();
+        for line in &lines {
+            let v_ok = line.cy >= r.y - line.fs * 0.35 && line.cy <= r.y + r.height + line.fs * 0.35;
+            let h_ok = line.x1 > r.x - line.fs * 0.5 && line.x0 < r.x + r.width + line.fs * 0.5;
+            if v_ok && h_ok {
+                pdf_join_line_text(&mut label, line.text.trim(), true);
+            }
+        }
+        let label = label.trim().to_string();
+        if label.is_empty() { continue; }
+        let (kind, target, url) = match &lk.target {
+            legado_doc::LinkTarget::Page(p) => ("p".to_string(), *p, String::new()),
+            legado_doc::LinkTarget::Chapter(c, _) => ("p".to_string(), *c, String::new()),
+            legado_doc::LinkTarget::Uri(u) => ("u".to_string(), 0usize, u.clone()),
+            legado_doc::LinkTarget::Anchor(_) => continue,
+        };
+        if links.iter().any(|x| x.text == label && x.kind == kind && x.target == target && x.url == url) { continue; }
+        links.push(PdfReflowLink { text: label, kind, target, url });
     }
-    let body = body.max(1.0);
-    // 过滤明显过小的脚注/噪声字号
-    lines.retain(|l| l.fs >= body * 0.55);
-    if lines.is_empty() { return String::new(); }
-    let body_lines: Vec<&PdfLine> = lines.iter().filter(|l| (l.fs - body).abs() <= body * 0.18).collect();
-    let body_left = body_lines.iter().map(|l| l.x0).fold(f32::INFINITY, f32::min);
-    let body_right = body_lines.iter().map(|l| l.x1).fold(f32::NEG_INFINITY, f32::max);
-    let body_left = if body_left.is_finite() { body_left } else { lines.iter().map(|l| l.x0).fold(0.0f32, f32::min) };
-    let body_right = if body_right.is_finite() { body_right } else { lines.iter().map(|l| l.x1).fold(0.0f32, f32::max) };
+
+    // 文本行与图片块按 y 顺序混排：图片独占段落（标记行），文本按断段规则拼接
+    enum Flow { Line(usize), Image(usize) }
+    let mut flow: Vec<(f32, Flow)> = Vec::new();
+    for (i, l) in lines.iter().enumerate() { flow.push((l.cy, Flow::Line(i))); }
+    for (i, (cy, _)) in img_markers.iter().enumerate() { flow.push((*cy, Flow::Image(i))); }
+    flow.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
     let mut paras: Vec<String> = Vec::new();
     let mut cur = String::new();
-    let mut prev: Option<PdfLine> = None;
-    for line in &lines {
-        let txt = line.text.trim();
-        if txt.is_empty() { continue; }
-        let heading = line.fs >= body * 1.22;
-        let prev_heading = prev.as_ref().map(|p| p.fs >= body * 1.22).unwrap_or(false);
-        let mut brk = prev.is_none() || heading || prev_heading;
-        if let Some(p) = &prev {
-            let gap = line.cy - p.cy;
-            if gap > p.fs * 1.95 { brk = true; }
-            if (line.fs - p.fs).abs() > body * 0.15 { brk = true; }
-            if line.x0 > body_left + body * 0.75 && p.x0 <= body_left + body * 0.75 { brk = true; }
-            if p.x1 < body_right - body * 1.0 && pdf_ends_sentence(&p.text) { brk = true; }
-            if p.x1 < body_right - body * 2.2 { brk = true; }
+    let mut prev: Option<&PdfLine> = None;
+    for (_, item) in &flow {
+        match item {
+            Flow::Image(idx) => {
+                if let Some((_, marker)) = img_markers.get(*idx) {
+                    if !cur.is_empty() { paras.push(std::mem::take(&mut cur)); }
+                    paras.push(marker.clone());
+                    prev = None;
+                }
+            }
+            Flow::Line(idx) => {
+                let Some(line) = lines.get(*idx) else { continue; };
+                let txt = line.text.trim();
+                if txt.is_empty() { continue; }
+                let heading = line.fs >= body * 1.22;
+                let prev_heading = prev.as_ref().map(|p| p.fs >= body * 1.22).unwrap_or(false);
+                let mut brk = prev.is_none() || heading || prev_heading;
+                if let Some(p) = &prev {
+                    let gap = line.cy - p.cy;
+                    if gap > p.fs * 1.95 { brk = true; }
+                    if (line.fs - p.fs).abs() > body * 0.15 { brk = true; }
+                    if line.x0 > body_left + body * 0.75 && p.x0 <= body_left + body * 0.75 { brk = true; }
+                    if p.x1 < body_right - body * 1.0 && pdf_ends_sentence(&p.text) { brk = true; }
+                    if p.x1 < body_right - body * 2.2 { brk = true; }
+                }
+                if brk && !cur.is_empty() { paras.push(std::mem::take(&mut cur)); }
+                pdf_join_line_text(&mut cur, txt, false);
+                prev = Some(line);
+            }
         }
-        if brk && !cur.is_empty() { paras.push(std::mem::take(&mut cur)); }
-        pdf_join_line_text(&mut cur, txt, false);
-        prev = Some(line.clone());
     }
     if !cur.is_empty() { paras.push(cur); }
     paras.retain(|p| !p.trim().is_empty());
-    paras.join("\n")
+    (paras.join("\n"), links)
 }
 
-/// 提取整本 PDF 的文字重排章节（每页一章；无文字层/扫描版报错）。
-pub fn extract_pdf_reflow_chapters(path: &Path, data_dir: &Path) -> Result<Vec<PdfReflowChapter>> {
+/// 提取整本 PDF 的文字重排章节（每页一章；含图像块与页内链接；无文字层/扫描版报错）。
+pub fn extract_pdf_reflow_book(path: &Path, data_dir: &Path) -> Result<PdfReflowBook> {
     let doc = open_doc(path, data_dir, None)?;
     let n = doc.page_count();
     if n == 0 { bail!("PDF has no pages"); }
@@ -463,18 +542,35 @@ pub fn extract_pdf_reflow_chapters(path: &Path, data_dir: &Path) -> Result<Vec<P
         if it.page < n { titles.entry(it.page).or_insert_with(|| (it.title.clone(), it.level)); }
     }
     let mut out: Vec<PdfReflowChapter> = Vec::with_capacity(n);
+    let mut all_images: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut seen_img: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut total_chars = 0usize;
     for i in 0..n {
         let (pw, ph) = doc.page_info(i).map(|info| (info.width_pt, info.height_pt)).unwrap_or((595.0, 842.0));
         let _ = pw;
-        let runs = doc.pdf_page_text_runs(i).unwrap_or_default();
-        let text = reflow_page_text(&runs, ph);
+        let (runs, img_blocks) = doc.pdf_page_reflow(i).unwrap_or_default();
+        let mut markers: Vec<(f32, String)> = Vec::new();
+        for blk in &img_blocks {
+            if blk.width == 0 || blk.height == 0 { continue; }
+            let mut key = Vec::with_capacity(blk.gray.len() + 8);
+            key.extend_from_slice(&blk.width.to_le_bytes());
+            key.extend_from_slice(&blk.height.to_le_bytes());
+            key.extend_from_slice(&blk.gray);
+            let hash = format!("{:016x}", fnv1a_bytes(&key));
+            if seen_img.insert(hash.clone()) {
+                let raw = legado_ipc::image::GrayImage::new(blk.width as usize, blk.height as usize, blk.gray.clone()).encode_raw();
+                all_images.push((hash.clone(), raw));
+            }
+            markers.push((blk.rect.y + blk.rect.height * 0.5, image_marker(&hash, blk.width as usize, blk.height as usize)));
+        }
+        let raw_links = doc.pdf_page_links(i).unwrap_or_default();
+        let (text, links) = reflow_page_content(&runs, &markers, &raw_links, ph);
         total_chars += text.chars().filter(|c| !c.is_whitespace()).count();
         let (title, level) = titles.get(&i).cloned().unwrap_or_else(|| (format!("第 {} 页", i + 1), 0));
-        out.push(PdfReflowChapter { title, text, level });
+        out.push(PdfReflowChapter { title, text, level, links });
     }
     if total_chars == 0 { bail!("PDF 无可重排文字（可能为扫描版）"); }
-    Ok(out)
+    Ok(PdfReflowBook { chapters: out, images: all_images })
 }
 
 /// 只建 PDF 整页章节索引与图片索引（不渲染封面），用于从重排模式切回整页模式。

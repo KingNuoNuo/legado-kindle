@@ -519,6 +519,66 @@ impl App {
         }
     }
 
+    /// PDF 重排页内超链接（TOC 页/引用链接）：按 PDF 链接注释所在文本行标签命中，跳转目标页或提示外链。
+    pub(super) fn tap_pdf_reflow_link(&mut self, x: i32, y: i32) -> bool {
+        let _ = x;
+        if self.reader_book_is_pdf() { return false; }
+        let (book_id, chapter, page, page_cnt, lines, justifies) = match self.reader.as_ref() {
+            Some(r) => {
+                let Some(p) = r.pages.get(r.page) else { return false };
+                (r.book_id.clone(), r.chapter, r.page, r.pages.len(), p.lines.clone(), p.justify.clone())
+            }
+            None => return false,
+        };
+        let is_pdf_reflow = self.books.iter().find(|b| b.id == book_id)
+            .map(|b| !b.is_online && b.format.eq_ignore_ascii_case("pdf") && self.pdf_cfg.reflow)
+            .unwrap_or(false);
+        if !is_pdf_reflow || lines.is_empty() { return false; }
+        let links_map = self.store.load_pdf_reflow_links(&book_id);
+        let Some(ch_links) = links_map.get(&chapter) else { return false };
+        if ch_links.is_empty() { return false; }
+        let (_, _line_h, _top, _) = reader_metrics(&self.config, false);
+        let (_, tops) = reader_page_layout(&self.config, page, &lines, &justifies, page + 1 < page_cnt);
+        if tops.is_empty() { return false; }
+        let mut li = 0usize;
+        for i in 0..tops.len() { if y >= tops[i] { li = i; } }
+        let Some(line) = lines.get(li) else { return false };
+        if image::parse_marker(line).is_some() { return false; }
+        let norm = |s: &str| -> String { s.chars().filter(|c| !c.is_whitespace()).collect() };
+        let tapped = norm(line);
+        if tapped.is_empty() { return false; }
+        let tapped_n = tapped.chars().count();
+        let mut best: Option<&crate::storage::PdfReflowLink> = None;
+        for l in ch_links {
+            let lab = norm(&l.text);
+            if lab.is_empty() { continue; }
+            if lab == tapped { best = Some(l); break; }
+            if best.is_none() && tapped_n >= 2 && lab.chars().count() >= 2 && (lab.contains(&tapped) || tapped.contains(&lab)) {
+                best = Some(l);
+            }
+        }
+        let Some(link) = best else { return false };
+        let link = link.clone();
+        match link.kind.as_str() {
+            "p" => {
+                let total = self.reader.as_ref().map(|r| r.chapters.len()).unwrap_or(0);
+                if total == 0 { return true; }
+                let target = link.page.min(total.saturating_sub(1));
+                if target != chapter {
+                    self.ensure_chapter(target, ChapterLoad::Pages { page: 0 });
+                    self.flash = true;
+                }
+                true
+            }
+            "u" => {
+                self.message = format!("暂不支持打开链接：{}", link.url.chars().take(40).collect::<String>());
+                self.flash = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// 点击当前图文混排页/整页位图页内的超链接：命中则跳转到目标章节、页或锚点并返回 true。
     pub(super) fn tap_doc_link(&mut self, x: i32, y: i32) -> bool {
         if self.reader_book_is_pdf() { return false; }
@@ -658,6 +718,7 @@ impl App {
         if !self.reader_chrome {
             if self.config.show_header && y < reader_header_h(&self.config) { return; }
             if self.config.show_footer && y >= sh() - reader_footer_h(&self.config) { return; }
+            if self.tap_pdf_reflow_link(x, y) { return; }
             if self.tap_doc_link(x, y) { return; }
             self.reader_click_tap(x, y);
             return;
@@ -669,6 +730,7 @@ impl App {
             return;
         }
         // 4. 正文区域：先判页内超链接，再按九宫格点击区域配置执行动作
+        if self.tap_pdf_reflow_link(x, y) { return; }
         if self.tap_doc_link(x, y) { return; }
         self.reader_click_tap(x, y);
     }
