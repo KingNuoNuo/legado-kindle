@@ -27,6 +27,41 @@ pub struct PdfOutlineItem {
     pub level: u8,
 }
 
+/// 可重排 EPUB/MOBI 由 legado-doc 渲染整页图时的排版参数（主程序按当前阅读设置传入；旧请求缺省使用默认值）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DocReflowOptions {
+    pub width: u32,
+    pub height: u32,
+    pub margin_top: f32,
+    pub margin_bottom: f32,
+    pub margin_left: f32,
+    pub margin_right: f32,
+    pub font_size: f32,
+    pub line_height: f32,
+    pub letter_spacing: f32,
+    pub paragraph_spacing: f32,
+    pub indent_chars: u8,
+    pub justify: bool,
+    /// true：图文混排（输出绘制指令由阅读器直接绘制文本/矢量）；false：整页位图输出。
+    pub vector: bool,
+    /// 正文优先字体文件路径（设备上由阅读设置传入；缺失时用引擎默认字体）。
+    #[serde(default)]
+    pub font_file: Option<String>,
+}
+
+impl Default for DocReflowOptions {
+    fn default() -> Self {
+        Self {
+            width: 1272, height: 1696,
+            margin_top: 72.0, margin_bottom: 72.0, margin_left: 72.0, margin_right: 72.0,
+            font_size: 44.0, line_height: 1.7,
+            letter_spacing: 0.0, paragraph_spacing: 0.0,
+            indent_chars: 2, justify: true, vector: true, font_file: None,
+        }
+    }
+}
+
 /// PDF 页渲染参数（主程序按书籍排版设置传入引擎；旧请求缺省使用默认值）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

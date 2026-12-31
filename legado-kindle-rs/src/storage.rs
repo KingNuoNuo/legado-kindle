@@ -1,6 +1,6 @@
 use crate::model::{Book, Chapter, DictRule, HighlightRule, PdfBookConfig, ReadConfig, ReadSession, ReadingProgress, ReplaceRule, TxtTocRule};
 use serde::{Deserialize, Serialize};
-use legado_ipc::local_book::{clean_book_title, ImportedBook, PdfOutlineItem};
+use legado_ipc::local_book::{clean_book_title, DocReflowOptions, ImportedBook, PdfOutlineItem};
 use legado_ipc::WorkerRequest;
 use std::collections::HashMap;
 use std::fs;
@@ -24,6 +24,40 @@ struct TocEntry {
     /// 目录层级（0 顶层；旧缓存缺省为 0）
     #[serde(default)]
     level: u8,
+}
+
+/// 图文混排页内的可点击链接（页坐标 x/y/w/h），由引擎随章节缓存写入。
+#[derive(Clone, Debug, Default)]
+pub struct DocPageLink {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// "p" 同章页 / "a" 本章锚点 / "c" 其他章节 / "u" 外部或无法解析链接
+    pub kind: String,
+    pub target: usize,
+    pub anchor: String,
+    pub uri: String,
+}
+
+/// 解析章节缓存 links 中的单条链接数组：[x,y,w,h,kind,extra...]
+fn parse_doc_link(v: &serde_json::Value) -> Option<DocPageLink> {
+    let a = v.as_array()?;
+    if a.len() < 6 { return None; }
+    let f = |i: usize| a.get(i).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(0.0);
+    let kind = a.get(4)?.as_str()?.to_string();
+    let mut l = DocPageLink { x: f(0), y: f(1), w: f(2), h: f(3), kind, ..Default::default() };
+    match l.kind.as_str() {
+        "p" => l.target = a.get(5).and_then(|x| x.as_u64()).unwrap_or(0) as usize,
+        "a" => l.anchor = a.get(5).and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        "c" => {
+            l.target = a.get(5).and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+            l.anchor = a.get(6).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        }
+        "u" => l.uri = a.get(5).and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        _ => return None,
+    }
+    Some(l)
 }
 
 /// 应用书库目录
@@ -112,6 +146,21 @@ pub struct CacheRecord {
     pub last_error: String,
     #[serde(default)]
     pub update_time: i64,
+}
+
+/// 可重排文档文本层元数据：章节归一化文本与每章每页起始字符偏移（由导入时写入）。
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct DocReflowMeta {
+    #[serde(default)]
+    pub texts: Vec<String>,
+    #[serde(default)]
+    pub starts: Vec<Vec<usize>>,
+    /// 章节页标记按需排版（首次打开该章时生成）
+    #[serde(default)]
+    pub lazy: bool,
+    /// 生成该缓存时的输出模式（true=图文混排矢量，false=位图）
+    #[serde(default)]
+    pub vector: Option<bool>,
 }
 
 pub struct Store {
@@ -584,12 +633,142 @@ impl Store {
         let Ok(text) = fs::read_to_string(&path) else { return Vec::new(); };
         serde_json::from_str::<Vec<PdfOutlineItem>>(&text).unwrap_or_default()
     }
-    pub fn images_are_current(&self, id: &str) -> bool { self.images_dir(id).join(".v3").is_file() }
+    pub fn images_are_current(&self, id: &str) -> bool { self.images_dir(id).join(".v4").is_file() }
     pub fn mark_images_current(&self, id: &str) {
         let dir = self.images_dir(id);
-        if fs::create_dir_all(&dir).is_ok() { let _ = crate::fsutil::write_atomic(&dir.join(".v3"), b"3"); }
+        if fs::create_dir_all(&dir).is_ok() { let _ = crate::fsutil::write_atomic(&dir.join(".v4"), b"4"); }
+    }
+
+    /// 文档重排页缓存是否与当前输出模式一致（images.idx 规格末尾 :v/:b）。
+    /// 非重排书（无 reflowpage 规格）或索引不可读时返回 true，避免无谓重排。
+    pub fn images_mode_current(&self, id: &str, vector: bool) -> bool {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return true; }
+        let idx_path = self.cache_dir.join("books").join(id).join("images.idx");
+        let map = fs::read_to_string(&idx_path).ok()
+            .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok());
+        let has_reflow = map.as_ref().map(|m| m.values().any(|s| s.starts_with("reflowpage:"))).unwrap_or(false);
+        let meta = self.load_doc_reflow_meta(id);
+        if let Some(m) = &meta {
+            if m.lazy {
+                // 懒章节缓存：模式以元数据记录为准（页规格随章节打开按需写入 images.idx）
+                return m.vector == Some(vector);
+            }
+            // 旧版全量导入的元数据（无模式字段）在图文混排模式下视为过期，触发一次懒排版重导入
+            if m.vector.is_none() && vector { return false; }
+        } else if vector && has_reflow {
+            return false;
+        }
+        let Some(map) = map else { return true; };
+        let want = if vector { "v" } else { "b" };
+        for spec in map.values() {
+            if !spec.starts_with("reflowpage:") { continue; }
+            if spec.rsplit(':').next().unwrap_or("") != want { return false; }
+        }
+        true
+    }
+
+    /// 可重排 EPUB/MOBI 由 legado-doc 整页渲染时的排版参数：按当前视口与阅读设置生成。
+    pub fn reflow_import_options(&self) -> Option<DocReflowOptions> {
+        let cfg = self.load_config();
+        Some(DocReflowOptions {
+            width: crate::fb::sw().max(1) as u32,
+            height: crate::fb::sh().max(1) as u32,
+            margin_top: cfg.pad_top() as f32,
+            margin_bottom: cfg.pad_bottom() as f32,
+            margin_left: cfg.pad_left() as f32,
+            margin_right: cfg.pad_right() as f32,
+            font_size: cfg.font_size.max(8.0),
+            line_height: cfg.line_height.max(1.0),
+            letter_spacing: cfg.letter_spacing,
+            paragraph_spacing: cfg.paragraph_spacing,
+            indent_chars: if cfg.indent { cfg.indent_chars } else { 0 },
+            justify: cfg.text_justify,
+            vector: cfg.doc_reflow_vector,
+            font_file: if cfg.font_path.trim().is_empty() { None } else { Some(cfg.font_path.clone()) },
+        })
     }
     pub fn image_path(&self, id: &str, hash: &str) -> PathBuf { self.images_dir(id).join(format!("{}.bin", hash)) }
+
+    /// 读取图文混排页绘制指令缓存（DLST + JSON）；非该格式返回 None，由调用方回退位图绘制。
+    pub fn load_chapter_display_list(&self, id: &str, hash: &str) -> Option<Vec<u8>> {
+        if hash.is_empty() || hash.contains('/') || hash.contains('\\') { return None; }
+        let data = fs::read(self.image_path(id, hash)).ok()?;
+        if data.len() > 5 && data.starts_with(b"DLST") { Some(data[4..].to_vec()) } else { None }
+    }
+
+    fn reflow_chapter_cache_path(&self, id: &str, chapter: usize) -> PathBuf {
+        self.cache_dir.join("books").join(id).join(format!("reflow_ch_{}.json", chapter))
+    }
+
+    /// 读取某章已物化的页标记与页起始字符缓存（懒排版章节第一次打开时由引擎生成）。
+    pub fn load_reflow_chapter_cache(&self, id: &str, chapter: usize) -> Option<(String, Vec<usize>)> {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return None; }
+        let text = fs::read_to_string(self.reflow_chapter_cache_path(id, chapter)).ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        // 旧缓存无超链接数据，视为失效以触发一次重排版
+        if !v.get("links").map(|x| x.is_array()).unwrap_or(false) { return None; }
+        let lines = v.get("lines").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let starts = v.get("starts").and_then(|x| x.as_array())
+            .map(|a| a.iter().filter_map(|n| n.as_u64().map(|x| x as usize)).collect())
+            .unwrap_or_default();
+        Some((lines, starts))
+    }
+
+    fn save_reflow_chapter_cache(&self, id: &str, chapter: usize, lines: &str, starts: &[usize], links: &serde_json::Value, anchors: &serde_json::Value) {
+        let path = self.reflow_chapter_cache_path(id, chapter);
+        if let Some(parent) = path.parent() { let _ = fs::create_dir_all(parent); }
+        let v = serde_json::json!({ "lines": lines, "starts": starts, "links": links, "anchors": anchors });
+        if let Ok(s) = serde_json::to_string(&v) {
+            let _ = crate::fsutil::write_atomic_str(&path, &s);
+        }
+    }
+
+    /// 读取某章页内超链接（按页分组）与命名锚点页映射。
+    pub fn load_reflow_chapter_links(&self, id: &str, chapter: usize) -> (Vec<Vec<DocPageLink>>, HashMap<String, usize>) {
+        let empty = (Vec::new(), HashMap::new());
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return empty; }
+        let Ok(text) = fs::read_to_string(self.reflow_chapter_cache_path(id, chapter)) else { return empty; };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return empty; };
+        let pages = v.get("links").and_then(|x| x.as_array()).map(|arr| {
+            arr.iter().map(|pg| pg.as_array().map(|items| items.iter().filter_map(parse_doc_link).collect()).unwrap_or_default()).collect()
+        }).unwrap_or_default();
+        let anchors = v.get("anchors").and_then(|x| x.as_object()).map(|m| {
+            m.iter().filter_map(|(k, val)| val.as_u64().map(|p| (k.clone(), p as usize))).collect()
+        }).unwrap_or_default();
+        (pages, anchors)
+    }
+
+    /// 懒排版章节：命中分章缓存直接返回；否则同步请引擎排版该章，合并 images.idx 并落盘缓存。
+    /// 返回 (图片标记文本, 每页起始字符偏移)。
+    pub fn ensure_reflow_chapter(&self, book_id: &str, source_path: &str, chapter: usize) -> Result<(String, Vec<usize>), String> {
+        if let Some(c) = self.load_reflow_chapter_cache(book_id, chapter) {
+            if !c.0.trim().is_empty() { return Ok(c); }
+        }
+        let req = WorkerRequest::ReflowChapterPages {
+            path: source_path.to_string(),
+            book_id: book_id.to_string(),
+            chapter,
+            reflow: self.reflow_import_options(),
+        };
+        let val = crate::worker::pooled_request(&self.root, req, Duration::from_secs(30))
+            .map_err(|e| format!("章节排版失败: {}", e))?;
+        let lines = val.get("lines").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let starts: Vec<usize> = val.get("starts").and_then(|x| x.as_array())
+            .map(|a| a.iter().filter_map(|n| n.as_u64().map(|x| x as usize)).collect())
+            .unwrap_or_default();
+        let links = val.get("links").cloned().unwrap_or(serde_json::Value::Null);
+        let anchors = val.get("anchors").cloned().unwrap_or(serde_json::Value::Null);
+        self.save_reflow_chapter_cache(book_id, chapter, &lines, &starts, &links, &anchors);
+        Ok((lines, starts))
+    }
+
+    /// 读取可重排文档文本层元数据（章节归一化文本 + 每页起始字符偏移）；非重排书无此文件。
+    pub fn load_doc_reflow_meta(&self, id: &str) -> Option<DocReflowMeta> {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return None; }
+        let path = self.cache_dir.join("books").join(id).join("doc_reflow.json");
+        let text = fs::read_to_string(path).ok()?;
+        serde_json::from_str::<DocReflowMeta>(&text).ok()
+    }
 
     /// 只读 YDR1 灰度 raw 头部获取宽高（不解码整图；供 PDF 整页图按裁剪后的实际尺寸适配屏幕与判断是否重渲染）。
     pub fn image_dimensions(&self, id: &str, hash: &str) -> Option<(usize, usize)> {
@@ -615,7 +794,7 @@ impl Store {
             crate::fsutil::write_atomic(&dir.join(format!("{}.bin", hash)), raw).map_err(|e| e.to_string())?;
         }
         // 所有图片写完后再落版本标记，避免中途失败被当成完整缓存
-        crate::fsutil::write_atomic(&dir.join(".v3"), b"3").map_err(|e| e.to_string())?;
+        crate::fsutil::write_atomic(&dir.join(".v4"), b"4").map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -886,7 +1065,7 @@ impl Store {
             .collect();
         let req = WorkerRequest::ImportBook {
             path: book.source_path.clone(), txt_rules, charset: charset.to_string(),
-            target_id: book.id.clone(),
+            target_id: book.id.clone(), reflow: self.reflow_import_options(),
         };
         crate::worker::pooled_request(&self.root, req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
         Ok(())
@@ -924,7 +1103,7 @@ impl Store {
             .map(|r| r.rule)
             .collect();
         let charset = self.book_charset_for(path);
-        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset, target_id: String::new() };
+        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset, target_id: String::new(), reflow: self.reflow_import_options() };
         let val = crate::worker::pooled_request(&self.root, req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
         let imported: ImportedBook = serde_json::from_value(val).map_err(|e| format!("导入结果格式错误: {}", e))?;
         let mut book: Book = imported.into();
@@ -940,7 +1119,7 @@ impl Store {
             .map(|r| r.rule)
             .collect();
         let charset = self.book_charset_for(path);
-        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset, target_id: String::new() };
+        let req = WorkerRequest::ImportBook { path: path.display().to_string(), txt_rules, charset, target_id: String::new(), reflow: self.reflow_import_options() };
         let val = client.request_sync(req, Duration::from_secs(240)).map_err(|e| format!("解析失败: {}", e))?;
         let imported: ImportedBook = serde_json::from_value(val).map_err(|e| format!("导入结果格式错误: {}", e))?;
         let mut book: Book = imported.into();

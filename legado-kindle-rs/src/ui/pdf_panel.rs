@@ -29,7 +29,7 @@ impl App {
     pub(crate) fn reader_book_is_pdf(&self) -> bool {
         let Some(r) = self.reader.as_ref() else { return false };
         self.books.iter().find(|b| b.id == r.book_id)
-            .map(|b| !b.is_online && b.format.eq_ignore_ascii_case("pdf"))
+            .map(|b| !b.is_online && b.format.eq_ignore_ascii_case("pdf") && !self.pdf_cfg.reflow)
             .unwrap_or(false)
     }
 

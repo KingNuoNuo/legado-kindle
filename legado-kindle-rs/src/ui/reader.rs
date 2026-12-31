@@ -519,6 +519,64 @@ impl App {
         }
     }
 
+    /// 点击当前图文混排页/整页位图页内的超链接：命中则跳转到目标章节、页或锚点并返回 true。
+    pub(super) fn tap_doc_link(&mut self, x: i32, y: i32) -> bool {
+        if self.reader_book_is_pdf() { return false; }
+        let Some(r) = self.reader.as_ref() else { return false };
+        let (book_id, chapter, page) = (r.book_id.clone(), r.chapter, r.page);
+        if !self.doc_meta.as_ref().map(|(id, _)| *id == book_id).unwrap_or(false) { return false; }
+        let Some(p) = r.pages.get(page) else { return false };
+        let Some(mi) = p.lines.iter().find_map(|l| image::parse_marker(l)) else { return false };
+        let (pw, ph) = (mi.w as f32, mi.h as f32);
+        if pw <= 0.0 || ph <= 0.0 { return false; }
+        let (swf, shf) = (sw() as f32, sh() as f32);
+        let scale = (swf / pw).min(shf / ph);
+        if scale <= 0.0 { return false; }
+        let ox = (swf - pw * scale) * 0.5;
+        let oy = (shf - ph * scale) * 0.5;
+        let px = (x as f32 - ox) / scale;
+        let py = (y as f32 - oy) / scale;
+        let (all, anchors) = self.store.load_reflow_chapter_links(&book_id, chapter);
+        let Some(links) = all.get(page) else { return false };
+        let tol = 8.0f32;
+        let mut hit: Option<(f32, usize)> = None;
+        for (i, l) in links.iter().enumerate() {
+            if px >= l.x - tol && px <= l.x + l.w + tol && py >= l.y - tol && py <= l.y + l.h + tol {
+                let area = l.w.max(1.0) * l.h.max(1.0);
+                if hit.map(|(a, _)| area < a).unwrap_or(true) { hit = Some((area, i)); }
+            }
+        }
+        let Some((_, idx)) = hit else { return false };
+        let link = links[idx].clone();
+        match link.kind.as_str() {
+            "p" => {
+                self.ensure_chapter(chapter, ChapterLoad::Pages { page: link.target });
+                self.flash = true;
+            }
+            "a" => {
+                if let Some(&pg) = anchors.get(&link.anchor) {
+                    self.ensure_chapter(chapter, ChapterLoad::Pages { page: pg });
+                    self.flash = true;
+                }
+            }
+            "c" => {
+                let mut pg = 0usize;
+                if !link.anchor.is_empty() {
+                    let (_l, anc) = self.store.load_reflow_chapter_links(&book_id, link.target);
+                    if let Some(&v) = anc.get(&link.anchor) { pg = v; }
+                }
+                self.ensure_chapter(link.target, ChapterLoad::Pages { page: pg });
+                self.flash = true;
+            }
+            "u" => {
+                self.message = format!("暂不支持打开链接：{}", link.uri.chars().take(40).collect::<String>());
+                self.flash = true;
+            }
+            _ => return false,
+        }
+        true
+    }
+
     pub(super) fn tap_reader(&mut self, x: i32, y: i32) {
         // 1. 排版面板展开时：隐藏工具栏，仅处理居中面板；点面板外关闭
         if self.layout_panel {
@@ -600,6 +658,7 @@ impl App {
         if !self.reader_chrome {
             if self.config.show_header && y < reader_header_h(&self.config) { return; }
             if self.config.show_footer && y >= sh() - reader_footer_h(&self.config) { return; }
+            if self.tap_doc_link(x, y) { return; }
             self.reader_click_tap(x, y);
             return;
         }
@@ -609,7 +668,8 @@ impl App {
             self.reader_toolbar_tap(x, y);
             return;
         }
-        // 4. 正文区域：按九宫格点击区域配置执行动作
+        // 4. 正文区域：先判页内超链接，再按九宫格点击区域配置执行动作
+        if self.tap_doc_link(x, y) { return; }
         self.reader_click_tap(x, y);
     }
 
@@ -1438,7 +1498,13 @@ impl App {
         let mut results: Vec<ReaderSearchHit> = Vec::new();
         for (i, title) in titles.iter().enumerate() {
             if results.len() >= 200 { break; }
-            let text = if let Some(r) = self.reader.as_ref() {
+            // 可重排文档章节正文是整页图片标记：搜索改用导入时缓存的章节归一化文本
+            let doc_text = self.doc_meta.as_ref()
+                .filter(|(mid, _)| mid == &book_id)
+                .and_then(|(_, m)| m.texts.get(i).cloned());
+            let text = if let Some(t) = doc_text {
+                t
+            } else if let Some(r) = self.reader.as_ref() {
                 let t = r.chapters.get(i).map(|c| c.text.clone()).unwrap_or_default();
                 if t.trim().is_empty() { self.store.load_chapter_text(&book_id, i).unwrap_or_default() } else { t }
             } else { break };

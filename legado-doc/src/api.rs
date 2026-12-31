@@ -373,6 +373,9 @@ impl Document {
     pub fn reflow_chapter_path(&self, chapter: usize) -> Option<String> {
         self.epub.as_ref().and_then(|e| e.reflow_chapter_path(chapter).map(|s| s.to_string()))
     }
+    pub fn reflow_chapter_spine_index(&self, chapter: usize) -> Option<usize> {
+        self.epub.as_ref().and_then(|e| e.reflow_chapter_spine_index(chapter))
+    }
     pub fn reflow_chapter_text(&self, chapter: usize) -> Result<String> {
         let ep = self.epub.as_ref().ok_or(DocError::InvalidFormat("not an epub"))?;
         crate::layout::chapter_text(ep, chapter)
@@ -387,6 +390,12 @@ impl Document {
         let c = crate::layout::layout_chapter_cached(ep, chapter, opts)?;
         crate::layout::render_reflow_page(ep, &c, page, opts)
     }
+    /// Page display list (DLST + JSON) for reader-side text and vector drawing.
+    pub fn reflow_page_display_list(&self, chapter: usize, page: usize, opts: &ReflowOptions) -> Result<Vec<u8>> {
+        let ep = self.epub.as_ref().ok_or(DocError::InvalidFormat("not an epub"))?;
+        let c = crate::layout::layout_chapter_cached(ep, chapter, opts)?;
+        crate::layout::render_reflow_display_list(ep, &c, page, opts)
+    }
     pub fn reflow_page_for_offset(&self, chapter: usize, offset: usize, opts: &ReflowOptions) -> Result<usize> {
         let ep = self.epub.as_ref().ok_or(DocError::InvalidFormat("not an epub"))?;
         let c = crate::layout::layout_chapter_cached(ep, chapter, opts)?;
@@ -396,6 +405,19 @@ impl Document {
         let ep = self.epub.as_ref().ok_or(DocError::InvalidFormat("not an epub"))?;
         let c = crate::layout::layout_chapter_cached(ep, chapter, opts)?;
         Ok(c.anchors.get(id).map(|(p, _)| *p))
+    }
+    /// All named anchors of a laid-out chapter with their page index.
+    /// PDF 页面文字层（不做栅格化，PDF 重排用）。
+    pub fn pdf_page_text_runs(&self, page: usize) -> Result<Vec<TextRun>> {
+        #[cfg(feature = "pdf")]
+        { let pdf = self.pdf.as_ref().ok_or(DocError::InvalidFormat("not a pdf"))?; pdf.extract_page_text_runs(page) }
+        #[cfg(not(feature = "pdf"))]
+        { let _ = page; Err(DocError::InvalidFormat("pdf disabled")) }
+    }
+    pub fn reflow_chapter_anchors(&self, chapter: usize, opts: &ReflowOptions) -> Result<Vec<(String, usize)>> {
+        let ep = self.epub.as_ref().ok_or(DocError::InvalidFormat("not an epub"))?;
+        let c = crate::layout::layout_chapter_cached(ep, chapter, opts)?;
+        Ok(c.anchors.iter().map(|(k, (p, _))| (k.clone(), *p)).collect())
     }
     pub fn reflow_page_start_char(&self, chapter: usize, page: usize, opts: &ReflowOptions) -> Result<usize> {
         let ep = self.epub.as_ref().ok_or(DocError::InvalidFormat("not an epub"))?;

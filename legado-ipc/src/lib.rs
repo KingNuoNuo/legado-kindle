@@ -244,11 +244,24 @@ pub enum WorkerRequest {
         /// 重解析/更新目录时指定目标书籍缓存 ID；空则按文件内容生成新 ID
         #[serde(default)]
         target_id: String,
+        /// 可重排 EPUB/MOBI 整页渲染参数（当前阅读视口/字号/边距）
+        #[serde(default)]
+        reflow: Option<local_book::DocReflowOptions>,
+    },
+    /// 懒排版可重排文档：按需生成某章的页标记与每页起始字符（章节首次打开时调用）。
+    ReflowChapterPages {
+        path: String,
+        book_id: String,
+        chapter: usize,
+        #[serde(default)]
+        reflow: Option<local_book::DocReflowOptions>,
     },
     /// 旧 EPUB 懒升级：有正文图片时重导入，否则只标记图片缓存已完成。
     UpgradeLocalBook {
         path: String,
         book_id: String,
+        #[serde(default)]
+        reflow: Option<local_book::DocReflowOptions>,
     },
     /// 懒提取旧 EPUB 封面并写入 cover.bin / cover.v2。
     ExtractEpubCover {
@@ -268,6 +281,9 @@ pub enum WorkerRequest {
         /// PDF 页渲染选项（裁边/画面调整/旋转）；非 PDF 忽略
         #[serde(default)]
         pdf_options: Option<local_book::PdfRenderOptions>,
+        /// 可重排页渲染参数（字体文件等需与 reflow_chapter_pages 一致，命中排版缓存）
+        #[serde(default)]
+        reflow: Option<local_book::DocReflowOptions>,
     },
     /// 按目标视口像素尺寸重渲染 PDF 单页（沿用 images.idx 中已缓存的裁剪框），
     /// 覆盖 cache/books/<book_id>/images/<hash>.bin，返回实际渲染宽高。
@@ -285,6 +301,12 @@ pub enum WorkerRequest {
     ExtractPdfOutline {
         path: String,
         book_id: String,
+    },
+    /// 切换 PDF 阅读模式：enable=true 生成按页文字重排章节；false 还原整页图片索引章节。
+    PdfSetReflow {
+        path: String,
+        book_id: String,
+        enable: bool,
     },
     /// 远程封面：下载并解码缩放后直接写入 cover.bin / cover.v2。
     CoverFromUrl {
@@ -441,11 +463,13 @@ impl WorkerRequest {
             WorkerRequest::Webdav { .. } => "webdav",
             WorkerRequest::Configure { .. } => "configure",
             WorkerRequest::ImportBook { .. } => "import_book",
+            WorkerRequest::ReflowChapterPages { .. } => "reflow_chapter_pages",
             WorkerRequest::UpgradeLocalBook { .. } => "upgrade_local_book",
             WorkerRequest::ExtractEpubCover { .. } => "extract_epub_cover",
             WorkerRequest::ExtractBookImages { .. } => "extract_book_images",
             WorkerRequest::RenderPdfPage { .. } => "render_pdf_page",
             WorkerRequest::ExtractPdfOutline { .. } => "extract_pdf_outline",
+            WorkerRequest::PdfSetReflow { .. } => "pdf_set_reflow",
             WorkerRequest::CoverFromUrl { .. } => "cover_from_url",
             WorkerRequest::CoverFromFile { .. } => "cover_from_file",
             WorkerRequest::CoverOnline { .. } => "cover_online",

@@ -681,6 +681,9 @@ fn parse_selectors(pre: &str) -> Vec<Selector> {
     pre.split(',').filter_map(|s| parse_selector(s.trim())).collect()
 }
 
+/// 解析 CSS 选择器列表（供 DOM querySelector / matches 复用）。
+pub(crate) fn parse_selector_list(pre: &str) -> Vec<Selector> { parse_selectors(pre) }
+
 fn parse_selector(s: &str) -> Option<Selector> {
     if s.is_empty() { return None; }
     let bytes = s.as_bytes();

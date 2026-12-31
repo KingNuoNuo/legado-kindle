@@ -14,12 +14,13 @@ const PM_SEC_H: i32 = 44;
 const PM_SEC2_H: i32 = 42;
 const PM_ACT_H: i32 = 70;
 const PM_ACT_GAP: i32 = 8;
-const PM_ACTS_PER_SEC: usize = 3;
+const PM_SEC1_ACTS: usize = 3;
+const PM_SEC2_ACTS: usize = 4;
 
 fn pm_rect() -> (i32, i32, i32, i32) {
     let h = PM_PAD + (PM_QUICK_H * 2 + PM_QUICK_GAP) + PM_SEC_H
-        + PM_ACTS_PER_SEC as i32 * (PM_ACT_H + PM_ACT_GAP)
-        + PM_SEC2_H + PM_ACTS_PER_SEC as i32 * (PM_ACT_H + PM_ACT_GAP) + 16;
+        + PM_SEC1_ACTS as i32 * (PM_ACT_H + PM_ACT_GAP)
+        + PM_SEC2_H + PM_SEC2_ACTS as i32 * (PM_ACT_H + PM_ACT_GAP) + 16;
     let w = PM_W;
     let x = sw() - 56 - w;
     let y = (READER_BAR_Y() - 8 - h).max(12);
@@ -44,14 +45,14 @@ fn pm_act_rects(px: i32, py: i32) -> (Vec<(i32, i32, i32, i32)>, i32, i32, i32) 
     let sec1_y = y0;
     let mut y = y0 + PM_SEC_H;
     let mut acts = Vec::new();
-    for _ in 0..PM_ACTS_PER_SEC {
+    for _ in 0..PM_SEC1_ACTS {
         y += PM_ACT_GAP;
         acts.push((x0, y, w, PM_ACT_H));
         y += PM_ACT_H;
     }
     let sec2_y = y;
     y += PM_SEC2_H;
-    for _ in 0..PM_ACTS_PER_SEC {
+    for _ in 0..PM_SEC2_ACTS {
         y += PM_ACT_GAP;
         acts.push((x0, y, w, PM_ACT_H));
         y += PM_ACT_H;
@@ -133,8 +134,8 @@ impl App {
             self.pm_action(canvas, acts[i], name, val);
         }
         self.pm_section(canvas, x0, sec2_y, w0, "页面与重置");
-        let names2 = ["重置全书白边裁剪", "恢复 PDF 默认排版", "退出软件"];
-        for i in 0..3 {
+        let names2 = ["PDF 文字重排", "重置全书白边裁剪", "恢复 PDF 默认排版", "退出软件"];
+        for i in 0..names2.len() {
             self.pm_action(canvas, acts[3 + i], names2[i], "");
         }
     }
@@ -212,13 +213,24 @@ impl App {
                 self.flash = true;
             }
             3 => {
+                // PDF 文字重排：后台抽取文字生成按页重排章节
+                if let Some(r) = self.reader.as_mut() { r.menu = false; }
+                let src = self.books.iter().find(|b| b.id == book_id).map(|b| b.source_path.clone()).unwrap_or_default();
+                if !src.is_empty() && std::path::Path::new(&src).is_file() {
+                    self.start_pdf_reflow_job(&book_id, &src, true);
+                } else {
+                    self.message = "源 PDF 文件不存在，无法重排".to_string();
+                    self.flash = true;
+                }
+            }
+            4 => {
                 // 重置全书白边裁剪
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
                 self.pdf_kick_render(true);
                 self.message = "已重置全书白边裁剪，正在重新检测…".to_string();
                 self.flash = true;
             }
-            4 => {
+            5 => {
                 // 恢复 PDF 默认排版
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
                 self.reset_pdf_layout_defaults();

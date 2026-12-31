@@ -454,6 +454,9 @@ pub struct ReadConfig {
     /// 阅读风格：0 自定义，1..=6 对应内置六种风格（接管页眉页脚/题头/页边等专属渲染）
     #[serde(default)]
     pub reader_style: u8,
+    /// legado-doc 重排 EPUB 输出：true 图文混排（绘制指令由阅读器直接绘制），false 整页位图
+    #[serde(default = "default_true")]
+    pub doc_reflow_vector: bool,
 }
 
 /// 全局下划线样式（墨水屏统一黑色）
@@ -1018,6 +1021,7 @@ impl Default for ReadConfig {
             landscape_page_mode: 0,
             layout_templates: Vec::new(),
             reader_style: 0,
+            doc_reflow_vector: true,
         }
     }
 }
@@ -1070,6 +1074,8 @@ pub struct PdfSettings {
     pub updown_turn: bool,
     /// 隐藏工具栏
     pub hide_toolbar: bool,
+    /// PDF 文字重排：true 按文字章节流式重排（使用正文阅读设置），false 整页位图
+    pub reflow: bool,
 }
 
 impl Default for PdfSettings {
@@ -1097,6 +1103,7 @@ impl Default for PdfSettings {
             tap_sides: true,
             updown_turn: false,
             hide_toolbar: false,
+            reflow: false,
         }
     }
 }

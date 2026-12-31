@@ -120,6 +120,90 @@ impl App {
             .map(|n| n.style)
     }
 
+    /// 当前页若是图文混排 display-list 页，返回其文本层（与当前书/章/页匹配）。
+    fn doc_layer(&self) -> Option<super::docpage::DocTextLayer> {
+        let r = self.reader.as_ref()?;
+        let l = self.doc_text_layer.as_ref()?;
+        if l.book_id == r.book_id && l.chapter == r.chapter && l.page == r.page { Some(l.clone()) } else { None }
+    }
+
+    /// 文本层落点命中的字符：(章节绝对字符偏移, run 下标, run 内字符下标)。
+    fn doc_char_at(&mut self, layer: &super::docpage::DocTextLayer, x: i32, y: i32) -> Option<(usize, usize, usize)> {
+        if layer.runs.is_empty() { return None; }
+        let mut best: Option<(i32, usize)> = None;
+        for (ri, run) in layer.runs.iter().enumerate() {
+            let dy = if y < run.top { run.top - y } else if y > run.bottom { y - run.bottom } else { 0 };
+            if best.map(|(bd, _)| dy < bd).unwrap_or(true) { best = Some((dy, ri)); }
+        }
+        let (_, ri) = best?;
+        let run = &layer.runs[ri];
+        if run.chars.is_empty() || run.cells.is_empty() { return None; }
+        let mut ci = run.chars.len().saturating_sub(1);
+        for (i, &(cx, cw)) in run.cells.iter().enumerate() {
+            if x < cx + cw / 2 { ci = i; break; }
+        }
+        Some((run.cs + ci, ri, ci))
+    }
+
+    /// 文本层落点最近的字符边界（章节绝对偏移，允许取到 run 末尾之后）。
+    fn doc_boundary_at(&mut self, layer: &super::docpage::DocTextLayer, x: i32, y: i32) -> Option<usize> {
+        if layer.runs.is_empty() { return None; }
+        let mut best: Option<(i32, usize)> = None;
+        for (ri, run) in layer.runs.iter().enumerate() {
+            let dy = if y < run.top { run.top - y } else if y > run.bottom { y - run.bottom } else { 0 };
+            if best.map(|(bd, _)| dy < bd).unwrap_or(true) { best = Some((dy, ri)); }
+        }
+        let (_, ri) = best?;
+        let run = &layer.runs[ri];
+        if run.cells.is_empty() { return None; }
+        let mut ci = 0usize;
+        let mut best_d = (x - run.cells[0].0).abs();
+        for (i, &(cx, cw)) in run.cells.iter().enumerate() {
+            let d_end = (x - (cx + cw)).abs();
+            if d_end < best_d { best_d = d_end; ci = i + 1; }
+            if i + 1 < run.cells.len() {
+                let d_next = (x - run.cells[i + 1].0).abs();
+                if d_next < best_d { best_d = d_next; ci = i + 1; }
+            }
+        }
+        Some(run.cs + ci.min(run.chars.len()))
+    }
+
+    fn doc_quote_range(layer: &super::docpage::DocTextLayer, start: usize, end: usize) -> String {
+        let mut out = String::new();
+        for run in &layer.runs {
+            let rs = run.cs;
+            let re = rs + run.chars.len();
+            if re <= start || rs >= end { continue; }
+            let s = start.saturating_sub(rs);
+            let e = (end - rs).min(run.chars.len());
+            if e > s { out.extend(run.chars[s..e].iter()); }
+        }
+        out
+    }
+
+    fn doc_handle_positions(&mut self, layer: &super::docpage::DocTextLayer, sel: &SelState) -> Option<(i32, i32, i32, i32)> {
+        if sel.len == 0 || layer.runs.is_empty() { return None; }
+        let start = sel.char_offset;
+        let end = sel.char_offset + sel.len;
+        let find = |off: usize, is_end: bool| -> Option<(i32, i32)> {
+            for run in &layer.runs {
+                if run.chars.is_empty() || run.cells.is_empty() { continue; }
+                let rs = run.cs;
+                let re = rs + run.chars.len();
+                if off >= rs && off < re {
+                    let ci = off - rs;
+                    let (cx, cw) = run.cells[ci];
+                    return Some((if is_end { cx + cw } else { cx }, run.bottom));
+                }
+            }
+            None
+        };
+        let (sx, sy) = find(start, false)?;
+        let (ex, ey) = find(end - 1, true)?;
+        Some((sx, sy, ex, ey))
+    }
+
     fn sel_page_geom(&mut self) -> Option<SelGeom> {
         let (chapter, page_idx, page_cnt, lines, jus, start_char) = match &self.reader {
             Some(r) => {
@@ -210,6 +294,9 @@ impl App {
     fn sel_handle_positions(&mut self) -> Option<(i32, i32, i32, i32)> {
         let sel = self.sel.clone()?;
         if sel.len == 0 { return None; }
+        if let Some(layer) = self.doc_layer() {
+            if sel.chapter == layer.chapter { return self.doc_handle_positions(&layer, &sel); }
+        }
         let g = self.sel_page_geom()?;
         if sel.chapter != g.chapter { return None; }
         let start = sel.char_offset;
@@ -252,6 +339,32 @@ impl App {
     pub(super) fn sel_drag_to(&mut self, x: i32, y: i32) {
         let Some(handle) = self.drag_handle else { return; };
         let Some(sel) = self.sel.clone() else { return; };
+        if let Some(layer) = self.doc_layer() {
+            if sel.chapter != layer.chapter { return; }
+            let k = (self.config.font_size / 40.0).clamp(0.75, 1.6);
+            let ky = (SEL_KNOB_DY * k).round() as i32;
+            let boundary = self.doc_boundary_at(&layer, x, y - ky).unwrap_or(sel.char_offset);
+            let page_start = layer.min_char;
+            let page_end = layer.max_char.max(page_start + 1);
+            let (ns, ne) = if handle == 0 {
+                let end = sel.char_offset + sel.len;
+                let ns = boundary.min(end.saturating_sub(1)).max(page_start);
+                (ns, end)
+            } else {
+                let start = sel.char_offset;
+                let ne = boundary.max(start + 1).min(page_end);
+                (start, ne)
+            };
+            if ne <= ns { return; }
+            let quote = Self::doc_quote_range(&layer, ns, ne);
+            if let Some(s) = self.sel.as_mut() {
+                s.char_offset = ns;
+                s.len = ne - ns;
+                s.quote = quote;
+            }
+            self.flash = true;
+            return;
+        }
         let Some(g) = self.sel_page_geom() else { return; };
         if sel.chapter != g.chapter { return; }
         // 手柄圆点悬在行底下方，把落点换算回文字行中部，避免圆点被当成下一行的文字
@@ -297,6 +410,19 @@ impl App {
 
     /// 点击正文已有标记（反白/下划线）时打开该标记的样式选择面板。
     pub(super) fn tap_note_open(&mut self, x: i32, y: i32) -> bool {
+        if let Some(layer) = self.doc_layer() {
+            let Some((off, _, _)) = self.doc_char_at(&layer, x, y) else { return false; };
+            let Some(book_id) = self.reader.as_ref().map(|r| r.book_id.clone()) else { return false; };
+            let found = self.notes.iter().find(|n| n.book_id == book_id && n.chapter == layer.chapter
+                && off >= n.char_offset && off < n.char_offset + n.len).cloned();
+            let Some(n) = found else { return false; };
+            self.sel = None;
+            self.note_editor = None;
+            self.dict_panel = None;
+            self.note_detail = Some(n);
+            self.flash = true;
+            return true;
+        }
         let Some(g) = self.sel_page_geom() else { return false; };
         let last = g.tops.len() - 1;
         if y < g.tops[0] || y > g.tops[last] + g.line_h { return false; }
@@ -317,6 +443,26 @@ impl App {
 
     /// 长按正文：先只选中手指点中的那个字，再用两端手柄左右拖动调整范围。
     pub(super) fn reader_select_at(&mut self, x: i32, y: i32) {
+        if let Some(layer) = self.doc_layer() {
+            let Some((off, ri, ci)) = self.doc_char_at(&layer, x, y) else { return; };
+            let run = &layer.runs[ri];
+            let mut ci = ci;
+            if run.chars[ci].is_whitespace() {
+                let fwd = (ci..run.chars.len()).find(|&i| !run.chars[i].is_whitespace());
+                let back = (0..=ci).rev().find(|&i| !run.chars[i].is_whitespace());
+                ci = match (fwd, back) {
+                    (Some(f), Some(b)) => if f - ci <= ci - b { f } else { b },
+                    (Some(f), None) => f,
+                    (None, Some(b)) => b,
+                    (None, None) => return,
+                };
+            }
+            let _ = off;
+            let ch = run.chars[ci];
+            self.sel = Some(SelState { chapter: layer.chapter, char_offset: run.cs + ci, len: 1, quote: ch.to_string(), x: 0, y: 0 });
+            self.flash = true;
+            return;
+        }
         let Some(g) = self.sel_page_geom() else { return; };
         let last = g.tops.len() - 1;
         if y < g.tops[0] || y > g.tops[last] + g.line_h { return; }

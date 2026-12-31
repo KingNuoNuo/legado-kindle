@@ -39,6 +39,7 @@ pub(super) enum MoreSwitch {
     DarkMode,
     Wifi,
     Bluetooth,
+    DocVector,
 }
 
 /// 「更多」菜单中的操作项标识
@@ -53,6 +54,7 @@ pub(super) enum MoreAction {
     EffectiveReplace,
     Log,
     Exit,
+    PdfBitmap,
 }
 
 /// 操作项显示条件与状态标签
@@ -104,7 +106,10 @@ impl App {
         let sim = book.as_ref().map(|b| b.read_simulating).unwrap_or(false);
         let (wifi_on, _) = self.wifi_status_cached();
         let bt_on = self.bluetooth_enabled();
-        vec![
+        let doc_book = book.as_ref().map(|b| !b.is_online
+            && (b.format.eq_ignore_ascii_case("epub") || b.format.eq_ignore_ascii_case("mobi") || b.format.eq_ignore_ascii_case("azw3")))
+            .unwrap_or(false);
+        let mut items = vec![
             (MoreSwitch::AutoTurn, "自动翻页", self.config.auto_page_turn),
             (MoreSwitch::Compress, "压缩空行", self.config.compress_empty_lines),
             (MoreSwitch::Resegment, "重新分段", reseg),
@@ -114,7 +119,9 @@ impl App {
             (MoreSwitch::DarkMode, "夜间模式", self.config.dark_mode),
             (MoreSwitch::Wifi, "无线网络", wifi_on),
             (MoreSwitch::Bluetooth, "蓝牙", bt_on),
-        ]
+        ];
+        if doc_book { items.push((MoreSwitch::DocVector, "图文混排", self.config.doc_reflow_vector)); }
+        items
     }
 
     /// 操作项列表（编码设置始终显示：本地 TXT 显示当前编码，其余显示「仅本地TXT」；更新目录始终显示，本地书按源文件重解析目录；获取进度仅 WebDAV 已配置）
@@ -132,6 +139,9 @@ impl App {
         out.push(MoreActionItem { kind: MoreAction::ClickRegion, label: "点击区域设置".to_string(), value: String::new(), chev: true });
         if self.webdav_configured() {
             out.push(MoreActionItem { kind: MoreAction::GetProgress, label: "获取进度".to_string(), value: String::new(), chev: true });
+        }
+        if self.more_book().map(|b| !b.is_online && b.format.eq_ignore_ascii_case("pdf") && self.pdf_cfg.reflow).unwrap_or(false) {
+            out.push(MoreActionItem { kind: MoreAction::PdfBitmap, label: "切回 PDF 整页".to_string(), value: String::new(), chev: true });
         }
         out.push(MoreActionItem { kind: MoreAction::UpdateToc, label: "更新目录".to_string(), value: String::new(), chev: true });
         out.push(MoreActionItem { kind: MoreAction::EffectiveReplace, label: "查看生效替换".to_string(), value: format!("{} 条", eff_n), chev: true });
@@ -285,8 +295,32 @@ impl App {
             MoreSwitch::Bluetooth => {
                 self.toggle_bt();
             }
+            MoreSwitch::DocVector => {
+                self.config.doc_reflow_vector = !self.config.doc_reflow_vector;
+                // 同步落盘：紧接着的重导入需要立刻读到新模式
+                self.store.save_config_now(&self.config);
+                self.apply_doc_reflow_mode();
+                return;
+            }
         }
         self.flash = false;
+    }
+
+    /// 切换 legado-doc 重排输出模式：关闭菜单、落盘进度，交给后台升级流程重导入并显示加载弹窗，避免阻塞界面。
+    fn apply_doc_reflow_mode(&mut self) {
+        let Some(book) = self.more_book() else { return; };
+        let is_doc = !book.is_online
+            && (book.format.eq_ignore_ascii_case("epub") || book.format.eq_ignore_ascii_case("mobi") || book.format.eq_ignore_ascii_case("azw3"));
+        if !is_doc || book.source_path.is_empty() || !std::path::Path::new(&book.source_path).is_file() {
+            self.message = format!("图文混排：{}（仅本地 EPUB/MOBI 重排生效）", if self.config.doc_reflow_vector { "开" } else { "关" });
+            self.flash = true;
+            return;
+        }
+        if let Some(r) = self.reader.as_mut() { r.menu = false; }
+        self.save_progress();
+        self.open_book_inner(&book.id, true);
+        self.message = format!("正在重新排版：{}…", if self.config.doc_reflow_vector { "图文混排" } else { "位图输出" });
+        self.flash = true;
     }
 
     /// 操作项分发
@@ -331,6 +365,18 @@ impl App {
                     detail: "退出后会回到系统界面，阅读进度已自动保存".to_string(),
                     action: DialogAction::Exit,
                 });
+            }
+            MoreAction::PdfBitmap => {
+                if let Some(r) = self.reader.as_mut() { r.menu = false; }
+                if let Some(b) = self.more_book() {
+                    let src = b.source_path.clone();
+                    if !src.is_empty() && std::path::Path::new(&src).is_file() {
+                        self.start_pdf_reflow_job(&b.id, &src, false);
+                    } else {
+                        self.message = "源 PDF 文件不存在，无法切回整页".to_string();
+                        self.flash = true;
+                    }
+                }
             }
         }
         self.flash = true;

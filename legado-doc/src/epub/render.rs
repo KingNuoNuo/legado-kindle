@@ -486,6 +486,8 @@ impl<'a> RenderCtx<'a> {
             .ok_or(DocError::InvalidFormat("missing spine document"))?;
         let content = String::from_utf8_lossy(&bytes).to_string();
         let html_doc = HtmlDoc::parse(&content);
+        // EPUB 内嵌脚本：执行 <script> 后按修改过的 DOM 渲染
+        crate::epub::script::run_page_scripts(self.doc, self.page_path, &html_doc);
         let sheet = self.collect_page_css(&html_doc);
         let document = html_doc.document();
         let body = html::find_first(&document, "body").unwrap_or_else(|| document.clone());

@@ -32,8 +32,8 @@ fn disabled_in_build(op: &str) -> bool {
     let no_local = !cfg!(feature = "local-import");
     let no_services = !cfg!(feature = "services");
     (no_local && matches!(op,
-        "import_book" | "upgrade_local_book" | "extract_epub_cover" | "extract_book_images"
-        | "render_pdf_page" | "extract_pdf_outline" | "pdf_open" | "pdf_render"
+        "import_book" | "upgrade_local_book" | "reflow_chapter_pages" | "extract_epub_cover" | "extract_book_images"
+        | "pdf_set_reflow" | "render_pdf_page" | "extract_pdf_outline" | "pdf_open" | "pdf_render"
         | "cover_from_file" | "cover_from_url" | "image_png"
         | "backup_create" | "backup_restore" | "fetch_image_cache"))
         || (no_services && matches!(op,
@@ -52,8 +52,8 @@ pub(crate) fn handle(ctx: &Ctx, req: &Value) -> anyhow::Result<Value> {
             content::handle(&op, ctx, req)
         }
         #[cfg(feature = "local-import")]
-        "import_book" | "upgrade_local_book" | "extract_epub_cover" | "extract_book_images"
-        | "render_pdf_page" | "extract_pdf_outline" | "pdf_open" | "pdf_render"
+        "import_book" | "upgrade_local_book" | "reflow_chapter_pages" | "extract_epub_cover" | "extract_book_images"
+        | "pdf_set_reflow" | "render_pdf_page" | "extract_pdf_outline" | "pdf_open" | "pdf_render"
         | "cover_from_file" | "cover_from_url" | "image_png"
         | "backup_create" | "backup_restore" => local::handle(&op, ctx, req),
         #[cfg(feature = "services")]

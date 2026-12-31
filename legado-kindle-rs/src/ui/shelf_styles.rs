@@ -744,7 +744,8 @@ impl App {
         let (ink_left, ink_w, mn, mx) = font.measure_ink(text, size);
         let tx = x + (w - ink_w) / 2 - ink_left;
         let baseline = y + h / 2 - (mn + mx) / 2;
-        font.draw_text(canvas, tx, baseline - size as i32, text, size, color);
+        // measure_ink 按 eff(size) 取墨迹，draw_text 也按 eff(size) 栅格化；若再减 size 会把基线压低 (eff-size) 像素
+        font.draw_text_baseline(canvas, tx, baseline, text, size, color);
         font.min_eff_px = saved;
     }
 

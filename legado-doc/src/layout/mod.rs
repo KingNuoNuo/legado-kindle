@@ -19,7 +19,7 @@ use crate::css::{
     GradientSpec, JustifyContent, Len, ListStyleType, PageBreak, Position, Style, StyleSheet, TextAlign, VerticalAlign,
     WhiteSpace, WritingMode,
 };
-use crate::epub::fonts::Fonts;
+use crate::epub::fonts::{FaceMetrics, Fonts};
 use crate::epub::{dirname, resolve_href, EpubDocument};
 use crate::gfx::{self, Affine2D};
 use crate::html::{self, HtmlDoc};
@@ -286,6 +286,7 @@ fn first_family_name(families: &str) -> String {
 #[derive(Clone)]
 struct ShapedGlyph {
     cache_key: cosmic_text::CacheKey,
+    start: usize,
     x: f32,
     w: f32,
     origin_x: i32,
@@ -334,6 +335,7 @@ fn shape_text(fonts: &mut Fonts, text: &str, style: &Style) -> Shaped {
             let pg = g.physical((0.0, 0.0), 1.0);
             glyphs.push(ShapedGlyph {
                 cache_key: pg.cache_key,
+                start: g.start,
                 x: g.x,
                 w: g.w,
                 origin_x: pg.x,
@@ -351,6 +353,82 @@ fn measure_width(fonts: &mut Fonts, text: &str, style: &Style) -> f32 {
     if text.is_empty() { return 0.0; }
     let extra = if style.letter_spacing.abs() > 0.001 { text.chars().count() as f32 * style.letter_spacing } else { 0.0 };
     (shape_text(fonts, text, style).width + extra).max(0.0)
+}
+
+fn char_width_table_key(style: &Style) -> String {
+    format!("{}|{}|{}", style.font_weight, style.italic as u8, style.font_family)
+}
+
+/// 选出该样式实际使用的字体面并读取其 cmap/hmtx 度量（只解析小表，不 reshaping）。
+fn build_face_metrics(fonts: &mut Fonts, style: &Style, key: &str) {
+    let first = first_family_name(&style.font_family);
+    let known = matches!(first.to_ascii_lowercase().as_str(),
+        "serif" | "sans-serif" | "monospace" | "cursive" | "fantasy" | "system-ui");
+    let want_weight = fontdb::Weight(style.font_weight);
+    let want_style = if style.italic { fontdb::Style::Italic } else { fontdb::Style::Normal };
+    let parsed = {
+        let db = fonts.cosmic.db();
+        let mut custom: Option<String> = None;
+        if !known && !first.is_empty()
+            && db.faces().any(|f| f.families.iter().any(|(n, _)| n.eq_ignore_ascii_case(&first)))
+        {
+            custom = Some(first.clone());
+        }
+        let fam = if let Some(n) = &custom {
+            fontdb::Family::Name(n.as_str())
+        } else {
+            match font_family(&style.font_family) {
+                Family::Serif => fontdb::Family::Serif,
+                Family::Monospace => fontdb::Family::Monospace,
+                Family::Cursive => fontdb::Family::Cursive,
+                Family::Fantasy => fontdb::Family::Fantasy,
+                _ => fontdb::Family::SansSerif,
+            }
+        };
+        let q = fontdb::Query { families: &[fam], weight: want_weight, stretch: fontdb::Stretch::Normal, style: want_style };
+        let mut id = db.query(&q);
+        if id.is_none() {
+            let mut best: Option<(i32, fontdb::ID)> = None;
+            for f in db.faces() {
+                let mut score = (f.weight.0 as i32 - style.font_weight as i32).abs();
+                let it = matches!(f.style, fontdb::Style::Italic | fontdb::Style::Oblique);
+                if it != style.italic { score += 10000; }
+                if best.map(|(b, _)| score < b).unwrap_or(true) { best = Some((score, f.id)); }
+            }
+            id = best.map(|(_, id)| id);
+        }
+        id.and_then(|id| db.with_face_data(id, |data, index| FaceMetrics::parse(data, index)).flatten())
+    };
+    fonts.face_metrics.insert(key.to_string(), parsed);
+}
+
+fn style_em_width(fonts: &mut Fonts, style: &Style, c: char) -> Option<f32> {
+    let key = char_width_table_key(style);
+    if !fonts.face_metrics.contains_key(&key) {
+        build_face_metrics(fonts, style, &key);
+    }
+    fonts.face_metrics.get_mut(&key).and_then(|o| o.as_mut()).and_then(|m| m.advance_em(c))
+}
+
+fn is_cjk_ideograph(c: char) -> bool {
+    matches!(c as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FA1F)
+}
+
+/// 行度量按样式缓存：DLST 输出文本只需 baseline/line_height，不必对每个文本片段重复 shaping。
+fn shape_metrics(fonts: &mut Fonts, style: &Style) -> (f32, f32) {
+    let key = format!("{}|{}|{}|{}|{}", style.font_size.to_bits(), style.line_height.to_bits(), style.font_weight, style.italic as u8, style.font_family);
+    if let Some(v) = fonts.metrics_cache.get(&key) { return *v; }
+    let fkey = char_width_table_key(style);
+    if !fonts.face_metrics.contains_key(&fkey) { build_face_metrics(fonts, style, &fkey); }
+    let (asc, desc) = fonts.face_metrics.get(&fkey).and_then(|o| o.as_ref())
+        .map(|m| (m.ascent(), m.descent())).unwrap_or((0.8, 0.2));
+    let fs = style.font_size.max(1.0);
+    let lh = style.line_height.max(fs);
+    let baseline = lh / 2.0 + (asc - desc) * fs / 2.0;
+    let v = (baseline, lh);
+    if fonts.metrics_cache.len() > 4096 { fonts.metrics_cache.clear(); }
+    fonts.metrics_cache.insert(key, v);
+    v
 }
 
 #[derive(Clone, Debug)]
@@ -438,10 +516,12 @@ struct LayoutState<'a> {
     chapter_index: usize,
     anchors: HashMap<String, (usize, f32)>,
     width_cache: HashMap<String, f32>,
+    style_cache: HashMap<usize, Style>,
     pending_margin: f32,
     floats: Vec<PendingFloat>,
     col_ctx: Option<ColumnCtx>,
     counters: HashMap<String, i32>,
+    prof_measure_us: u64, prof_measure_n: u64, prof_style_us: u64, prof_style_n: u64, prof_lines_us: u64, prof_lines_n: u64, prof_miss_n: u64, prof_miss_us: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -468,20 +548,69 @@ impl<'a> LayoutState<'a> {
             doc, fonts, opts, page_w, page_h, content_x, content_w, content_top, content_bottom,
             pages: Vec::new(), cur_ops: Vec::new(), cur_runs: Vec::new(), cur_links: Vec::new(),
             cur_anchors: Vec::new(), y: content_top, page_start_char: 0, source, sheet,
-            page_path, chapter_index, anchors: HashMap::new(), width_cache: HashMap::new(),
+            page_path, chapter_index, anchors: HashMap::new(), width_cache: HashMap::new(), style_cache: HashMap::new(),
             pending_margin: 0.0, floats: Vec::new(), col_ctx: None, counters: HashMap::new(),
+            prof_measure_us: 0, prof_measure_n: 0, prof_style_us: 0, prof_style_n: 0, prof_lines_us: 0, prof_lines_n: 0, prof_miss_n: 0, prof_miss_us: 0,
         }
     }
 
     fn measure(&mut self, text: &str, style: &Style) -> f32 {
-        if text.is_empty() { return 0.0; }
-        if text.chars().count() > 64 { return measure_width(self.fonts, text, style); }
-        let key = format!("{}|{}|{}|{}|{}", style.font_size.to_bits(), style.font_weight, style.italic as u8, style.font_family, text);
-        if let Some(w) = self.width_cache.get(&key) { return *w; }
-        let w = measure_width(self.fonts, text, style);
-        if self.width_cache.len() > 4096 { self.width_cache.clear(); }
-        self.width_cache.insert(key, w);
+        let t = std::time::Instant::now();
+        let r = self.measure_inner(text, style);
+        self.prof_measure_us += t.elapsed().as_micros() as u64;
+        self.prof_measure_n += 1;
+        r
+    }
+
+    fn width_key(style: &Style, text: &str) -> String {
+        format!("{}|{}|{}|{}|{}", style.font_size.to_bits(), style.font_weight, style.italic as u8, style.font_family, text)
+    }
+
+    fn base_width_cached(&mut self, text: &str, style: &Style) -> f32 {
+        let key = Self::width_key(style, text);
+        if let Some(w) = self.fonts.width_cache.get(&key) { return *w; }
+        let tm = std::time::Instant::now();
+        let w = shape_text(self.fonts, text, style).width;
+        self.prof_miss_n += 1;
+        self.prof_miss_us += tm.elapsed().as_micros() as u64;
+        if self.fonts.width_cache.len() > 65536 { self.fonts.width_cache.clear(); }
+        self.fonts.width_cache.insert(key, w);
         w
+    }
+
+    fn measure_inner(&mut self, text: &str, style: &Style) -> f32 {
+        if text.is_empty() { return 0.0; }
+        let nchars = text.chars().count();
+        let extra = nchars as f32 * style.letter_spacing;
+        let fs = style.font_size.max(1.0);
+        // CJK 表意字在中文正文字体中固定为 1em：直接返回字宽，避免逐字 cosmic-text shaping
+        if nchars == 1 {
+            let c = text.chars().next().unwrap();
+            if is_cjk_ideograph(c) {
+                return (fs + extra).max(0.0);
+            }
+            if let Some(em) = style_em_width(self.fonts, style, c) {
+                return (em * fs + extra).max(0.0);
+            }
+            return (self.base_width_cached(text, style) + extra).max(0.0);
+        }
+        // 任意文本按字符度量累加（CJK 1em + 字体 cmap/hmtx 前进宽度），避免逐 token shaping
+        {
+            let mut sum = 0.0f32;
+            let mut ok = true;
+            for c in text.chars() {
+                if is_cjk_ideograph(c) {
+                    sum += fs;
+                } else if let Some(em) = style_em_width(self.fonts, style, c) {
+                    sum += em * fs;
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok { return (sum + extra).max(0.0); }
+        }
+        (self.base_width_cached(text, style) + extra).max(0.0)
     }
 
     fn page_left(&self) -> f32 {
@@ -566,12 +695,22 @@ impl<'a> LayoutState<'a> {
     }
 
     fn style_for(&mut self, node: &Handle, ancestors: &[Handle], parent: Option<&Style>) -> Style {
+        let key = Rc::as_ptr(node) as usize;
+        if let Some(s) = self.style_cache.get(&key) { return s.clone(); }
+        let t = std::time::Instant::now();
+        let r = self.style_for_inner(node, ancestors, parent);
+        self.prof_style_us += t.elapsed().as_micros() as u64;
+        self.prof_style_n += 1;
+        self.style_cache.insert(key, r.clone());
+        r
+    }
+
+    fn style_for_inner(&mut self, node: &Handle, ancestors: &[Handle], parent: Option<&Style>) -> Style {
         let tag = html::local_name(node).unwrap_or_default();
         let inline = html::attr(node, "style").unwrap_or_default();
         let matched = self.sheet.collect_for(node, ancestors, &inline);
-        let aliases = self.fonts.aliases.clone();
         let viewport = (self.page_w, self.page_h);
-        let mut s = Style::compute_with_base(&tag, parent, &matched, viewport, &aliases, self.opts.font_size);
+        let mut s = Style::compute_with_base(&tag, parent, &matched, viewport, &self.fonts.aliases, self.opts.font_size);
         if html::attr(node, "hidden").is_some() && !matched.iter().any(|(n, _, _)| n == "display") && !inline.to_ascii_lowercase().contains("display") {
             s.display = Display::None;
         }
@@ -871,12 +1010,9 @@ impl<'a> LayoutState<'a> {
         self.doc.resolve_resource(&self.page_path, href)
     }
 
-    fn collect_css(&mut self) {
+    fn collect_css(&mut self, dom: &HtmlDoc) {
         let mut sources: Vec<(String, String)> = Vec::new();
         let page = match self.doc.reflow_chapter_page(self.chapter_index) { Some(p) => p, None => return };
-        let bytes = match self.doc.read_resource(&page.path) { Some(b) => b, None => return };
-        let content = String::from_utf8_lossy(&bytes).to_string();
-        let dom = HtmlDoc::parse(&content);
         collect_css_sources(&dom.document(), &page.path, self.doc, &mut sources, 0);
         for (base, css) in sources {
             let sheet = css::parse_stylesheet(&css, (self.page_w, self.page_h));
@@ -978,15 +1114,21 @@ fn collect_css_sources(node: &Handle, page_path: &str, doc: &EpubDocument, out: 
 }
 
 pub fn layout_chapter(doc: &EpubDocument, chapter: usize, opts: &ReflowOptions) -> Result<ReflowChapter> {
+    let t_all = std::time::Instant::now();
     let page = doc.reflow_chapter_page(chapter).ok_or(DocError::PageOutOfRange(chapter))?;
     let bytes = doc.read_resource(&page.path).ok_or(DocError::InvalidFormat("missing chapter document"))?;
     let content = String::from_utf8_lossy(&bytes).to_string();
     let dom = HtmlDoc::parse(&content);
+    // EPUB 内嵌脚本：执行 <script> 后再建文本源与样式，脚本修改后的 DOM 直接参与排版
+    crate::epub::script::run_page_scripts(doc, &page.path, &dom);
     let mut source = SourceText { text: String::new(), nodes: HashMap::new() };
     let body = html::find_first(&dom.document(), "body").unwrap_or_else(|| dom.document());
     build_source(&body, false, &mut source, 0);
+    let t_parse = t_all.elapsed().as_millis();
+    let t_font0 = std::time::Instant::now();
     let mut guard = doc.fonts.lock().map_err(|_| DocError::Io("font lock poisoned"))?;
-    if guard.is_none() { *guard = Some(Fonts::new(doc.font_dir(), doc.embedded_fonts())); }
+    let mut font_init = 0u128;
+    if guard.is_none() { *guard = Some(Fonts::new_prefer(doc.font_dir(), doc.embedded_fonts(), opts.font_file.as_deref())); font_init = t_font0.elapsed().as_millis(); }
     let fonts = guard.as_mut().ok_or(DocError::Io("font init failed"))?;
     if let Some(ff) = &opts.font_file {
         if let Some(fam) = fonts.ensure_font_file(ff) {
@@ -994,10 +1136,13 @@ pub fn layout_chapter(doc: &EpubDocument, chapter: usize, opts: &ReflowOptions) 
             fonts.add_alias("serif", &fam);
         }
     }
+    let t_setup = std::time::Instant::now();
     let sheet = StyleSheet::default();
     let mut st = LayoutState::new(doc, fonts, opts, source, sheet, chapter, page.path.clone());
-    st.collect_css();
+    st.collect_css(&dom);
     st.apply_page_margin();
+    let ms_setup = t_setup.elapsed().as_millis();
+    let t_layout = std::time::Instant::now();
     let html_node = html::find_first(&dom.document(), "html");
     let mut ancestors: Vec<Handle> = Vec::new();
     if let Some(h) = &html_node { if !Rc::ptr_eq(h, &body) { ancestors.push(h.clone()); } }
@@ -1005,7 +1150,11 @@ pub fn layout_chapter(doc: &EpubDocument, chapter: usize, opts: &ReflowOptions) 
     let body_style = st.style_for(&body, &ancestors, html_style.as_ref());
     let containing = RectF::new(st.content_x, st.content_top, st.content_w, st.content_bottom - st.content_top);
     st.layout_block(&body, &ancestors, Some(&body_style), containing, 0);
+    let ms_layout = t_layout.elapsed().as_millis();
+    let t_emit = std::time::Instant::now();
     st.emit_page();
+    let ms_emit = t_emit.elapsed().as_millis();
+    eprintln!("layout_chapter ch={} pages={} parse_ms={} font_init_ms={} setup_ms={} layout_ms={} emit_ms={} total_ms={} measure_ms={} n={} style_ms={} ns={} lines_ms={} nl={} miss_n={} miss_ms={}", chapter, st.pages.len(), t_parse, font_init, ms_setup, ms_layout, ms_emit, t_all.elapsed().as_millis(), st.prof_measure_us/1000, st.prof_measure_n, st.prof_style_us/1000, st.prof_style_n, st.prof_lines_us/1000, st.prof_lines_n, st.prof_miss_n, st.prof_miss_us/1000);
     if st.pages.is_empty() {
         st.pages.push(ReflowPageData { ops: Vec::new(), text_runs: Vec::new(), links: Vec::new(), start_char: 0, end_char: 0, anchors: Vec::new() });
     }
@@ -1261,6 +1410,14 @@ impl<'a> LayoutState<'a> {
     }
 
     fn build_lines(&mut self, tokens: Vec<Token>, first_width: f32, rest_width: f32, align: TextAlign, line_height_default: f32) -> Vec<Line> {
+        let t = std::time::Instant::now();
+        let r = self.build_lines_inner(tokens, first_width, rest_width, align, line_height_default);
+        self.prof_lines_us += t.elapsed().as_micros() as u64;
+        self.prof_lines_n += 1;
+        r
+    }
+
+    fn build_lines_inner(&mut self, tokens: Vec<Token>, first_width: f32, rest_width: f32, align: TextAlign, line_height_default: f32) -> Vec<Line> {
         let mut lines: Vec<Vec<PlacedToken>> = Vec::new();
         let mut cur: Vec<PlacedToken> = Vec::new();
         let mut cur_x = 0.0f32;
@@ -3126,7 +3283,7 @@ pub fn render_reflow_page(doc: &EpubDocument, ch: &ReflowChapter, page_index: us
     let mut pixmap = gfx::new_pixmap(w, h)?;
     gfx::fill_all(&mut pixmap, tiny_skia::Color::WHITE);
     let mut guard = doc.fonts.lock().map_err(|_| DocError::Io("font lock poisoned"))?;
-    if guard.is_none() { *guard = Some(Fonts::new(doc.font_dir(), doc.embedded_fonts())); }
+    if guard.is_none() { *guard = Some(Fonts::new_prefer(doc.font_dir(), doc.embedded_fonts(), opts.font_file.as_deref())); }
     let fonts = guard.as_mut().ok_or(DocError::Io("font init failed"))?;
     if let Some(ff) = &opts.font_file {
         if let Some(fam) = fonts.ensure_font_file(ff) {
@@ -3140,6 +3297,490 @@ pub fn render_reflow_page(doc: &EpubDocument, ch: &ReflowChapter, page_index: us
     let image = gfx::pixmap_to_gray(&pixmap);
     let links = resolve_page_links(ch, page_index, &p.links);
     Ok(PageImage { page: page_index, image, text_runs: p.text_runs.clone(), links })
+}
+
+/// 序列化可重排页为阅读器绘制指令（DLST + JSON）：
+/// 文本保留字号/基线/颜色/字距/下划线，矢量保留填充/描边/渐变几何，
+/// 位图与 SVG 预转为灰度 + 可选 alpha 平面；非轴对齐变换子树先栅格化。
+pub fn render_reflow_display_list(doc: &EpubDocument, ch: &ReflowChapter, page_index: usize, opts: &ReflowOptions) -> Result<Vec<u8>> {
+    let p = ch.pages.get(page_index).ok_or(DocError::PageOutOfRange(page_index))?;
+    let (w, h) = opts.clamped()?;
+    let mut guard = doc.fonts.lock().map_err(|_| DocError::Io("font lock poisoned"))?;
+    if guard.is_none() { *guard = Some(Fonts::new_prefer(doc.font_dir(), doc.embedded_fonts(), opts.font_file.as_deref())); }
+    let fonts = guard.as_mut().ok_or(DocError::Io("font init failed"))?;
+    if let Some(ff) = &opts.font_file {
+        if let Some(fam) = fonts.ensure_font_file(ff) {
+            fonts.add_alias("legado-user", &fam);
+            fonts.add_alias("serif", &fam);
+        }
+    }
+    let mut dw = DisplayWriter { fonts, page_w: w as f32, page_h: h as f32, first: true, out: String::with_capacity(16384) };
+    use std::fmt::Write as _;
+    let _ = write!(&mut dw.out, "{{\"w\":{},\"h\":{},\"ops\":[", w, h);
+    dw.emit_ops(&p.ops, Affine2D::IDENTITY, None, 0);
+    dw.out.push_str("]}");
+    let mut bytes = Vec::with_capacity(dw.out.len() + 4);
+    bytes.extend_from_slice(b"DLST");
+    bytes.extend_from_slice(dw.out.as_bytes());
+    Ok(bytes)
+}
+
+fn jf(out: &mut String, v: f32) {
+    use std::fmt::Write as _;
+    let v = if v.is_finite() { v } else { 0.0 };
+    let _ = write!(out, "{:.2}", v);
+}
+
+fn json_escape_into(out: &mut String, s: &str) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write as _;
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn emit_json_color(out: &mut String, c: Color) {
+    use std::fmt::Write as _;
+    let _ = write!(out, "[{},{},{},{}]", c.r, c.g, c.b, c.a);
+}
+
+fn emit_json_clip(out: &mut String, clip: Option<RectF>) {
+    if let Some(c) = clip {
+        if c.width > 0.0 && c.height > 0.0 {
+            out.push_str(",\"cl\":[");
+            jf(out, c.x); out.push(',');
+            jf(out, c.y); out.push(',');
+            jf(out, c.width); out.push(',');
+            jf(out, c.height); out.push(']');
+        }
+    }
+}
+
+fn rect_intersect(a: RectF, b: RectF) -> Option<RectF> {
+    let x0 = a.x.max(b.x);
+    let y0 = a.y.max(b.y);
+    let x1 = a.right().min(b.right());
+    let y1 = a.bottom().min(b.bottom());
+    if x1 <= x0 || y1 <= y0 { None } else { Some(RectF::new(x0, y0, x1 - x0, y1 - y0)) }
+}
+
+fn normalize_gradient_stops(g: &GradientSpec, axis_len: f32) -> Vec<(f32, Color)> {
+    let n = g.stops.len();
+    if n == 0 { return Vec::new(); }
+    let mut pos: Vec<Option<f32>> = g.stops.iter().map(|s| match &s.pos {
+        Some(Len::Pct(p)) => Some(*p / 100.0),
+        Some(Len::Px(v)) => if axis_len > 0.1 { Some(*v / axis_len) } else { None },
+        Some(Len::Em(v)) => if axis_len > 0.1 { Some(*v * 16.0 / axis_len) } else { None },
+        Some(Len::Rem(v)) => if axis_len > 0.1 { Some(*v * 16.0 / axis_len) } else { None },
+        _ => None,
+    }).collect();
+    if pos[0].is_none() { pos[0] = Some(0.0); }
+    if pos[n - 1].is_none() { pos[n - 1] = Some(1.0); }
+    let mut i = 0usize;
+    while i < n {
+        if pos[i].is_none() {
+            let mut j = i;
+            while j < n && pos[j].is_none() { j += 1; }
+            let left = if i > 0 { pos[i - 1].unwrap_or(0.0) } else { 0.0 };
+            let right = if j < n { pos[j].unwrap_or(1.0) } else { 1.0 };
+            let count = (j - i + 1) as f32;
+            for k in i..j.min(n) {
+                let t = (k - i + 1) as f32 / count;
+                pos[k] = Some(left + (right - left) * t);
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    let mut vals: Vec<f32> = pos.into_iter().map(|p| p.unwrap_or(0.0)).collect();
+    if g.repeating {
+        let period = *vals.last().unwrap_or(&1.0);
+        if period > 0.001 {
+            for v in vals.iter_mut() { *v /= period; }
+        }
+    }
+    let mut out = Vec::with_capacity(n);
+    let mut prev = -1e9f32;
+    for (i, s) in g.stops.iter().enumerate() {
+        let mut p = vals[i];
+        if p < prev { p = prev; }
+        prev = p;
+        out.push((p, s.color));
+    }
+    out
+}
+
+fn gray_alpha_from_pixmap(pix: &tiny_skia::Pixmap, x0: u32, y0: u32, w: u32, h: u32) -> (Vec<u8>, Option<Vec<u8>>) {
+    let pixels = pix.pixels();
+    let stride = pix.width() as usize;
+    let mut gray = Vec::with_capacity((w * h) as usize);
+    let mut alpha = Vec::with_capacity((w * h) as usize);
+    let mut has_alpha = false;
+    for y in y0..(y0 + h) {
+        for x in x0..(x0 + w) {
+            let p = pixels[(y as usize) * stride + x as usize];
+            let a = p.alpha();
+            if a != 255 { has_alpha = true; }
+            let l = (299u32 * p.red() as u32 + 587u32 * p.green() as u32 + 114u32 * p.blue() as u32 + 500) / 1000;
+            gray.push(l as u8);
+            alpha.push(a);
+        }
+    }
+    (gray, if has_alpha { Some(alpha) } else { None })
+}
+
+struct DisplayWriter<'a> {
+    fonts: &'a mut Fonts,
+    page_w: f32,
+    page_h: f32,
+    first: bool,
+    out: String,
+}
+
+impl<'a> DisplayWriter<'a> {
+    fn begin(&mut self, tag: &str) {
+        use std::fmt::Write as _;
+        if !self.first { self.out.push(','); }
+        self.first = false;
+        let _ = write!(&mut self.out, "{{\"t\":\"{}\"", tag);
+    }
+
+    fn write_rect_geometry(&mut self, rect: RectF, radius: f32) {
+        self.out.push_str(",\"x\":"); jf(&mut self.out, rect.x);
+        self.out.push_str(",\"y\":"); jf(&mut self.out, rect.y);
+        self.out.push_str(",\"w\":"); jf(&mut self.out, rect.width);
+        self.out.push_str(",\"h\":"); jf(&mut self.out, rect.height);
+        if radius > 0.01 {
+            self.out.push_str(",\"r\":"); jf(&mut self.out, radius);
+        }
+    }
+
+    fn emit_fill(&mut self, rect: RectF, color: Color, radius: f32, clip: Option<RectF>) {
+        if rect.width <= 0.0 || rect.height <= 0.0 || color.a == 0 { return; }
+        self.begin("r");
+        self.write_rect_geometry(rect, radius);
+        self.out.push_str(",\"c\":"); emit_json_color(&mut self.out, color);
+        emit_json_clip(&mut self.out, clip);
+        self.out.push('}');
+    }
+
+    fn emit_stroke(&mut self, rect: RectF, color: Color, width: f32, radius: f32, clip: Option<RectF>) {
+        if rect.width <= 0.0 || rect.height <= 0.0 || width <= 0.0 || color.a == 0 { return; }
+        self.begin("s");
+        self.write_rect_geometry(rect, radius);
+        self.out.push_str(",\"lw\":"); jf(&mut self.out, width);
+        self.out.push_str(",\"c\":"); emit_json_color(&mut self.out, color);
+        emit_json_clip(&mut self.out, clip);
+        self.out.push('}');
+    }
+
+    fn emit_gradient(&mut self, rect: RectF, g: &GradientSpec, radius: f32, clip: Option<RectF>) {
+        if rect.width <= 0.0 || rect.height <= 0.0 || g.stops.is_empty() { return; }
+        self.begin("g");
+        self.write_rect_geometry(rect, radius);
+        match g.kind {
+            GradientKind::Linear { angle_deg } => {
+                let a = angle_deg.to_radians();
+                let dx = a.sin();
+                let dy = -a.cos();
+                let len = (rect.width * dx.abs() + rect.height * dy.abs()).max(1.0);
+                let cx = rect.x + rect.width / 2.0;
+                let cy = rect.y + rect.height / 2.0;
+                self.out.push_str(",\"k\":\"l\"");
+                self.out.push_str(",\"x0\":"); jf(&mut self.out, cx - dx * len / 2.0);
+                self.out.push_str(",\"y0\":"); jf(&mut self.out, cy - dy * len / 2.0);
+                self.out.push_str(",\"x1\":"); jf(&mut self.out, cx + dx * len / 2.0);
+                self.out.push_str(",\"y1\":"); jf(&mut self.out, cy + dy * len / 2.0);
+                let stops = normalize_gradient_stops(g, len);
+                self.write_stops(&stops, g.repeating);
+            }
+            GradientKind::Radial { cx, cy } => {
+                let px = rect.x + cx.clamp(0.0, 1.0) * rect.width;
+                let py = rect.y + cy.clamp(0.0, 1.0) * rect.height;
+                let corners = [
+                    (rect.x, rect.y),
+                    (rect.x + rect.width, rect.y),
+                    (rect.x, rect.y + rect.height),
+                    (rect.x + rect.width, rect.y + rect.height),
+                ];
+                let r = corners.iter().map(|(x, y)| ((px - x).powi(2) + (py - y).powi(2)).sqrt()).fold(0.0f32, f32::max).max(1.0);
+                self.out.push_str(",\"k\":\"r\"");
+                self.out.push_str(",\"cx\":"); jf(&mut self.out, px);
+                self.out.push_str(",\"cy\":"); jf(&mut self.out, py);
+                self.out.push_str(",\"rr\":"); jf(&mut self.out, r);
+                let stops = normalize_gradient_stops(g, r);
+                self.write_stops(&stops, g.repeating);
+            }
+        }
+        emit_json_clip(&mut self.out, clip);
+        self.out.push('}');
+    }
+
+    fn write_stops(&mut self, stops: &[(f32, Color)], repeating: bool) {
+        use std::fmt::Write as _;
+        self.out.push_str(",\"rep\":");
+        self.out.push_str(if repeating { "1" } else { "0" });
+        self.out.push_str(",\"st\":[");
+        for (i, (pos, color)) in stops.iter().enumerate() {
+            if i > 0 { self.out.push(','); }
+            self.out.push('[');
+            jf(&mut self.out, *pos);
+            self.out.push(',');
+            emit_json_color(&mut self.out, *color);
+            self.out.push(']');
+        }
+        self.out.push(']');
+        let _ = write!(&mut self.out, "");
+    }
+
+    fn emit_text(&mut self, t: &TextOp, affine: Affine2D, clip: Option<RectF>) {
+        if t.text.is_empty() { return; }
+        let sx = affine.a;
+        let sy = affine.d;
+        let x = sx * t.x + affine.e;
+        let y = sy * t.y + affine.f;
+        let fs = t.font_size * sx;
+        let lh = t.line_height * sy;
+        let width = t.width * sx;
+        let ls = t.letter_spacing * sx;
+        if fs <= 0.0 || width <= 0.0 { return; }
+        let style = Style {
+            font_size: fs, line_height: lh, font_weight: t.weight, italic: t.italic,
+            font_family: t.family.clone(), color: t.color, underline: t.underline, ..Style::default()
+        };
+        let (m_bl, m_lh) = shape_metrics(self.fonts, &style);
+        let bl = y + (lh - m_lh).max(0.0) / 2.0 + m_bl;
+        self.begin("t");
+        self.out.push_str(",\"x\":"); jf(&mut self.out, x);
+        self.out.push_str(",\"y\":"); jf(&mut self.out, y);
+        self.out.push_str(",\"bl\":"); jf(&mut self.out, bl);
+        self.out.push_str(",\"w\":"); jf(&mut self.out, width);
+        self.out.push_str(",\"fs\":"); jf(&mut self.out, fs);
+        self.out.push_str(",\"lh\":"); jf(&mut self.out, lh);
+        if ls.abs() > 0.001 {
+            self.out.push_str(",\"ls\":"); jf(&mut self.out, ls);
+        }
+        if t.weight >= 600 {
+            self.out.push_str(",\"wt\":"); let _ = std::fmt::Write::write_fmt(&mut self.out, format_args!("{}", t.weight));
+        }
+        if t.underline { self.out.push_str(",\"ul\":1"); }
+        if t.char_len > 0 {
+            let _ = std::fmt::Write::write_fmt(&mut self.out, format_args!(",\"cs\":{},\"cn\":{}", t.char_start, t.char_len));
+        }
+        self.out.push_str(",\"c\":"); emit_json_color(&mut self.out, t.color);
+        self.out.push_str(",\"s\":"); json_escape_into(&mut self.out, &t.text);
+        emit_json_clip(&mut self.out, clip);
+        self.out.push('}');
+    }
+
+    fn emit_image(&mut self, rect: RectF, gray: &[u8], alpha: Option<&[u8]>, iw: u32, ih: u32, clip: Option<RectF>) {
+        use base64::Engine as _;
+        use std::fmt::Write as _;
+        if rect.width <= 0.0 || rect.height <= 0.0 || gray.is_empty() || iw == 0 || ih == 0 { return; }
+        self.begin("i");
+        self.out.push_str(",\"x\":"); jf(&mut self.out, rect.x);
+        self.out.push_str(",\"y\":"); jf(&mut self.out, rect.y);
+        self.out.push_str(",\"w\":"); jf(&mut self.out, rect.width);
+        self.out.push_str(",\"h\":"); jf(&mut self.out, rect.height);
+        let _ = write!(&mut self.out, ",\"iw\":{},\"ih\":{}", iw, ih);
+        self.out.push_str(",\"d\":\"");
+        self.out.push_str(&base64::engine::general_purpose::STANDARD.encode(gray));
+        self.out.push('"');
+        if let Some(a) = alpha {
+            self.out.push_str(",\"al\":\"");
+            self.out.push_str(&base64::engine::general_purpose::STANDARD.encode(a));
+            self.out.push('"');
+        }
+        emit_json_clip(&mut self.out, clip);
+        self.out.push('}');
+    }
+
+    fn emit_ops(&mut self, ops: &[DrawOp], affine: Affine2D, clip: Option<RectF>, depth: usize) {
+        if depth > 12 { return; }
+        let axis = affine.is_axis_aligned() && affine.a > 0.0 && affine.d > 0.0;
+        for op in ops {
+            match op {
+                DrawOp::Fill { rect, color, radius } => {
+                    if axis {
+                        let r = affine.map_rect(*rect);
+                        let rad = radius * affine.a.min(affine.d);
+                        self.emit_fill(r, *color, rad, clip);
+                    } else {
+                        self.preraster_op(op, affine, clip);
+                    }
+                }
+                DrawOp::Stroke { rect, color, width, radius } => {
+                    if axis {
+                        let r = affine.map_rect(*rect);
+                        let rad = radius * affine.a.min(affine.d);
+                        let w = width * ((affine.a + affine.d) * 0.5);
+                        self.emit_stroke(r, *color, w, rad, clip);
+                    } else {
+                        self.preraster_op(op, affine, clip);
+                    }
+                }
+                DrawOp::Gradient { rect, gradient, radius } => {
+                    if axis {
+                        let r = affine.map_rect(*rect);
+                        let rad = radius * affine.a.min(affine.d);
+                        self.emit_gradient(r, gradient, rad, clip);
+                    } else {
+                        self.preraster_op(op, affine, clip);
+                    }
+                }
+                DrawOp::Text(t) => {
+                    if axis {
+                        self.emit_text(t, affine, clip);
+                    } else {
+                        self.preraster_op(op, affine, clip);
+                    }
+                }
+                DrawOp::Image { rect, bytes } => {
+                    if axis {
+                        self.leaf_image(*rect, bytes, affine, clip);
+                    } else {
+                        self.preraster_op(op, affine, clip);
+                    }
+                }
+                DrawOp::Svg { rect, svg } => {
+                    if axis {
+                        self.leaf_svg(*rect, svg, affine, clip);
+                    } else {
+                        self.preraster_op(op, affine, clip);
+                    }
+                }
+                DrawOp::Group { affine: local, clip: gclip, ops: inner } => {
+                    let mut nclip = clip;
+                    if let Some(c) = gclip {
+                        nclip = match nclip {
+                            Some(p) => rect_intersect(p, *c),
+                            None => Some(*c),
+                        };
+                        if nclip.is_none() { continue; }
+                    }
+                    let combined = affine.then(*local);
+                    let caxis = combined.is_axis_aligned() && combined.a > 0.0 && combined.d > 0.0;
+                    if caxis {
+                        self.emit_ops(inner, combined, nclip, depth + 1);
+                    } else {
+                        self.preraster_op(op, affine, clip);
+                    }
+                }
+            }
+        }
+    }
+
+    fn leaf_image(&mut self, rect: RectF, bytes: &[u8], affine: Affine2D, clip: Option<RectF>) {
+        let r = affine.map_rect(rect);
+        if r.width <= 0.0 || r.height <= 0.0 { return; }
+        let tw = r.width.round().max(1.0) as u32;
+        let th = r.height.round().max(1.0) as u32;
+        if tw as u64 * th as u64 > gfx::MAX_IMAGE_PIXELS { return; }
+        let Ok(img) = image::load_from_memory(bytes) else { return; };
+        let resized = img.resize_exact(tw, th, image::imageops::FilterType::Triangle).to_rgba8();
+        let mut gray = Vec::with_capacity((tw * th) as usize);
+        let mut alpha = Vec::with_capacity((tw * th) as usize);
+        let mut has_alpha = false;
+        for p in resized.pixels() {
+            let a = p[3];
+            if a != 255 { has_alpha = true; }
+            let l = (299u32 * p[0] as u32 + 587u32 * p[1] as u32 + 114u32 * p[2] as u32 + 500) / 1000;
+            let prem = (l * a as u32 + 127) / 255;
+            gray.push(prem as u8);
+            alpha.push(a);
+        }
+        let alpha_ref = if has_alpha { Some(alpha.as_slice()) } else { None };
+        self.emit_image(r, &gray, alpha_ref, tw, th, clip);
+    }
+
+    fn leaf_svg(&mut self, rect: RectF, svg_text: &str, affine: Affine2D, clip: Option<RectF>) {
+        let r = affine.map_rect(rect);
+        if r.width <= 0.0 || r.height <= 0.0 { return; }
+        let tw = r.width.ceil().clamp(1.0, gfx::MAX_TEMP_SIDE as f32) as u32;
+        let th = r.height.ceil().clamp(1.0, gfx::MAX_TEMP_SIDE as f32) as u32;
+        if tw as u64 * th as u64 > gfx::MAX_IMAGE_PIXELS { return; }
+        let Ok(mut pix) = gfx::new_pixmap(tw, th) else { return; };
+        let db = self.fonts.svg_db();
+        let target = RectF::new(0.0, 0.0, tw as f32, th as f32);
+        if svg::render_svg_into(&mut pix, Affine2D::IDENTITY, target, svg_text, Fit::Contain, &db).is_err() { return; }
+        let (gray, alpha) = gray_alpha_from_pixmap(&pix, 0, 0, tw, th);
+        self.emit_image(r, &gray, alpha.as_deref(), tw, th, clip);
+    }
+
+    fn preraster_op(&mut self, op: &DrawOp, affine: Affine2D, clip: Option<RectF>) {
+        let pw = self.page_w.max(1.0).round() as u32;
+        let ph = self.page_h.max(1.0).round() as u32;
+        let Ok(mut pix) = gfx::new_pixmap(pw, ph) else { return; };
+        render_draw_op(&mut pix, self.fonts, op, affine, 0);
+        let (cx0, cy0, cx1, cy1) = if let Some(c) = clip {
+            let x0 = c.x.floor().clamp(0.0, pw as f32) as u32;
+            let y0 = c.y.floor().clamp(0.0, ph as f32) as u32;
+            let x1 = c.right().ceil().clamp(0.0, pw as f32) as u32;
+            let y1 = c.bottom().ceil().clamp(0.0, ph as f32) as u32;
+            (x0, y0, x1, y1)
+        } else {
+            (0, 0, pw, ph)
+        };
+        if cx1 <= cx0 || cy1 <= cy0 { return; }
+        let pixels = pix.pixels();
+        let stride = pix.width() as usize;
+        let mut min_x = pw;
+        let mut min_y = ph;
+        let mut max_x = 0u32;
+        let mut max_y = 0u32;
+        let mut any = false;
+        for y in cy0..cy1 {
+            for x in cx0..cx1 {
+                if pixels[(y as usize) * stride + x as usize].alpha() > 0 {
+                    any = true;
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        if !any { return; }
+        let bw = max_x - min_x + 1;
+        let bh = max_y - min_y + 1;
+        let mut gray = Vec::with_capacity((bw * bh) as usize);
+        let mut alpha = Vec::with_capacity((bw * bh) as usize);
+        let mut has_alpha = false;
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                if let Some(c) = clip {
+                    let px = x as f32 + 0.5;
+                    let py = y as f32 + 0.5;
+                    if px < c.x || px > c.right() || py < c.y || py > c.bottom() {
+                        gray.push(0);
+                        alpha.push(0);
+                        has_alpha = true;
+                        continue;
+                    }
+                }
+                let p = pixels[(y as usize) * stride + x as usize];
+                let a = p.alpha();
+                if a != 255 { has_alpha = true; }
+                let l = (299u32 * p.red() as u32 + 587u32 * p.green() as u32 + 114u32 * p.blue() as u32 + 500) / 1000;
+                gray.push(l as u8);
+                alpha.push(a);
+            }
+        }
+        let alpha_ref = if has_alpha { Some(alpha.as_slice()) } else { None };
+        self.emit_image(RectF::new(min_x as f32, min_y as f32, bw as f32, bh as f32), &gray, alpha_ref, bw, bh, None);
+    }
 }
 
 fn resolve_page_links(ch: &ReflowChapter, page_index: usize, pending: &[PendingLink]) -> Vec<Link> {

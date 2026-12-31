@@ -588,6 +588,27 @@ impl PdfDocument {
         self.pdf.pages().iter().map(|p| p.render_dimensions()).collect()
     }
 
+    /// 提取页面文字层（不栅格化），用于 PDF 重排；坐标为页面坐标系，字号为估算值。
+    pub fn extract_page_text_runs(&self, index: usize) -> Result<Vec<TextRun>> {
+        let pages = self.pdf.pages();
+        let page = pages.get(index).ok_or(DocError::PageOutOfRange(index))?;
+        let (pw, ph) = page.render_dimensions();
+        if !(pw.is_finite() && ph.is_finite()) || pw <= 0.0 || ph <= 0.0 {
+            return Err(DocError::InvalidFormat("invalid page size"));
+        }
+        let transform = page.initial_transform(true).to_kurbo();
+        let mut text_settings = self.settings.clone();
+        text_settings.render_content = RenderContent::PAGE;
+        let target = hayro::kurbo::Rect::new(0.0, 0.0, pw as f64, ph as f64);
+        let interp_cache = InterpreterCache::new();
+        let mut ctx = Context::new(transform, target, &interp_cache, page.xref(), text_settings);
+        let mut collector = TextCollector { runs: Vec::new() };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            hayro::hayro_interpret::interpret_page(page, &mut ctx, &mut collector);
+        }));
+        Ok(merge_text_runs(collector.runs))
+    }
+
     fn render_with_cache<'a>(&'a self, request: &RenderRequest, cache: &RenderCache<'a>) -> Result<PageImage> {
         let (rw, rh) = request.clamped()?;
         let pages = self.pdf.pages();

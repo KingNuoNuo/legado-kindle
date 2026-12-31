@@ -3051,8 +3051,8 @@ impl App {
         let fw_shown = self.ui_fit_text(&fw_text, FS_META, inner_w);
         self.ui_draw_pair_lines(canvas, x + 20, row1, row_h, &model_shown, FS_BODY, 255, &fw_shown, FS_META, 204);
 
-        // ---------- 第二张：无线 / 蓝牙 / 电池 三格等分（细线分隔，每格 X 轴居中） ----------
-        let row2 = y + step;
+        // ---------- 第三张：无线 / 蓝牙 / 电池 三格等分（细线分隔，每格 X 轴居中） ----------
+        let row2 = y + step * 2;
         draw_ui_card(canvas, x, row2, w, row_h, G_BORDER, 2.0);
         let ink_h = 28.0f32;
         let icon_cy = (row2 + 31) as f32; // 图标墨迹带 top 17..45，中心 y=31（与右栏 27px 标签同高）
@@ -3093,8 +3093,8 @@ impl App {
         let bat_tx = cell_x[2] + (cell_w[2] - bat_tw) / 2;
         self.ui_draw_text_ink(canvas, bat_tx, text_cy, &bat_fit, FS_META, if bat_on { G_INK } else { G_MUTED });
 
-        // ---------- 第三张：存储空间（标题 + 已用/总容量） ----------
-        let row3 = y + step * 2;
+        // ---------- 第二张：存储空间（标题 + 已用/总容量） ----------
+        let row3 = y + step;
         draw_ui_card(canvas, x, row3, w, row_h, G_BORDER, 2.0);
         let (total_b, used_b, _avail_b) = super::filemanage::stat_us();
         let storage_s = if total_b >= 1024 * 1024 * 1024 {
@@ -3363,10 +3363,17 @@ impl App {
             }
             None => return,
         };
-        let hit = self.reader_body_cache.as_ref().map(|(k, _)| k == &body_key).unwrap_or(false);
+        // 图文混排页的笔记/选区高亮在绘制文本层时叠加，不走正文缓存，避免标记变化后仍命中旧页
+        let doc_marks = fixed_image.is_some() && !is_pdf && {
+            let sel_hit = self.sel.as_ref().map(|s| s.chapter == chapter_idx && s.len > 0).unwrap_or(false);
+            let note_hit = self.notes.iter().any(|n| n.book_id == book_id && n.chapter == chapter_idx && n.len > 0);
+            sel_hit || note_hit
+        };
+        let hit = !doc_marks && self.reader_body_cache.as_ref().map(|(k, _)| k == &body_key).unwrap_or(false);
         if hit {
             if let Some((_, buf)) = &self.reader_body_cache { canvas.buf.copy_from_slice(buf); }
         } else {
+            if fixed_image.is_none() || is_pdf { self.doc_text_layer = None; }
             let (lines, justifies, mut page_hl, drop_lines) = match self.reader.as_ref().and_then(|r| r.pages.get(r.page)) {
                 Some(p) => (p.lines.clone(), p.justify.clone(), p.hl.clone(), p.drop_lines.clone()),
                 None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
@@ -3392,7 +3399,7 @@ impl App {
                 self.draw_title_line(&mut tmp, &chapter_title, ml, ty, ts, max_w, centered);
             }
             let page_avail_h = lines_per_page.max(1) as f32 * line_h as f32;
-            let mut cacheable = true;
+            let mut cacheable = !doc_marks;
             if let Some((hash, marker_w, marker_h)) = &fixed_image {
                 if is_pdf {
                     if let Some((left, right)) = &spread_pair {
@@ -3404,17 +3411,37 @@ impl App {
                         if !self.draw_pdf_page_clipped(&mut tmp, &book_id, &single, 0, 0, sw(), sh()) { cacheable = false; }
                     }
                 } else {
-                    // 固定版式整页图：等比适配整屏居中，不裁切、不加页边距；
-                    // 优先用缓存图实际尺寸（缺失时回退标记尺寸）
-                    let (src_w, src_h) = self.store.image_dimensions(&book_id, hash).unwrap_or((*marker_w, *marker_h));
-                    let iw = src_w.max(1) as f32;
-                    let ih = src_h.max(1) as f32;
-                    let scale = (sw() as f32 / iw).min(sh() as f32 / ih);
-                    let dw = (iw * scale).round().max(1.0) as i32;
-                    let dh = (ih * scale).round().max(1.0) as i32;
-                    let img_x = (sw() - dw) / 2;
-                    let img_y = (sh() - dh) / 2;
-                    if !self.draw_chapter_image(&mut tmp, &book_id, hash, img_x, img_y, dw, dh) { cacheable = false; }
+                    // 图文混排页：legado-doc display list 由阅读器直接绘制；否则走整页位图
+                    let mut vector_drawn = false;
+                    self.doc_text_layer = None;
+                    if let Some(dl) = self.store.load_chapter_display_list(&book_id, hash) {
+                        vector_drawn = self.draw_display_list_page(&mut tmp, &dl, &book_id, chapter_idx, page_idx);
+                        if !vector_drawn { cacheable = false; }
+                    }
+                    if !vector_drawn {
+                        // 图文混排页的 display list 由后台按章懒生成：生成期间显示中性的「正在排版…」，
+                        // 不再套用普通图片缺失占位「[图片]」；生成完成后 poll_image_job 会触发重绘。
+                        let reflow_page = self.store.pdf_page_spec(&book_id, hash)
+                            .map(|s| s.starts_with("reflowpage:")).unwrap_or(false);
+                        if reflow_page && self.config.doc_reflow_vector {
+                            let msg = "正在排版…";
+                            let tw = self.ui_text_width(msg, FS_META) as i32;
+                            self.ui_draw_text(&mut tmp, (sw() - tw) / 2, (sh() - FS_META as i32) / 2, msg, FS_META, G_MUTED);
+                            cacheable = false;
+                        } else {
+                            // 固定版式整页图：等比适配整屏居中，不裁切、不加页边距；
+                            // 优先用缓存图实际尺寸（缺失时回退标记尺寸）
+                            let (src_w, src_h) = self.store.image_dimensions(&book_id, hash).unwrap_or((*marker_w, *marker_h));
+                            let iw = src_w.max(1) as f32;
+                            let ih = src_h.max(1) as f32;
+                            let scale = (sw() as f32 / iw).min(sh() as f32 / ih);
+                            let dw = (iw * scale).round().max(1.0) as i32;
+                            let dh = (ih * scale).round().max(1.0) as i32;
+                            let img_x = (sw() - dw) / 2;
+                            let img_y = (sh() - dh) / 2;
+                            if !self.draw_chapter_image(&mut tmp, &book_id, hash, img_x, img_y, dw, dh) { cacheable = false; }
+                        }
+                    }
                 }
             } else {
             // 掌阅题头（风格 5）：章节首页首字下沉，前 1~2 行右移并缩窄
@@ -3631,7 +3658,7 @@ impl App {
                 "暖光 不可用".to_string()
             };
             self.ui_font.draw_text_ink_left_center_y(canvas, 56, row1_cy, &btxt, FS_BODY, G_INK2);
-            self.ui_font.draw_text_ink_left_center_y(canvas, 56, row2_cy, &atxt, FS_META, if self.warm_available { G_INK2 } else { G_MUTED_SOFT });
+            self.ui_font.draw_text_ink_left_center_y(canvas, 56, row2_cy, &atxt, FS_BODY, if self.warm_available { G_INK2 } else { G_MUTED_SOFT });
             let bar_y1 = row1_cy - 5;
             let bar_w = BR_BAR_W();
             canvas.fill_rect(BR_BAR_X(), bar_y1, bar_w, 10, G_SUNK);
@@ -5819,11 +5846,11 @@ impl App {
             let big = format!("{}%", p);
             let ptw = self.ui_text_width(&big, FS_DISPLAY ) as i32;
             self.ui_draw_text(canvas, x + (w - ptw) / 2, y + 150, &big, FS_DISPLAY, G_INK);
-            let sub = format!("{}…", m.stage);
-            let sw_ = self.ui_text_width(&sub, FS_CONTROL ) as i32;
+            let sub = self.ui_fit_text(&format!("{}…", m.stage), FS_META, w - 120);
+            let sw_ = self.ui_text_width(&sub, FS_META ) as i32;
             self.ui_draw_text(canvas, x + (w - sw_) / 2, y + 224, &sub, FS_META, G_MUTED);
         } else {
-            let sub = format!("{}…", m.stage);
+            let sub = self.ui_fit_text(&format!("{}…", m.stage), FS_CONTROL, w - 120);
             let sw_ = self.ui_text_width(&sub, FS_CONTROL ) as i32;
             self.ui_draw_text(canvas, x + (w - sw_) / 2, y + 176, &sub, FS_CONTROL, G_INK);
         }
@@ -5850,9 +5877,9 @@ impl App {
         let elapsed = format!("已用时 {} 秒", m.started.elapsed().as_secs());
         let ew = self.ui_text_width(&elapsed, FS_META ) as i32;
         self.ui_draw_text(canvas, x + (w - ew) / 2, y + 324, &elapsed, FS_META, G_MUTED);
-        let hint = if local { "旧版书籍首次打开需整理一次缓存，完成后自动进入阅读" } else { "远程书库较慢时请耐心等待，完成后自动进入阅读" };
-        let hw = self.ui_text_width(hint, FS_META ) as i32;
-        self.ui_draw_text(canvas, x + (w - hw) / 2, y + 368, hint, FS_META, G_MUTED_SOFT);
+        let hint = self.ui_fit_text(if local { "旧版书籍首次打开需整理一次缓存，完成后自动进入阅读" } else { "远程书库较慢时请耐心等待，完成后自动进入阅读" }, FS_META, w - 120);
+        let hw = self.ui_text_width(&hint, FS_META ) as i32;
+        self.ui_draw_text(canvas, x + (w - hw) / 2, y + 368, &hint, FS_META, G_MUTED_SOFT);
     }
 }
 

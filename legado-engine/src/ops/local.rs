@@ -19,15 +19,42 @@ pub(super) fn handle(op: &str, ctx: &Ctx, req: &Value) -> anyhow::Result<Value> 
                 .unwrap_or_default();
             let charset = req.get("charset").and_then(|v| v.as_str()).unwrap_or("");
             let target_id = req.get("target_id").and_then(|v| v.as_str()).unwrap_or("");
-            let book = legado_core::local_book::import_book_with_charset_into(
-                &cache_dir, Path::new(&path), &rules, charset, target_id,
+            let reflow: Option<legado_core::local_book::DocReflowOptions> = req.get("reflow").cloned()
+                .and_then(|v| serde_json::from_value(v).ok());
+            let book = legado_core::local_book::import_book_with_charset_into_opts(
+                &cache_dir, Path::new(&path), &rules, charset, target_id, reflow.as_ref(),
             )?;
             Ok(serde_json::to_value(book)?)
+        }
+        "reflow_chapter_pages" => {
+            let path = need_str(req, "path")?;
+            let book_id = need_str(req, "book_id")?;
+            let chapter = req.get("chapter").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let reflow: Option<legado_core::local_book::DocReflowOptions> = req.get("reflow").cloned()
+                .and_then(|v| serde_json::from_value(v).ok());
+            let t = std::time::Instant::now();
+            let r = legado_core::local_book::reflow_chapter_pages(&cache_dir, Path::new(&path), &book_id, chapter, reflow.as_ref());
+            eprintln!("reflow_chapter_pages {} ch={} ms={}", book_id, chapter, t.elapsed().as_millis());
+            r
         }
         "upgrade_local_book" => {
             let path = need_str(req, "path")?;
             let book_id = need_str(req, "book_id")?;
-            legado_core::local_book::upgrade_local_book(&cache_dir, Path::new(&path), &book_id)
+            let reflow: Option<legado_core::local_book::DocReflowOptions> = req.get("reflow").cloned()
+                .and_then(|v| serde_json::from_value(v).ok());
+            let t = std::time::Instant::now();
+            let r = legado_core::local_book::upgrade_local_book_opts(&cache_dir, Path::new(&path), &book_id, reflow.as_ref());
+            eprintln!("upgrade_local_book {} ms={}", book_id, t.elapsed().as_millis());
+            r
+        }
+        "pdf_set_reflow" => {
+            let path = need_str(req, "path")?;
+            let book_id = need_str(req, "book_id")?;
+            let enable = req.get("enable").and_then(|v| v.as_bool()).unwrap_or(false);
+            let t = std::time::Instant::now();
+            let r = legado_core::local_book::pdf_set_reflow_mode(&cache_dir, Path::new(&path), &book_id, enable);
+            eprintln!("pdf_set_reflow {} enable={} ms={}", book_id, enable, t.elapsed().as_millis());
+            r
         }
         "extract_epub_cover" => {
             let path = need_str(req, "path")?;
@@ -47,7 +74,12 @@ pub(super) fn handle(op: &str, ctx: &Ctx, req: &Value) -> anyhow::Result<Value> 
             let pdf_opts: legado_core::local_book::PdfRenderOptions = req.get("pdf_options").cloned()
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default();
-            legado_core::local_book::extract_book_images_opts(&cache_dir, Path::new(&path), &book_id, &hashes, &protect, &pdf_opts)
+            let reflow: Option<legado_core::local_book::DocReflowOptions> = req.get("reflow").cloned()
+                .and_then(|v| serde_json::from_value(v).ok());
+            let t = std::time::Instant::now();
+            let r = legado_core::local_book::extract_book_images_opts(&cache_dir, Path::new(&path), &book_id, &hashes, &protect, &pdf_opts, reflow.as_ref());
+            eprintln!("extract_book_images {} n={} ms={}", book_id, hashes.len(), t.elapsed().as_millis());
+            r
         }
         "render_pdf_page" => {
             let path = need_str(req, "path")?;

@@ -4,6 +4,7 @@
 
 pub mod fonts;
 pub mod render;
+pub mod script;
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};

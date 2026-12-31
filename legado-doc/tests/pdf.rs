@@ -6,6 +6,16 @@ use legado_doc::{
     DocError, DocKind, Document, Fit, LinkTarget, OpenOptions, RenderRequest, MAX_RENDER_SIDE,
 };
 
+
+#[test]
+fn pdf_page_text_runs_extract() {
+    let doc = Document::open_bytes(tiny_pdf(), &OpenOptions { password: None, font_dir: None, font_file: None }).unwrap();
+    let runs = doc.pdf_page_text_runs(0).unwrap();
+    for r in &runs { eprintln!("RUN text={:?} rect=({:.2},{:.2},{:.2},{:.2}) fs={:.2}", r.text, r.rect.x, r.rect.y, r.rect.width, r.rect.height, r.font_size); }
+    let all: String = runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>().join(" ");
+    assert!(all.contains("Hello PDF 123"), "text={:?}", all);
+}
+
 fn tiny_pdf() -> Vec<u8> {
     let content = b"BT /F1 24 Tf 72 700 Td (Hello PDF 123) Tj ET";
     let mut objs: Vec<(usize, Vec<u8>)> = Vec::new();

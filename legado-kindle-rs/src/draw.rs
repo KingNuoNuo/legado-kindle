@@ -547,6 +547,7 @@ pub struct FontCtx {
     adv_cache: HashMap<(char, u32), f32>,
     /// 字符是否有真实字形，用于 UI 子集字体回退到正文字体
     coverage: HashMap<char, bool>,
+    /// 调试：字形栅格化累计耗时/次数（微秒）
     /// 正文行绘制临时缓冲（复用，避免每行多次堆分配）
     scratch_chars: Vec<char>,
     scratch_marks: Vec<Option<(f32, f32)>>,
@@ -980,7 +981,7 @@ impl FontCtx {
         xs.into_iter().zip(ws).collect()
     }
 
-    fn blit_glyph(&mut self, canvas: &mut Canvas, ch: char, px: i32, baseline: i32, size_px: u32, color: u8) {
+    fn blit_glyph(&mut self, canvas: &mut Canvas, ch: char, px: i32, baseline: i32, size_px: u32, color: u8, clamp_color: bool) {
         let psize = ((size_px as f32) * canvas.scale).round().max(1.0) as u32;
         let g = self.glyph(ch, psize);
         let (gw, gh, gxmin, gymin) = (g.metrics.width, g.metrics.height, g.metrics.xmin, g.metrics.ymin);
@@ -997,7 +998,7 @@ impl FontCtx {
         if cx1 <= cx0 || cy1 <= cy0 { return; }
         let col0 = (cx0 - left) as usize;
         let cols = (cx1 - cx0) as usize;
-        let color_i = clamp_text_gray(color) as i32;
+        let color_i = if clamp_color { clamp_text_gray(color) as i32 } else { color as i32 };
         let bitmap = &g.bitmap;
         let stride = gw;
         let dark = TEXT_DARKEN.load(std::sync::atomic::Ordering::Relaxed);
@@ -1103,7 +1104,8 @@ impl FontCtx {
                     if s.bold { bpx = bpx.max(((size_px as f32 * 0.045).round() as i32).max(1)); }
                 }
                 for dx in 0..=bpx {
-                    self.blit_glyph(canvas, ch, xs[i] + dx, baseline, size_px, col);
+                    // 正文不套用界面灰字下限：正文颜色由排版决定，深底反白/浅色字保持原色
+                    self.blit_glyph(canvas, ch, xs[i] + dx, baseline, size_px, col, false);
                 }
             }
         }
@@ -1274,6 +1276,127 @@ impl FontCtx {
         self.scratch_xs = xs;
         self.scratch_ws = ws;
         self.scratch_styles = styles;
+    }
+
+    /// 图文混排页文字：按原色灰度绘制（不做界面灰字下限收口），支持字距与仿粗体，
+    /// 基线与大小使用页面坐标换算后的逻辑像素，保证深色底上的反白字可见。
+    pub fn draw_page_text(&mut self, canvas: &mut Canvas, x: i32, baseline: i32, text: &str, size_px: u32, gray: u8, spacing_px: f32, bold_px: i32) {
+        let mut chars = std::mem::take(&mut self.scratch_chars);
+        chars.clear();
+        chars.extend(text.chars().filter(|&c| c != '\n' && c != '\r'));
+        if chars.is_empty() { self.scratch_chars = chars; return; }
+        let n = chars.len();
+        let mut marks = std::mem::take(&mut self.scratch_marks);
+        let mut adv = std::mem::take(&mut self.scratch_adv);
+        let mut weights = std::mem::take(&mut self.scratch_weights);
+        let mut xs = std::mem::take(&mut self.scratch_xs);
+        let mut ws = std::mem::take(&mut self.scratch_ws);
+        self.reading_line_layout(&chars, x, size_px, 0, false, false, spacing_px, 0,
+            &mut marks, &mut adv, &mut weights, &mut xs, &mut ws);
+        let bpx = bold_px.max(0);
+        for i in 0..n {
+            let ch = chars[i];
+            if ch == ' ' || ch == '\u{3000}' { continue; }
+            for dx in 0..=bpx {
+                self.blit_glyph(canvas, ch, xs[i] + dx, baseline, size_px, gray, false);
+            }
+        }
+        self.scratch_chars = chars;
+        self.scratch_marks = marks;
+        self.scratch_adv = adv;
+        self.scratch_weights = weights;
+        self.scratch_xs = xs;
+        self.scratch_ws = ws;
+    }
+
+    /// 图文混排页文字 + 笔记/选区高亮：与 draw_page_text 同样按阅读器字体重排绘制，
+    /// 按字符列返回 (左坐标, 宽度) 供文本层选区命中与手柄定位。
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_page_text_hl(&mut self, canvas: &mut Canvas, x: i32, baseline: i32, text: &str, size_px: u32, gray: u8, spacing_px: f32, bold_px: i32, hl: &[crate::model::HlSpan]) -> Vec<(i32, i32)> {
+        let chars: Vec<char> = text.chars().filter(|&c| c != '\n' && c != '\r').collect();
+        if chars.is_empty() { return Vec::new(); }
+        let n = chars.len();
+        let mut marks = Vec::new();
+        let mut adv = Vec::new();
+        let mut weights = Vec::new();
+        let mut xs = Vec::new();
+        let mut ws = Vec::new();
+        self.reading_line_layout(&chars, x, size_px, 0, false, false, spacing_px, 0,
+            &mut marks, &mut adv, &mut weights, &mut xs, &mut ws);
+        let mut styles: Vec<Option<usize>> = vec![None; n];
+        for (idx, sp) in hl.iter().enumerate() {
+            if sp.end <= sp.start { continue; }
+            let s = sp.start.min(n);
+            let e = sp.end.min(n);
+            for col in s..e { styles[col] = Some(idx); }
+        }
+        // 1) 底色（合并相邻同底色列）
+        let fill_top = baseline - size_px as i32 + (size_px as f32 * 0.06).round() as i32;
+        let fill_h = (size_px as f32 * 1.02).round() as i32;
+        let mut i = 0usize;
+        while i < n {
+            let st = styles[i].and_then(|idx| { let s = &hl[idx].style; if s.fill != 0 { Some(s) } else { None } });
+            if let Some(style) = st {
+                let start = i;
+                let mut j = i + 1;
+                while j < n {
+                    let same = styles[j].map(|idx| hl[idx].style.fill == style.fill).unwrap_or(false);
+                    if !same { break; }
+                    j += 1;
+                }
+                let x0 = xs[start];
+                let x1 = xs[j - 1] + ws[j - 1];
+                if x1 > x0 { canvas.fill_rect(x0, fill_top, x1 - x0, fill_h, crate::highlight::fill_gray(style.fill)); }
+                i = j;
+            } else { i += 1; }
+        }
+        // 2) 字形（支持高亮字色与加粗）
+        let bpx = bold_px.max(0);
+        for i in 0..n {
+            let ch = chars[i];
+            if ch == ' ' || ch == '\u{3000}' { continue; }
+            let mut col = gray;
+            let mut b = bpx;
+            if let Some(idx) = styles[i] {
+                let s = &hl[idx].style;
+                if s.text_color != 0 { col = crate::highlight::argb_gray(s.text_color); }
+                if s.bold { b = b.max(((size_px as f32 * 0.045).round() as i32).max(1)); }
+            }
+            for dx in 0..=b {
+                self.blit_glyph(canvas, ch, xs[i] + dx, baseline, size_px, col, false);
+            }
+        }
+        // 3) 下划线（实线/波浪线）
+        for sp in hl {
+            let s = sp.start.min(n);
+            let e = sp.end.min(n);
+            if s >= e { continue; }
+            let Some(u) = &sp.style.underline else { continue; };
+            let x0 = xs[s];
+            let x1 = xs[e - 1] + ws[e - 1];
+            if x1 <= x0 { continue; }
+            let ug = if u.color != 0 { crate::highlight::argb_gray(u.color) } else { gray };
+            let width = ((u.width * size_px as f32 / 22.0).round() as i32).clamp(1, 6);
+            let dist = ((u.distance * size_px as f32 / 22.0).round() as i32).max(2);
+            let y = baseline + dist;
+            let kind = u.kind.as_deref().unwrap_or("SOLID").to_uppercase();
+            if kind == "WAVY" {
+                let amp = ((size_px as f32 * 0.045).round() as i32).clamp(1, 3);
+                let step = 3;
+                let mut xx = x0;
+                let mut k = 0;
+                while xx < x1 {
+                    let dy = match k % 4 { 0 => 0, 1 => amp, 2 => 0, _ => -amp };
+                    let w = step.min(x1 - xx);
+                    canvas.fill_bar(xx, y + dy, w, width, ug);
+                    xx += step;
+                    k += 1;
+                }
+            } else {
+                canvas.fill_bar(x0, y, x1 - x0, width, ug);
+            }
+        }
+        xs.into_iter().zip(ws).collect()
     }
 
     /// 测量一段文字的实际墨迹范围：(墨迹左沿相对笔位, 墨迹宽, 相对基线上沿, 相对基线下沿)

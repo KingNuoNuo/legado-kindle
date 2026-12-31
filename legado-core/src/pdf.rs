@@ -297,6 +297,207 @@ pub fn extract_pdf_outline_from_path(path: &Path) -> Result<Vec<PdfOutlineItem>>
     Ok(outline_items(&doc))
 }
 
+
+/// PDF 重排后的一章文本（一页一章，进度/目录与整页模式一一对应）。
+pub struct PdfReflowChapter {
+    pub title: String,
+    pub text: String,
+    pub level: u8,
+}
+
+#[derive(Clone)]
+struct PdfLine {
+    text: String,
+    x0: f32,
+    x1: f32,
+    cy: f32,
+    fs: f32,
+}
+
+fn pdf_join_line_text(cur: &mut String, t: &str, gap_space: bool) {
+    let t = t.trim();
+    if t.is_empty() { return; }
+    if cur.is_empty() { cur.push_str(t); return; }
+    let last = cur.chars().last().unwrap();
+    let first = t.chars().next().unwrap();
+    if last == '-' && first.is_ascii_lowercase() { cur.pop(); cur.push_str(t); return; }
+    let ascii_word = last.is_ascii_alphanumeric() && first.is_ascii_alphanumeric();
+    let cjk = |c: char| (c as u32) >= 0x2E80;
+    if (gap_space && !cjk(last) && !cjk(first)) || (ascii_word && false) {
+        if !cur.ends_with(' ') && !t.starts_with(' ') { cur.push(' '); }
+    } else if ascii_word {
+        cur.push(' ');
+    }
+    cur.push_str(t);
+}
+
+fn pdf_ends_sentence(text: &str) -> bool {
+    let t = text.trim_end();
+    let Some(c) = t.chars().last() else { return false; };
+    matches!(c, '。' | '！' | '？' | '.' | '!' | '?' | ':' | '：' | ';' | '；' | '”' | '’' | '」' | '』' | '）' | ')' | '】') || c == '…'
+}
+
+/// 把一页 PDF 文字块重排为段落文本（按行聚类、去页眉页脚、按缩进/间距/句中结束符断段）。
+fn reflow_page_text(runs: &[legado_doc::TextRun], page_h: f32) -> String {
+    let mut items: Vec<&legado_doc::TextRun> = runs.iter()
+        .filter(|r| !r.text.trim().is_empty() && r.rect.height > 0.1 && r.rect.width > 0.1 && r.font_size >= 2.0)
+        .collect();
+    if items.is_empty() { return String::new(); }
+    items.sort_by(|a, b| {
+        let ay = a.rect.y + a.rect.height * 0.5;
+        let by = b.rect.y + b.rect.height * 0.5;
+        ay.partial_cmp(&by).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    struct RawLine { parts: Vec<(f32, f32, f32, String)>, cy: f32, fs: f32 }
+    let mut raw: Vec<RawLine> = Vec::new();
+    for r in items {
+        let cy = r.rect.y + r.rect.height * 0.5;
+        let h = r.font_size.max(r.rect.height);
+        let mut placed = false;
+        if let Some(last) = raw.last_mut() {
+            if (last.cy - cy).abs() <= last.fs.max(h) * 0.42 {
+                last.parts.push((r.rect.x, r.rect.x + r.rect.width, r.font_size, r.text.clone()));
+                let n = last.parts.len() as f32;
+                last.cy = (last.cy * (n - 1.0) + cy) / n;
+                if r.font_size > last.fs { last.fs = r.font_size; }
+                placed = true;
+            }
+        }
+        if !placed {
+            raw.push(RawLine { parts: vec![(r.rect.x, r.rect.x + r.rect.width, r.font_size, r.text.clone())], cy, fs: h });
+        }
+    }
+    let mut lines: Vec<PdfLine> = Vec::new();
+    for rl in raw {
+        let mut parts = rl.parts;
+        parts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut text = String::new();
+        let mut prev_x1: Option<f32> = None;
+        for (x0, x1, fs, t) in &parts {
+            let gap_space = prev_x1.map(|p| *x0 - p > fs * 0.30).unwrap_or(false);
+            pdf_join_line_text(&mut text, t, gap_space);
+            prev_x1 = Some(*x1);
+        }
+        if text.trim().is_empty() { continue; }
+        let x0 = parts.iter().map(|p| p.0).fold(f32::INFINITY, f32::min);
+        let x1 = parts.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
+        lines.push(PdfLine { text, x0, x1, cy: rl.cy, fs: rl.fs });
+    }
+    if lines.is_empty() { return String::new(); }
+
+    // 过滤页眉/页脚：位于页面上下边缘且为页码/短行
+    let ph = if page_h > 1.0 { page_h } else { lines.iter().map(|l| l.cy).fold(0.0f32, f32::max) * 1.1 + 1.0 };
+    lines.retain(|l| {
+        let t = l.text.trim();
+        let near_edge = l.cy < ph * 0.055 || l.cy > ph * 0.945;
+        if !near_edge { return true; }
+        let n = t.chars().count();
+        if n > 12 { return true; }
+        let page_like = t.chars().all(|c| c.is_ascii_digit() || c.is_ascii_punctuation() || c.is_whitespace() || matches!(c, '页' | '第'))
+            || t.to_ascii_lowercase().starts_with("page ");
+        !page_like
+    });
+    if lines.is_empty() { return String::new(); }
+
+    // 正文字号：按字符数加权的中位数
+    let mut weighted: Vec<(f32, usize)> = lines.iter()
+        .filter(|l| l.text.trim().chars().count() >= 4)
+        .map(|l| (l.fs, l.text.trim().chars().count()))
+        .collect();
+    if weighted.is_empty() {
+        weighted = lines.iter().map(|l| (l.fs, l.text.trim().chars().count().max(1))).collect();
+    }
+    weighted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let total_w: usize = weighted.iter().map(|w| w.1).sum();
+    let mut acc = 0usize;
+    let mut body = weighted.last().map(|w| w.0).unwrap_or(12.0);
+    for (fs, w) in &weighted {
+        acc += *w;
+        if acc * 2 >= total_w { body = *fs; break; }
+    }
+    let body = body.max(1.0);
+    // 过滤明显过小的脚注/噪声字号
+    lines.retain(|l| l.fs >= body * 0.55);
+    if lines.is_empty() { return String::new(); }
+    let body_lines: Vec<&PdfLine> = lines.iter().filter(|l| (l.fs - body).abs() <= body * 0.18).collect();
+    let body_left = body_lines.iter().map(|l| l.x0).fold(f32::INFINITY, f32::min);
+    let body_right = body_lines.iter().map(|l| l.x1).fold(f32::NEG_INFINITY, f32::max);
+    let body_left = if body_left.is_finite() { body_left } else { lines.iter().map(|l| l.x0).fold(0.0f32, f32::min) };
+    let body_right = if body_right.is_finite() { body_right } else { lines.iter().map(|l| l.x1).fold(0.0f32, f32::max) };
+
+    let mut paras: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut prev: Option<PdfLine> = None;
+    for line in &lines {
+        let txt = line.text.trim();
+        if txt.is_empty() { continue; }
+        let heading = line.fs >= body * 1.22;
+        let prev_heading = prev.as_ref().map(|p| p.fs >= body * 1.22).unwrap_or(false);
+        let mut brk = prev.is_none() || heading || prev_heading;
+        if let Some(p) = &prev {
+            let gap = line.cy - p.cy;
+            if gap > p.fs * 1.95 { brk = true; }
+            if (line.fs - p.fs).abs() > body * 0.15 { brk = true; }
+            if line.x0 > body_left + body * 0.75 && p.x0 <= body_left + body * 0.75 { brk = true; }
+            if p.x1 < body_right - body * 1.0 && pdf_ends_sentence(&p.text) { brk = true; }
+            if p.x1 < body_right - body * 2.2 { brk = true; }
+        }
+        if brk && !cur.is_empty() { paras.push(std::mem::take(&mut cur)); }
+        pdf_join_line_text(&mut cur, txt, false);
+        prev = Some(line.clone());
+    }
+    if !cur.is_empty() { paras.push(cur); }
+    paras.retain(|p| !p.trim().is_empty());
+    paras.join("\n")
+}
+
+/// 提取整本 PDF 的文字重排章节（每页一章；无文字层/扫描版报错）。
+pub fn extract_pdf_reflow_chapters(path: &Path, data_dir: &Path) -> Result<Vec<PdfReflowChapter>> {
+    let doc = open_doc(path, data_dir, None)?;
+    let n = doc.page_count();
+    if n == 0 { bail!("PDF has no pages"); }
+    if n > MAX_PAGES { bail!("PDF page count too large: {}", n); }
+    let outline = outline_items(&doc);
+    let mut titles: std::collections::HashMap<usize, (String, u8)> = std::collections::HashMap::new();
+    for it in &outline {
+        if it.page < n { titles.entry(it.page).or_insert_with(|| (it.title.clone(), it.level)); }
+    }
+    let mut out: Vec<PdfReflowChapter> = Vec::with_capacity(n);
+    let mut total_chars = 0usize;
+    for i in 0..n {
+        let (pw, ph) = doc.page_info(i).map(|info| (info.width_pt, info.height_pt)).unwrap_or((595.0, 842.0));
+        let _ = pw;
+        let runs = doc.pdf_page_text_runs(i).unwrap_or_default();
+        let text = reflow_page_text(&runs, ph);
+        total_chars += text.chars().filter(|c| !c.is_whitespace()).count();
+        let (title, level) = titles.get(&i).cloned().unwrap_or_else(|| (format!("第 {} 页", i + 1), 0));
+        out.push(PdfReflowChapter { title, text, level });
+    }
+    if total_chars == 0 { bail!("PDF 无可重排文字（可能为扫描版）"); }
+    Ok(out)
+}
+
+/// 只建 PDF 整页章节索引与图片索引（不渲染封面），用于从重排模式切回整页模式。
+pub fn parse_pdf_pages_only(path: &Path, data_dir: &Path) -> Result<(Vec<Chapter>, Vec<(String, String)>)> {
+    let doc = open_doc(path, data_dir, None)?;
+    let n = doc.page_count();
+    if n == 0 { bail!("PDF has no pages"); }
+    if n > MAX_PAGES { bail!("PDF page count too large: {}", n); }
+    let mut chapters = Vec::with_capacity(n);
+    let mut image_index = Vec::with_capacity(n);
+    for i in 0..n {
+        let Ok(info) = doc.page_info(i) else { continue; };
+        let (pw, ph) = (info.width_pt, info.height_pt);
+        if !(pw.is_finite() && ph.is_finite()) || pw <= 0.0 || ph <= 0.0 { continue; }
+        let (w, h) = target_dims(pw, ph, PDF_PAGE_MAX_W, PDF_PAGE_MAX_H);
+        let hash = page_hash(path, i, w, h);
+        chapters.push(Chapter { title: format!("第 {} 页", i + 1), text: image_marker(&hash, w, h), url: String::new(), level: 0 });
+        image_index.push((hash, format!("page:{}:{}:{}", i, w, h)));
+    }
+    if chapters.is_empty() { bail!("PDF has no valid pages"); }
+    Ok((chapters, image_index))
+}
+
 /// 导入时懒解析：只读页尺寸建目录/图片索引 + 解析内嵌大纲 + 渲染首页封面，不渲染正文页面。
 pub fn parse_pdf_lazy(path: &Path, data_dir: &Path) -> Result<ParsedPdf> {
     let doc = open_doc(path, data_dir, None)?;

@@ -13,6 +13,7 @@ epub = [
   "dep:zip", "dep:roxmltree", "dep:percent-encoding", "dep:base64",
   "dep:html5ever", "dep:markup5ever_rcdom", "dep:cssparser",
   "dep:cosmic-text", "dep:usvg", "dep:resvg", "dep:tiny-skia", "dep:image", "dep:fontdb", "dep:taffy",
+  "dep:rquickjs", "dep:serde_json",
 ]
 
 [dependencies]
@@ -30,6 +31,8 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std", "si
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"], optional = true }
 fontdb = { version = "0.23", optional = true }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout"], optional = true }
+rquickjs = { version = "0.7", features = ["bindgen"], optional = true }
+serde_json = { version = "1", optional = true }
 hayro = { version = "0.10", optional = true }
 
 [[example]]
