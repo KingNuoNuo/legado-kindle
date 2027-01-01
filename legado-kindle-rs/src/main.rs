@@ -497,6 +497,8 @@ fn dismiss_splash(
 
 fn main() {
     let boot_t0 = std::time::Instant::now();
+    // 先按 Kindle 的时区设置补好 TZ（KPW3 没有 /etc/localtime），再让后续 localtime_r 统一走本地时区
+    crate::ui::init_timezone();
     let args: Vec<String> = std::env::args().collect();
     let mut data_dir = default_data_dir();
     let mut font_override: Option<String> = None;

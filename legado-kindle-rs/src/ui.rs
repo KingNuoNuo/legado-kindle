@@ -1652,6 +1652,62 @@ fn hm_from_offset_secs(secs: i64, offset: i64) -> String {
     format!("{:02}:{:02}", day / 3600, (day % 3600) / 60)
 }
 
+/// 把 Kindle 时区写法（"GMT+08:00"，东正西负）转成 POSIX TZ 串（"UTC-08:00"，西正东负）。
+fn kindle_tz_to_posix(s: &str) -> Option<String> {
+    let off = parse_kindle_tz_offset(s)?;
+    let west = -off;
+    let sign = if west < 0 { '-' } else { '+' };
+    let a = west.abs();
+    Some(format!("UTC{}{:02}:{:02}", sign, a / 3600, (a % 3600) / 60))
+}
+
+/// 读取 Kindle 当前时区设置：优先 KINDLE_TZ 环境变量（upstart 启动时由 /etc/upstart/env 注入），
+/// 其次 /var/local/system/tzVar（Kindle 设置里改时区后由框架写入，形如 KINDLE_TZ=GMT+08:00）。
+fn read_kindle_tz_setting() -> Option<String> {
+    if let Ok(v) = std::env::var("KINDLE_TZ") {
+        let v = v.trim().to_string();
+        if !v.is_empty() { return Some(v); }
+    }
+    if let Ok(s) = fs::read_to_string("/var/local/system/tzVar") {
+        for line in s.lines() {
+            let line = line.trim();
+            if let Some(v) = line.strip_prefix("KINDLE_TZ=") {
+                let v = v.trim().trim_matches('"').trim_matches('\'').to_string();
+                if !v.is_empty() { return Some(v); }
+            }
+        }
+    }
+    None
+}
+
+/// 启动时确定本地时区。KPW3 没有 /etc/localtime（符号链接指向不存在的 /var/local/system/tz），
+/// musl 的 localtime_r 会退回 UTC；这里按 Kindle 的时区来源补一个 POSIX TZ 给 libc，
+/// 之后全进程（时钟、阅读统计、记录、文件时间）的 localtime_r 都按该时区换算。
+pub fn init_timezone() {
+    if std::env::var("TZ").map(|v| !v.trim().is_empty()).unwrap_or(false) { return; }
+    if let Some(k) = read_kindle_tz_setting() {
+        if let Some(posix) = kindle_tz_to_posix(&k) {
+            std::env::set_var("TZ", posix);
+            return;
+        }
+    }
+    // /etc/localtime 是有效文件（跟随符号链接后存在）时交给 libc 自己解析（支持夏令时）
+    if std::path::Path::new("/etc/localtime").is_file() { return; }
+    if let Ok(s) = fs::read_to_string("/etc/TZ") {
+        let t = s.trim();
+        if !t.is_empty() && !t.eq_ignore_ascii_case("UTC") {
+            std::env::set_var("TZ", t);
+            return;
+        }
+    }
+    // 检测不到任何时区设置（/etc/localtime 悬空、/etc/TZ 为默认 UTC、无 tzVar/KINDLE_TZ）：
+    // 按东八区（UTC+8）显示，避免中文用户看到 UTC 时间
+    std::env::set_var("TZ", DEFAULT_TZ_POSIX);
+}
+
+/// 没有可用时区来源时的兜底时区（东八区，POSIX 写法西正东负：UTC-08:00 即 UTC+8）
+const DEFAULT_TZ_POSIX: &str = "UTC-08:00";
+
 /// 系统本地时间 HH:MM（遵循 /etc/localtime 时区）。
 /// 部分老固件没有 /etc/localtime 时 musl 会回退 UTC，此时用固件注入的 KINDLE_TZ 兜底。
 fn system_time_hm() -> String {
@@ -5028,6 +5084,16 @@ mod tests {
         assert_eq!(hm_from_offset_secs(0, 28800), "08:00");
         assert_eq!(hm_from_offset_secs(16 * 3600, 28800), "00:00");
         assert_eq!(hm_from_offset_secs(0, -18000), "19:00");
+    }
+
+    #[test]
+    fn kindle_tz_converts_to_posix_tz() {
+        // Kindle 东正西负 → POSIX 西正东负
+        assert_eq!(kindle_tz_to_posix("GMT+08:00").as_deref(), Some("UTC-08:00"));
+        assert_eq!(kindle_tz_to_posix("GMT-05:00").as_deref(), Some("UTC+05:00"));
+        assert_eq!(kindle_tz_to_posix("GMT+00:00").as_deref(), Some("UTC+00:00"));
+        assert_eq!(kindle_tz_to_posix("GMT+05:30").as_deref(), Some("UTC-05:30"));
+        assert_eq!(kindle_tz_to_posix("bogus"), None);
     }
 
     #[test]
