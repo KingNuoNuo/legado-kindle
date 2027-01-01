@@ -186,13 +186,23 @@ impl Default for FontSettings {
     }
 }
 
+/// Backing storage for a font's bytes. Implemented for `Vec<u8>` (owned buffer) and by
+/// embedders that want to hand over a memory-mapped file without copying it.
+pub trait FontBytes: Send + Sync {
+    fn bytes(&self) -> &[u8];
+}
+
+impl FontBytes for Vec<u8> {
+    fn bytes(&self) -> &[u8] { self.as_slice() }
+}
+
 /// Represents a font. Fonts are immutable after creation and owns its own copy of the font data.
 #[derive(Clone)]
 pub struct Font {
     name: Option<String>,
     units_per_em: f32,
     glyph_count: u16,
-    data: Arc<Vec<u8>>,
+    data: Arc<dyn FontBytes>,
     glyph_cache: RefCell<HashMap<u16, Glyph>>,
     char_to_glyph: HashMap<char, NonZeroU16>,
     horizontal_line_metrics: Option<LineMetrics>,
@@ -244,10 +254,31 @@ fn convert_name(face: &Face) -> Option<String> {
 impl Font {
     /// Constructs a font from an array of bytes.
     pub fn from_bytes<Data: Deref<Target = [u8]>>(data: Data, settings: FontSettings) -> FontResult<Font> {
-        let hash = crate::hash::hash(&data);
-        let owned: Arc<Vec<u8>> = Arc::new(data.to_vec());
+        Self::from_shared(Arc::new(data.to_vec()), settings)
+    }
 
-        let face = match Face::parse(owned.as_slice(), settings.collection_index) {
+    /// Like `from_bytes` but takes ownership of the buffer without copying it (CJK fonts are
+    /// 10+ MB, so the extra copy doubles peak memory and costs tens of milliseconds on ARM).
+    pub fn from_vec(data: Vec<u8>, settings: FontSettings) -> FontResult<Font> {
+        Self::from_shared(Arc::new(data), settings)
+    }
+
+    /// Build a font from shared storage (e.g. a memory-mapped file): no copy, pages are
+    /// faulted in on demand by the OS.
+    pub fn from_shared(data: Arc<dyn FontBytes>, settings: FontSettings) -> FontResult<Font> {
+        // Cheap fingerprint instead of hashing the whole file (10+ MB byte-wise hash on ARM
+        // costs tens of milliseconds and touches every page). Only used as a layout cache key.
+        let hash = {
+            let bytes = data.bytes();
+            let n = bytes.len();
+            let head = &bytes[..n.min(4096)];
+            let tail = &bytes[n.saturating_sub(4096)..];
+            n.wrapping_mul(0x9e3779b1)
+                ^ crate::hash::hash(head).rotate_left(13)
+                ^ crate::hash::hash(tail).rotate_left(7)
+        };
+
+        let face = match Face::parse(data.bytes(), settings.collection_index) {
             Ok(f) => f,
             Err(e) => return Err(convert_error(e)),
         };
@@ -287,7 +318,7 @@ impl Font {
             name,
             units_per_em,
             glyph_count,
-            data: owned,
+            data,
             glyph_cache: RefCell::new(HashMap::new()),
             char_to_glyph,
             horizontal_line_metrics,
@@ -426,7 +457,7 @@ impl Font {
         if index >= self.glyph_count {
             return glyph;
         }
-        if let Ok(face) = Face::parse(self.data.as_slice(), self.settings.collection_index) {
+        if let Ok(face) = Face::parse(self.data.bytes(), self.settings.collection_index) {
             let glyph_id = GlyphId(index);
             if let Some(advance_width) = face.glyph_hor_advance(glyph_id) {
                 glyph.advance_width = advance_width as f32;
@@ -614,7 +645,7 @@ impl Font {
     /// the font then 0 is returned.
     #[inline]
     pub fn lookup_glyph_index(&self, character: char) -> u16 {
-        Face::parse(self.data.as_slice(), self.settings.collection_index)
+        Face::parse(self.data.bytes(), self.settings.collection_index)
             .ok()
             .and_then(|face| face.glyph_index(character))
             .map(|id| id.0)

@@ -316,6 +316,17 @@ pub(super) fn handle(op: &str, ctx: &Ctx, req: &Value) -> anyhow::Result<Value> 
             let out = apply_rules(&text, &steps).map_err(|e| anyhow::anyhow!(e))?;
             Ok(Value::String(out))
         }
+        "dict_local" => {
+            let path = need_str(req, "path")?;
+            let key = req.get("key").and_then(|v| v.as_str()).unwrap_or("");
+            if key.trim().is_empty() {
+                let (name, count) = legado_core::dict::inspect_dict_file(&path).map_err(|e| anyhow::anyhow!(e))?;
+                Ok(json!({ "name": name, "count": count }))
+            } else {
+                let values = legado_core::dict::lookup_local_dict(&path, key).map_err(|e| anyhow::anyhow!(e))?;
+                Ok(json!({ "values": values }))
+            }
+        }
         "dict_lookup" => {
             let url_rule = need_str(req, "url_rule")?;
             let show_rule = req.get("show_rule").and_then(|v| v.as_str()).unwrap_or("").to_string();

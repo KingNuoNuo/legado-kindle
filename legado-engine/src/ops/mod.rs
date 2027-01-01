@@ -48,7 +48,7 @@ pub(crate) fn handle(ctx: &Ctx, req: &Value) -> anyhow::Result<Value> {
         "ping" => Ok(json!({ "pong": true, "pid": std::process::id() })),
         "search" | "explore" | "explore_kinds" | "book_info" | "chapter_list" | "content"
         | "book_bundle" | "search_all" | "http_get" | "prefetch_content" | "configure"
-        | "apply_replace_js" | "dict_lookup" | "fetch_image" | "fetch_image_cache" => {
+        | "apply_replace_js" | "dict_lookup" | "dict_local" | "fetch_image" | "fetch_image_cache" => {
             content::handle(&op, ctx, req)
         }
         #[cfg(feature = "local-import")]

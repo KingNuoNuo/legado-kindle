@@ -10,5 +10,6 @@ pub mod local_book;
 #[cfg(feature = "local-import")]
 pub mod pdf;
 pub mod backup;
+pub mod dict;
 #[cfg(feature = "services")]
 pub mod update;

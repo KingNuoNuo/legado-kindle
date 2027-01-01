@@ -124,6 +124,39 @@ impl Canvas {
 
     pub fn clear(&mut self, gray: u8) { self.buf.fill(gray); }
 
+    /// 把 alpha 覆盖度位图（物理像素）按 color 混合到画布物理坐标 (x,y)。
+    pub fn blit_alpha_phys(&mut self, x: i32, y: i32, w: usize, h: usize, alpha: &[u8], color: u8) {
+        if w == 0 || h == 0 || alpha.len() < w * h { return; }
+        let cw = self.phys_w as i32;
+        let ch = self.phys_h as i32;
+        let x0 = x.max(0);
+        let y0 = y.max(0);
+        let x1 = (x + w as i32).min(cw);
+        let y1 = (y + h as i32).min(ch);
+        if x1 <= x0 || y1 <= y0 { return; }
+        let color_i = if color == 0 || color == 255 { color as i32 } else { clamp_text_gray(color) as i32 };
+        for yy in y0..y1 {
+            let gy = (yy - y) as usize;
+            for xx in x0..x1 {
+                let cov = alpha[gy * w + (xx - x) as usize] as i32;
+                if cov == 0 { continue; }
+                let idx = yy as usize * self.phys_w + xx as usize;
+                let old = self.buf[idx] as i32;
+                if color_i == 0 && old == 255 {
+                    self.buf[idx] = (255 - cov) as u8;
+                    continue;
+                }
+                if color_i == 255 && old == 0 {
+                    self.buf[idx] = cov as u8;
+                    continue;
+                }
+                let delta = (color_i - old) * cov;
+                let nv = old + ((delta * 257 + 32768) >> 16);
+                self.buf[idx] = nv.clamp(0, 255) as u8;
+            }
+        }
+    }
+
     /// 全局 UI 默认小圆角半径：细条退化为胶囊，常规控件/卡片统一 10–12px
     pub fn ui_radius(w: i32, h: i32) -> i32 {
         let m = w.min(h) as f32;
@@ -539,6 +572,9 @@ const COVERAGE_CAP: usize = 8000;
 
 pub struct FontCtx {
     pub font: Font,
+    /// 主字体缺字时的系统回退字体（懒惰加载，首次缺字才解析，避免启动多占内存）
+    fallback: Option<Box<FontCtx>>,
+    fallback_path: Option<String>,
     /// 字形位图缓存：value 为 (字形, 最近使用序号)，满时淘汰最久未用的 1/8，避免整表清空导致卡顿
     cache: HashMap<(char, u32), (Glyph, u64)>,
     glyph_tick: u64,
@@ -593,15 +629,88 @@ impl CursorWindow {
     }
 }
 
+/// 以只读 mmap 持有字体文件字节：零拷贝、按需缺页，释放时 munmap。
+struct MmapFont {
+    ptr: *const u8,
+    len: usize,
+}
+
+unsafe impl Send for MmapFont {}
+unsafe impl Sync for MmapFont {}
+
+impl fontdue::FontBytes for MmapFont {
+    fn bytes(&self) -> &[u8] {
+        if self.len == 0 { return &[]; }
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+    }
+}
+
+impl Drop for MmapFont {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() && self.len > 0 {
+            unsafe { libc::munmap(self.ptr as *mut libc::c_void, self.len); }
+        }
+    }
+}
+
+fn map_font_file(path: &str) -> Option<std::sync::Arc<dyn fontdue::FontBytes>> {
+    use std::os::unix::io::AsRawFd;
+    let f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len() as usize;
+    if len == 0 { return None; }
+    let ptr = unsafe {
+        libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, f.as_raw_fd(), 0)
+    };
+    if ptr == libc::MAP_FAILED || ptr.is_null() { return None; }
+    Some(std::sync::Arc::new(MmapFont { ptr: ptr as *const u8, len }))
+}
+
 impl FontCtx {
     pub fn load(path: &str) -> Result<Self, String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("read font {}: {}", path, e))?;
-        let font = Font::from_bytes(bytes.as_slice(), FontSettings::default()).map_err(|e| format!("parse font: {}", e))?;
-        Ok(FontCtx { font, cache: HashMap::new(), glyph_tick: 0, space_cache: HashMap::new(), adv_cache: HashMap::new(), coverage: HashMap::new(), scratch_chars: Vec::new(), scratch_marks: Vec::new(), scratch_adv: Vec::new(), scratch_weights: Vec::new(), scratch_xs: Vec::new(), scratch_ws: Vec::new(), scratch_styles: Vec::new(), scratch_cls: Vec::new(), scratch_compressed: Vec::new(), scale: 1.0, min_eff_px: MIN_UI_EFF_PX, eff_boost_px: 0 })
+        // 优先 mmap：10MB 级中文字体若整份读入堆内存，在内存紧张的设备上会触发回收导致 1s+ 卡顿；
+        // mmap 后只按需缺页加载真正用到的表与字形，也不再占用匿名内存。失败时退回整份读入。
+        let data: std::sync::Arc<dyn fontdue::FontBytes> = match map_font_file(path) {
+            Some(m) => m,
+            None => {
+                let bytes = std::fs::read(path).map_err(|e| format!("read font {}: {}", path, e))?;
+                std::sync::Arc::new(bytes)
+            }
+        };
+        let font = Font::from_shared(data, FontSettings::default()).map_err(|e| format!("parse font: {}", e))?;
+        Ok(FontCtx { font, fallback: None, fallback_path: None, cache: HashMap::new(), glyph_tick: 0, space_cache: HashMap::new(), adv_cache: HashMap::new(), coverage: HashMap::new(), scratch_chars: Vec::new(), scratch_marks: Vec::new(), scratch_adv: Vec::new(), scratch_weights: Vec::new(), scratch_xs: Vec::new(), scratch_ws: Vec::new(), scratch_styles: Vec::new(), scratch_cls: Vec::new(), scratch_compressed: Vec::new(), scale: 1.0, min_eff_px: MIN_UI_EFF_PX, eff_boost_px: 0 })
     }
 
-    /// 当前字体是否包含该字符的真实字形（空白/控制字符视为可用）。
-    pub fn has_glyph(&mut self, ch: char) -> bool {
+    /// 挂载系统字体作为缺字回退（避开当前正文字体自身）。字体文件不存在时禁用回退。
+    pub fn attach_system_fallback(&mut self, current_path: &str) {
+        for c in [
+            "/usr/java/lib/fonts/STHeitiMedium.ttf",
+            "/usr/java/lib/fonts/STSongMedium.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/mnt/us/fonts/AlibabaPuHuiTi-3-55-Regular.ttf",
+        ] {
+            if c != current_path && std::path::Path::new(c).is_file() {
+                self.fallback = None;
+                self.fallback_path = Some(c.to_string());
+                return;
+            }
+        }
+        self.fallback = None;
+        self.fallback_path = None;
+    }
+
+    fn ensure_fallback(&mut self) {
+        if self.fallback.is_some() { return; }
+        let Some(p) = self.fallback_path.take() else { return; };
+        if let Ok(mut f) = FontCtx::load(&p) {
+            f.scale = self.scale;
+            f.min_eff_px = self.min_eff_px;
+            f.eff_boost_px = self.eff_boost_px;
+            self.fallback = Some(Box::new(f));
+        }
+    }
+
+    /// 仅查主字体自身是否有该字形（空白/控制字符视为可用）。
+    fn has_primary_glyph(&mut self, ch: char) -> bool {
         if ch == ' ' || ch == '\n' || ch == '\t' { return true; }
         if let Some(&v) = self.coverage.get(&ch) { return v; }
         let ok = self.font.lookup_glyph_index(ch) != 0;
@@ -610,11 +719,25 @@ impl FontCtx {
         ok
     }
 
+    /// 当前字体是否包含该字符的真实字形（含缺字回退字体；空白/控制字符视为可用）。
+    pub fn has_glyph(&mut self, ch: char) -> bool {
+        if self.has_primary_glyph(ch) { return true; }
+        self.ensure_fallback();
+        self.fallback.as_mut().map(|fb| fb.has_glyph(ch)).unwrap_or(false)
+    }
+
     pub fn supports_all(&mut self, text: &str) -> bool {
         text.chars().all(|c| self.has_glyph(c))
     }
 
     fn glyph(&mut self, ch: char, size_px: u32) -> &Glyph {
+        // 主字体缺字时回退系统字体，避免渲染出 .notdef 方框
+        if !self.has_primary_glyph(ch) {
+            self.ensure_fallback();
+            if let Some(fb) = self.fallback.as_mut() {
+                if fb.has_glyph(ch) { return fb.glyph(ch, size_px); }
+            }
+        }
         let key = (ch, size_px);
         self.glyph_tick = self.glyph_tick.wrapping_add(1);
         let tick = self.glyph_tick;
@@ -643,6 +766,12 @@ impl FontCtx {
             let adv = if adv > 0.0 { adv } else { size_px as f32 * 0.45 };
             self.space_cache.insert(size_px, adv);
             return adv;
+        }
+        if !self.has_primary_glyph(ch) {
+            self.ensure_fallback();
+            if let Some(fb) = self.fallback.as_mut() {
+                if fb.has_glyph(ch) { return fb.advance(ch, size_px); }
+            }
         }
         let key = (ch, size_px);
         if let Some(w) = self.adv_cache.get(&key) { return *w; }
@@ -1413,7 +1542,13 @@ impl FontCtx {
             if ch == '\n' || ch == '\r' { continue; }
             let adv = self.advance(ch, size_px).round() as i32;
             if ch != ' ' {
-                let m = self.font.metrics(ch, size_px as f32);
+                let mut m = self.font.metrics(ch, size_px as f32);
+                if !self.has_primary_glyph(ch) {
+                    self.ensure_fallback();
+                    if let Some(fb) = self.fallback.as_mut() {
+                        if fb.has_glyph(ch) { m = fb.font.metrics(ch, size_px as f32); }
+                    }
+                }
                 if m.width > 0 && m.height > 0 {
                     let left = pen_x + m.xmin;
                     let right = left + m.width as i32;

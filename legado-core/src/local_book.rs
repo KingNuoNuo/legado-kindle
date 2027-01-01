@@ -777,6 +777,7 @@ pub fn import_book_with_charset_into_opts(
     let mut ep_cover: Option<Vec<u8>> = None;
     let mut ep_cover_gray: Option<GrayImage> = None;
     let mut pdf_outline: Vec<PdfOutlineItem> = Vec::new();
+    let mut pdf_search_texts: Vec<String> = Vec::new();
     let mut doc_reflow_meta: Option<(Vec<String>, Vec<Vec<usize>>, bool, bool)> = None;
     #[cfg(feature = "doc-engine")]
     let reflow_skip_cover = valid_book_id(target_id) && books_dir(data_dir).join(target_id).join("cover.bin").is_file();
@@ -845,6 +846,7 @@ pub fn import_book_with_charset_into_opts(
             ep_cover_gray = parsed.cover;
             ep_image_index = parsed.image_index;
             pdf_outline = parsed.outline;
+            pdf_search_texts = parsed.search_texts;
             let (t, a) = analyze_name_author(path);
             (t, a, parsed.chapters, "pdf")
         }
@@ -881,6 +883,8 @@ pub fn import_book_with_charset_into_opts(
     }
     if format == "pdf" {
         save_pdf_outline(data_dir, &id, &pdf_outline)?;
+        let json = serde_json::json!({ "texts": pdf_search_texts }).to_string();
+        write_atomic(&book_dir.join("pdf_search_texts.json"), json.as_bytes())?;
     }
     let cover_bytes = ep_cover.or_else(|| sidecar_cover(path));
     let cover_saved = if let Some(img) = ep_cover_gray {
@@ -1065,7 +1069,18 @@ pub fn extract_book_images_opts(data_dir: &Path, path: &Path, book_id: &str, has
             }
             Ok::<Vec<String>, anyhow::Error>(out)
         }
-        "pdf" => crate::pdf::extract_pdf_pages_opts(path, data_dir, &targets, &mut updated_specs, &mut sink, pdf_opts).map_err(|e| anyhow::anyhow!("{:#}", e)),
+        "pdf" => {
+            let (done, texts) = crate::pdf::extract_pdf_pages_opts(path, data_dir, &targets, &mut updated_specs, &mut sink, pdf_opts)
+                .map_err(|e| anyhow::anyhow!("{:#}", e))?;
+            let tdir = book_dir.join("pdf_text");
+            let _ = fs::create_dir_all(&tdir);
+            for (h, js) in &texts {
+                if h.len() <= 64 && h.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                    let _ = write_atomic(&tdir.join(format!("{}.json", h)), js.as_bytes());
+                }
+            }
+            Ok::<Vec<String>, anyhow::Error>(done)
+        }
         _ => Ok(Vec::new()),
     }?;
     // PDF 首次渲染检测出的白边裁剪框回写 images.idx，后续重渲染/缓存淘汰后再提取直接复用
@@ -1104,10 +1119,15 @@ pub fn render_pdf_page_opts(data_dir: &Path, path: &Path, book_id: &str, hash: &
     let max_side = legado_ipc::image::PDF_RENDER_MAX_SIDE;
     let width = width.clamp(16, max_side);
     let height = height.clamp(16, max_side);
-    let (img, new_spec) = crate::pdf::render_spec_page_opts(&doc, &spec, width, height, pdf_opts)?;
+    let (img, new_spec, runs) = crate::pdf::render_spec_page_opts(&doc, &spec, width, height, pdf_opts)?;
     let images_dir = book_dir.join("images");
     fs::create_dir_all(&images_dir)?;
     write_atomic(&images_dir.join(format!("{}.bin", hash)), &img.encode_raw())?;
+    {
+        let tdir = book_dir.join("pdf_text");
+        let _ = fs::create_dir_all(&tdir);
+        let _ = write_atomic(&tdir.join(format!("{}.json", hash)), crate::pdf::pdf_page_text_json(&runs).as_bytes());
+    }
     if let Some(ns) = new_spec {
         index.insert(hash.to_string(), ns);
         let json = serde_json::to_string(&index)?;
@@ -1144,6 +1164,16 @@ pub fn upgrade_local_book(data_dir: &Path, path: &Path, book_id: &str) -> anyhow
 pub fn upgrade_local_book_opts(data_dir: &Path, path: &Path, book_id: &str, reflow: Option<&DocReflowOptions>) -> anyhow::Result<Value> {
     if !valid_book_id(book_id) { anyhow::bail!("invalid book_id"); }
     let _ = reflow;
+    // 旧 PDF 懒补整页模式全文搜索缓存（只提文字不栅格化；失败写空数组避免每次打开重复尝试）
+    if path.extension().and_then(|s| s.to_str()).map(|s| s.eq_ignore_ascii_case("pdf")).unwrap_or(false) {
+        let texts = crate::pdf::extract_pdf_search_texts(path, data_dir).unwrap_or_default();
+        let json = serde_json::json!({ "texts": texts }).to_string();
+        let dir = books_dir(data_dir).join(book_id);
+        let _ = fs::create_dir_all(&dir);
+        let _ = write_atomic(&dir.join("pdf_search_texts.json"), json.as_bytes());
+        let _ = mark_images_current(data_dir, book_id);
+        return Ok(json!({ "upgraded": false, "book": Value::Null }));
+    }
     let doc_reflow = {
         #[cfg(feature = "doc-engine")]
         { doc_engine_reflow_enabled(path, data_dir) }
@@ -1179,6 +1209,8 @@ pub fn pdf_set_reflow_mode(data_dir: &Path, path: &Path, book_id: &str, enable: 
             }
         }
         write_atomic(&images.join(".v4"), b"4")?;
+        // 已按新流程生成，避免下次打开触发旧图缓存迁移误删重排位图块
+        write_atomic(&images.join(".pdfcrop1"), b"1")?;
         // 页内超链接表：章节索引 -> [{t: 行标签, k: "p"/"u", p: 目标页, u: 链接}]
         let mut link_map = serde_json::Map::new();
         for (i, c) in pages.chapters.iter().enumerate() {
@@ -1195,6 +1227,7 @@ pub fn pdf_set_reflow_mode(data_dir: &Path, path: &Path, book_id: &str, enable: 
         let images = book_dir.join("images");
         fs::create_dir_all(&images)?;
         write_atomic(&images.join(".v4"), b"4")?;
+        write_atomic(&images.join(".pdfcrop1"), b"1")?;
         let _ = fs::remove_file(book_dir.join("pdf_reflow_links.json"));
         Ok(json!({ "reflow": false, "chapters": chapters.len() }))
     }

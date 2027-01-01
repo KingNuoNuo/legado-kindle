@@ -92,11 +92,9 @@ impl App {
                 idx += take;
             }
         }
-        let rows_n = if btns.is_empty() {
-            1i32
-        } else {
-            ((btns.iter().map(|b| b.y).max().unwrap_or(btns_top) - btns_top) / (btn_h + gap)) + 1
-        };
+        // 按钮行数：单行布局时 rows_layout 为空按 1 行；换行布局按实际行数，
+        // 否则标题位置按 1 行计算，会被第二行按钮压住（字典规则页有 5 个按钮时会换行）
+        let rows_n = if rows_layout.is_empty() { 1i32 } else { rows_layout.len() as i32 };
         for (ri, row) in rows_layout.iter().enumerate() {
             let k = row.len() as i32;
             let w = ((avail - gap * (k - 1)) / k).max(80);

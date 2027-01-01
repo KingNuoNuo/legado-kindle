@@ -1034,6 +1034,10 @@ impl App {
     }
 
     pub(super) fn do_records_export(&mut self) {
+        self.with_busy("正在导出阅读记录", "正在生成导出文件，请稍候…", |me| me.do_records_export_inner());
+    }
+
+    fn do_records_export_inner(&mut self) {
         let items = self.export_items();
         if items.is_empty() { self.message = "没有可导出的记录，请调整范围或包含内容".to_string(); self.flash = true; return; }
         let md = self.export_markdown(&items);
@@ -1577,6 +1581,7 @@ impl App {
         self.records_backup_msg.clear();
         if manual {
             self.message = "正在备份阅读记录…".to_string();
+            self.busy_show("正在备份阅读记录", "正在打包并上传，请稍候…");
             self.flash = true;
         }
     }
@@ -1605,6 +1610,7 @@ impl App {
         };
         let Some(res) = incoming else { return };
         self.records_backup_rx = None;
+        self.busy_hide(matches!(&self.load_modal, Some(m) if m.kind == 4 && m.title.contains("备份阅读记录")));
         let manual = self.records_backup_manual;
         self.records_backup_manual = false;
         if res.ok {

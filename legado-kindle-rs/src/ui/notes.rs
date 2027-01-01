@@ -1070,7 +1070,7 @@ impl App {
         if panel.candidates.is_empty() {
             panel.status = 2;
             panel.error = "词典规则未配置".to_string();
-            panel.detail = "请在 设置 → 规则设置 → 字典规则 中启用网络词典".to_string();
+            panel.detail = "请在 设置 → 规则设置 → 字典规则 中导入本地词典（.mobi/.azw/.azw3/.prc 或 .json/.txt/.tsv）或启用网络词典".to_string();
             self.dict_panel = Some(panel);
             self.flash = true;
             return;
@@ -1089,11 +1089,16 @@ impl App {
             let is_en = n.contains('英') || u.contains("apii") || u.contains("/en");
             if cjk { if is_cn { 0 } else if is_en { 2 } else { 1 } } else if is_en { 0 } else if is_cn { 2 } else { 1 }
         };
+        // 本地词典（Kindle 字典 / 词表）优先：离线可用、响应快；其后按语种匹配排序网络词典
         let mut v: Vec<usize> = self.dict_rules.iter().enumerate()
-            .filter(|(_, r)| r.enabled && !r.is_local())
+            .filter(|(_, r)| r.enabled && (r.is_local() || !r.url_rule.trim().is_empty()))
             .map(|(i, _)| i)
             .collect();
-        v.sort_by_key(|&i| (score(&self.dict_rules[i]), self.dict_rules[i].sort_number));
+        v.sort_by_key(|&i| {
+            let r = &self.dict_rules[i];
+            let local = r.is_local();
+            (if local { -1 } else { score(r) }, if local { 0 } else { 1 }, r.sort_number)
+        });
         v
     }
 
@@ -1107,13 +1112,17 @@ impl App {
             if let Some(p) = self.dict_panel.as_mut() {
                 p.status = 2;
                 p.error = "没有更多可用词典".to_string();
-                p.detail = "可在 设置 → 规则设置 → 字典规则 启用更多网络词典".to_string();
+                p.detail = "可在 设置 → 规则设置 → 字典规则 导入本地词典或启用更多网络词典".to_string();
             }
             self.flash = true;
             return;
         };
         let Some(rule) = self.dict_rules.get(rule_idx).cloned() else { return };
-        let req = WorkerRequest::DictLookup { url_rule: rule.url_rule.clone(), show_rule: rule.show_rule.clone(), key: word, timeout: 15 };
+        let req = if rule.is_local() {
+            WorkerRequest::DictLocal { path: rule.local_path.clone(), key: word }
+        } else {
+            WorkerRequest::DictLookup { url_rule: rule.url_rule.clone(), show_rule: rule.show_rule.clone(), key: word, timeout: 15 }
+        };
         if let Some(p) = self.dict_panel.as_mut() {
             p.status = 0;
             p.error.clear();

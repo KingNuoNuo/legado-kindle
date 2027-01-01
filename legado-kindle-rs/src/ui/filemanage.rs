@@ -117,6 +117,34 @@ fn dir_size_bounded(path: &Path, budget: &mut usize) -> u64 {
     total
 }
 
+/// 目录大小缓存：复制/移动目标页每一行每帧都要算目录体积，vfat 上逐项 stat 很慢，
+/// 结果按 (路径, 预算) 缓存 30 秒，进入文件管理或操作后清空。
+fn dir_size_cache() -> &'static std::sync::Mutex<std::collections::HashMap<(String, usize), (std::time::Instant, u64)>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(String, usize), (std::time::Instant, u64)>>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn fm_dir_cache_clear() {
+    if let Ok(mut m) = dir_size_cache().lock() { m.clear(); }
+}
+
+fn dir_size_cached(path: &Path, budget: usize) -> u64 {
+    let key = (path.to_string_lossy().to_string(), budget);
+    let now = std::time::Instant::now();
+    if let Ok(m) = dir_size_cache().lock() {
+        if let Some((t, v)) = m.get(&key) {
+            if now.duration_since(*t).as_secs() < 30 { return *v; }
+        }
+    }
+    let mut b = budget;
+    let v = dir_size_bounded(path, &mut b);
+    if let Ok(mut m) = dir_size_cache().lock() {
+        if m.len() > 512 { m.clear(); }
+        m.insert(key, (now, v));
+    }
+    v
+}
+
 fn count_dir(path: &str) -> usize {
     fs::read_dir(path).map(|r| r.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).count()).unwrap_or(0)
 }
@@ -163,6 +191,7 @@ fn load_entries(dir: &Path, sort: FmSort, asc: bool, imported: &HashSet<String>,
 }
 
 fn compute_storage(state: &mut FileManageState) {
+    fm_dir_cache_clear();
     let (total, used, avail) = stat_us();
     state.total = total;
     state.used = used;
@@ -489,20 +518,23 @@ impl App {
     }
 
     pub(super) fn open_file_manage_at(&mut self, back: Screen, dir: PathBuf) {
-        self.file_manage_back = back;
-        let mut st = FileManageState::new(if dir.is_dir() { dir } else { PathBuf::from(FM_ROOT) });
-        compute_storage(&mut st);
-        self.file_manage = Some(st);
-        self.reload_file_manage();
-        self.message.clear();
-        self.screen = Screen::FileManage;
-        self.flash = true;
+        self.with_busy("正在打开文件管理", "正在读取存储与目录，请稍候…", |me| {
+            me.file_manage_back = back;
+            let mut st = FileManageState::new(if dir.is_dir() { dir } else { PathBuf::from(FM_ROOT) });
+            compute_storage(&mut st);
+            me.file_manage = Some(st);
+            me.reload_file_manage();
+            me.message.clear();
+            me.screen = Screen::FileManage;
+            me.flash = true;
+        });
     }
 
     pub(super) fn reload_file_manage(&mut self) {
         let imported: HashSet<String> = self.books.iter().map(|b| b.source_path.clone()).collect();
+        let Some((dir, sort, asc)) = self.file_manage.as_ref().map(|st| (st.dir.clone(), st.sort, st.asc)) else { return };
+        let (entries, err) = self.with_busy("正在读取目录", "请稍候…", |_| load_entries(&dir, sort, asc, &imported, false));
         let Some(st) = self.file_manage.as_mut() else { return };
-        let (entries, err) = load_entries(&st.dir, st.sort, st.asc, &imported, false);
         st.entries = entries;
         st.error = err;
         let pages = ((st.entries.len() + FM_ROWS - 1) / FM_ROWS).max(1);
@@ -536,9 +568,11 @@ impl App {
     }
 
     fn fm_refresh(&mut self) {
-        if let Some(st) = self.file_manage.as_mut() { compute_storage(st); }
-        self.reload_file_manage();
-        self.flash = true;
+        self.with_busy("正在刷新存储", "正在统计空间与目录，请稍候…", |me| {
+            if let Some(st) = me.file_manage.as_mut() { compute_storage(st); }
+            me.reload_file_manage();
+            me.flash = true;
+        });
     }
 
     fn fm_toggle_sort(&mut self) {
@@ -643,34 +677,37 @@ impl App {
             self.flash = true;
             return;
         }
-        let mut ok = 0usize;
-        let mut fail = 0usize;
-        for ps in src.iter() {
-            let sp = PathBuf::from(ps);
-            if !sp.exists() { fail += 1; continue; }
-            if sp.parent() == Some(dest.as_path()) { ok += 1; continue; }
-            if sp.is_dir() && dest.starts_with(&sp) { fail += 1; continue; }
-            let name = sp.file_name().and_then(|s| s.to_str()).unwrap_or("file").to_string();
-            let dp = unique_dest(&dest, &name);
-            let res = if copy {
-                if sp.is_dir() { copy_dir_all(&sp, &dp) } else { fs::copy(&sp, &dp).map(|_| ()) }
-            } else if fs::rename(&sp, &dp).is_ok() {
-                Ok(())
-            } else if sp.is_dir() {
-                copy_dir_all(&sp, &dp).and_then(|_| fs::remove_dir_all(&sp))
-            } else {
-                fs::copy(&sp, &dp).and_then(|_| fs::remove_file(&sp)).map(|_| ())
-            };
-            if res.is_ok() { ok += 1; } else { fail += 1; }
-        }
-        if let Some(st) = self.file_manage.as_mut() {
-            st.move_mode = false;
-            st.manage = false;
-            st.selected.clear();
-            st.move_src.clear();
-        }
-        compute_storage(self.file_manage.as_mut().unwrap());
-        self.reload_file_manage();
+        let (ok, fail) = self.with_busy(if copy { "正在复制文件" } else { "正在移动文件" }, "请稍候…", |me| {
+            let mut ok = 0usize;
+            let mut fail = 0usize;
+            for ps in src.iter() {
+                let sp = PathBuf::from(ps);
+                if !sp.exists() { fail += 1; continue; }
+                if sp.parent() == Some(dest.as_path()) { ok += 1; continue; }
+                if sp.is_dir() && dest.starts_with(&sp) { fail += 1; continue; }
+                let name = sp.file_name().and_then(|s| s.to_str()).unwrap_or("file").to_string();
+                let dp = unique_dest(&dest, &name);
+                let res = if copy {
+                    if sp.is_dir() { copy_dir_all(&sp, &dp) } else { fs::copy(&sp, &dp).map(|_| ()) }
+                } else if fs::rename(&sp, &dp).is_ok() {
+                    Ok(())
+                } else if sp.is_dir() {
+                    copy_dir_all(&sp, &dp).and_then(|_| fs::remove_dir_all(&sp))
+                } else {
+                    fs::copy(&sp, &dp).and_then(|_| fs::remove_file(&sp)).map(|_| ())
+                };
+                if res.is_ok() { ok += 1; } else { fail += 1; }
+            }
+            if let Some(st) = me.file_manage.as_mut() {
+                st.move_mode = false;
+                st.manage = false;
+                st.selected.clear();
+                st.move_src.clear();
+            }
+            compute_storage(me.file_manage.as_mut().unwrap());
+            me.reload_file_manage();
+            (ok, fail)
+        });
         self.message = if fail == 0 {
             format!("完成：已{} {} 项", if copy { "复制" } else { "移动" }, ok)
         } else {
@@ -689,29 +726,31 @@ impl App {
     }
 
     fn fm_execute_delete(&mut self) {
-        let Some(st) = self.file_manage.as_mut() else { return };
-        let Some(paths) = st.confirm_delete.take() else { return };
-        let mut ok = 0usize;
-        let mut fail = 0usize;
-        for ps in paths.iter() {
-            if ps == FM_ROOT || ps.starts_with("/mnt/us/system") { fail += 1; continue; }
-            let p = Path::new(ps);
-            let res = if p.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) };
-            if res.is_ok() { ok += 1; } else { fail += 1; }
-        }
-        // 同步清理书架中指向已删除文件的记录
-        let removed: HashSet<String> = paths.iter().cloned().collect();
-        let before = self.books.len();
-        self.books.retain(|b| !removed.contains(&b.source_path));
-        if self.books.len() != before { self.store.save_library(&self.books); }
-        if let Some(st) = self.file_manage.as_mut() {
-            st.manage = false;
-            st.selected.clear();
-        }
-        if let Some(st) = self.file_manage.as_mut() { compute_storage(st); }
-        self.reload_file_manage();
-        self.message = if fail == 0 { format!("完成：已删除 {} 项", ok) } else { format!("完成：删除 {} 项，失败 {} 项", ok, fail) };
-        self.flash = true;
+        self.with_busy("正在删除文件", "正在删除所选项目，请稍候…", |me| {
+            let Some(st) = me.file_manage.as_mut() else { return };
+            let Some(paths) = st.confirm_delete.take() else { return };
+            let mut ok = 0usize;
+            let mut fail = 0usize;
+            for ps in paths.iter() {
+                if ps == FM_ROOT || ps.starts_with("/mnt/us/system") { fail += 1; continue; }
+                let p = Path::new(ps);
+                let res = if p.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) };
+                if res.is_ok() { ok += 1; } else { fail += 1; }
+            }
+            // 同步清理书架中指向已删除文件的记录
+            let removed: HashSet<String> = paths.iter().cloned().collect();
+            let before = me.books.len();
+            me.books.retain(|b| !removed.contains(&b.source_path));
+            if me.books.len() != before { me.store.save_library(&me.books); }
+            if let Some(st) = me.file_manage.as_mut() {
+                st.manage = false;
+                st.selected.clear();
+            }
+            if let Some(st) = me.file_manage.as_mut() { compute_storage(st); }
+            me.reload_file_manage();
+            me.message = if fail == 0 { format!("完成：已删除 {} 项", ok) } else { format!("完成：删除 {} 项，失败 {} 项", ok, fail) };
+            me.flash = true;
+        });
     }
 
     fn fm_begin_rename(&mut self) {
@@ -842,7 +881,7 @@ impl App {
                 let back = self.file_manage_back;
                 self.screen = back;
                 if back == Screen::Library {
-                    self.lib_files = Some(self.store.scan_books_dir());
+                    self.lib_files = Some(self.with_busy("正在扫描书库", "正在读取书籍目录…", |me| me.store.scan_books_dir()));
                     self.lib_scan_ts = now_ts();
                     self.lib_page = 0;
                     self.lib_manage = false;
@@ -1408,7 +1447,7 @@ impl App {
             Self::fm_draw_glyph(canvas, ibx + 4, row_cy - 24 + 2, true);
             let tx = ibx + 48 + 20;
             let max_w = (FM_RIGHT - 24 - 130 - tx).max(120);
-            let meta = if e.readonly { "只读 · 不可修改".to_string() } else { format!("{} 项 · {}", e.count, fm_size(dir_size_bounded(&e.path, &mut 200usize))) };
+            let meta = if e.readonly { "只读 · 不可修改".to_string() } else { format!("{} 项 · {}", e.count, fm_size(dir_size_cached(&e.path, 200))) };
             let (name_cy, nw) = self.fm_draw_row_text(canvas, tx, y, row_h, max_w, &e.name, FS_BODY,
                                                       if e.readonly { G_MUTED } else { G_INK },
                                                       &meta, FS_META, G_MUTED);
@@ -1444,7 +1483,7 @@ impl App {
         let mut total_size = 0u64;
         for p in paths {
             if let Ok(m) = fs::metadata(p) {
-                if m.is_dir() { total_size += dir_size_bounded(Path::new(p), &mut 400usize); } else { total_size += m.len(); }
+                if m.is_dir() { total_size += dir_size_cached(Path::new(p), 400); } else { total_size += m.len(); }
             }
         }
         let lb_title = self.ui_line_box(FS_TITLE);

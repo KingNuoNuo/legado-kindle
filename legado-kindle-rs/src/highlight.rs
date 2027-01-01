@@ -22,6 +22,16 @@ fn cached_regex(pat: &str) -> Option<regex::Regex> {
     Some(re)
 }
 
+/// 启动后在后台线程预编译全部启用的高亮规则正则：首次打开书分页时无需再等
+/// regex 编译（实测单次编译在 ARM 上可达数百毫秒，会让第一章分页明显变慢）。
+pub fn warm_cache(rules: &[HighlightRule]) {
+    for r in rules {
+        if r.is_enabled && !r.pattern.trim().is_empty() && (r.apply_to_title || r.apply_to_body) {
+            let _ = cached_regex(&normalize_pattern(&r.pattern));
+        }
+    }
+}
+
 pub fn parse_style(rule: &HighlightRule) -> HighlightStyle {
     let mut st: HighlightStyle = serde_json::from_str(rule.style.trim()).unwrap_or_default();
     if let Some(u) = st.underline.as_mut() {

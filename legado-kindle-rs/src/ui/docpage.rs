@@ -675,3 +675,114 @@ impl App {
         true
     }
 }
+
+impl PageXf {
+    /// 恒等变换：PDF 页文字坐标已换算到逻辑屏幕像素，直接按屏幕坐标绘制。
+    fn screen(canvas: &Canvas) -> Self {
+        Self {
+            ox: 0.0, oy: 0.0, s: 1.0,
+            page_w: canvas.width as f32, page_h: canvas.height as f32,
+            pscale: canvas.scale, pox: canvas.ox, poy: canvas.oy,
+        }
+    }
+}
+
+impl App {
+    /// PDF 位图页叠加文本层：overlay 块用矢量字体重绘（背景已抹白文字），其余仅建文本层；
+    /// 同时生成 DocTextLayer 供长按选区、查词、笔记高亮使用。
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_pdf_text_overlay(
+        &mut self, canvas: &mut Canvas, book_id: &str, chapter: usize, page: usize,
+        runs: &[crate::storage::PdfTextRun], px: f32, py: f32, sx: f32, sy: f32,
+        color: Vec<u8>, build_layer: bool,
+    ) {
+        let mut marks: Vec<(usize, usize, u8)> = Vec::new();
+        for n in self.notes.iter() {
+            if n.book_id == book_id && n.chapter == chapter && n.len > 0 {
+                marks.push((n.char_offset, n.char_offset + n.len, n.style.min(2)));
+            }
+        }
+        if let Some(sel) = &self.sel {
+            if sel.chapter == chapter && sel.len > 0 {
+                marks.push((sel.char_offset, sel.char_offset + sel.len, 3));
+            }
+        }
+        let xf = PageXf::screen(canvas);
+        let mut doc_runs: Vec<DocRun> = Vec::new();
+        let mut cs = 0usize;
+        for run in runs {
+            let chars: Vec<char> = run.text.chars().filter(|&c| c != '\n' && c != '\r').collect();
+            let cl = chars.len();
+            if cl == 0 { continue; }
+            let x = px + run.x * sx;
+            let y_top = py + run.y * sy;
+            let fs = (run.fs * sy).max(1.0);
+            let w = run.w * sx;
+            if run.overlay {
+                // 阅读器字体与 PDF 原字体字宽可能不同：超宽时按原文字块宽度等比缩小字号，保持行尾对齐
+                let mut draw_fs = fs;
+                if w > 1.0 {
+                    let probe = fs.round().clamp(1.0, 400.0) as u32;
+                    let cells = self.font.reading_line_cells(&run.text, 0, probe, 0, false, false, 0.0, 0);
+                    if let (Some(f), Some(l)) = (cells.first(), cells.last()) {
+                        let natural = ((l.0 + l.1) - f.0) as f32;
+                        if natural > w * 1.03 && natural > 1.0 {
+                            draw_fs = (fs * w / natural).max(1.0);
+                        }
+                    }
+                }
+                let baseline = y_top + fs * 0.85;
+                let lh = (run.h * sy).max(draw_fs * 1.05);
+                let op = DlText {
+                    x, y: y_top, bl: baseline, w, fs: draw_fs, lh,
+                    ls: 0.0, wt: 0, ul: 0, c: color.clone(),
+                    s: run.text.clone(), clip: None, cs, cl,
+                };
+                if let Some(r) = draw_dl_text(canvas, &xf, &op, &mut self.font, &marks) {
+                    doc_runs.push(r);
+                }
+            } else {
+                let cell_w = ((w / cl as f32).round().max(1.0)) as i32;
+                let start = x.round() as i32;
+                let mut cells = Vec::with_capacity(cl);
+                for i in 0..cl { cells.push((start + cell_w * i as i32, cell_w)); }
+                let top = y_top.round() as i32;
+                let bottom = top + (fs.round() as i32).max(1);
+                // 深色底文字保留原位图，只叠加笔记/选区底色
+                for &(ms, me, kind) in &marks {
+                    if me <= cs || ms >= cs + cl { continue; }
+                    let s = ms.saturating_sub(cs).min(cl);
+                    let e = (me - cs).min(cl);
+                    if e <= s { continue; }
+                    let st = doc_mark_style(kind);
+                    if st.fill == 0 { continue; }
+                    let x0 = cells[s].0;
+                    let x1 = cells[e - 1].0 + cells[e - 1].1;
+                    let mut g = crate::highlight::fill_gray(st.fill);
+                    if self.config.dark_mode != self.pdf_cfg.night_invert { g = 255 - g; }
+                    let fh = ((bottom - top) as f32 * 1.02).round() as i32;
+                    canvas.fill_rect(x0, top, (x1 - x0).max(1), fh.max(1), g);
+                }
+                doc_runs.push(DocRun {
+                    text: run.text.clone(), chars, cs, cells, top, bottom,
+                    size: fs.round().clamp(1.0, 400.0) as u32,
+                });
+            }
+            cs += cl;
+        }
+        let mut min_char = usize::MAX;
+        let mut max_char = 0usize;
+        for r in &doc_runs {
+            if r.chars.is_empty() { continue; }
+            min_char = min_char.min(r.cs);
+            max_char = max_char.max(r.cs + r.chars.len());
+        }
+        if min_char == usize::MAX { min_char = 0; }
+        if build_layer {
+            self.doc_text_layer = Some(DocTextLayer {
+                book_id: book_id.to_string(), chapter, page, runs: doc_runs, min_char, max_char,
+            });
+        }
+    }
+}
+

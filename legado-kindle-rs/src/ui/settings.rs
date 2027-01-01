@@ -4,6 +4,61 @@ use legado_ipc::WorkerRequest;
 /// SSH 空闲自动关闭阈值：10 分钟无访问且没有已建立的连接时关闭 Dropbear。
 pub const SSH_IDLE_CLOSE_MS: u64 = 10 * 60 * 1000;
 
+// 无线 / 蓝牙状态由后台线程周期查询后写入这里：每次查询都要 fork lipc-get-prop（真机数十毫秒），
+// 界面重绘（设置页、阅读菜单开关）只读缓存，绝不在渲染线程里同步等待进程退出。
+static WIFI_STATE: std::sync::Mutex<Option<(bool, bool)>> = std::sync::Mutex::new(None);
+static BT_STATE: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+static STATUS_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 查询系统无线总开关与连接状态（阻塞，仅后台线程或首次兜底调用）。
+/// 系统无线总开关是 com.lab126.cmd wirelessEnable（0=关闭/飞行模式，1=开启），
+/// 对应系统设置里的无线开关；com.lab126.wifid enable 只读恒为 1 且会被框架重新打开。
+pub fn query_wifi_status() -> (bool, bool) {
+    let on = match crate::frontlight::lipc_get_int("com.lab126.cmd", "wirelessEnable") {
+        Some(v) => v != 0,
+        None => {
+            let st = crate::frontlight::lipc_get("com.lab126.wifid", "cmState").unwrap_or_default();
+            let su = st.trim().to_ascii_uppercase();
+            !(su.is_empty() || su == "NA" || su == "OFF" || su == "DISABLED")
+        }
+    };
+    let conn = if on {
+        crate::frontlight::lipc_get("com.lab126.wifid", "cmState").map(|s| s.trim().eq_ignore_ascii_case("CONNECTED")).unwrap_or(false)
+    } else { false };
+    (on, conn)
+}
+
+/// 查询蓝牙开关状态（阻塞，仅后台线程或首次兜底调用）。
+pub fn query_bluetooth_status() -> bool {
+    match crate::frontlight::lipc_get_int("com.lab126.btfd", "BTstate") {
+        Some(v) => v != 0,
+        None => super::rfkill_or_sysfs_bluetooth(),
+    }
+}
+
+/// 写入状态缓存并递增版本号（界面据此在状态变化时刷新一次）。
+pub fn publish_device_status(wifi: Option<(bool, bool)>, bt: Option<bool>) {
+    let mut changed = false;
+    if let Some(w) = wifi {
+        if let Ok(mut g) = WIFI_STATE.lock() {
+            if *g != Some(w) { *g = Some(w); changed = true; }
+        }
+    }
+    if let Some(b) = bt {
+        if let Ok(mut g) = BT_STATE.lock() {
+            if *g != Some(b) { *g = Some(b); changed = true; }
+        }
+    }
+    if changed { STATUS_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+}
+
+pub fn device_status_version() -> u64 { STATUS_VERSION.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// 读取缓存的蓝牙状态（未查询过返回 None）。
+pub(super) fn cached_bluetooth() -> Option<bool> {
+    BT_STATE.lock().ok().and_then(|g| *g)
+}
+
 /// 读取 /proc/net/tcp*，判断指定端口是否存在 ESTABLISHED 连接（state=01）。
 fn tcp_port_established(path: &str, port: u16) -> bool {
     let Ok(s) = fs::read_to_string(path) else { return false; };
@@ -196,6 +251,24 @@ pub(super) fn font_display_name(path: &std::path::Path) -> String {
         map.insert(key, (mtime, len, name.clone()));
     }
     name
+}
+
+/// 用字体自身字形把显示名渲染成小位图（后台线程执行；字体文件读完即释放）。
+fn render_font_preview_bitmap(path: &str, name: &str, ui_scale: f32, canvas_scale: f32, max_w: i32) -> Option<FontPreview> {
+    let mut f = FontCtx::load(path).ok()?;
+    f.scale = ui_scale;
+    // 预览只用字体自身字形：缺字时不加载系统回退字体（省一次整字体解析），改由列表用界面字体显示名称
+    let shown = super::fit_text(&mut f, name, FS_ITEM_TITLE, max_w);
+    if shown.is_empty() || !f.supports_all(&shown) { return None; }
+    let lb = f.line_box(FS_ITEM_TITLE);
+    let logical_h = lb.height.max(FS_ITEM_TITLE as i32).max(1);
+    let text_w = f.text_width(&shown, FS_ITEM_TITLE).max(1) as i32;
+    let logical_w = text_w.min(max_w.max(1)) + 2;
+    let mut c = Canvas::new_scaled(logical_w as usize, logical_h as usize, canvas_scale);
+    c.clear(255);
+    f.draw_text(&mut c, 0, 0, &shown, FS_ITEM_TITLE, 0);
+    let alpha: Vec<u8> = c.buf.iter().map(|&v| 255u8.saturating_sub(v)).collect();
+    Some(FontPreview { w: c.phys_w, h: c.phys_h, scale: canvas_scale, alpha })
 }
 
 /// 设置页行槽位（y 为行顶部，h 为根据字体度量算出的行高）
@@ -405,7 +478,7 @@ impl App {
     }
 
     pub(super) fn open_font_picker(&mut self) {
-        self.font_previews.clear();
+        // 只读目录与 name 表（已缓存），不做同步字体解析；预览位图由后台线程异步填充
         self.font_items = self.scan_font_items();
         self.font_page = 0;
         if let Some(pos) = self.font_items.iter().position(|it| it.path == self.config.font_path) {
@@ -416,43 +489,55 @@ impl App {
         self.flash = false;
     }
 
+    /// 选中字体 / 关闭弹窗时停止后台预览任务（保留已生成的位图缓存），
+    /// 避免后台线程继续读取其它 10MB 级字体文件与主线程切换字体抢 I/O。
+    pub fn cancel_font_previews(&mut self) {
+        self.font_preview_queue.clear();
+        self.font_preview_requested.clear();
+        self.font_preview_gen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.font_preview_dirty = false;
+    }
+
     pub(super) fn select_font_path(&mut self, path: &str) {
-        match FontCtx::load(path) {
-            Ok(mut f) => {
-                f.scale = self.ui_font.scale;
-                self.font = f;
-                self.config.reader_style = 0;
-                self.config.font_path = path.to_string();
-                for fam in 0..4u8 {
-                    if font_path_for(fam).as_str() == path { self.config.font_family = fam; break; }
+        self.cancel_font_previews();
+        self.with_busy("正在切换字体", "正在加载字体文件，请稍候…", |me| {
+            match FontCtx::load(path) {
+                Ok(mut f) => {
+                    f.scale = me.ui_font.scale;
+                    f.attach_system_fallback(path);
+                    me.font = f;
+                    me.config.reader_style = 0;
+                    me.config.font_path = path.to_string();
+                    for fam in 0..4u8 {
+                        if font_path_for(fam).as_str() == path { me.config.font_family = fam; break; }
+                    }
+                    me.store.save_config_now(&me.config);
+                    if me.reader.is_some() { me.layout_keep_offset(None); }
+                    let name = me.current_font_name();
+                    me.message = format!("字体：{}", truncate(&name, 18));
+                    me.font_picker = false;
+                    me.flash = false;
                 }
-                self.store.save_config_now(&self.config);
-                if self.reader.is_some() { self.layout_keep_offset(None); }
-                let name = self.current_font_name();
-                self.message = format!("字体：{}", truncate(&name, 18));
-                self.font_picker = false;
-                self.font_previews.clear();
-                self.flash = false;
+                Err(e) => {
+                    me.message = format!("字体加载失败: {}", truncate(&e, 34));
+                    me.font_picker = true;
+                    me.flash = false;
+                }
             }
-            Err(e) => {
-                self.message = format!("字体加载失败: {}", truncate(&e, 34));
-                self.font_picker = true;
-                self.flash = false;
-            }
-        }
+        });
     }
 
     pub(super) fn tap_font_picker(&mut self, x: i32, y: i32) {
         if x < FONT_PICKER_X || x > FONT_PICKER_X + FONT_PICKER_W || y < FONT_PICKER_Y || y > FONT_PICKER_Y + FONT_PICKER_H {
             self.font_picker = false;
-            self.font_previews.clear();
+            self.cancel_font_previews();
             self.flash = false;
             return;
         }
         // 顶部：刷新 / 关闭
-        if y >= FONT_PICKER_Y + 40 && y < FONT_PICKER_Y + 104 {
+        if y >= FONT_PICKER_Y + 32 && y < FONT_PICKER_Y + 104 {
             if x >= 760 && x < 940 {
-                self.font_previews.clear();
+                self.clear_font_preview_cache();
                 self.font_items = self.scan_font_items();
                 self.font_page = 0;
                 self.message.clear();
@@ -461,7 +546,7 @@ impl App {
             }
             if x >= 956 && x < 1136 {
                 self.font_picker = false;
-                self.font_previews.clear();
+                self.cancel_font_previews();
                 self.flash = false;
                 return;
             }
@@ -482,41 +567,113 @@ impl App {
         if y >= FONT_PAGER_Y && y < FONT_PAGER_Y + 88 {
             let pages = ((self.font_items.len() + FONT_ROWS - 1) / FONT_ROWS).max(1);
             if x >= 524 && x < 824 {
-                if self.font_page > 0 { self.font_page -= 1; self.font_previews.clear(); self.flash = false; }
+                if self.font_page > 0 { self.font_page -= 1; self.flash = false; }
                 return;
             }
             if x >= 844 && x < 1144 {
-                if self.font_page + 1 < pages { self.font_page += 1; self.font_previews.clear(); self.flash = false; }
+                if self.font_page + 1 < pages { self.font_page += 1; self.flash = false; }
                 return;
             }
         }
     }
 
-    fn ensure_font_preview(&mut self, path: &str, scale: f32) {
-        if self.font_previews.contains_key(path) { return; }
-        let loaded = FontCtx::load(path).ok().map(|mut f| {
-            f.scale = scale;
-            f
+    fn queue_font_previews(&mut self, items: &[(String, String)], canvas_scale: f32) {
+        for (path, name) in items {
+            if self.font_previews.contains_key(path) || self.font_preview_requested.contains(path) { continue; }
+            self.font_preview_requested.insert(path.clone());
+            self.font_preview_queue.push_back((path.clone(), name.clone()));
+        }
+        self.pump_font_previews(canvas_scale);
+    }
+
+    fn pump_font_previews(&mut self, canvas_scale: f32) {
+        if self.font_preview_busy || self.font_preview_queue.is_empty() { return; }
+        let n = self.font_preview_queue.len().min(16);
+        let batch: Vec<(String, String)> = self.font_preview_queue.drain(..n).collect();
+        self.font_preview_busy = true;
+        let tx = self.font_preview_tx.clone();
+        let gen = self.font_preview_gen.load(std::sync::atomic::Ordering::Relaxed);
+        let gen_shared = self.font_preview_gen.clone();
+        let ui_scale = self.ui_font.scale;
+        let max_w = FONT_PREVIEW_MAX_W;
+        std::thread::spawn(move || {
+            for (path, name) in batch {
+                // 用户已选中字体 / 关闭弹窗 / 刷新列表：立即停止后续字体加载，避免与主线程抢 I/O
+                if gen_shared.load(std::sync::atomic::Ordering::Relaxed) != gen { break; }
+                let res = render_font_preview_bitmap(&path, &name, ui_scale, canvas_scale, max_w);
+                if gen_shared.load(std::sync::atomic::Ordering::Relaxed) != gen { break; }
+                let _ = tx.send((gen, path, res, false));
+                crate::notify::notify();
+            }
+            let _ = tx.send((gen, String::new(), None, true));
+            crate::notify::notify();
         });
-        self.font_previews.insert(path.to_string(), loaded);
+    }
+
+    /// 主循环每轮调用：接收后台字体预览位图，有新结果时刷新字体弹窗。
+    pub fn poll_font_previews(&mut self) {
+        let mut changed = false;
+        let mut finished = false;
+        loop {
+            match self.font_preview_rx.try_recv() {
+                Ok((gen, path, res, done)) => {
+                    if done { finished = true; continue; }
+                    if gen != self.font_preview_gen.load(std::sync::atomic::Ordering::Relaxed) { continue; }
+                    self.font_preview_requested.remove(&path);
+                    self.font_previews.insert(path, res);
+                    changed = true;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => break,
+            }
+        }
+        if finished {
+            self.font_preview_busy = false;
+            let cs = if self.device_scale > 0.001 { self.device_scale } else { 1.0 };
+            self.pump_font_previews(cs);
+        }
+        if changed { self.font_preview_dirty = true; }
+        if !self.font_picker || !self.font_preview_dirty { return; }
+        // 流式到达时限频合并重绘：首张立即刷新，其后至少间隔 500ms，批次结束补一次
+        let now = std::time::Instant::now();
+        let due = self.font_preview_flush_at
+            .map(|t| now.duration_since(t).as_millis() >= 500)
+            .unwrap_or(true);
+        if due || finished {
+            self.font_preview_dirty = false;
+            self.font_preview_flush_at = Some(now);
+            self.flash = true;
+        }
+    }
+
+    pub fn font_preview_pending(&self) -> bool {
+        self.font_preview_busy || !self.font_preview_queue.is_empty() || self.font_preview_dirty
     }
 
     pub(super) fn render_font_picker(&mut self, canvas: &mut Canvas) {
         draw_ui_card(canvas, FONT_PICKER_X, FONT_PICKER_Y, FONT_PICKER_W, FONT_PICKER_H, G_BORDER, 2.0);
         let x0 = FONT_PICKER_X + 40;
-        self.ui_font.draw_text(canvas, x0, FONT_PICKER_Y + 42, "正文字体", FS_TITLE, 0);
+        self.ui_font.draw_text(canvas, x0, FONT_PICKER_Y + 38, "正文字体", FS_TITLE, 0);
+        let total = self.font_items.len();
         let custom_n = self.font_items.iter().filter(|it| !it.builtin).count();
-        let sub = format!("选择正文字体 · /mnt/us/fonts 下 {} 个字体", custom_n);
-        self.ui_font.draw_text(canvas, x0, FONT_PICKER_Y + 104, &sub, FS_META, G_MUTED);
-        self.draw_button(canvas, 760, FONT_PICKER_Y + 40, 180, 64, "刷新", FS_CONTROL, false);
-        self.draw_button(canvas, 956, FONT_PICKER_Y + 40, 180, 64, "关闭", FS_CONTROL, false);
-        canvas.fill_rect(x0, FONT_PICKER_Y + 150, FONT_PICKER_W - 80, 2, G_BORDER_SOFT);
-        let pages = ((self.font_items.len() + FONT_ROWS - 1) / FONT_ROWS).max(1);
+        let sub = format!("共 {} 个 · 自定义 {} 个", total, custom_n);
+        self.ui_font.draw_text(canvas, x0, FONT_PICKER_Y + 100, &sub, FS_META, G_MUTED);
+        self.draw_button(canvas, 760, FONT_PICKER_Y + 36, 180, 64, "刷新", FS_CONTROL, false);
+        self.draw_button(canvas, 956, FONT_PICKER_Y + 36, 180, 64, "关闭", FS_CONTROL, false);
+        canvas.fill_rect(x0, FONT_PICKER_Y + 146, FONT_PICKER_W - 80, 2, G_BORDER_SOFT);
+        let pages = ((total + FONT_ROWS - 1) / FONT_ROWS).max(1);
         if self.font_page >= pages { self.font_page = pages - 1; }
-        for i in 0..FONT_ROWS {
-            let idx = self.font_page * FONT_ROWS + i;
-            if idx >= self.font_items.len() { break; }
-            let item = self.font_items[idx].clone();
+        let page_items: Vec<FontItem> = (0..FONT_ROWS)
+            .filter_map(|i| {
+                let idx = self.font_page * FONT_ROWS + i;
+                self.font_items.get(idx).cloned()
+            })
+            .collect();
+        let mut need: Vec<(String, String)> = Vec::new();
+        for (i, item) in page_items.iter().enumerate() {
+            if !self.font_previews.contains_key(&item.path) && !self.font_preview_requested.contains(&item.path) {
+                need.push((item.path.clone(), item.name.clone()));
+            }
             let y = FONT_ROW_TOP + i as i32 * FONT_ROW_STEP;
             let current = item.path == self.config.font_path;
             let r = Canvas::ui_radius(1016, FONT_ROW_H);
@@ -527,38 +684,37 @@ impl App {
                 canvas.stroke_round_rect(128, y, 1016, FONT_ROW_H, r, 2.0, G_BORDER_SOFT);
             }
             let name_color = if current { 255 } else { 0 };
-            let ui_scale = self.ui_font.scale;
-            self.ensure_font_preview(&item.path, ui_scale);
             let mut drew = false;
-            if let Some(Some(f)) = self.font_previews.get_mut(&item.path) {
-                let shown = fit_text(f, &item.name, FS_ITEM_TITLE, 700);
-                if !shown.is_empty() && f.supports_all(&shown) {
-                    f.draw_text(canvas, 160, y + 34, &shown, FS_ITEM_TITLE, name_color);
+            if let Some(Some(pv)) = self.font_previews.get(&item.path) {
+                if (pv.scale - canvas.scale).abs() < 0.01 {
+                    let logical_h = pv.h as f32 / canvas.scale.max(0.01);
+                    let top = y as f32 + (FONT_ROW_H as f32 - logical_h) / 2.0;
+                    let px = canvas.px(160.0).round() as i32;
+                    let py = canvas.py(top).round() as i32;
+                    canvas.blit_alpha_phys(px, py, pv.w, pv.h, &pv.alpha, name_color);
                     drew = true;
                 }
             }
             if !drew {
-                let shown = self.ui_fit_text(&item.name, FS_ITEM_TITLE, 700);
-                self.ui_draw_text(canvas, 160, y + 34, &shown, FS_ITEM_TITLE, name_color);
+                let shown = self.ui_fit_text(&item.name, FS_ITEM_TITLE, FONT_PREVIEW_MAX_W);
+                self.ui_draw_text_ink(canvas, 160, y + FONT_ROW_H / 2, &shown, FS_ITEM_TITLE, name_color);
             }
-            let tag = if current { "当前使用" } else if item.builtin { "内置字体" } else { "字体目录" };
-            let tw = self.ui_font.text_width(tag, FS_META) as i32;
-            self.ui_font.draw_text(canvas, 1144 - 28 - tw, y + 38, tag, FS_META, if current { 255 } else { G_MUTED });
+            if current {
+                self.ui_draw_text_ink_right(canvas, 1144 - 24, y + FONT_ROW_H / 2, "使用中", FS_META, 255);
+            }
         }
-        self.draw_button(canvas, 524, FONT_PAGER_Y, 300, 88, "上一页", FS_CONTROL, false);
-        self.draw_button(canvas, 844, FONT_PAGER_Y, 300, 88, "下一页", FS_CONTROL, false);
-        let info = format!("{} / {} 页 · 共 {} 项", self.font_page + 1, pages, self.font_items.len());
+        if !need.is_empty() { self.queue_font_previews(&need, canvas.scale); }
+        self.draw_button(canvas, 524, FONT_PAGER_Y, 300, 80, "上一页", FS_CONTROL, false);
+        self.draw_button(canvas, 844, FONT_PAGER_Y, 300, 80, "下一页", FS_CONTROL, false);
+        let info = format!("第 {} / {} 页", self.font_page + 1, pages);
         let info_fit = self.ui_fit_text(&info, FS_BODY, 360);
-        self.ui_draw_text_ink(canvas, 136, FONT_PAGER_Y + 44, &info_fit, FS_BODY, G_MUTED);
+        self.ui_draw_text_ink(canvas, 136, FONT_PAGER_Y + 40, &info_fit, FS_BODY, G_MUTED);
         if !self.message.is_empty() {
             let m = truncate(&self.message, 46);
-            self.ui_draw_text(canvas, 136, FONT_PICKER_Y + 1236, &m, FS_BODY, 0);
+            self.ui_draw_text(canvas, 136, FONT_PICKER_Y + FONT_PICKER_H - 76, &m, FS_BODY, 0);
         } else {
-            self.ui_font.draw_text(canvas, 136, FONT_PICKER_Y + 1240, "把 .ttf / .otf / .ttc 字体放到 /mnt/us/fonts，点「刷新」", FS_CONTROL, G_MUTED);
+            self.ui_font.draw_text(canvas, 136, FONT_PICKER_Y + FONT_PICKER_H - 76, "字体放到 /mnt/us/fonts，点「刷新」更新", FS_META, G_MUTED);
         }
-        let cur_path = format!("当前字体：{}", self.config.font_path);
-        let cur = truncate(&cur_path, 60);
-        self.ui_draw_text(canvas, 136, FONT_PICKER_Y + 1292, &cur, FS_META, G_MUTED_SOFT);
     }
 
     pub(super) fn tap_settings(&mut self, x: i32, y: i32) {
@@ -681,28 +837,23 @@ impl App {
         }
     }
 
-    pub(super) fn wifi_status_cached(&mut self) -> (bool, bool) {
-        let now = std::time::Instant::now();
-        if let (Some(on), Some(conn), Some(t)) = (self.wifi_on_cached, self.wifi_conn_cached, self.wifi_checked) {
-            if now.duration_since(t).as_millis() < 10000 { return (on, conn); }
+    /// 主循环每轮调用：后台线程刷新了无线/蓝牙状态且设置页正在显示时重绘一次。
+    pub fn poll_device_status(&mut self) {
+        let v = device_status_version();
+        if v != self.device_status_seen {
+            self.device_status_seen = v;
+            if self.screen == Screen::Settings { self.flash = true; }
         }
-        // 系统无线总开关是 com.lab126.cmd wirelessEnable（0=关闭/飞行模式，1=开启），
-        // 对应系统设置里的无线开关；com.lab126.wifid enable 只读恒为 1 且会被框架重新打开。
-        let on = match crate::frontlight::lipc_get_int("com.lab126.cmd", "wirelessEnable") {
-            Some(v) => v != 0,
-            None => {
-                let st = crate::frontlight::lipc_get("com.lab126.wifid", "cmState").unwrap_or_default();
-                let su = st.trim().to_ascii_uppercase();
-                !(su.is_empty() || su == "NA" || su == "OFF" || su == "DISABLED")
-            }
-        };
-        let conn = if on {
-            crate::frontlight::lipc_get("com.lab126.wifid", "cmState").map(|s| s.trim().eq_ignore_ascii_case("CONNECTED")).unwrap_or(false)
-        } else { false };
-        self.wifi_on_cached = Some(on);
-        self.wifi_conn_cached = Some(conn);
-        self.wifi_checked = Some(now);
-        (on, conn)
+    }
+
+    /// 读后台线程缓存的无线状态；首次尚未查询时同步兜底一次（只发生在启动最初几秒）。
+    pub(super) fn wifi_status_cached(&mut self) -> (bool, bool) {
+        if let Ok(g) = WIFI_STATE.lock() {
+            if let Some(v) = *g { return v; }
+        }
+        let v = query_wifi_status();
+        publish_device_status(Some(v), None);
+        v
     }
 
     pub(super) fn wifi_on(&mut self) -> bool { self.wifi_status_cached().0 }
@@ -768,10 +919,8 @@ impl App {
         }
         match res {
             Ok(_) => {
-                // 乐观更新开关显示，随后由 cmState 重新校准（避免等连接完成才刷新界面）
-                self.wifi_on_cached = Some(next == 1);
-                self.wifi_conn_cached = Some(false);
-                self.wifi_checked = Some(std::time::Instant::now());
+                // 乐观更新开关显示，随后由后台线程重新校准（避免等连接完成才刷新界面）
+                publish_device_status(Some((next == 1, false)), None);
                 self.wifi_link_checked = None;
                 self.message = if next == 1 { "无线网络已开启".to_string() } else { "无线网络已关闭".to_string() };
             }
@@ -784,8 +933,7 @@ impl App {
         let next = if self.bluetooth_enabled() { "0" } else { "1" };
         match crate::frontlight::lipc_set("com.lab126.btfd", "BTenable", next) {
             Ok(_) => {
-                self.bt_on = Some(next == "1");
-                self.bt_checked = Some(std::time::Instant::now());
+                publish_device_status(None, Some(next == "1"));
                 self.message = if next == "1" { "蓝牙已开启".to_string() } else { "蓝牙已关闭".to_string() };
             }
             Err(e) => { self.message = format!("蓝牙切换失败: {}", truncate(&e, 16)); }
@@ -861,14 +1009,17 @@ impl App {
 
     pub(super) fn webdav_test(&mut self) {
         if !self.webdav_configured() { self.message = "请先填写 WebDAV 账号和密码".to_string(); self.flash = true; return; }
-        let root = self.webdav_root();
-        let res = match self.webdav_call("list", &root, None, 15) {
-            Ok(_) => Ok(()),
-            Err(_) => match self.webdav_call("mkdir", &root, None, 15) {
-                Ok(_) => self.webdav_call("list", &root, None, 15).map(|_| ()),
-                Err(e) => Err(e),
-            },
-        };
+        let (root, res) = self.with_busy("正在测试 WebDAV", "正在连接服务器，请稍候…", |me| {
+            let root = me.webdav_root();
+            let res = match me.webdav_call("list", &root, None, 15) {
+                Ok(_) => Ok(()),
+                Err(_) => match me.webdav_call("mkdir", &root, None, 15) {
+                    Ok(_) => me.webdav_call("list", &root, None, 15).map(|_| ()),
+                    Err(e) => Err(e),
+                },
+            };
+            (root, res)
+        });
         self.message = match res {
             Ok(_) => format!("WebDAV 连接成功：{}", truncate(&root, 26)),
             Err(e) => format!("WebDAV 连接失败：{}", truncate(&e, 24)),
@@ -894,7 +1045,7 @@ impl App {
     /// 立即备份：把书架/书源/规则/配置打成 zip（对齐 legado-eink 备份逻辑）；开启 WebDAV 开关时同时上传。
     pub(super) fn settings_do_backup(&mut self) {
         self.store.save_config_now(&self.config);
-        let (name, count) = match crate::backup::create_backup(&self.store, self.config.backup_only_latest) {
+        let (name, count) = match self.with_busy("正在备份", "正在打包数据，请稍候…", |me| crate::backup::create_backup(&me.store, me.config.backup_only_latest)) {
             Ok(v) => v,
             Err(e) => { self.message = format!("备份失败：{}", truncate(&e, 30)); self.flash = true; return; }
         };
@@ -905,7 +1056,7 @@ impl App {
             } else {
                 let local = crate::backup::backup_dir(&self.store).join(&name);
                 let remote = crate::backup::webdav_backup_name(&self.webdav_device());
-                match self.webdav_upload_backup(&local, &remote) {
+                match self.with_busy("正在上传备份", "正在上传到 WebDAV，请稍候…", |me| me.webdav_upload_backup(&local, &remote)) {
                     Ok(_) => msg.push_str(&format!("；已上传 WebDAV：{}", truncate(&remote, 20))),
                     Err(e) => msg.push_str(&format!("；WebDAV 上传失败：{}", truncate(&e, 18))),
                 }
@@ -922,7 +1073,8 @@ impl App {
             shelf: self.config.restore_ignore_shelf,
             display: self.config.restore_ignore_display,
         };
-        match crate::backup::restore_backup(&self.store, zip_path, &ignore) {
+        let res = self.with_busy("正在恢复备份", "正在解压并覆盖数据，请稍候…", |me| crate::backup::restore_backup(&me.store, zip_path, &ignore));
+        match res {
             Ok(items) => {
                 self.config = self.store.load_config();
                 self.books = self.store.load_library();
@@ -949,19 +1101,21 @@ impl App {
     }
 
     pub(super) fn settings_clear_cache(&mut self) {
-        let _ = fs::remove_dir_all(self.store.explore_covers_dir());
-        let _ = fs::remove_file(self.store.cache_stats_path());
-        self.cache_records.clear();
-        for b in &self.books {
-            let _ = fs::remove_dir_all(self.store.cache_books_dir().join(&b.id).join("prefetch"));
-        }
-        self.cover_cache_clear();
-        self.chapter_images.clear();
-        self.scaled_images.clear();
-        self.chapter_image_lru.clear();
-        self.scaled_image_lru.clear();
-        self.message = "缓存已清理".to_string();
-        self.flash = true;
+        self.with_busy("正在清理缓存", "正在删除缓存文件，请稍候…", |me| {
+            let _ = fs::remove_dir_all(me.store.explore_covers_dir());
+            let _ = fs::remove_file(me.store.cache_stats_path());
+            me.cache_records.clear();
+            for b in &me.books {
+                let _ = fs::remove_dir_all(me.store.cache_books_dir().join(&b.id).join("prefetch"));
+            }
+            me.cover_cache_clear();
+            me.chapter_images.clear();
+            me.scaled_images.clear();
+            me.chapter_image_lru.clear();
+            me.scaled_image_lru.clear();
+            me.message = "缓存已清理".to_string();
+            me.flash = true;
+        });
     }
 
     pub(super) fn render_settings_panel(&mut self, canvas: &mut Canvas) {
@@ -1283,7 +1437,7 @@ impl App {
                 self.backup_page = 0;
                 self.webdav_backups.clear();
                 if self.config.webdav_backup_enabled && self.webdav_configured() {
-                    match self.webdav_list_backups() {
+                    match self.with_busy("正在读取 WebDAV 备份", "正在获取备份列表，请稍候…", |me| me.webdav_list_backups()) {
                         Ok(list) => { self.webdav_backups = list; }
                         Err(e) => { self.message = format!("WebDAV 列表失败：{}", truncate(&e, 22)); }
                     }

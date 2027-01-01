@@ -1558,11 +1558,28 @@ impl App {
         let dir = self.store.dicts_dir();
         for p in files {
             let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-            if !matches!(ext.as_str(), "json" | "txt" | "tsv") { last_err = "仅支持 .json / .txt / .tsv 本地词典".to_string(); continue; }
-            let text = match fs::read_to_string(p) { Ok(s) => s, Err(e) => { last_err = format!("读取失败：{}", e); continue; } };
-            let (parsed_name, _count) = match Self::parse_local_dict_text(&text, &ext) {
-                Ok(v) => v,
-                Err(e) => { last_err = e; continue; }
+            let kindle = matches!(ext.as_str(), "mobi" | "azw" | "azw3" | "prc");
+            let (parsed_name, _count) = if kindle {
+                // Kindle 字典（MOBI/AZW/PRC）：交给后台引擎用与查词相同的解析器校验并取词典名/词条数
+                let req = WorkerRequest::DictLocal { path: p.display().to_string(), key: String::new() };
+                match crate::worker::pooled_request(&self.store.root, req, std::time::Duration::from_secs(90)) {
+                    Ok(v) => {
+                        let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                        let count = v.get("count").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+                        if count == 0 { last_err = "词典里没有可查词条".to_string(); continue; }
+                        (name, count)
+                    }
+                    Err(e) => { last_err = format!("解析 Kindle 字典失败：{}", e); continue; }
+                }
+            } else if matches!(ext.as_str(), "json" | "txt" | "tsv") {
+                let text = match fs::read_to_string(p) { Ok(s) => s, Err(e) => { last_err = format!("读取失败：{}", e); continue; } };
+                match Self::parse_local_dict_text(&text, &ext) {
+                    Ok(v) => v,
+                    Err(e) => { last_err = e; continue; }
+                }
+            } else {
+                last_err = "仅支持 .mobi / .azw / .azw3 / .prc（Kindle 字典）与 .json / .txt / .tsv".to_string();
+                continue;
             };
             let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("dict.txt");
             let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("本地词典").to_string();

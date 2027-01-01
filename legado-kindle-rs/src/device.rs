@@ -281,6 +281,13 @@ fn apply_backend_env(mut p: DeviceProfile) -> DeviceProfile {
 }
 
 /// 根据 /proc/usid、/etc/version.txt、设备树与 LEGADO_MODEL 识别机型并做白名单校验。
+/// 进程内缓存的机型信息：UI 渲染（如设置页设备卡）每次重绘都要读型号/固件，
+/// 这些值运行期不变，首次检测后缓存，避免反复读 /proc/usid、/etc/version.txt、device-tree。
+pub fn detect_cached() -> DeviceProfile {
+    static CACHE: std::sync::OnceLock<DeviceProfile> = std::sync::OnceLock::new();
+    CACHE.get_or_init(detect).clone()
+}
+
 pub fn detect() -> DeviceProfile {
     if let Ok(v) = std::env::var("LEGADO_MODEL") {
         let v = v.trim();

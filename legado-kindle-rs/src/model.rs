@@ -1076,6 +1076,8 @@ pub struct PdfSettings {
     pub hide_toolbar: bool,
     /// PDF 文字重排：true 按文字章节流式重排（使用正文阅读设置），false 整页位图
     pub reflow: bool,
+    /// 矢量文字层：提取文字块并矢量重绘，支持选区/查词；false 时整页位图渲染
+    pub vector_text: bool,
 }
 
 impl Default for PdfSettings {
@@ -1104,6 +1106,7 @@ impl Default for PdfSettings {
             updown_turn: false,
             hide_toolbar: false,
             reflow: false,
+            vector_text: true,
         }
     }
 }

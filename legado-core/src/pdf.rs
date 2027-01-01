@@ -29,6 +29,8 @@ pub struct ParsedPdf {
     pub cover: Option<GrayImage>,
     /// PDF 内嵌书签/大纲（章节标题 -> 0 基页索引）；无大纲时为空
     pub outline: Vec<PdfOutlineItem>,
+    /// 每页纯文本（整页模式全文搜索用，与 chapters 一一对应）
+    pub search_texts: Vec<String>,
 }
 
 fn fnv1a(s: &str) -> u64 {
@@ -183,6 +185,10 @@ pub fn apply_render_options(img: GrayImage, opts: &PdfRenderOptions) -> GrayImag
         }
         for px in out.px.iter_mut() { *px = lut[*px as usize]; }
     }
+    // 位图模式默认文字增黑：抗锯齿笔画常落在浅灰区，按暗部分位压黑暗部并保持亮底不变
+    if !opts.vector_text {
+        auto_text_contrast(&mut out);
+    }
     // 2) 边缘锐化：3x3 拉普拉斯锐化核，补强细笔画
     if opts.sharpen && out.w >= 3 && out.h >= 3 {
         let (w, h) = (out.w, out.h);
@@ -215,6 +221,35 @@ pub fn apply_render_options(img: GrayImage, opts: &PdfRenderOptions) -> GrayImag
         _ => {}
     }
     out
+}
+
+/// 位图文字增黑：仅处理浅底页面（亮像素≥45%）。把 1.5% 暗分位到 232 之间的灰度
+/// 重新压到 0..232（轻微 gamma），让抗锯齿笔画更黑；232 以上的纸面/底纹保持原样。
+fn auto_text_contrast(out: &mut GrayImage) {
+    let n = out.w * out.h;
+    if n == 0 || out.px.len() < n { return; }
+    let mut hist = [0u32; 256];
+    for &v in &out.px[..n] { hist[v as usize] += 1; }
+    let bright: u32 = hist[232..].iter().sum();
+    if (bright as u64) * 100 < (n as u64) * 45 { return; }
+    let clip = (((n as u64) * 15) / 1000).max(1) as u32;
+    let mut acc = 0u32;
+    let mut lo = 255usize;
+    for (i, &c) in hist.iter().enumerate() {
+        acc += c;
+        if acc >= clip { lo = i; break; }
+    }
+    let lo = lo.clamp(40, 150);
+    let hi = 232usize;
+    if lo + 20 >= hi { return; }
+    let mut lut = [0u8; 256];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        *slot = if i >= hi { i as u8 } else {
+            let t = ((i as f32 - lo as f32) / (hi as f32 - lo as f32)).clamp(0.0, 1.0);
+            (hi as f32 * t.powf(1.25)).round().clamp(0.0, 255.0) as u8
+        };
+    }
+    for v in out.px[..n].iter_mut() { *v = lut[*v as usize]; }
 }
 
 fn rotate_gray(img: &GrayImage, deg: u16) -> GrayImage {
@@ -376,11 +411,9 @@ fn reflow_page_content(
     });
     struct RawLine { parts: Vec<(f32, f32, f32, String)>, cy: f32, fs: f32 }
     let mut raw: Vec<RawLine> = Vec::new();
-    // 文字块坐标为 PDF y 向上坐标系；统一转成 y 向下（与链接注释矩形一致）
-    let flip_h = if page_h > 1.0 { page_h } else { 0.0 };
+    // 文字块已乘页面 CTM，为自上而下坐标（与链接注释矩形一致）
     for r in items {
-        let raw_cy = r.rect.y + r.rect.height * 0.5;
-        let cy = if flip_h > 0.0 { flip_h - raw_cy } else { raw_cy };
+        let cy = r.rect.y + r.rect.height * 0.5;
         let h = r.font_size.max(r.rect.height);
         let mut placed = false;
         if let Some(last) = raw.last_mut() {
@@ -603,6 +636,7 @@ pub fn parse_pdf_lazy(path: &Path, data_dir: &Path) -> Result<ParsedPdf> {
     if n > MAX_PAGES { bail!("PDF page count too large: {}", n); }
     let mut chapters = Vec::with_capacity(n);
     let mut image_index = Vec::with_capacity(n);
+    let mut search_texts = Vec::with_capacity(n);
     for i in 0..n {
         let Ok(info) = doc.page_info(i) else { continue; };
         let (pw, ph) = (info.width_pt, info.height_pt);
@@ -616,6 +650,7 @@ pub fn parse_pdf_lazy(path: &Path, data_dir: &Path) -> Result<ParsedPdf> {
             level: 0,
         });
         image_index.push((hash, format!("page:{}:{}:{}", i, w, h)));
+        search_texts.push(pdf_page_search_text(&doc, i));
     }
     if chapters.is_empty() { bail!("PDF has no valid pages"); }
     let cover = {
@@ -625,7 +660,24 @@ pub fn parse_pdf_lazy(path: &Path, data_dir: &Path) -> Result<ParsedPdf> {
         };
         doc.render_page(&req).ok().map(|pi| doc_gray_to_ipc(pi.image))
     };
-    Ok(ParsedPdf { chapters, image_index, cover, outline })
+    Ok(ParsedPdf { chapters, image_index, cover, outline, search_texts })
+}
+
+/// 单页纯文本（按阅读顺序合并行，过滤页眉页脚），整页模式全文搜索用。
+fn pdf_page_search_text(doc: &Document, i: usize) -> String {
+    let ph = doc.page_info(i).map(|x| x.height_pt).unwrap_or(842.0);
+    let runs = doc.pdf_page_text_runs(i).unwrap_or_default();
+    reflow_page_content(&runs, &[], &[], ph).0
+}
+
+/// 重新提取整本 PDF 每页纯文本（旧书懒升级整页模式搜索缓存）。
+pub fn extract_pdf_search_texts(path: &Path, data_dir: &Path) -> Result<Vec<String>> {
+    let doc = open_doc(path, data_dir, None)?;
+    let n = doc.page_count();
+    if n > MAX_PAGES { bail!("PDF page count too large: {}", n); }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n { out.push(pdf_page_search_text(&doc, i)); }
+    Ok(out)
 }
 
 /// 已打开的 PDF 文档（逐页渲染；bench 可跨页复用渲染缓存）。
@@ -660,17 +712,31 @@ impl PdfDoc {
         }
     }
 
+    /// 渲染单页为灰度图 + 文本层（输出位图像素坐标，自上而下）。
+    pub fn render_page_full(&self, idx: usize, max_w: u32, max_h: u32, crop: Option<CropBox>) -> Result<(GrayImage, Vec<legado_doc::TextRun>)> {
+        let crop = crop.map(|b| RectF::new(b.x0, b.y0, b.width(), b.height()));
+        let mut req = self.render_request(idx, max_w, max_h, crop);
+        req.include_text = true;
+        let pi = self.doc.render_page(&req).map_err(|e| anyhow!("{e}"))?;
+        Ok((doc_gray_to_ipc(pi.image), pi.text_runs))
+    }
+
+    /// 只渲染位图（不提取文字层），用于关闭「矢量文字层」时。
+    pub fn render_page_plain(&self, idx: usize, max_w: u32, max_h: u32, crop: Option<CropBox>) -> Result<GrayImage> {
+        let crop = crop.map(|b| RectF::new(b.x0, b.y0, b.width(), b.height()));
+        let req = self.render_request(idx, max_w, max_h, crop);
+        let pi = self.doc.render_page(&req).map_err(|e| anyhow!("{e}"))?;
+        Ok(doc_gray_to_ipc(pi.image))
+    }
+
     /// 渲染单页为灰度图（每次新建渲染缓存；常驻会话按页请求时用）。
     pub fn render_page_gray(&self, idx: usize, max_w: u32, max_h: u32) -> Result<GrayImage> {
-        let req = self.render_request(idx, max_w, max_h, None);
-        self.doc.render_page(&req).map(|pi| doc_gray_to_ipc(pi.image)).map_err(|e| anyhow!("{e}"))
+        self.render_page_plain(idx, max_w, max_h, None)
     }
 
     /// 按目标尺寸 + 可选裁剪框渲染单页灰度。
     pub fn render_page_cropped(&self, idx: usize, max_w: u32, max_h: u32, crop: Option<CropBox>) -> Result<GrayImage> {
-        let crop = crop.map(|b| RectF::new(b.x0, b.y0, b.width(), b.height()));
-        let req = self.render_request(idx, max_w, max_h, crop);
-        self.doc.render_page(&req).map(|pi| doc_gray_to_ipc(pi.image)).map_err(|e| anyhow!("{e}"))
+        self.render_page_plain(idx, max_w, max_h, crop)
     }
 
     /// 顺序渲染多页（复用同一个渲染缓存），回调返回 false 可提前停止。
@@ -703,38 +769,156 @@ impl PdfDoc {
 }
 
 /// 按 images.idx 的 page 规格在目标尺寸内渲染单页（默认渲染参数）。
-pub fn render_spec_page(doc: &PdfDoc, spec: &PageSpec, max_w: u32, max_h: u32) -> Result<(GrayImage, Option<String>)> {
-    render_spec_page_opts(doc, spec, max_w, max_h, &PdfRenderOptions::default())
+/// PDF 页渲染后的文本块（输出位图像素坐标，自上而下），overlay=true 表示背景已将文字抹白、需阅读器重绘文字。
+#[derive(Clone, Debug)]
+pub struct PdfPageTextRun {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub fs: f32,
+    pub text: String,
+    pub overlay: bool,
 }
 
-/// 按书籍排版参数重渲染单页：沿用/检测裁剪框，再应用对比度、亮度、锐化、二值化、反色、旋转。
+/// 文本块序列化为侧栏 JSON（阅读器按页读取叠加文本层）。
+pub fn pdf_page_text_json(runs: &[PdfPageTextRun]) -> String {
+    let arr: Vec<serde_json::Value> = runs.iter().map(|r| serde_json::json!({
+        "x": r.x, "y": r.y, "w": r.w, "h": r.h, "fs": r.fs, "t": r.text, "o": r.overlay as u8
+    })).collect();
+    serde_json::json!({ "runs": arr }).to_string()
+}
+
+/// 把浅色底上的文字区域从位图抹白（由阅读器用矢量字体重绘），并收集文本块；深色底保留原位图文字。
+fn whiten_and_collect(img: &mut GrayImage, runs: &[legado_doc::TextRun], can_overlay: bool) -> Vec<PdfPageTextRun> {
+    let (w, h) = (img.w as i32, img.h as i32);
+    let mut out: Vec<PdfPageTextRun> = Vec::new();
+    if w <= 0 || h <= 0 { return out; }
+    for r in runs {
+        if r.text.trim().is_empty() || r.rect.width < 0.8 || r.rect.height < 0.8 { continue; }
+        let rx0 = (r.rect.x.floor() as i32).clamp(0, w - 1);
+        let ry0 = (r.rect.y.floor() as i32).clamp(0, h - 1);
+        let rx1 = ((r.rect.x + r.rect.width).ceil() as i32).clamp(rx0 + 1, w);
+        let ry1 = ((r.rect.y + r.rect.height).ceil() as i32).clamp(ry0 + 1, h);
+        // 在文本矩形外圈 1~3 像素采样背景亮度
+        let ex0 = (rx0 - 3).max(0); let ey0 = (ry0 - 3).max(0);
+        let ex1 = (rx1 + 3).min(w); let ey1 = (ry1 + 3).min(h);
+        let mut sum = 0u64; let mut cnt = 0u64;
+        for y in ey0..ey1 {
+            let row = (y as usize) * img.w;
+            for x in ex0..ex1 {
+                if x >= rx0 && x < rx1 && y >= ry0 && y < ry1 { continue; }
+                sum += img.px[row + x as usize] as u64;
+                cnt += 1;
+            }
+        }
+        let avg = if cnt > 0 { sum / cnt } else { 0 };
+        let overlay = can_overlay && avg >= 220;
+        if overlay {
+            let fx0 = (rx0 - 1).max(0); let fy0 = (ry0 - 1).max(0);
+            let fx1 = (rx1 + 1).min(w); let fy1 = (ry1 + 1).min(h);
+            for y in fy0..fy1 {
+                let row = (y as usize) * img.w;
+                for x in fx0..fx1 { img.px[row + x as usize] = 255; }
+            }
+        }
+        out.push(PdfPageTextRun {
+            x: r.rect.x, y: r.rect.y, w: r.rect.width, h: r.rect.height,
+            fs: r.font_size.max(1.0), text: r.text.clone(), overlay,
+        });
+    }
+    out
+}
+
+/// 文本块随页面旋转同步变换（与 rotate_gray 的像素映射一致）。
+fn rotate_text_runs(runs: &mut [PdfPageTextRun], w: f32, h: f32, deg: u16) {
+    match deg % 360 {
+        90 => for r in runs.iter_mut() {
+            let (x, y, rw, rh) = ((h - (r.y + r.h)).max(0.0), r.x.max(0.0), r.h, r.w);
+            r.x = x; r.y = y; r.w = rw; r.h = rh;
+        },
+        180 => for r in runs.iter_mut() {
+            let (x, y) = ((w - (r.x + r.w)).max(0.0), (h - (r.y + r.h)).max(0.0));
+            r.x = x; r.y = y;
+        },
+        270 => for r in runs.iter_mut() {
+            let (x, y, rw, rh) = (r.y.max(0.0), (w - (r.x + r.w)).max(0.0), r.h, r.w);
+            r.x = x; r.y = y; r.w = rw; r.h = rh;
+        },
+        _ => {}
+    }
+}
+
+/// 裁剪区域按自身宽高比适配到目标尺寸，避免输出位图小于显示尺寸被二次放大发虚。
+fn crop_target_dims(doc: &PdfDoc, idx: usize, crop: CropBox, max_w: u32, max_h: u32) -> (u32, u32) {
+    if let Some((pw, ph)) = doc.page_dims(idx) {
+        let rw = pw * crop.width().max(0.001);
+        let rh = ph * crop.height().max(0.001);
+        if rw > 0.0 && rh > 0.0 {
+            let (w, h) = target_dims(rw, rh, max_w as usize, max_h as usize);
+            if w > 0 && h > 0 { return (w as u32, h as u32); }
+        }
+    }
+    (max_w, max_h)
+}
+
+pub fn render_spec_page(doc: &PdfDoc, spec: &PageSpec, max_w: u32, max_h: u32) -> Result<(GrayImage, Option<String>)> {
+    let (img, ns, _) = render_spec_page_opts(doc, spec, max_w, max_h, &PdfRenderOptions::default())?;
+    Ok((img, ns))
+}
+
+/// 按书籍排版参数重渲染单页：裁剪/抹白文字、对比度亮度锐化二值化反色旋转，并返回文本层。
 pub fn render_spec_page_opts(
     doc: &PdfDoc,
     spec: &PageSpec,
     max_w: u32,
     max_h: u32,
     opts: &PdfRenderOptions,
-) -> Result<(GrayImage, Option<String>)> {
+) -> Result<(GrayImage, Option<String>, Vec<PdfPageTextRun>)> {
+    // 矢量文字层关闭时只渲染位图：不提取文字块、不抹白、不产出文本层
+    let render_with = |w: u32, h: u32, crop: Option<CropBox>| -> Result<(GrayImage, Vec<PdfPageTextRun>)> {
+        if opts.vector_text {
+            let (mut img, runs) = doc.render_page_full(spec.idx, w, h, crop)?;
+            let texts = whiten_and_collect(&mut img, &runs, opts.rotation % 360 == 0);
+            Ok((img, texts))
+        } else {
+            let img = doc.render_page_plain(spec.idx, w, h, crop)?;
+            Ok((img, Vec::new()))
+        }
+    };
     if opts.crop_enabled {
         if let Some(crop) = cropbox_from_spec(spec) {
-            let img = doc.render_page_cropped(spec.idx, max_w, max_h, Some(crop))?;
-            return Ok((apply_render_options(img, opts), None));
+            let (tw, th) = crop_target_dims(doc, spec.idx, crop, max_w, max_h);
+            let (mut img, mut texts) = render_with(tw, th, Some(crop))?;
+            let (w0, h0) = (img.w as f32, img.h as f32);
+            let img = apply_render_options(img, opts);
+            rotate_text_runs(&mut texts, w0, h0, opts.rotation % 360);
+            return Ok((img, None, texts));
         }
         if spec.crop.is_none() {
             let base = doc.render_page_gray(spec.idx, spec.w, spec.h)?;
             let detected = detect_white_crop_with(&base, opts.crop_threshold, opts.crop_margin as usize);
             if let Some((left, top, cw, ch)) = detected {
                 let ns = page_spec_with_crop(spec, left, top, cw, ch, base.w, base.h);
-                let out = match cropbox_from_spec(&ns) {
-                    Some(crop) => doc.render_page_cropped(spec.idx, max_w, max_h, Some(crop))?,
-                    None => doc.render_page_gray(spec.idx, max_w, max_h)?,
+                let (mut img, mut texts) = match cropbox_from_spec(&ns) {
+                    Some(crop) => {
+                        let (tw, th) = crop_target_dims(doc, spec.idx, crop, max_w, max_h);
+                        render_with(tw, th, Some(crop))?
+                    }
+                    None => render_with(max_w, max_h, None)?,
                 };
-                return Ok((apply_render_options(out, opts), Some(format_page_spec(&ns))));
+                let (w0, h0) = (img.w as f32, img.h as f32);
+                let img = apply_render_options(img, opts);
+                rotate_text_runs(&mut texts, w0, h0, opts.rotation % 360);
+                return Ok((img, Some(format_page_spec(&ns)), texts));
             }
         }
     }
-    let img = doc.render_page_gray(spec.idx, max_w, max_h)?;
-    Ok((apply_render_options(img, opts), None))
+    let (mut img, mut texts) = render_with(max_w, max_h, None)?;
+    let (w0, h0) = (img.w as f32, img.h as f32);
+    let img = apply_render_options(img, opts);
+    rotate_text_runs(&mut texts, w0, h0, opts.rotation % 360);
+    Ok((img, None, texts))
 }
 
 /// 按 images.idx 的 page 规格按需渲染指定页（默认渲染参数）。
@@ -745,10 +929,11 @@ pub fn extract_pdf_pages(
     updated_specs: &mut Vec<(String, String)>,
     sink: &mut dyn FnMut(&str, &[u8]) -> Result<(), String>,
 ) -> Result<Vec<String>> {
-    extract_pdf_pages_opts(path, data_dir, targets, updated_specs, sink, &PdfRenderOptions::default())
+    let (done, _) = extract_pdf_pages_opts(path, data_dir, targets, updated_specs, sink, &PdfRenderOptions::default())?;
+    Ok(done)
 }
 
-/// 按书籍排版参数提取/重渲染 PDF 页并写入 sink（YDR1 灰度 raw）。
+/// 按书籍排版参数提取/重渲染 PDF 页并写入 sink（YDR1 灰度 raw），同时返回每页文本层 JSON。
 pub fn extract_pdf_pages_opts(
     path: &Path,
     data_dir: &Path,
@@ -756,15 +941,22 @@ pub fn extract_pdf_pages_opts(
     updated_specs: &mut Vec<(String, String)>,
     sink: &mut dyn FnMut(&str, &[u8]) -> Result<(), String>,
     opts: &PdfRenderOptions,
-) -> Result<Vec<String>> {
+) -> Result<(Vec<String>, Vec<(String, String)>)> {
     let doc = PdfDoc::open(path, data_dir, None)?;
     let mut done = Vec::new();
+    let mut texts: Vec<(String, String)> = Vec::new();
+    // 指定了目标视口物理像素时按屏幕实际像素渲染（避免先按规格尺寸渲染再被阅读器缩放发虚）
+    let (view_w, view_h) = if opts.view_w > 0 && opts.view_h > 0 {
+        (opts.view_w.min(MAX_SIDE), opts.view_h.min(MAX_SIDE))
+    } else { (0, 0) };
     for (hash, spec_str) in targets {
         let Some(spec) = parse_page_spec(spec_str) else { continue };
-        let rendered = render_spec_page_opts(&doc, &spec, spec.w, spec.h, opts);
+        let (mw, mh) = if view_w > 0 && view_h > 0 { (view_w, view_h) } else { (spec.w, spec.h) };
+        let rendered = render_spec_page_opts(&doc, &spec, mw, mh, opts);
         match rendered {
-            Ok((img, new_spec)) => {
+            Ok((img, new_spec, runs)) => {
                 sink(hash, &img.encode_raw()).map_err(|e| anyhow!(e))?;
+                texts.push((hash.clone(), pdf_page_text_json(&runs)));
                 if let Some(ns) = new_spec {
                     if ns != *spec_str { updated_specs.push((hash.clone(), ns)); }
                 }
@@ -773,9 +965,8 @@ pub fn extract_pdf_pages_opts(
             Err(e) => eprintln!("pdf page {} render failed: {:#}", spec.idx, e),
         }
     }
-    Ok(done)
+    Ok((done, texts))
 }
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -892,6 +1083,74 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn fill_stroke_text_collected_once() {
+        let dir = std::env::temp_dir().join(format!("legado-core-pdf-fs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fs.pdf");
+        let content = b"BT /F1 24 Tf 72 700 Td 2 Tr (Hello PDF 123) Tj ET";
+        let mut objs: Vec<(usize, Vec<u8>)> = Vec::new();
+        objs.push((1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()));
+        objs.push((2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()));
+        objs.push((3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>".to_vec()));
+        objs.push((4, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec()));
+        let mut stream = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+        stream.extend_from_slice(content);
+        stream.extend_from_slice(b"\nendstream");
+        objs.push((5, stream));
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offs = [0usize; 6];
+        for (n, body) in &objs {
+            offs[*n] = out.len();
+            out.extend_from_slice(format!("{} 0 obj\n", n).as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        }
+        let xref = out.len();
+        out.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+        for n in 1..=5 { out.extend_from_slice(format!("{:010} 00000 n \n", offs[n]).as_bytes()); }
+        out.extend_from_slice(format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", xref).as_bytes());
+        std::fs::write(&path, out).unwrap();
+        let doc = PdfDoc::open(&path, &dir, None).unwrap();
+        let spec = parse_page_spec("page:0:595:842").unwrap();
+        let (_img, _ns, runs) = render_spec_page_opts(&doc, &spec, 595, 842, &PdfRenderOptions::default()).unwrap();
+        let joined: String = runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>().join("|");
+        assert_eq!(runs.len(), 1, "FillStroke should yield one run: {:?}", joined);
+        assert!(runs[0].text.contains("Hello PDF 123") && !runs[0].text.contains("HHeell"), "duplicated: {:?}", runs[0].text);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn render_spec_page_returns_text_runs() {
+        let dir = std::env::temp_dir().join(format!("legado-core-pdf-runs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tiny.pdf");
+        std::fs::write(&path, tiny_pdf()).unwrap();
+        let doc = PdfDoc::open(&path, &dir, None).unwrap();
+        // 无裁剪与自动裁白边两条路径都应带文本层，且坐标换算到输出位图像素
+        for spec_str in ["page:0:600:800", "page:0:1272:1696"] {
+            let spec = parse_page_spec(spec_str).unwrap();
+            let (_img, _ns, runs) = render_spec_page_opts(&doc, &spec, spec.w, spec.h, &PdfRenderOptions::default()).unwrap();
+            assert!(!runs.is_empty(), "runs empty for {}", spec_str);
+            let r = runs.iter().find(|r| r.text.contains("Hello")).expect("text missing");
+            assert!(r.overlay, "light background text should be whiten-overlay");
+            assert!(r.x >= 0.0 && r.y >= 0.0 && r.w > 1.0 && r.h > 1.0 && r.fs > 1.0);
+        }
+        // 已缓存裁剪框分支同样带文本层
+        let spec = parse_page_spec("page:0:600:800:60:40:500:300").unwrap();
+        let (_img, _ns, runs) = render_spec_page_opts(&doc, &spec, spec.w, spec.h, &PdfRenderOptions::default()).unwrap();
+        assert!(runs.iter().any(|r| r.text.contains("Hello")), "cropped runs missing");
+        // 关闭矢量文字层：只渲染位图，不产出文本层，且位图保留原文字墨迹
+        let mut off = PdfRenderOptions::default();
+        off.vector_text = false;
+        let (img, _ns, runs) = render_spec_page_opts(&doc, &spec, spec.w, spec.h, &off).unwrap();
+        assert!(runs.is_empty(), "vector_text off should produce no runs");
+        assert!(img.px.iter().any(|&p| p < 100), "bitmap should keep text ink when vector_text off");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn pdf_import_builds_image_chapters_and_extracts_page() {
         let dir = std::env::temp_dir().join(format!("legado-core-pdf-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -914,7 +1173,10 @@ pub(crate) mod tests {
             Ok(())
         };
         let mut updated: Vec<(String, String)> = Vec::new();
-        let done = extract_pdf_pages(&path, &dir, &parsed.image_index, &mut updated, &mut sink).unwrap();
+        // 位图模式（关闭矢量文字层）才应保留墨迹；默认矢量文字层会抹白位图文字
+        let mut plain = PdfRenderOptions::default();
+        plain.vector_text = false;
+        let (done, _) = extract_pdf_pages_opts(&path, &dir, &parsed.image_index, &mut updated, &mut sink, &plain).unwrap();
         assert_eq!(done.len(), 1);
         assert_eq!(updated.len(), 1, "crop box should be recorded");
         let spec = parse_page_spec(&updated[0].1).expect("updated spec");
@@ -932,7 +1194,7 @@ pub(crate) mod tests {
         };
         let mut updated2: Vec<(String, String)> = Vec::new();
         let targets = vec![(m.hash.to_string(), updated[0].1.clone())];
-        let done2 = extract_pdf_pages(&path, &dir, &targets, &mut updated2, &mut sink2).unwrap();
+        let (done2, _) = extract_pdf_pages_opts(&path, &dir, &targets, &mut updated2, &mut sink2, &plain).unwrap();
         assert_eq!(done2.len(), 1);
         assert!(updated2.is_empty(), "cached crop box should be reused");
         let img2 = GrayImage::decode_raw(&got2[0].1).expect("raw image 2");
@@ -943,7 +1205,7 @@ pub(crate) mod tests {
 
         // A：按目标尺寸重渲染裁剪区，输出不超过目标且仍是裁剪页
         let doc = PdfDoc::open(&path, &dir, None).unwrap();
-        let (hi, ns) = render_spec_page(&doc, &spec, 800, 1000).unwrap();
+        let (hi, ns, _) = render_spec_page_opts(&doc, &spec, 800, 1000, &plain).unwrap();
         assert!(ns.is_none(), "known crop should not re-detect");
         assert!(hi.w <= 800 && hi.h <= 1000 && hi.w > 1 && hi.h > 1);
         assert!(hi.px.iter().any(|&p| p < 128));

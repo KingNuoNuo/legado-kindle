@@ -16,9 +16,11 @@ const PM_ACT_H: i32 = 70;
 const PM_ACT_GAP: i32 = 8;
 const PM_SEC1_ACTS: usize = 3;
 const PM_SEC2_ACTS: usize = 4;
+const PM_TOGGLE_H: i32 = 86;
+const PM_TOGGLE_GAP: i32 = 12;
 
 fn pm_rect() -> (i32, i32, i32, i32) {
-    let h = PM_PAD + (PM_QUICK_H * 2 + PM_QUICK_GAP) + PM_SEC_H
+    let h = PM_PAD + (PM_QUICK_H * 2 + PM_QUICK_GAP) + PM_TOGGLE_H + PM_TOGGLE_GAP + PM_SEC_H
         + PM_SEC1_ACTS as i32 * (PM_ACT_H + PM_ACT_GAP)
         + PM_SEC2_H + PM_SEC2_ACTS as i32 * (PM_ACT_H + PM_ACT_GAP) + 16;
     let w = PM_W;
@@ -38,10 +40,16 @@ fn pm_quick_rects(px: i32, py: i32) -> [(i32, i32, i32, i32); 4] {
     ]
 }
 
+fn pm_vector_rect(px: i32, py: i32) -> (i32, i32, i32, i32) {
+    let x0 = px + PM_PAD;
+    let y0 = py + PM_PAD + PM_QUICK_H * 2 + PM_QUICK_GAP;
+    (x0, y0, PM_W - PM_PAD * 2, PM_TOGGLE_H)
+}
+
 fn pm_act_rects(px: i32, py: i32) -> (Vec<(i32, i32, i32, i32)>, i32, i32, i32) {
     let x0 = px + PM_PAD;
     let w = PM_W - PM_PAD * 2;
-    let y0 = py + PM_PAD + PM_QUICK_H * 2 + PM_QUICK_GAP;
+    let y0 = py + PM_PAD + PM_QUICK_H * 2 + PM_QUICK_GAP + PM_TOGGLE_H + PM_TOGGLE_GAP;
     let sec1_y = y0;
     let mut y = y0 + PM_SEC_H;
     let mut acts = Vec::new();
@@ -116,6 +124,14 @@ impl App {
             self.ui_font.draw_text(canvas, x + 18, y + 52, sub, 16, G_MUTED);
             self.pm_switch(canvas, x + w - 18 - 68, y + (h - 38) / 2, *on);
         }
+        // 矢量文字层开关
+        let (vx, vy, vw, vh) = pm_vector_rect(px, py);
+        let vector_on = self.pdf_cfg.vector_text;
+        draw_ui_card(canvas, vx, vy, vw, vh, G_BORDER_SOFT, 2.0);
+        self.ui_font.draw_text(canvas, vx + 18, vy + 18, "矢量文字层", 24, G_INK);
+        let vsub = if vector_on { "文字可选 · 矢量重绘" } else { "整页位图" };
+        self.ui_font.draw_text(canvas, vx + 18, vy + 52, vsub, 16, G_MUTED);
+        self.pm_switch(canvas, vx + vw - 18 - 68, vy + (vh - 38) / 2, vector_on);
         let (acts, sec1_y, sec2_y, _) = pm_act_rects(px, py);
         let x0 = px + PM_PAD;
         let w0 = PM_W - PM_PAD * 2;
@@ -165,6 +181,14 @@ impl App {
                 return true;
             }
         }
+        // 矢量文字层开关
+        let (vx, vy, vw, vh) = pm_vector_rect(px, py);
+        if x >= vx && x < vx + vw && y >= vy && y < vy + vh {
+            if let Some(r) = self.reader.as_mut() { r.menu = false; }
+            self.pdf_cfg.vector_text = !self.pdf_cfg.vector_text;
+            self.pdf_render_changed(false);
+            return true;
+        }
         // 操作项
         let (acts, _, _, _) = pm_act_rects(px, py);
         for (i, &(rx, ry, rw, rh)) in acts.iter().enumerate() {
@@ -199,7 +223,7 @@ impl App {
             1 => {
                 // 清理本书图像缓存
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
-                let freed = self.store.clear_book_image_cache(&book_id);
+                let freed = self.with_busy("正在清理图像缓存", "正在删除本书图像缓存，请稍候…", |me| me.store.clear_book_image_cache(&book_id));
                 self.pdf_kick_render(false);
                 self.message = format!("已清理本书图像缓存 {}", pm_bytes(freed));
                 self.flash = true;
@@ -207,7 +231,7 @@ impl App {
             2 => {
                 // 清理全库图像缓存
                 if let Some(r) = self.reader.as_mut() { r.menu = false; }
-                let freed = self.store.clear_all_image_cache();
+                let freed = self.with_busy("正在清理图像缓存", "正在删除全库图像缓存，请稍候…", |me| me.store.clear_all_image_cache());
                 self.pdf_kick_render(false);
                 self.message = format!("已清理全库图像缓存 {}", pm_bytes(freed));
                 self.flash = true;

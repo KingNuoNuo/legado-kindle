@@ -315,6 +315,7 @@ fn poll_script_import(app: &mut App, canvas: &mut Canvas, framebuffer: &mut Fram
     if app.quit { return; }
     let imported = app.poll_import();
     app.tick_cover_flash();
+    app.poll_font_previews();
     if imported || app.flash {
         let overlay = app.overlay_open();
         app.render(canvas);
@@ -684,6 +685,7 @@ fn main() {
         Ok(f) => f,
         Err(e) => { eprintln!("无法加载字体: {}", e); std::process::exit(1); }
     };
+    font.attach_system_fallback(&font_path);
     eprintln!("boot: body font {}ms", boot_t0.elapsed().as_millis());
     let exe_dir = std::env::current_exe().ok();
     let exe_dir = exe_dir.as_deref().and_then(|p| p.parent());
@@ -722,6 +724,18 @@ fn main() {
     crate::notify::init();
     let mut app = App::new(store, config, font, ui_font, cover_font_path);
     eprintln!("boot: app_new {}ms", boot_t0.elapsed().as_millis());
+    // 后台预编译高亮规则正则，避免首次打开书/首次分页时同步编译卡住主线程
+    {
+        let rules = app.highlight_rules.clone();
+        std::thread::spawn(move || crate::highlight::warm_cache(&rules));
+    }
+    // 后台周期刷新无线/蓝牙状态（lipc 查询要 fork 进程，不能在渲染线程里同步做）
+    std::thread::spawn(|| loop {
+        let wifi = crate::ui::query_wifi_status();
+        let bt = crate::ui::query_bluetooth_status();
+        crate::ui::publish_device_status(Some(wifi), Some(bt));
+        std::thread::sleep(std::time::Duration::from_secs(20));
+    });
 
     let canvas_view = fb::probe_view(&fb_path);
     if let Some(v) = canvas_view { app.apply_device_scale(v.scale); }
@@ -755,6 +769,7 @@ fn main() {
     framebuffer.present_boot(&canvas.buf);
     eprintln!("boot: present {}ms", boot_t0.elapsed().as_millis());
     app.flash = false;
+    crate::ui::register_busy_host(&mut canvas, &mut framebuffer);
 
     if let Some(sp) = script_path {
         if let Ok(content) = std::fs::read_to_string(&sp) {
@@ -937,6 +952,8 @@ fn main() {
         app.tick_cover_flash();
         app.tick_update_progress();
         app.tick_load_modal();
+        app.poll_font_previews();
+        app.poll_device_status();
         app.tick_search_progress();
         app.stop_auto_turn_if_not_reader();
         app.tick_auto_turn_reminder();
@@ -1037,6 +1054,10 @@ fn main() {
         if app.load_modal_active() {
             // 远程书籍加载弹窗：定时推进动画并读取下载进度文件
             merge_wake_ms(&mut next_wake, now, 300);
+        }
+        if app.font_preview_pending() {
+            // 字体弹窗后台预览位图生成中：通知 fd 缺失时兜底轮询
+            merge_wake_ms(&mut next_wake, now, 200);
         }
         if app.search_progress_active() {
             // 搜索页读取引擎写入的增量进度文件（每完成一个书源刷新一次结果）

@@ -1676,21 +1676,23 @@ impl App {
 
     /// 解析选中的本地书源文件并进入导入预览；未解析到书源时返回 false 并保留当前页面
     pub(super) fn import_source_files(&mut self, files: &[std::path::PathBuf]) -> bool {
-        let mut items = Vec::new();
-        for p in files {
-            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-            if ext != "json" && ext != "txt" { continue; }
-            if let Ok(s) = fs::read_to_string(p) {
-                if let Ok(mut v) = Self::parse_source_payload(&s) { items.append(&mut v); }
+        self.with_busy("正在解析书源", "正在读取书源文件，请稍候…", |me| {
+            let mut items = Vec::new();
+            for p in files {
+                let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                if ext != "json" && ext != "txt" { continue; }
+                if let Ok(s) = fs::read_to_string(p) {
+                    if let Ok(mut v) = Self::parse_source_payload(&s) { items.append(&mut v); }
+                }
             }
-        }
-        if items.is_empty() {
-            self.message = format!("未从 {} 个文件中解析到书源", files.len());
-            self.flash = true;
-            return false;
-        }
-        self.build_source_import(items);
-        true
+            if items.is_empty() {
+                me.message = format!("未从 {} 个文件中解析到书源", files.len());
+                me.flash = true;
+                return false;
+            }
+            me.build_source_import(items);
+            true
+        })
     }
 
     pub(super) fn submit_source_url(&mut self) {
@@ -1855,36 +1857,38 @@ impl App {
             self.flash = true;
             return;
         }
-        let mut added = 0usize;
-        let mut updated = 0usize;
-        for it in items {
-            if !it.selected { continue; }
-            let mut v = it.value;
-            let url = url_of(&v);
-            if let Some(pos) = self.sources.iter().position(|x| url_of(x) == url) {
-                if self.src_import_keep_name {
-                    let old = sv(&self.sources[pos], "bookSourceName");
-                    if !old.trim().is_empty() { set_str(&mut v, "bookSourceName", &old); }
+        self.with_busy("正在导入书源", "正在写入书源列表，请稍候…", |me| {
+            let mut added = 0usize;
+            let mut updated = 0usize;
+            for it in items {
+                if !it.selected { continue; }
+                let mut v = it.value;
+                let url = url_of(&v);
+                if let Some(pos) = me.sources.iter().position(|x| url_of(x) == url) {
+                    if me.src_import_keep_name {
+                        let old = sv(&me.sources[pos], "bookSourceName");
+                        if !old.trim().is_empty() { set_str(&mut v, "bookSourceName", &old); }
+                    }
+                    if me.src_import_keep_group {
+                        let old = sv(&me.sources[pos], "bookSourceGroup");
+                        set_str(&mut v, "bookSourceGroup", &old);
+                    }
+                    if me.src_import_keep_enable {
+                        let old = sb(&me.sources[pos], "enabled", true);
+                        set_bool(&mut v, "enabled", old);
+                    }
+                    me.sources[pos] = v;
+                    updated += 1;
+                } else {
+                    me.sources.push(v);
+                    added += 1;
                 }
-                if self.src_import_keep_group {
-                    let old = sv(&self.sources[pos], "bookSourceGroup");
-                    set_str(&mut v, "bookSourceGroup", &old);
-                }
-                if self.src_import_keep_enable {
-                    let old = sb(&self.sources[pos], "enabled", true);
-                    set_bool(&mut v, "enabled", old);
-                }
-                self.sources[pos] = v;
-                updated += 1;
-            } else {
-                self.sources.push(v);
-                added += 1;
             }
-        }
-        self.src_save();
-        self.screen = Screen::Sources;
-        self.message = format!("导入完成：新增 {}，更新 {}", added, updated);
-        self.flash = true;
+            me.src_save();
+            me.screen = Screen::Sources;
+            me.message = format!("导入完成：新增 {}，更新 {}", added, updated);
+            me.flash = true;
+        });
     }
 
     // ===== 书源调试 =====

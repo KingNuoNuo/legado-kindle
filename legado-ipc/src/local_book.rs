@@ -77,7 +77,17 @@ pub struct PdfRenderOptions {
     pub sharpen: bool,
     pub binarize: bool,
     pub rotation: u16,
+    /// 矢量文字层：提取文字块并把浅底文字抹白改由阅读器矢量化重绘；false 时整页位图渲染
+    #[serde(default = "default_vector_text")]
+    pub vector_text: bool,
+    /// 渲染目标视口物理像素（0 表示未指定，按页规格基准尺寸渲染）；用于按屏幕实际像素渲染避免缩放发虚
+    #[serde(default)]
+    pub view_w: u32,
+    #[serde(default)]
+    pub view_h: u32,
 }
+
+fn default_vector_text() -> bool { true }
 
 impl Default for PdfRenderOptions {
     fn default() -> Self {
@@ -93,6 +103,9 @@ impl Default for PdfRenderOptions {
             sharpen: false,
             binarize: false,
             rotation: 0,
+            vector_text: true,
+            view_w: 0,
+            view_h: 0,
         }
     }
 }

@@ -26,6 +26,18 @@ struct TocEntry {
     level: u8,
 }
 
+/// PDF 页渲染文本层块（位图像素坐标，自上而下）；overlay=true 表示背景已抹白文字、由阅读器重绘。
+#[derive(Clone, Debug, Default)]
+pub struct PdfTextRun {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub fs: f32,
+    pub text: String,
+    pub overlay: bool,
+}
+
 /// PDF 重排章节内的可点击链接：text 为触发的文本行标签。
 #[derive(Clone, Debug, Default)]
 pub struct PdfReflowLink {
@@ -560,6 +572,11 @@ impl Store {
                 }
             }
         }
+        // 位图清空后旧 PDF 文本层侧栏不再匹配，一并清理，待重渲染重写
+        let tdir = self.cache_dir.join("books").join(id).join("pdf_text");
+        if let Ok(rd) = fs::read_dir(&tdir) {
+            for e in rd.flatten() { let _ = fs::remove_file(e.path()); }
+        }
         freed
     }
 
@@ -731,6 +748,42 @@ impl Store {
         if let Ok(s) = serde_json::to_string(&v) {
             let _ = crate::fsutil::write_atomic_str(&path, &s);
         }
+    }
+
+    /// 读取某页 PDF 渲染文本层侧栏（cache/books/<id>/pdf_text/<hash>.json）。
+    pub fn load_pdf_text_runs(&self, id: &str, hash: &str) -> Option<Vec<PdfTextRun>> {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return None; }
+        if hash.is_empty() || hash.contains('/') || hash.contains('\\') { return None; }
+        let text = fs::read_to_string(self.cache_dir.join("books").join(id).join("pdf_text").join(format!("{}.json", hash))).ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let arr = v.get("runs")?.as_array()?;
+        let runs: Vec<PdfTextRun> = arr.iter().filter_map(|it| {
+            let t = it.get("t").and_then(|x| x.as_str())?;
+            if t.trim().is_empty() { return None; }
+            let f = |k: &str| it.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+            Some(PdfTextRun {
+                x: f("x"), y: f("y"), w: f("w"), h: f("h"), fs: f("fs"),
+                text: t.to_string(),
+                overlay: it.get("o").and_then(|x| x.as_u64()).unwrap_or(0) != 0,
+            })
+        }).collect();
+        Some(runs)
+    }
+
+    /// 读取 PDF 整页模式全文搜索用每页纯文本（缓存文件缺失返回空）。
+    pub fn load_pdf_search_texts(&self, id: &str) -> Vec<String> {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return Vec::new(); }
+        let path = self.cache_dir.join("books").join(id).join("pdf_search_texts.json");
+        let Ok(text) = fs::read_to_string(path) else { return Vec::new(); };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return Vec::new(); };
+        v.get("texts").and_then(|x| x.as_array())
+            .map(|a| a.iter().map(|s| s.as_str().unwrap_or("").to_string()).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn has_pdf_search_texts(&self, id: &str) -> bool {
+        if id.is_empty() || id.contains('/') || id.contains('\\') { return false; }
+        self.cache_dir.join("books").join(id).join("pdf_search_texts.json").is_file()
     }
 
     /// 读取 PDF 重排页内超链接表（章节索引 -> 链接列表）；无文件返回空。

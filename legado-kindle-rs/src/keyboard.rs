@@ -207,24 +207,28 @@ fn draw_back_icon(canvas: &mut Canvas, cx: i32, cy: i32, color: u8, bg: u8) {
     draw_line_quad(canvas, (cx + 9) as f32, (cy - 6) as f32, (cx - 1) as f32, (cy + 6) as f32, 3.0, bg);
 }
 
-/// 中 / 英切换键：左上「中」、中间「/」、右下「英」；当前模式字大，英文态整键反黑。
+/// 中 / 英切换键：「中/英」横排居中，当前语言加粗高亮，英文态整键反黑。
+/// 原来三行竖排在 150×108 的键里会互相压字且「英」超出键底。
 fn draw_lang_key(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w: i32, h: i32, en_on: bool, disabled: bool) {
-    if en_on && !disabled {
-        key_face(canvas, x, y, w, h, 0, 0, 68, 14);
-        ui_font.draw_text(canvas, x + 48, y + 30, "中", FS_META, 189);
-        ui_font.draw_text(canvas, x + 66, y + 40, "/", FS_META, 189);
-        ui_font.draw_text(canvas, x + 72, y + 62, "英", FS_ITEM_TITLE, 255);
+    let (fill, border, depth) = if en_on && !disabled {
+        (0, 0, 68)
     } else if disabled {
-        key_face(canvas, x, y, w, h, 240, 222, 0, 14);
-        ui_font.draw_text(canvas, x + 42, y + 26, "中", FS_ITEM_TITLE, G_DISABLED);
-        ui_font.draw_text(canvas, x + 72, y + 50, "/", FS_META, G_DISABLED);
-        ui_font.draw_text(canvas, x + 86, y + 70, "英", FS_META, G_DISABLED);
+        (240, 222, 0)
     } else {
-        key_face(canvas, x, y, w, h, G_FN_FILL, G_FN_BORDER, G_FN_DEPTH, 14);
-        ui_font.draw_text(canvas, x + 42, y + 26, "中", FS_ITEM_TITLE, G_INK);
-        ui_font.draw_text(canvas, x + 72, y + 50, "/", FS_META, G_SLASH);
-        ui_font.draw_text(canvas, x + 86, y + 70, "英", FS_META, 119);
-    }
+        (G_FN_FILL, G_FN_BORDER, G_FN_DEPTH)
+    };
+    key_face(canvas, x, y, w, h, fill, border, depth, 14);
+    let lh = ui_font.line_box(FS_META).height;
+    let ty = y + (h - lh) / 2;
+    let wz = ui_font.text_width("中", FS_META) as i32;
+    let ws = ui_font.text_width("/", FS_META) as i32;
+    let wy = ui_font.text_width("英", FS_META) as i32;
+    let sx = x + (w - (wz + ws + wy)) / 2;
+    let (hot, dim) = if disabled { (G_DISABLED, G_DISABLED) }
+        else if en_on { (255, 189) } else { (G_INK, 119) };
+    ui_font.draw_text(canvas, sx, ty, "中", FS_META, if en_on && !disabled { dim } else { hot });
+    ui_font.draw_text(canvas, sx + wz, ty, "/", FS_META, if disabled { G_DISABLED } else if en_on { dim } else { G_SLASH });
+    ui_font.draw_text(canvas, sx + wz + ws, ty, "英", FS_META, if en_on && !disabled { hot } else { dim });
 }
 
 fn draw_primary_key(canvas: &mut Canvas, ui_font: &mut FontCtx, x: i32, y: i32, w: i32, h: i32, label: &str) {

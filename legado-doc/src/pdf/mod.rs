@@ -426,12 +426,25 @@ fn map_text_rect(rect: RectF, off_x: f32, off_y: f32, clip_w: f32, clip_h: f32) 
     Some(RectF::new(x0, y0, x1 - x0, y1 - y0))
 }
 
+/// 矢量路径包围盒（重排用）：stroke=true 为描边路径（表格/框线），false 为填充路径。
+/// weight 为该路径的子路径数（MoveTo 计数），用于单路径整表栅格化时也能凑够簇阈值。
+#[derive(Clone, Copy)]
+struct PathBox {
+    rect: RectF,
+    stroke: bool,
+    weight: u32,
+}
+
 struct TextCollector {
     runs: Vec<TextRun>,
+    hidden_runs: Vec<TextRun>,
     images: Vec<PdfImageBlock>,
+    paths: Vec<PathBox>,
     collect_images: bool,
     page_w: f32,
     page_h: f32,
+    /// 上一次采集到的字形（跨 draw_glyph_run 调用去重用）
+    last_glyph: Option<(String, f32, f32, f32, bool)>,
 }
 
 /// 把 hayro 图像回调转为重排用灰度图块（合成白底、超尺寸等比缩小、过滤装饰性小图/整页底图）。
@@ -523,8 +536,109 @@ fn pdf_collect_image(image: PdfImage<'_, '_>, props: &ImageDrawProps<'_>, page_w
     Some(block)
 }
 
+/// 矢量图形区域检测：把位置相邻的路径框（描边/填充）并查集聚成簇，
+/// 过滤掉页眉页脚装饰、细小孤立路径，返回成簇的页面矩形（乘 CTM 后的页面坐标，y 向下）。
+fn detect_vector_regions(paths: &[PathBox], pw: f32, ph: f32) -> Vec<RectF> {
+    let n = paths.len();
+    let mut out = Vec::new();
+    if n < 12 || !(pw > 1.0 && ph > 1.0) { return out; }
+    fn find(parent: &mut [u32], mut x: u32) -> u32 {
+        while parent[x as usize] != x {
+            parent[x as usize] = parent[parent[x as usize] as usize];
+            x = parent[x as usize];
+        }
+        x
+    }
+    fn union(parent: &mut [u32], a: u32, b: u32) {
+        let ra = find(parent, a);
+        let rb = find(parent, b);
+        if ra != rb { parent[ra as usize] = rb; }
+    }
+    // 空间哈希：16pt 单元内（外扩 1.5pt）有路径即并为一簇
+    const CELL: f32 = 16.0;
+    let gap = 1.5f32;
+    let cols = ((pw + gap * 2.0) / CELL).ceil().max(1.0) as usize;
+    let rows = ((ph + gap * 2.0) / CELL).ceil().max(1.0) as usize;
+    let mut grid: Vec<Vec<u32>> = vec![Vec::new(); cols * rows];
+    let mut parent: Vec<u32> = (0..n as u32).collect();
+    for (i, b) in paths.iter().enumerate() {
+        let r = b.rect;
+        let cx0 = ((r.x - gap) / CELL).floor().max(0.0) as usize;
+        let cy0 = ((r.y - gap) / CELL).floor().max(0.0) as usize;
+        let cx1 = (((r.x + r.width + gap) / CELL).floor() as usize).min(cols - 1);
+        let cy1 = (((r.y + r.height + gap) / CELL).floor() as usize).min(rows - 1);
+        for cy in cy0..=cy1 {
+            for cx in cx0..=cx1 {
+                let cell = &mut grid[cy * cols + cx];
+                if let Some(&first) = cell.first() { union(&mut parent, first, i as u32); }
+                cell.push(i as u32);
+            }
+        }
+    }
+    // 汇总各簇包围盒与路径数
+    let mut agg: HashMap<u32, (f32, f32, f32, f32, u32)> = HashMap::new();
+    for (i, b) in paths.iter().enumerate() {
+        let root = find(&mut parent, i as u32);
+        let r = b.rect;
+        let e = agg.entry(root).or_insert((f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY, 0));
+        e.0 = e.0.min(r.x);
+        e.1 = e.1.min(r.y);
+        e.2 = e.2.max(r.x + r.width);
+        e.3 = e.3.max(r.y + r.height);
+        e.4 += b.weight;
+    }
+    let page_area = pw * ph;
+    for (_, (x0, y0, x1, y1, cnt)) in agg {
+        let w = x1 - x0;
+        let h = y1 - y0;
+        if cnt < 12 || w < 50.0 || h < 20.0 { continue; }
+        if w * h > page_area * 0.75 { continue; }
+        out.push(RectF::new(x0, y0, w, h));
+    }
+    out.sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
 impl<'a> Device<'a> for TextCollector {
-    fn draw_path(&mut self, _: &hayro::kurbo::BezPath, _: DrawProps<'a>, _: &DrawMode) {}
+    fn draw_path(&mut self, path: &hayro::kurbo::BezPath, props: DrawProps<'a>, draw_mode: &DrawMode) {
+        if !self.collect_images || self.paths.len() >= 300000 { return; }
+        let stroke = matches!(draw_mode, DrawMode::Stroke(_));
+        let mut moves = 0u32;
+        let mut x0 = f64::INFINITY; let mut y0 = f64::INFINITY;
+        let mut x1 = f64::NEG_INFINITY; let mut y1 = f64::NEG_INFINITY;
+        let mut add = |pt: hayro::kurbo::Point| {
+            let p = props.transform * pt;
+            if p.x.is_finite() && p.y.is_finite() {
+                x0 = x0.min(p.x); y0 = y0.min(p.y); x1 = x1.max(p.x); y1 = y1.max(p.y);
+            }
+        };
+        for el in path.elements() {
+            match el {
+                hayro::kurbo::PathEl::MoveTo(p) => { moves += 1; add(*p); }
+                hayro::kurbo::PathEl::LineTo(p) => add(*p),
+                hayro::kurbo::PathEl::QuadTo(a, b) => { add(*a); add(*b); }
+                hayro::kurbo::PathEl::CurveTo(a, b, c) => { add(*a); add(*b); add(*c); }
+                _ => {}
+            }
+        }
+        if !x0.is_finite() { return; }
+        let (w, h) = ((x1 - x0) as f32, (y1 - y0) as f32);
+        if w <= 0.05 && h <= 0.05 { return; }
+        // 页眉/页脚装饰线与图标不参与表格/图形聚类
+        let (pw, ph) = (self.page_w, self.page_h);
+        if pw > 1.0 && ph > 1.0 {
+            let (fy0, fy1) = (y0 as f32, y1 as f32);
+            if fy0 > ph * 0.90 || fy1 < ph * 0.085 { return; }
+            // 整页背景/侧条
+            if w > pw * 0.9 && h > ph * 0.9 { return; }
+            if !stroke && w * h > pw * ph * 0.5 { return; }
+        }
+        self.paths.push(PathBox {
+            rect: RectF::new(x0 as f32, y0 as f32, w, h),
+            stroke,
+            weight: moves.max(1).min(64),
+        });
+    }
     fn push_clip_path(&mut self, _: &ClipPath) {}
     fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode, _: bool, _: bool) {}
     fn draw_image(&mut self, image: PdfImage<'a, '_>, props: ImageDrawProps<'a>) {
@@ -536,24 +650,47 @@ impl<'a> Device<'a> for TextCollector {
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
 
-    fn draw_glyph_run(&mut self, glyph_run: &GlyphRun<'_, 'a>, _: DrawProps<'a>, _: &DrawMode) {
+    fn draw_glyph_run(&mut self, glyph_run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, draw_mode: &DrawMode) {
+        // FillAndStroke 会把同一 run 再回调一次 Stroke；描边只是加粗装饰，不重复采集
+        let hidden = match draw_mode {
+            DrawMode::Stroke(_) => return,
+            DrawMode::Invisible => true,
+            _ => false,
+        };
         let vertical = matches!(glyph_run.writing_mode(), hayro::hayro_interpret::hayro_cmap::WritingMode::Vertical);
         let mut text = String::new();
         let mut rect: Option<RectF> = None;
         let mut font_size = 0.0f32;
         for g in glyph_run.glyphs() {
-            if let Some(u) = g.as_unicode() {
-                match u {
-                    BfString::Char(c) => text.push(c),
-                    BfString::String(s) => text.push_str(&s),
-                }
-            }
-            let tr = g.transform();
+            let raw_u = match g.as_unicode() {
+                Some(BfString::Char(c)) => c.to_string(),
+                Some(BfString::String(s)) => s,
+                None => String::new(),
+            };
+            // 字体变换本身只有文本矩阵与字号，需再乘当前 CTM 才能得到输出（或页面）坐标
+            let tr = props.transform * g.transform();
             let c = tr.as_coeffs();
             let ox = c[4] as f32;
             let oy = c[5] as f32;
-            let fs = (((c[0] * c[0] + c[1] * c[1]) as f64).sqrt() as f32) * 1000.0;
+            // 横排取纵向轴长度作为字号，避开 glyph_stretch/横向缩放带来的字高误判
+            let fs = if vertical {
+                (((c[0] * c[0] + c[1] * c[1]) as f64).sqrt() as f32) * 1000.0
+            } else {
+                (((c[2] * c[2] + c[3] * c[3]) as f64).sqrt() as f32) * 1000.0
+            };
             if !fs.is_finite() || fs <= 0.0 || fs > 4096.0 { continue; }
+            if !raw_u.is_empty() {
+                // 伪粗体常见做法：同字符在几乎相同位置连续绘制多次，只保留第一份
+                if let Some((pt, px, py, pfs, phid)) = &self.last_glyph {
+                    if *phid == hidden && pt == &raw_u
+                        && (ox - *px).abs() < fs.min(*pfs) * 0.15
+                        && (oy - *py).abs() < fs.min(*pfs) * 0.15 {
+                        continue;
+                    }
+                }
+                self.last_glyph = Some((raw_u.clone(), ox, oy, fs, hidden));
+                text.push_str(&raw_u);
+            }
             if font_size <= 0.0 { font_size = fs; }
             let adv = if g.as_unicode().map(|u| match u { BfString::Char(c) => c.is_ascii(), BfString::String(s) => s.is_ascii() }).unwrap_or(true) {
                 fs * 0.55
@@ -563,6 +700,7 @@ impl<'a> Device<'a> for TextCollector {
             let gr = if vertical {
                 RectF::new(ox - fs * 0.5, oy, fs, adv.max(fs * 0.5))
             } else {
+                // 乘 CTM 后为自上而下坐标：字形框从基线上方 ascender 到基线下方 descender
                 RectF::new(ox, oy - fs * 0.85, adv.max(fs * 0.35), fs * 1.05)
             };
             rect = Some(match rect {
@@ -578,14 +716,15 @@ impl<'a> Device<'a> for TextCollector {
         }
         if text.trim().is_empty() { return; }
         let Some(rect) = rect else { return; };
-        self.runs.push(TextRun {
+        let run = TextRun {
             text,
             rect,
             font_size: font_size.max(1.0),
             link: None,
             char_start: 0,
             char_len: 0,
-        });
+        };
+        if hidden { self.hidden_runs.push(run); } else { self.runs.push(run); }
     }
 }
 
@@ -686,13 +825,51 @@ impl PdfDocument {
         self.pdf.pages().iter().map(|p| p.render_dimensions()).collect()
     }
 
-    /// 提取页面文字层（不栅格化），用于 PDF 重排；坐标为页面坐标系，字号为估算值。
-    pub fn extract_page_text_runs(&self, index: usize) -> Result<Vec<TextRun>> {
-        Ok(self.extract_page_reflow(index)?.0)
+    /// 把页面上一块矢量图形区域裁剪渲染为位图块（区域矩形为乘 CTM 后的文档坐标，y 向下）。
+    fn rasterize_region<'a>(&'a self, index: usize, cache: &RenderCache<'a>, pw: f32, ph: f32, g: &RectF) -> Option<PdfImageBlock> {
+        let pad = 2.0f32;
+        let x0 = (g.x - pad).max(0.0);
+        let y0 = (g.y - pad).max(0.0);
+        let x1 = (g.x + g.width + pad).min(pw);
+        let y1 = (g.y + g.height + pad).min(ph);
+        let w = x1 - x0;
+        let h = y1 - y0;
+        if w < 2.0 || h < 2.0 { return None; }
+        // CropNorm 使用自上而下归一化坐标（与区域矩形同向）
+        let crop = RectF::new(x0 / pw, y0 / ph, w / pw, h / ph);
+        let mut tw = (w * 2.4).round().max(16.0) as u32;
+        let mut th = (h * 2.4).round().max(16.0) as u32;
+        let max_side = 1400u32;
+        let m = tw.max(th);
+        if m > max_side {
+            let k = max_side as f32 / m as f32;
+            tw = ((tw as f32) * k).round().max(16.0) as u32;
+            th = ((th as f32) * k).round().max(16.0) as u32;
+        }
+        let req = RenderRequest {
+            page: index, width: tw, height: th, fit: Fit::Contain,
+            include_text: false, include_links: false, crop: Some(crop),
+        };
+        let pi = self.render_with_cache(&req, cache).ok()?;
+        let img = pi.image;
+        if img.width == 0 || img.height == 0 || img.data.is_empty() { return None; }
+        // 近纯色/空白区域不插入占位图
+        let (mut mn, mut mx) = (255u8, 0u8);
+        for &g in img.data.iter().step_by((img.data.len() / 2000).max(1)) {
+            if g < mn { mn = g; }
+            if g > mx { mx = g; }
+        }
+        if (mx as i32 - mn as i32) < 8 { return None; }
+        Some(PdfImageBlock {
+            rect: RectF::new(x0, y0, w, h),
+            width: img.width,
+            height: img.height,
+            gray: img.data,
+        })
     }
 
-    /// 提取页面文字块 + 内嵌图像块（均不做整页栅格化），用于 PDF 图文混排重排。
-    pub fn extract_page_reflow(&self, index: usize) -> Result<(Vec<TextRun>, Vec<PdfImageBlock>)> {
+    /// 解释单页：收集文字块、内嵌图像块与矢量路径（不做栅格化）。
+    fn collect_page_data(&self, index: usize) -> Result<(Vec<TextRun>, Vec<PdfImageBlock>, Vec<PathBox>, f32, f32)> {
         let pages = self.pdf.pages();
         let page = pages.get(index).ok_or(DocError::PageOutOfRange(index))?;
         let (pw, ph) = page.render_dimensions();
@@ -705,11 +882,40 @@ impl PdfDocument {
         let target = hayro::kurbo::Rect::new(0.0, 0.0, pw as f64, ph as f64);
         let interp_cache = InterpreterCache::new();
         let mut ctx = Context::new(transform, target, &interp_cache, page.xref(), text_settings);
-        let mut collector = TextCollector { runs: Vec::new(), images: Vec::new(), collect_images: true, page_w: pw as f32, page_h: ph as f32 };
+        let mut collector = TextCollector { runs: Vec::new(), hidden_runs: Vec::new(), images: Vec::new(), paths: Vec::new(), collect_images: true, page_w: pw as f32, page_h: ph as f32, last_glyph: None };
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             hayro::hayro_interpret::interpret_page(page, &mut ctx, &mut collector);
         }));
-        Ok((merge_text_runs(collector.runs), collector.images))
+        let raw = if collector.runs.is_empty() { collector.hidden_runs } else { collector.runs };
+        Ok((merge_text_runs(raw), collector.images, collector.paths, pw as f32, ph as f32))
+    }
+
+    /// 提取页面文字层（不栅格化，不剔除表格区域），用于整页模式搜索文本；坐标为页面坐标系，字号为估算值。
+    pub fn extract_page_text_runs(&self, index: usize) -> Result<Vec<TextRun>> {
+        Ok(self.collect_page_data(index)?.0)
+    }
+
+    /// 提取页面文字块 + 内嵌图像块（均不做整页栅格化），用于 PDF 图文混排重排。
+    pub fn extract_page_reflow(&self, index: usize) -> Result<(Vec<TextRun>, Vec<PdfImageBlock>)> {
+        let (mut runs, mut images, paths, pw, ph) = self.collect_page_data(index)?;
+        // 矢量图形区域（表格/示意图）整体转成位图块：区域内文字不再拆成文本重排
+        let regions = detect_vector_regions(&paths, pw, ph);
+        if !regions.is_empty() {
+            let inside = |x: f32, y: f32| regions.iter().any(|g| {
+                x >= g.x - 2.0 && x <= g.x + g.width + 2.0 && y >= g.y - 2.0 && y <= g.y + g.height + 2.0
+            });
+            runs.retain(|r| !inside(r.rect.x + r.rect.width * 0.5, r.rect.y + r.rect.height * 0.5));
+            images.retain(|im| {
+                !inside(im.rect.x + im.rect.width * 0.5, im.rect.y + im.rect.height * 0.5)
+            });
+            let cache = RenderCache::new();
+            for g in &regions {
+                if let Some(blk) = self.rasterize_region(index, &cache, pw, ph, g) {
+                    images.push(blk);
+                }
+            }
+        }
+        Ok((runs, images))
     }
 
     /// 提取页面链接注释（页坐标，与文字块同坐标系）。
@@ -803,12 +1009,14 @@ impl PdfDocument {
             text_settings.render_content = RenderContent::PAGE;
             let interp_cache = InterpreterCache::new();
             let mut ctx = Context::new(transform, target, &interp_cache, page.xref(), text_settings);
-            let mut collector = TextCollector { runs: Vec::new(), images: Vec::new(), collect_images: false, page_w: 0.0, page_h: 0.0 };
+            let mut collector = TextCollector { runs: Vec::new(), hidden_runs: Vec::new(), images: Vec::new(), paths: Vec::new(), collect_images: false, page_w: 0.0, page_h: 0.0, last_glyph: None };
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 hayro::hayro_interpret::interpret_page(page, &mut ctx, &mut collector);
             }));
-            let merged = merge_text_runs(collector.runs);
+            let raw = if collector.runs.is_empty() { collector.hidden_runs } else { collector.runs };
+            let merged = merge_text_runs(raw);
             for mut run in merged {
+                // 文本块已乘完整 CTM，直接是输出位图像素（自上而下），按裁剪框偏移裁剪
                 let Some(rect) = map_text_rect(run.rect, sx0 as f32, sy0 as f32, out_w, out_h) else { continue; };
                 run.rect = rect;
                 if let Some(link) = links.iter().find(|l| rects_overlap(&l.rect, &run.rect)) {

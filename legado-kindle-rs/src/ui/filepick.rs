@@ -23,7 +23,8 @@ pub enum PickKind {
 
 impl PickKind {
     /// 规则/词典导入只接受具体文件，不再整目录导入
-    fn single_file_only(self) -> bool { !matches!(self, PickKind::Source) }
+    /// 书源与本地词典支持「导入当前目录」批量导入（Kindle 自带字典目录里常有多部词典）
+    fn single_file_only(self) -> bool { !matches!(self, PickKind::Source | PickKind::LocalDict) }
 }
 
 impl PickKind {
@@ -42,7 +43,7 @@ impl PickKind {
     fn exts(self) -> &'static [&'static str] {
         match self {
             PickKind::Source => &["json", "txt"],
-            PickKind::LocalDict => &["json", "txt", "tsv"],
+            PickKind::LocalDict => &["mobi", "azw", "azw3", "prc", "json", "txt", "tsv"],
             PickKind::Book => &["txt", "epub", "html", "htm", "xhtml", "mobi", "azw", "azw3", "prc", "pdf"],
             _ => &["json"],
         }
@@ -51,7 +52,7 @@ impl PickKind {
     fn hint(self) -> &'static str {
         match self {
             PickKind::Source => "支持扩展名：.json / .txt",
-            PickKind::LocalDict => "支持扩展名：.json / .txt / .tsv（词语 + 分隔符 + 释义）",
+            PickKind::LocalDict => "支持 Kindle 自带/自制字典 .mobi / .azw / .azw3 / .prc（默认打开 /mnt/us/documents/dictionaries），以及 .json / .txt / .tsv 词表",
             PickKind::Book => "支持 TXT / EPUB / HTML / MOBI / AZW3 / PDF",
             _ => "支持扩展名：.json",
         }
@@ -60,7 +61,11 @@ impl PickKind {
     fn default_dir(self) -> &'static str {
         match self {
             PickKind::Source => "/mnt/us/legado-kindle/import/booksources",
-            PickKind::LocalDict => "/mnt/us/legado-kindle/import/dicts",
+            PickKind::LocalDict => {
+                // 优先 Kindle 自带字典目录（自带字典为 .azw/.mobi），没有该目录时退回导入目录
+                if std::path::Path::new("/mnt/us/documents/dictionaries").is_dir() { "/mnt/us/documents/dictionaries" }
+                else { "/mnt/us/legado-kindle/import/dicts" }
+            }
             PickKind::Book => "/mnt/us",
             _ => "/mnt/us/legado-kindle/import/replaces",
         }
@@ -104,7 +109,8 @@ impl App {
     }
 
     pub(super) fn reload_file_picker(&mut self) {
-        let Some(st) = self.file_picker.as_mut() else { return };
+        self.with_busy("正在读取目录", "请稍候…", |me| {
+        let Some(st) = me.file_picker.as_mut() else { return };
         let exts = st.kind.exts();
         let mut dirs: Vec<PickEntry> = Vec::new();
         let mut files: Vec<PickEntry> = Vec::new();
@@ -134,6 +140,7 @@ impl App {
         st.entries = dirs;
         st.page = 0;
         st.error = err;
+        });
     }
 
     fn picker_goto(&mut self, dir: PathBuf) {
@@ -172,11 +179,11 @@ impl App {
             return;
         }
         match kind {
-            PickKind::Replace => self.import_replace_files(&files),
-            PickKind::Highlight => self.import_highlight_files(&files),
-            PickKind::Dict => self.import_dict_files(&files),
-            PickKind::LocalDict => self.import_local_dict_files(&files),
-            PickKind::TxtToc => self.import_txt_toc_files(&files),
+            PickKind::Replace => self.with_busy("正在导入净化规则", "正在解析规则文件，请稍候…", |me| me.import_replace_files(&files)),
+            PickKind::Highlight => self.with_busy("正在导入高亮规则", "正在解析规则文件，请稍候…", |me| me.import_highlight_files(&files)),
+            PickKind::Dict => self.with_busy("正在导入字典规则", "正在解析规则文件，请稍候…", |me| me.import_dict_files(&files)),
+            PickKind::LocalDict => self.with_busy("正在导入本地词典", "正在解析词典文件，请稍候…", |me| me.import_local_dict_files(&files)),
+            PickKind::TxtToc => self.with_busy("正在导入目录规则", "正在解析规则文件，请稍候…", |me| me.import_txt_toc_files(&files)),
             PickKind::Source => {
                 if self.import_source_files(&files) {
                     self.file_picker = None;

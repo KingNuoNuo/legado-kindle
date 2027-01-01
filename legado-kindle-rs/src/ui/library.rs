@@ -63,7 +63,7 @@ impl App {
     }
 
     fn library_rescan(&mut self) {
-        self.lib_files = Some(self.store.scan_books_dir());
+        self.lib_files = Some(self.with_busy("正在扫描书库", "正在读取书籍目录…", |me| me.store.scan_books_dir()));
         self.lib_scan_ts = now_ts();
         self.lib_page = 0;
         self.lib_selected.clear();

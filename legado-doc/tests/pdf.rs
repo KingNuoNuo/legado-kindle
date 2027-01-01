@@ -8,6 +8,64 @@ use legado_doc::{
 
 
 #[test]
+fn pdf_reflow_rasterizes_vector_table_and_keeps_search_text() {
+    let doc = Document::open_bytes(table_pdf(), &OpenOptions::default()).unwrap();
+    // 重排：表格内文字并入位图块，不再输出为可重排文字；表外文字保留
+    let (runs, imgs) = doc.pdf_page_reflow(0).unwrap();
+    let joined: String = runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>().join(" ");
+    assert!(joined.contains("OutsideText"), "outside text missing: {joined:?}");
+    assert!(!joined.contains("TableCellText"), "table text should be rasterized: {joined:?}");
+    assert_eq!(imgs.len(), 1, "table block count");
+    assert!(imgs[0].width >= 600 && imgs[0].height >= 150, "table block size {}x{}", imgs[0].width, imgs[0].height);
+    assert!(imgs[0].gray.iter().any(|&p| p < 100), "table bitmap should have ink");
+    // 整页搜索文本：不剔除表格区域，表格内文字仍可被搜索到
+    let full = doc.pdf_page_text_runs(0).unwrap();
+    let full_text: String = full.iter().map(|r| r.text.as_str()).collect::<Vec<_>>().join(" ");
+    assert!(full_text.contains("TableCellText"), "search text lost table text: {full_text:?}");
+    assert!(full_text.contains("OutsideText"), "search text lost outside text: {full_text:?}");
+}
+
+fn table_pdf() -> Vec<u8> {
+    let mut content = String::new();
+    content.push_str("0 0 0 RG 0.5 w\n");
+    for i in 0..6 {
+        let y = 420 + i * 20;
+        content.push_str(&format!("72 {} m 500 {} l S\n", y, y));
+    }
+    for i in 0..6 {
+        let x = 72 + i * 84;
+        content.push_str(&format!("{} 420 m {} 520 l S\n", x, x));
+    }
+    content.push_str("BT /F1 12 Tf 160 460 Td (TableCellText) Tj ET\n");
+    content.push_str("BT /F1 16 Tf 160 640 Td (OutsideText) Tj ET\n");
+    let content = content.into_bytes();
+    let mut objs: Vec<(usize, Vec<u8>)> = Vec::new();
+    objs.push((1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()));
+    objs.push((2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()));
+    objs.push((3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>".to_vec()));
+    objs.push((4, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec()));
+    let mut stream = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+    stream.extend_from_slice(&content);
+    stream.extend_from_slice(b"\nendstream");
+    objs.push((5, stream));
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offs = [0usize; 6];
+    for (n, body) in &objs {
+        offs[*n] = out.len();
+        out.extend_from_slice(format!("{} 0 obj\n", n).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+    for n in 1..=5 {
+        out.extend_from_slice(format!("{:010} 00000 n \n", offs[n]).as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", xref).as_bytes());
+    out
+}
+
+#[test]
 fn pdf_page_text_runs_extract() {
     let doc = Document::open_bytes(tiny_pdf(), &OpenOptions { password: None, font_dir: None, font_file: None }).unwrap();
     let runs = doc.pdf_page_text_runs(0).unwrap();
@@ -31,6 +89,11 @@ fn pdf_reflow_img_link_debug() {
     for im in &imgs { eprintln!("I rect=({:.1},{:.1},{:.1},{:.1}) {}x{}", im.rect.x, im.rect.y, im.rect.width, im.rect.height, im.width, im.height); }
     assert_eq!(links.len(), 1, "links={:?}", links.len());
     assert_eq!(imgs.len(), 1, "imgs={:?}", imgs.len());
+    let req = RenderRequest { page: 0, width: 595, height: 842, fit: Fit::Contain, include_text: true, include_links: false, crop: None };
+    let pi = doc.render_page(&req).unwrap();
+    let heading = pi.text_runs.iter().find(|r| r.text.contains("First page")).expect("heading run");
+    eprintln!("R heading rect=({:.1},{:.1},{:.1},{:.1}) fs={:.1}", heading.rect.x, heading.rect.y, heading.rect.width, heading.rect.height, heading.font_size);
+    assert!(heading.rect.y < 200.0, "text run y should be top-down: {:?}", heading.rect);
 }
 
 fn tiny_pdf() -> Vec<u8> {

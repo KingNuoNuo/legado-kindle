@@ -359,6 +359,13 @@ pub enum WorkerRequest {
         key: String,
         timeout: u32,
     },
+    /// 本地词典（Kindle MOBI/AZW 字典、JSON/TXT/TSV 词表）：key 非空时查词返回 { values }，
+    /// key 为空时检查词典文件返回 { name, count }。
+    DictLocal {
+        path: String,
+        #[serde(default)]
+        key: String,
+    },
     /// 备份：把 data_dir 下的指定文件打包为 zip（target 为完整输出路径）。
     BackupCreate {
         target: String,
@@ -476,6 +483,7 @@ impl WorkerRequest {
             WorkerRequest::CoverCandidates { .. } => "cover_candidates",
             WorkerRequest::ImagePng { .. } => "image_png",
             WorkerRequest::DictLookup { .. } => "dict_lookup",
+            WorkerRequest::DictLocal { .. } => "dict_local",
             WorkerRequest::BackupCreate { .. } => "backup_create",
             WorkerRequest::BackupRestore { .. } => "backup_restore",
             WorkerRequest::FeedbackSubmit { .. } => "feedback_submit",

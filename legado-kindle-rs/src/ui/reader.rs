@@ -163,17 +163,11 @@ impl App {
     }
 
     /// 蓝牙开关状态：优先读 com.lab126.btfd BTstate（短时缓存，避免每帧 fork），失败回退 rfkill/sysfs
+    /// 读后台线程缓存的蓝牙开关状态；首次尚未查询时同步兜底一次。
     pub(super) fn bluetooth_enabled(&mut self) -> bool {
-        let now = std::time::Instant::now();
-        if let (Some(v), Some(t)) = (self.bt_on, self.bt_checked) {
-            if now.duration_since(t).as_millis() < 15000 { return v; }
-        }
-        let on = match crate::frontlight::lipc_get_int("com.lab126.btfd", "BTstate") {
-            Some(v) => v != 0,
-            None => rfkill_or_sysfs_bluetooth(),
-        };
-        self.bt_on = Some(on);
-        self.bt_checked = Some(now);
+        if let Some(v) = super::settings::cached_bluetooth() { return v; }
+        let on = super::settings::query_bluetooth_status();
+        super::settings::publish_device_status(None, Some(on));
         on
     }
 
@@ -1256,27 +1250,29 @@ impl App {
 
     pub(super) fn layout_apply_template(&mut self, slot: usize) {
         let t = match self.config.layout_templates.get(slot).cloned() { Some(t) => t, None => return };
-        let fp = {
-            let c = &mut self.config;
-            c.font_size = t.font_size; c.line_height = t.line_height; c.paragraph_spacing = t.paragraph_spacing;
-            c.text_weight = t.text_weight; c.letter_spacing = t.letter_spacing;
-            c.margin_top = t.margin_top; c.margin_bottom = t.margin_bottom; c.margin_left = t.margin_left; c.margin_right = t.margin_right;
-            c.font_path = t.font_path.clone(); c.font_family = t.font_family; c.indent = t.indent; c.indent_chars = t.indent_chars;
-            c.text_justify = t.text_justify; c.chinese_convert = t.chinese_convert; c.punct_compress = t.punct_compress;
-            c.hanging_punctuation = t.hanging_punctuation; c.underline_mode = t.underline_mode;
-            c.underline_width = t.underline_width; c.underline_distance = t.underline_distance;
-            c.underline_body_enabled = t.underline_body_enabled; c.underline_title_enabled = t.underline_title_enabled;
-            c.title_mode = t.title_mode; c.title_size = t.title_size; c.title_line_spacing = t.title_line_spacing;
-            c.title_top_spacing = t.title_top_spacing; c.title_bottom_spacing = t.title_bottom_spacing;
-            c.title_weight = t.title_weight; c.title_font = t.title_font.clone(); c.title_underline = t.title_underline;
-            c.compress_empty_lines = t.compress_empty_lines;
-            c.text_darken = t.text_darken;
-            c.reader_style = 0;
-            if let Some(tips) = &t.tips { c.apply_template_tips(tips); }
-            c.font_path.clone()
-        };
-        if let Ok(mut f) = FontCtx::load(&fp) { f.scale = self.ui_font.scale; self.font = f; }
-        self.layout_after_change(true);
+        self.with_busy("正在应用排版模板", "正在加载字体并重新分页，请稍候…", |me| {
+            let fp = {
+                let c = &mut me.config;
+                c.font_size = t.font_size; c.line_height = t.line_height; c.paragraph_spacing = t.paragraph_spacing;
+                c.text_weight = t.text_weight; c.letter_spacing = t.letter_spacing;
+                c.margin_top = t.margin_top; c.margin_bottom = t.margin_bottom; c.margin_left = t.margin_left; c.margin_right = t.margin_right;
+                c.font_path = t.font_path.clone(); c.font_family = t.font_family; c.indent = t.indent; c.indent_chars = t.indent_chars;
+                c.text_justify = t.text_justify; c.chinese_convert = t.chinese_convert; c.punct_compress = t.punct_compress;
+                c.hanging_punctuation = t.hanging_punctuation; c.underline_mode = t.underline_mode;
+                c.underline_width = t.underline_width; c.underline_distance = t.underline_distance;
+                c.underline_body_enabled = t.underline_body_enabled; c.underline_title_enabled = t.underline_title_enabled;
+                c.title_mode = t.title_mode; c.title_size = t.title_size; c.title_line_spacing = t.title_line_spacing;
+                c.title_top_spacing = t.title_top_spacing; c.title_bottom_spacing = t.title_bottom_spacing;
+                c.title_weight = t.title_weight; c.title_font = t.title_font.clone(); c.title_underline = t.title_underline;
+                c.compress_empty_lines = t.compress_empty_lines;
+                c.text_darken = t.text_darken;
+                c.reader_style = 0;
+                if let Some(tips) = &t.tips { c.apply_template_tips(tips); }
+                c.font_path.clone()
+            };
+            if let Ok(mut f) = FontCtx::load(&fp) { f.scale = me.ui_font.scale; f.attach_system_fallback(&fp); me.font = f; }
+            me.layout_after_change(true);
+        });
     }
 
     pub(super) fn reader_style_preset_matches(&self, idx: usize) -> bool {
@@ -1292,47 +1288,49 @@ impl App {
     }
 
     pub(super) fn reset_layout_defaults(&mut self) {
-        let d = ReadConfig::default();
-        let font_path = {
-            let c = &mut self.config;
-            c.font_size = d.font_size;
-            c.line_height = d.line_height;
-            c.margin_h = d.margin_h;
-            c.margin_v = d.margin_v;
-            c.margin_top = d.margin_top; c.margin_bottom = d.margin_bottom; c.margin_left = d.margin_left; c.margin_right = d.margin_right;
-            c.font_family = d.font_family;
-            c.font_path = d.font_path.clone();
-            c.indent = d.indent;
-            c.indent_chars = d.indent_chars;
-            c.paragraph_spacing = d.paragraph_spacing;
-            c.letter_spacing = d.letter_spacing;
-            c.text_weight = d.text_weight;
-            c.text_justify = d.text_justify;
-            c.hanging_punctuation = d.hanging_punctuation;
-            c.punct_compress = d.punct_compress;
-            c.chinese_convert = d.chinese_convert;
-            c.header_font_size = d.header_font_size;
-            c.footer_font_size = d.footer_font_size;
-            c.show_header = d.show_header;
-            c.show_footer = d.show_footer;
-            c.underline_mode = d.underline_mode; c.underline_width = d.underline_width; c.underline_distance = d.underline_distance;
-            c.underline_body_enabled = d.underline_body_enabled; c.underline_title_enabled = d.underline_title_enabled;
-            c.title_mode = d.title_mode; c.title_size = d.title_size; c.title_line_spacing = d.title_line_spacing;
-            c.title_top_spacing = d.title_top_spacing; c.title_bottom_spacing = d.title_bottom_spacing;
-            c.title_weight = d.title_weight; c.title_font = d.title_font.clone(); c.title_underline = d.title_underline;
-            c.tip_header_left = d.tip_header_left; c.tip_header_middle = d.tip_header_middle; c.tip_header_right = d.tip_header_right;
-            c.tip_footer_left = d.tip_footer_left; c.tip_footer_middle = d.tip_footer_middle; c.tip_footer_right = d.tip_footer_right;
-            c.show_header_line = d.show_header_line; c.show_footer_line = d.show_footer_line;
-            c.compress_empty_lines = d.compress_empty_lines;
-            c.text_darken = d.text_darken;
-            c.reader_style = d.reader_style;
-            c.font_path.clone()
-        };
-        if let Ok(mut f) = FontCtx::load(&font_path) { f.scale = self.ui_font.scale; self.font = f; }
-        self.store.save_config(&self.config);
-        if self.reader.is_some() { self.layout_keep_offset(None); }
-        self.message.clear();
-        self.flash = false;
+        self.with_busy("正在恢复默认排版", "正在加载字体并重新分页，请稍候…", |me| {
+            let d = ReadConfig::default();
+            let font_path = {
+                let c = &mut me.config;
+                c.font_size = d.font_size;
+                c.line_height = d.line_height;
+                c.margin_h = d.margin_h;
+                c.margin_v = d.margin_v;
+                c.margin_top = d.margin_top; c.margin_bottom = d.margin_bottom; c.margin_left = d.margin_left; c.margin_right = d.margin_right;
+                c.font_family = d.font_family;
+                c.font_path = d.font_path.clone();
+                c.indent = d.indent;
+                c.indent_chars = d.indent_chars;
+                c.paragraph_spacing = d.paragraph_spacing;
+                c.letter_spacing = d.letter_spacing;
+                c.text_weight = d.text_weight;
+                c.text_justify = d.text_justify;
+                c.hanging_punctuation = d.hanging_punctuation;
+                c.punct_compress = d.punct_compress;
+                c.chinese_convert = d.chinese_convert;
+                c.header_font_size = d.header_font_size;
+                c.footer_font_size = d.footer_font_size;
+                c.show_header = d.show_header;
+                c.show_footer = d.show_footer;
+                c.underline_mode = d.underline_mode; c.underline_width = d.underline_width; c.underline_distance = d.underline_distance;
+                c.underline_body_enabled = d.underline_body_enabled; c.underline_title_enabled = d.underline_title_enabled;
+                c.title_mode = d.title_mode; c.title_size = d.title_size; c.title_line_spacing = d.title_line_spacing;
+                c.title_top_spacing = d.title_top_spacing; c.title_bottom_spacing = d.title_bottom_spacing;
+                c.title_weight = d.title_weight; c.title_font = d.title_font.clone(); c.title_underline = d.title_underline;
+                c.tip_header_left = d.tip_header_left; c.tip_header_middle = d.tip_header_middle; c.tip_header_right = d.tip_header_right;
+                c.tip_footer_left = d.tip_footer_left; c.tip_footer_middle = d.tip_footer_middle; c.tip_footer_right = d.tip_footer_right;
+                c.show_header_line = d.show_header_line; c.show_footer_line = d.show_footer_line;
+                c.compress_empty_lines = d.compress_empty_lines;
+                c.text_darken = d.text_darken;
+                c.reader_style = d.reader_style;
+                c.font_path.clone()
+            };
+            if let Ok(mut f) = FontCtx::load(&font_path) { f.scale = me.ui_font.scale; f.attach_system_fallback(&font_path); me.font = f; }
+            me.store.save_config(&me.config);
+            if me.reader.is_some() { me.layout_keep_offset(None); }
+            me.message.clear();
+            me.flash = false;
+        });
     }
 
     pub(super) fn reader_menu_action(&mut self, idx: i32) {
@@ -1558,13 +1556,17 @@ impl App {
         let key_lower = key.to_lowercase();
         let key_chars = key.chars().count().max(1);
         let mut results: Vec<ReaderSearchHit> = Vec::new();
+        let pdf_pages = self.reader_book_is_pdf();
+        let pdf_texts = self.pdf_search_texts.clone();
         for (i, title) in titles.iter().enumerate() {
             if results.len() >= 200 { break; }
             // 可重排文档章节正文是整页图片标记：搜索改用导入时缓存的章节归一化文本
             let doc_text = self.doc_meta.as_ref()
                 .filter(|(mid, _)| mid == &book_id)
                 .and_then(|(_, m)| m.texts.get(i).cloned());
-            let text = if let Some(t) = doc_text {
+            let text = if pdf_pages {
+                pdf_texts.get(i).cloned().unwrap_or_default()
+            } else if let Some(t) = doc_text {
                 t
             } else if let Some(r) = self.reader.as_ref() {
                 let t = r.chapters.get(i).map(|c| c.text.clone()).unwrap_or_default();

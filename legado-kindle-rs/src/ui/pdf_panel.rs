@@ -33,6 +33,54 @@ impl App {
             .unwrap_or(false)
     }
 
+    /// 当前视口下 PDF 页位图的显示位置与缩放：(px, py, dw, dh, 源图宽, 源图高)，与 draw_pdf_page_clipped 保持一致。
+    pub(crate) fn pdf_page_display_rect(&self, book_id: &str, marker: &(String, usize, usize), vx: i32, vy: i32, vw: i32, vh: i32) -> (i32, i32, i32, i32, usize, usize) {
+        let (hash, marker_w, marker_h) = marker;
+        let (src_w, src_h) = self.store.image_dimensions(book_id, hash).unwrap_or((*marker_w, *marker_h));
+        let iw = src_w.max(1) as f32;
+        let ih = src_h.max(1) as f32;
+        let (dw, dh) = Self::pdf_fit_dims(iw, ih, vw, vh, self.pdf_cfg.fit_mode);
+        let (min_x, max_x) = if dw > vw { (vw - dw, 0) } else { (0, 0) };
+        let (min_y, max_y) = if dh > vh { (vh - dh, 0) } else { (0, 0) };
+        let base_x = if dw <= vw { vx + (vw - dw) / 2 } else { vx };
+        let base_y = if dh <= vh { vy + (vh - dh) / 2 } else { vy };
+        let px = base_x + self.pdf_pan_x.clamp(min_x, max_x);
+        let py = base_y + self.pdf_pan_y.clamp(min_y, max_y);
+        (px, py, dw, dh, src_w.max(1), src_h.max(1))
+    }
+
+    /// 旧缓存缺少 PDF 文本层侧栏时强制后台重渲染（抹白文字并写侧栏）。
+    pub(crate) fn pdf_request_text_rerender(&mut self, book_id: &str, hash: &str, dw: i32, dh: i32, iw: usize, ih: usize) {
+        self.maybe_request_pdf_rerender(book_id, hash, dw, dh, iw.max(1) as f32, ih.max(1) as f32, true);
+    }
+
+    /// 位图绘制完成后叠加该页文本层；侧栏缺失时触发一次强制重渲染补齐。
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn pdf_attach_text_layer(&mut self, canvas: &mut Canvas, book_id: &str, chapter: usize, page: usize,
+        marker: &(String, usize, usize), px: i32, py: i32, dw: i32, dh: i32, iw: usize, ih: usize,
+        build_layer: bool) {
+        let hash = &marker.0;
+        if let Some(runs) = self.store.load_pdf_text_runs(book_id, hash) {
+            if runs.is_empty() {
+                if build_layer { self.doc_text_layer = None; }
+                return;
+            }
+            let sx = dw as f32 / iw.max(1) as f32;
+            let sy = dh as f32 / ih.max(1) as f32;
+            // 位图经夜间反色与深色模式两次翻转后，背景为深色时文字取白色
+            let dark_bg = self.config.dark_mode != self.pdf_cfg.night_invert;
+            let color = if dark_bg { vec![255, 255, 255, 255] } else { vec![0, 0, 0, 255] };
+            self.draw_pdf_text_overlay(canvas, book_id, chapter, page, &runs, px as f32, py as f32, sx, sy, color, build_layer);
+        } else {
+            if build_layer {
+                self.doc_text_layer = None;
+                let tw = (dw as f32 * canvas.scale).round() as i32;
+                let th = (dh as f32 * canvas.scale).round() as i32;
+                self.pdf_request_text_rerender(book_id, hash, tw, th, iw, ih);
+            }
+        }
+    }
+
     /// PDF 页面适配尺寸：0 适合屏幕 1 适合宽度 2 原始尺寸。
     pub(crate) fn pdf_fit_dims(iw: f32, ih: f32, vw: i32, vh: i32, fit_mode: u8) -> (i32, i32) {
         let iw = iw.max(1.0);
@@ -163,7 +211,22 @@ impl App {
 
     pub(crate) fn pdf_render_options(&self) -> PdfRenderOptions {
         let c = &self.pdf_cfg;
+        // 目标视口物理像素：按屏幕实际像素渲染，避免先按规格尺寸渲染再缩放导致笔画发虚
+        let scale = if self.device_scale > 0.01 { self.device_scale } else { 1.0 };
+        let mut vw = sw() as f32;
+        let vh = sh() as f32;
+        if self.pdf_spread_active() { vw = (vw * 0.5).max(1.0); }
+        let pw = (vw * scale).round().max(16.0) as u32;
+        let ph = (vh * scale).round().max(16.0) as u32;
+        let max_side = legado_ipc::image::PDF_RENDER_MAX_SIDE;
+        let (view_w, view_h) = match c.fit_mode {
+            0 => (pw.min(max_side), ph.min(max_side)),
+            1 => (pw.min(max_side), max_side),
+            _ => (0, 0),
+        };
         PdfRenderOptions {
+            view_w,
+            view_h,
             crop_enabled: c.crop_enabled,
             crop_threshold: c.crop_threshold(),
             crop_margin: c.crop_margin,
@@ -175,6 +238,7 @@ impl App {
             sharpen: c.edge_sharpen,
             binarize: c.binarize,
             rotation: c.rotation % 360,
+            vector_text: c.vector_text,
         }
     }
 

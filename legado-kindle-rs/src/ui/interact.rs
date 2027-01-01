@@ -1021,6 +1021,11 @@ impl App {
     }
 
     pub(super) fn execute_dialog(&mut self, action: DialogAction) {
+        if matches!(action, DialogAction::Notice | DialogAction::ProxyAutoUnavailable) { return; }
+        self.with_busy("正在处理", "正在执行操作，请稍候…", |me| me.execute_dialog_inner(action));
+    }
+
+    fn execute_dialog_inner(&mut self, action: DialogAction) {
         match action {
             DialogAction::DeleteBook(id) => {
                 let title = self.books.iter().find(|b| b.id == id).map(|b| b.title.clone()).unwrap_or_default();
@@ -1519,26 +1524,32 @@ impl App {
 
     pub(super) fn import_sources_dir(&mut self) {
         let dir = "/mnt/us/legado-kindle/import/booksources";
-        let rd = match fs::read_dir(dir) { Ok(r) => r, Err(_) => { self.message = format!("未找到目录 {}", dir); return; } };
-        let mut added = 0usize;
-        for ent in rd.flatten() {
-            let p = ent.path();
-            if p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase() != "json" { continue; }
-            let s = match fs::read_to_string(&p) { Ok(s) => s, Err(_) => continue };
-            let s = s.trim_start_matches('\u{feff}');
-            let v: serde_json::Value = match serde_json::from_str(s) { Ok(v) => v, Err(_) => continue };
-            let items: Vec<serde_json::Value> = match v { serde_json::Value::Array(a) => a, serde_json::Value::Object(_) => vec![v], _ => continue };
-            for it in items {
-                if it.get("bookSourceName").is_none() { continue; }
-                let url = it.get("bookSourceUrl").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                if url.is_empty() { continue; }
-                if let Some(pos) = self.sources.iter().position(|x| x.get("bookSourceUrl").and_then(|u| u.as_str()) == Some(url.as_str())) {
-                    self.sources[pos] = it;
-                } else { self.sources.push(it); added += 1; }
-            }
+        if !std::path::Path::new(dir).is_dir() {
+            self.message = format!("未找到目录 {}", dir);
+            return;
         }
-        self.store.save_sources(&self.sources);
-        self.message = format!("书源导入完成，新增 {} 个，共 {} 个", added, self.sources.len());
+        self.with_busy("正在导入书源", "正在读取书源目录，请稍候…", |me| {
+            let rd = match fs::read_dir(dir) { Ok(r) => r, Err(_) => { me.message = format!("未找到目录 {}", dir); return; } };
+            let mut added = 0usize;
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase() != "json" { continue; }
+                let s = match fs::read_to_string(&p) { Ok(s) => s, Err(_) => continue };
+                let s = s.trim_start_matches('\u{feff}');
+                let v: serde_json::Value = match serde_json::from_str(s) { Ok(v) => v, Err(_) => continue };
+                let items: Vec<serde_json::Value> = match v { serde_json::Value::Array(a) => a, serde_json::Value::Object(_) => vec![v], _ => continue };
+                for it in items {
+                    if it.get("bookSourceName").is_none() { continue; }
+                    let url = it.get("bookSourceUrl").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    if url.is_empty() { continue; }
+                    if let Some(pos) = me.sources.iter().position(|x| x.get("bookSourceUrl").and_then(|u| u.as_str()) == Some(url.as_str())) {
+                        me.sources[pos] = it;
+                    } else { me.sources.push(it); added += 1; }
+                }
+            }
+            me.store.save_sources(&me.sources);
+            me.message = format!("书源导入完成，新增 {} 个，共 {} 个", added, me.sources.len());
+        });
     }
 
     pub(super) fn tap_discover(&mut self, x: i32, y: i32) {

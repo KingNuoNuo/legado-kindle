@@ -23,12 +23,17 @@ const BTN_BACK: (i32, i32, i32, i32) = (1040, 168, 140, 62);
 const POP_X: i32 = 120;
 const POP_Y: i32 = 130;
 const POP_W: i32 = 1032;
-const POP_H: i32 = 1026;
+/// 1026 → 1052：底部按钮下方还要放一行「本地图片目录」提示，原高度会把提示压到按钮和卡片底边上
+const POP_H: i32 = 1052;
 
-/// 主面板相对基准坐标的平移量（水平和垂直都居中于当前屏幕）
-fn panel_shift() -> (i32, i32) {
-    (((sw() - PANEL_W) / 2) - PANEL_X, ((sh() - PANEL_H) / 2) - PANEL_Y)
+/// 主面板相对基准坐标的平移量（水平和垂直都居中于当前屏幕）；h 为面板实际高度
+/// （右栏内容随字号档位变高时面板会相应加高，保证最后一行与面板底边留出内边距）
+fn panel_shift(h: i32) -> (i32, i32) {
+    (((sw() - PANEL_W) / 2) - PANEL_X, ((sh() - h) / 2) - PANEL_Y)
 }
+
+/// 面板底部留白：最后一行卡片下沿到面板底边的距离
+const PANEL_BOTTOM_PAD: i32 = 28;
 
 /// 更换封面弹窗相对基准坐标的平移量
 fn popup_shift() -> (i32, i32) {
@@ -365,15 +370,17 @@ impl App {
     }
 
     fn clear_book_cache(&mut self, b: &Book) {
-        let dir = self.store.cache_books_dir().join(&b.id);
-        let _ = fs::remove_dir_all(dir.join("pages"));
-        let _ = fs::remove_dir_all(dir.join("prefetch"));
-        if !b.book_url.trim().is_empty() {
-            self.store.remove_cache_record(&b.book_url);
-            self.cache_records.remove(&b.book_url);
-        }
-        self.message = format!("已清理《{}》缓存", truncate(&clean_book_title(&b.title), 12));
-        self.flash = true;
+        self.with_busy("正在清理缓存", "正在删除本书缓存，请稍候…", |me| {
+            let dir = me.store.cache_books_dir().join(&b.id);
+            let _ = fs::remove_dir_all(dir.join("pages"));
+            let _ = fs::remove_dir_all(dir.join("prefetch"));
+            if !b.book_url.trim().is_empty() {
+                me.store.remove_cache_record(&b.book_url);
+                me.cache_records.remove(&b.book_url);
+            }
+            me.message = format!("已清理《{}》缓存", truncate(&clean_book_title(&b.title), 12));
+            me.flash = true;
+        });
     }
 
     fn toggle_mark_read(&mut self, b: &Book) {
@@ -519,13 +526,21 @@ impl App {
         }
     }
 
+    /// 主面板实际高度：基准 960，右栏内容（随字号档位变化）超出时按内容加高
+    fn book_actions_panel_h(&mut self) -> i32 {
+        let lay = self.book_actions_layout();
+        // 面板从 PANEL_Y 起画，高度需扣掉顶部偏移，保证最后一行下沿距面板底边 PANEL_BOTTOM_PAD
+        (lay.row_delete.1 + lay.row_delete.3 + PANEL_BOTTOM_PAD - PANEL_Y).max(PANEL_H)
+    }
+
     pub(super) fn render_book_actions(&mut self, canvas: &mut Canvas) {
         let Some(st) = self.book_actions.clone() else { return };
         let Some(b) = self.books.iter().find(|b| b.id == st.book_id).cloned() else {
             self.book_actions = None;
             return;
         };
-        let (dx, dy) = if st.view == 1 { popup_shift() } else { panel_shift() };
+        let panel_h = self.book_actions_panel_h();
+        let (dx, dy) = if st.view == 1 { popup_shift() } else { panel_shift(panel_h) };
         let (ox, oy) = (canvas.ox, canvas.oy);
         if dx != 0 || dy != 0 {
             canvas.ox = ox + dx as f32 * canvas.scale;
@@ -534,11 +549,11 @@ impl App {
         match st.view {
             1 => self.render_cover_picker(canvas, &b, &st),
             2 => {
-                draw_ui_card(canvas, PANEL_X, PANEL_Y, PANEL_W, PANEL_H, G_INK, 3.0);
+                draw_ui_card(canvas, PANEL_X, PANEL_Y, PANEL_W, panel_h, G_INK, 3.0);
                 self.render_book_edit(canvas, &b);
             }
             _ => {
-                draw_ui_card(canvas, PANEL_X, PANEL_Y, PANEL_W, PANEL_H, G_INK, 3.0);
+                draw_ui_card(canvas, PANEL_X, PANEL_Y, PANEL_W, panel_h, G_INK, 3.0);
                 self.render_book_actions_main(canvas, &b);
             }
         }
@@ -751,7 +766,7 @@ impl App {
             self.draw_button(canvas, r.0, r.1, r.2, r.3, "下一页", FS_CONTROL, false);
         }
         let note = self.ui_fit_text("本地图片目录：import/covers · /mnt/us/covers", FS_META, 952);
-        self.ui_draw_text_centered(canvas, GRID_X, 1120, 952, 24, &note, FS_META, G_MUTED);
+        self.ui_draw_text_ink_center(canvas, GRID_X + 476, 1146, &note, FS_META, G_MUTED);
     }
 
     fn render_book_edit(&mut self, canvas: &mut Canvas, b: &Book) {
@@ -797,9 +812,10 @@ impl App {
                 self.tap_cover_picker(x - dx, y - dy, &b, &st);
             }
             2 => {
-                let (dx, dy) = panel_shift();
+                let ph = self.book_actions_panel_h();
+                let (dx, dy) = panel_shift(ph);
                 let (px, py) = (PANEL_X + dx, PANEL_Y + dy);
-                let inside = x >= px && x < px + PANEL_W && y >= py && y < py + PANEL_H;
+                let inside = x >= px && x < px + PANEL_W && y >= py && y < py + ph;
                 if !inside {
                     self.book_actions = None;
                     self.flash = true;
@@ -808,10 +824,11 @@ impl App {
                 self.tap_book_edit(x - dx, y - dy, &b);
             }
             _ => {
-                let (dx, dy) = panel_shift();
+                let ph = self.book_actions_panel_h();
+                let (dx, dy) = panel_shift(ph);
                 let (px, py) = (PANEL_X + dx, PANEL_Y + dy);
                 let (bx, by) = (x - dx, y - dy);
-                let inside = x >= px && x < px + PANEL_W && y >= py && y < py + PANEL_H;
+                let inside = x >= px && x < px + PANEL_W && y >= py && y < py + ph;
                 if !inside && !hit(BTN_BACK, bx, by) {
                     self.book_actions = None;
                     self.flash = true;

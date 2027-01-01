@@ -11,7 +11,8 @@ const POP_COL_GAP: i32 = 16;
 const POP_HEAD_H: i32 = 30;
 const POP_ROW_H: i32 = 72;
 const POP_ROW_GAP: i32 = 8;
-const POP_COL_W: i32 = 356;
+/// 列宽 380：左列最长标签「去除相同标题」+ 开关之间保留足够空隙（原 356 时文字贴到开关上）
+const POP_COL_W: i32 = 380;
 /// 胶囊开关尺寸（与设置页 / 书源页统一）
 const SW: i32 = 92;
 const SW_H: i32 = 48;
@@ -192,20 +193,27 @@ impl App {
         for (i, (_, label, on)) in switches.iter().enumerate() {
             let Some(&(rx, ry, rw, rh)) = left_rects.get(i) else { continue; };
             draw_ui_card(canvas, rx, ry, rw, rh, G_BORDER_SOFT, 2.0);
-            self.ui_draw_text(canvas, rx + 20, ry + (rh - 24) / 2, label, FS_BODY, G_INK);
-            self.draw_toggle_switch(canvas, rx + rw - 14 - SW, ry + (rh - SW_H) / 2, *on);
+            // 文案按「开关左侧留 10px」的可用宽度裁剪，避免长标签（如「去除相同标题」）贴到开关
+            let sw_x = rx + rw - 14 - SW;
+            let label_max = (sw_x - 10 - (rx + 20)).max(40);
+            let label_fit = self.ui_fit_text(label, FS_BODY, label_max);
+            self.ui_draw_text(canvas, rx + 20, ry + (rh - 24) / 2, &label_fit, FS_BODY, G_INK);
+            self.draw_toggle_switch(canvas, sw_x, ry + (rh - SW_H) / 2, *on);
         }
         for (i, item) in actions.iter().enumerate() {
             let Some(&(rx, ry, rw, rh)) = right_rects.get(i) else { continue; };
             draw_ui_card(canvas, rx, ry, rw, rh, G_BORDER_SOFT, 2.0);
-            self.ui_draw_text(canvas, rx + 20, ry + (rh - 24) / 2, &item.label, FS_BODY, G_INK);
+            // 右列：文案不能压到右侧箭头/取值
+            let aw = self.ui_text_width(">", FS_CONTROL ) as i32;
+            let label_max = if item.chev { rw - 22 - aw - 12 - 20 } else { rw - 20 - 20 };
+            let label_fit = self.ui_fit_text(&item.label, FS_BODY, label_max.max(60));
+            self.ui_draw_text(canvas, rx + 20, ry + (rh - 24) / 2, &label_fit, FS_BODY, G_INK);
             if item.chev {
-                let aw = self.ui_text_width(">", FS_CONTROL ) as i32;
                 self.ui_draw_text(canvas, rx + rw - 22 - aw, ry + (rh - 36) / 2, ">", FS_CONTROL, G_MUTED_SOFT);
             } else if !item.value.is_empty() {
                 let vw = self.ui_text_width(&item.value, FS_META) as i32;
                 let vx = rx + rw - 20 - vw;
-                let lw = self.ui_text_width(&item.label, FS_BODY) as i32;
+                let lw = self.ui_text_width(&label_fit, FS_BODY) as i32;
                 if vx > rx + 20 + lw + 8 {
                     self.ui_draw_text(canvas, vx, ry + (rh - 22) / 2, &item.value, FS_META, G_MUTED);
                 }
@@ -466,24 +474,24 @@ impl App {
         books.iter_mut().for_each(|b| if b.id == book.id { b.charset = cs.to_string(); });
         self.books = books;
         self.store.save_library(&self.books);
-        self.message = "正在按新编码重读…".to_string();
-        self.flash = true;
-        match self.store.reimport_with_charset(&book, cs) {
-            Ok(chapters) if !chapters.is_empty() => {
-                // 保持当前章号（越界时回退到最后一章）
-                let cur = self.reader.as_ref().map(|r| r.chapter).unwrap_or(0).min(chapters.len() - 1);
-                if let Some(r) = self.reader.as_mut() {
-                    r.chapter = cur;
-                    r.chapters = chapters;
+        self.with_busy("正在按新编码重读", "正在解析正文并重新分页，请稍候…", |me| {
+            match me.store.reimport_with_charset(&book, cs) {
+                Ok(chapters) if !chapters.is_empty() => {
+                    // 保持当前章号（越界时回退到最后一章）
+                    let cur = me.reader.as_ref().map(|r| r.chapter).unwrap_or(0).min(chapters.len() - 1);
+                    if let Some(r) = me.reader.as_mut() {
+                        r.chapter = cur;
+                        r.chapters = chapters;
+                    }
+                    if me.reader.is_some() { me.layout_keep_offset(None); }
+                    me.message = format!("已按 {} 重读本书（{} 章）",
+                        if cs.is_empty() { "自动" } else { cs },
+                        me.reader.as_ref().map(|r| r.chapters.len()).unwrap_or(0));
                 }
-                if self.reader.is_some() { self.layout_keep_offset(None); }
-                self.message = format!("已按 {} 重读本书（{} 章）",
-                    if cs.is_empty() { "自动" } else { cs },
-                    self.reader.as_ref().map(|r| r.chapters.len()).unwrap_or(0));
+                Ok(_) => { me.message = "重读结果为空".to_string(); }
+                Err(e) => { me.message = format!("重读失败：{}", truncate(&e, 22)); }
             }
-            Ok(_) => { self.message = "重读结果为空".to_string(); }
-            Err(e) => { self.message = format!("重读失败：{}", truncate(&e, 22)); }
-        }
+        });
     }
 
     // ===== 下级页面：② 编辑内容 =====
@@ -874,28 +882,30 @@ impl App {
             let book = self.books.iter().find(|b| b.id == book_id).cloned();
             if let Some(book) = book {
                 let cs = book.charset.clone();
-                match self.store.reimport_with_charset(&book, &cs) {
-                    Ok(chapters) if !chapters.is_empty() => {
-                        let n = chapters.len();
-                        let keep = self.reader.as_ref().and_then(|r| r.pages.get(r.page)).map(|p| p.start_char).unwrap_or(0);
-                        let cur = self.reader.as_ref().map(|r| r.chapter).unwrap_or(0).min(n - 1);
-                        if let Some(r) = self.reader.as_mut() {
-                            r.chapter = cur;
-                            r.chapters = chapters;
-                            r.pages.clear();
-                            r.alt_pages = None;
-                            r.page = 0;
-                            r.toc_page = 0;
+                self.with_busy("正在更新目录", "正在重新解析目录并分页，请稍候…", |me| {
+                    match me.store.reimport_with_charset(&book, &cs) {
+                        Ok(chapters) if !chapters.is_empty() => {
+                            let n = chapters.len();
+                            let keep = me.reader.as_ref().and_then(|r| r.pages.get(r.page)).map(|p| p.start_char).unwrap_or(0);
+                            let cur = me.reader.as_ref().map(|r| r.chapter).unwrap_or(0).min(n - 1);
+                            if let Some(r) = me.reader.as_mut() {
+                                r.chapter = cur;
+                                r.chapters = chapters;
+                                r.pages.clear();
+                                r.alt_pages = None;
+                                r.page = 0;
+                                r.toc_page = 0;
+                            }
+                            if let Some(b) = me.books.iter_mut().find(|b| b.id == book_id) { b.chapter_count = n; }
+                            me.store.save_library(&me.books);
+                            // 新目录生效后必须按新章节重新取正文并分页，不能只复用旧页缓存
+                            me.ensure_chapter(cur, ChapterLoad::At { char_offset: keep });
+                            me.message = format!("目录已更新：共 {} 章", n);
                         }
-                        if let Some(b) = self.books.iter_mut().find(|b| b.id == book_id) { b.chapter_count = n; }
-                        self.store.save_library(&self.books);
-                        // 新目录生效后必须按新章节重新取正文并分页，不能只复用旧页缓存
-                        self.ensure_chapter(cur, ChapterLoad::At { char_offset: keep });
-                        self.message = format!("目录已更新：共 {} 章", n);
+                        Ok(_) => { me.message = "更新目录失败：解析结果为空".to_string(); }
+                        Err(e) => { me.message = format!("更新目录失败：{}", truncate(&e, 24)); }
                     }
-                    Ok(_) => { self.message = "更新目录失败：解析结果为空".to_string(); }
-                    Err(e) => { self.message = format!("更新目录失败：{}", truncate(&e, 24)); }
-                }
+                });
             }
         }
         self.flash = true;
